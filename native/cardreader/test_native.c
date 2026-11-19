@@ -17,11 +17,13 @@
 #include "contacts.h"
 #include "ingame.h"
 #include "logfile.h"
+#include "linemath.h"
 #include "logic.h"
 #include "methods.h"
 #include "passtimes.h"
 #include "postmath.h"
 #include "redirect.h"
+#include "replay.h"
 #include "look.h"
 #include "paint.h"
 
@@ -4111,9 +4113,360 @@ static void test_single_precision(void)
     check(fabs(ms - 1.25) < 1e-3, "single precision: a millisecond and a quarter between two readings of a PC up days");
 }
 
+/* The game's update at one frame, as its score player makes it (linemath.h): the ticks counted from the interrupt time
+ * `now`, then the chart's tempo change dispatched once its tick is reached (after the frame's own count, as the
+ * game's dispatch comes after it). */
+typedef struct {
+    ScoreClock c;
+    uint32_t change_at;    /* the tick the chart's tempo change is at (0: none) */
+    double change_ms;      /* the tick's length after it */
+    int changed;
+} GameScore;
+
+static void game_update(GameScore *g, int64_t now)
+{
+    /* The game's own advance, step for step (not the sum under test): the time passed off what is left, then a tick and
+     * one tick's length while nothing is left. */
+    double left = g->c.rem - (double)(now - g->c.clock);
+    g->c.clock = now;
+    while (left <= 0.0) {
+        g->c.tick++;
+        left = g->c.ms_per_tick * 10000.0 + left;
+    }
+    g->c.rem = left;
+    if (g->change_at && !g->changed && g->c.tick >= g->change_at) {
+        g->c.ms_per_tick = g->change_ms;
+        g->changed = 1;
+    }
+}
+
+static void test_line(void)
+{
+    /* A tick of 2.5 ms (25000 units of 100 ns), 0.1 ms left to the next one, read at interrupt time 1,000,000. */
+    ScoreClock c = {100, 1000.0, 1000000, 2.5, 768, 1200.0f};
+    double rem = -1;
+    check(score_tick_at(&c, 1000000, &rem) == 100 && rem == 1000.0 && score_tick_at(&c, 999000, NULL) == 100,
+          "line: no time passed, or a time before the clock's reading, counts no tick");
+    int one = score_tick_at(&c, 1000999, &rem) == 100 && rem == 1.0;
+    int at_zero = score_tick_at(&c, 1001000, &rem) == 101 && rem == 25000.0;
+    check(one && at_zero, "line: a tick when the time left reaches 0 exactly, as the game's loop counts it");
+    /* 1000 left, then 50000 more: three ticks (the last one leaves nothing, which the game counts too). */
+    int three = score_tick_at(&c, 1051000, &rem) == 103 && rem == 25000.0;
+    /* Against the count by division: every gap of a whole number of units from 0 to 5 ms. */
+    int same = 1;
+    for (int64_t passed = 0; passed <= 50000; passed += 7) {
+        uint32_t want = passed >= 1000 ? 100 + (uint32_t)((passed - 1000) / 25000) + 1 : 100;
+        same &= score_tick_at(&c, 1000000 + passed, NULL) == want;
+    }
+    check(three && same, "line: the ticks over a gap are the gap's whole ticks past what was left");
+    /* A ten-second gap at a tick of 0.05 ms: counted at once for most of it, within a tick of the division. */
+    ScoreClock fast = {0, 300.0, 0, 0.05, 768, 1200.0f};
+    uint32_t got = score_tick_at(&fast, 100000000, &rem);
+    uint32_t want = (uint32_t)((100000000 - 300) / 500) + 1;
+    check(got + 1 >= want && got <= want + 1 && rem > 0.0 && rem <= 500.0,
+          "line: a gap of many ticks counted at once, the time left within one tick");
+    /* A tempo of 0 (an infinitely long tick, the game's 60000 / 0): one tick, then the line stands still. */
+    ScoreClock stop = {50, 10.0, 0, INFINITY, 768, 1200.0f};
+    check(score_tick_at(&stop, 100000, NULL) == 51 && score_tick_at(&stop, 1000000000, NULL) == 51,
+          "line: a tempo of nothing counts the one tick the game counts, then stops");
+
+    /* Where the line is: a row of 768 ticks over 1200 pixels (1.5625 pixels a tick). */
+    ScoreClock r = {0, 1.0, 0, 2.5, 768, 1200.0f};
+    check(line_pos(&r, 0) == 0.0f && line_pos(&r, 384) == 600.0f && line_pos(&r, 767) == 1198.4375f &&
+              line_pos(&r, 768) == 0.0f && line_pos(&r, 768 + 384) == 600.0f,
+          "line: its place is the tick's place in its row times the pixels a tick");
+    check(line_row(&r, 0) == 0 && line_row(&r, 767) == 0 && line_row(&r, 768) == 1 && line_row(&r, 1535) == 1 &&
+              line_row(&r, 1536) == 0,
+          "line: the two rows take turns, a row's ticks each");
+    check(line_sixteenth(&r, 0.0f) == 0 && line_sixteenth(&r, 74.0f) == 0 && line_sixteenth(&r, 75.0f) == 1 &&
+              line_sixteenth(&r, 13 * 75.0f) == 13 && line_sixteenth(&r, 1199.0f) == 15,
+          "line: the sixteenth of the row it is in (75 pixels each)");
+    /* Across the end of a row: a line that sweeps on past it is where the next row's line starts, a row further. */
+    double moved = line_moved(&r, 760, 776);
+    check(moved == 25.0 && line_pos(&r, 760) + moved == 1200.0 + line_pos(&r, 776) && line_moved(&r, 776, 760) == -25.0,
+          "line: its move over a row's end is the ticks between times the pixels a tick");
+
+    /* A song's frames at 60 a second (the game's update times jitter by up to 0.4 ms), with a tempo change half way:
+     * from each frame's own clock, the tick at the next frame's update time is the one the game reaches there, the
+     * change included (the game counts a frame's ticks at the tempo before it, and so does the sum). */
+    GameScore g = {{0, 0.0, 0, 2.5, 768, 1200.0f}, 1200, 1.25, 0};
+    int lands = 1, sub_even = 1;
+    int64_t t = 0;
+    uint32_t seed = 12345;
+    for (int frame = 0; frame < 600; frame++) {
+        seed = seed * 1103515245u + 12345u;
+        int64_t next = t + 166667 + (int64_t)((seed >> 16) % 8000) - 4000;
+        ScoreClock before = g.c;
+        /* Four sub-frames a refresh apart (240 Hz): the line never goes back, and moves at most a refresh's ticks
+         * (and one tick for the rounding) between two of them. */
+        uint32_t last = before.tick;
+        for (int k = 1; k < 4; k++) {
+            uint32_t at = score_tick_at(&before, t + k * 41667, NULL);
+            sub_even &= at >= last && at - last <= (uint32_t)(41667 / (before.ms_per_tick * 10000.0)) + 1;
+            last = at;
+        }
+        game_update(&g, next);
+        lands &= score_tick_at(&before, next, NULL) == g.c.tick;
+        t = next;
+    }
+    check(g.changed && lands, "line: from each frame's clock the next frame's tick lands exactly, over a tempo change");
+    check(sub_even, "line: sub-frames between two frames move forward by a refresh's ticks each");
+}
+
+
+/* ---- the frame's recorder (replay.c), on a device of this program's own: a table whose methods log their calls, a
+ * texture and a state block that count their holds. render.c is not here: the game's return address it is handed is
+ * kept to look at. */
+#define DSLOT(m) ((int)(offsetof(IDirect3DDevice9Vtbl, m) / sizeof(void *)))
+static const void *g_handed_test;
+void render_from(const void *ret)
+{
+    g_handed_test = ret;
+}
+typedef struct {
+    int slot;
+    DWORD a0, a1;
+    float x0;
+    const void *handed;
+} FakeCall;
+static FakeCall g_fake_log[64];
+static int g_fake_n;
+static void fake_log(int slot, DWORD a0, DWORD a1, float x0)
+{
+    if (g_fake_n < 64)
+        g_fake_log[g_fake_n++] = (FakeCall){slot, a0, a1, x0, g_handed_test};
+}
+static HRESULT STDMETHODCALLTYPE fake_set_render_state(IDirect3DDevice9 *d, D3DRENDERSTATETYPE s, DWORD v)
+{
+    (void)d;
+    fake_log(DSLOT(SetRenderState), s, v, 0);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE fake_set_texture(IDirect3DDevice9 *d, DWORD stage, IDirect3DBaseTexture9 *t)
+{
+    (void)d;
+    fake_log(DSLOT(SetTexture), stage, (DWORD)(uintptr_t)t, 0);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE fake_set_fvf(IDirect3DDevice9 *d, DWORD fvf)
+{
+    (void)d;
+    fake_log(DSLOT(SetFVF), fvf, 0, 0);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE fake_draw_up(IDirect3DDevice9 *d, D3DPRIMITIVETYPE type, UINT count, const void *v,
+                                              UINT stride)
+{
+    (void)d;
+    float x;
+    memcpy(&x, v, 4);
+    fake_log(DSLOT(DrawPrimitiveUP), type, count | stride << 16, x);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE fake_end_scene(IDirect3DDevice9 *d)
+{
+    (void)d;
+    fake_log(DSLOT(EndScene), 0, 0, 0);
+    return S_OK;
+}
+/* A method the recorder does not know: it changes what the next calls do in ways no record holds. */
+static HRESULT STDMETHODCALLTYPE fake_begin_state_block(IDirect3DDevice9 *d)
+{
+    (void)d;
+    fake_log(DSLOT(BeginStateBlock), 0, 0, 0);
+    return S_OK;
+}
+/* A method left alone: it changes nothing a frame is drawn with. */
+static HRESULT STDMETHODCALLTYPE fake_get_fvf(IDirect3DDevice9 *d, DWORD *fvf)
+{
+    (void)d;
+    *fvf = 0x144;
+    fake_log(DSLOT(GetFVF), 0, 0, 0);
+    return S_OK;
+}
+/* COM objects of this program's own: AddRef and Release counted, the rest of the table empty. */
+static LONG g_fake_refs;
+static HRESULT STDMETHODCALLTYPE fake_qi(void *o, REFIID id, void **out)
+{
+    (void)o;
+    (void)id;
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE fake_add_ref(void *o)
+{
+    (void)o;
+    return (ULONG)++g_fake_refs;
+}
+static ULONG STDMETHODCALLTYPE fake_release(void *o)
+{
+    (void)o;
+    return (ULONG)--g_fake_refs;
+}
+static HRESULT STDMETHODCALLTYPE fake_sb_capture(void *o)
+{
+    (void)o;
+    fake_log(1000, 0, 0, 0);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE fake_sb_apply(void *o)
+{
+    (void)o;
+    fake_log(1001, 0, 0, 0);
+    return S_OK;
+}
+static void *g_fake_unknown_table[3] = {(void *)fake_qi, (void *)fake_add_ref, (void *)fake_release};
+static void *g_fake_sb_table[6] = {(void *)fake_qi, (void *)fake_add_ref, (void *)fake_release, NULL,
+                                   (void *)fake_sb_capture, (void *)fake_sb_apply};
+static struct {
+    void **table;
+} g_fake_texture = {g_fake_unknown_table}, g_fake_sb = {g_fake_sb_table};
+static HRESULT STDMETHODCALLTYPE fake_create_state_block(IDirect3DDevice9 *d, D3DSTATEBLOCKTYPE type,
+                                                         IDirect3DStateBlock9 **out)
+{
+    (void)d;
+    (void)type;
+    *out = (IDirect3DStateBlock9 *)&g_fake_sb;
+    g_fake_refs++;
+    return S_OK;
+}
+static void *g_fake_table[REPLAY_TABLE_9];
+static struct {
+    void **table;
+} g_fake_device = {g_fake_table};
+/* A call of the recorded kind from another thread while a frame is recorded. */
+static DWORD WINAPI other_thread_call(void *dev)
+{
+    IDirect3DDevice9 *d = dev;
+    d->lpVtbl->SetRenderState(d, D3DRS_ZENABLE, 0);
+    return 0;
+}
+
+static void test_replay(void)
+{
+    g_fake_table[DSLOT(SetRenderState)] = (void *)fake_set_render_state;
+    g_fake_table[DSLOT(SetTexture)] = (void *)fake_set_texture;
+    g_fake_table[DSLOT(SetFVF)] = (void *)fake_set_fvf;
+    g_fake_table[DSLOT(DrawPrimitiveUP)] = (void *)fake_draw_up;
+    g_fake_table[DSLOT(EndScene)] = (void *)fake_end_scene;
+    g_fake_table[DSLOT(BeginStateBlock)] = (void *)fake_begin_state_block;
+    g_fake_table[DSLOT(GetFVF)] = (void *)fake_get_fvf;
+    g_fake_table[DSLOT(CreateStateBlock)] = (void *)fake_create_state_block;
+    IDirect3DDevice9 *d = (IDirect3DDevice9 *)&g_fake_device;
+    IDirect3DBaseTexture9 *tex = (IDirect3DBaseTexture9 *)&g_fake_texture;
+    IDirect3DStateBlock9 *sb = (IDirect3DStateBlock9 *)&g_fake_sb;
+    int turned = replay_wrap(d, REPLAY_TABLE_9) &&
+                 g_fake_table[DSLOT(SetRenderState)] != (void *)fake_set_render_state &&
+                 g_fake_table[DSLOT(GetFVF)] == (void *)fake_get_fvf &&
+                 g_fake_table[DSLOT(BeginStateBlock)] != (void *)fake_begin_state_block &&
+                 g_fake_sb_table[5] != (void *)fake_sb_apply;
+    check(turned, "recorder: the table turned, the methods that change nothing left as they are");
+    /* No code of the layer's own here: every call is the game's. A frame: states, the line's quad inside the line
+     * panel's draw (and a bar count with another texture), another quad, a state block put back, the end. */
+    replay_self(NULL, NULL);
+    LONG refs = g_fake_refs;
+    float line[4 * 5] = {100, 70, 0, 1, 0, 350, 70, 0, 1, 0, 100, 420, 0, 1, 0, 350, 420, 0, 1, 0};
+    float lower[4 * 5] = {500, 600, 0, 1, 0, 750, 600, 0, 1, 0, 500, 700, 0, 1, 0, 750, 700, 0, 1, 0};
+    float other[4 * 5] = {7, 7, 0, 1, 0, 9, 7, 0, 1, 0, 7, 9, 0, 1, 0, 9, 9, 0, 1, 0};
+    replay_frame_start();
+    DWORD fvf = 0;
+    d->lpVtbl->SetRenderState(d, D3DRS_LIGHTING, 0);
+    d->lpVtbl->GetFVF(d, &fvf);
+    d->lpVtbl->SetFVF(d, D3DFVF_XYZRHW | D3DFVF_TEX1);
+    replay_line(1);
+    d->lpVtbl->SetTexture(d, 0, tex);
+    d->lpVtbl->DrawPrimitiveUP(d, D3DPT_TRIANGLESTRIP, 2, line, 20);
+    d->lpVtbl->DrawPrimitiveUP(d, D3DPT_TRIANGLESTRIP, 2, lower, 20);
+    d->lpVtbl->SetTexture(d, 0, NULL);
+    d->lpVtbl->DrawPrimitiveUP(d, D3DPT_TRIANGLESTRIP, 2, other, 20);
+    replay_line(0);
+    d->lpVtbl->DrawPrimitiveUP(d, D3DPT_TRIANGLESTRIP, 2, other, 20);
+    sb->lpVtbl->Apply(sb);
+    d->lpVtbl->EndScene(d);
+    replay_frame_end();
+    ReplayCounts c = replay_counts();
+    int held = g_fake_refs == refs + 2;
+    check(replay_whole() && c.calls == 10 && c.line_draws == 2 && g_fake_n == 11 && held,
+          "recorder: a frame's calls recorded as they go on, its objects held, the line's two quads found");
+    /* Drawn again: the same calls in the same order, the game's return address handed on, the line's quads moved
+     * by their rows' moves (the upper row's to the right, the lower's to the left), nothing else moved. */
+    g_fake_n = 0;
+    ReplayMove move = {10.0, -10.0, 500.0f};
+    int ran = replay_run(d, &move);
+    int same = ran && g_fake_n == 10 && g_fake_log[0].slot == DSLOT(SetRenderState) &&
+               g_fake_log[0].a0 == D3DRS_LIGHTING && g_fake_log[1].slot == DSLOT(SetFVF) &&
+               g_fake_log[2].slot == DSLOT(SetTexture) && g_fake_log[2].a1 == (DWORD)(uintptr_t)tex &&
+               g_fake_log[8].slot == 1001 && g_fake_log[9].slot == DSLOT(EndScene);
+    int moved = g_fake_log[3].x0 == 110.0f && g_fake_log[4].x0 == 490.0f && g_fake_log[6].x0 == 7.0f &&
+                g_fake_log[7].x0 == 7.0f && g_fake_log[3].a1 == (2u | 20u << 16);
+    int handed = g_fake_log[0].handed != NULL && g_handed_test == NULL;
+    check(same && moved && handed, "recorder: the frame drawn again call for call, only the line's quads moved");
+    g_fake_n = 0;
+    replay_run(d, NULL);
+    check(g_fake_n == 10 && g_fake_log[3].x0 == 100.0f && g_fake_log[4].x0 == 500.0f,
+          "recorder: drawn again with no move, the line where the game drew it");
+    /* A method the recorder does not know, called in a frame: the frame left out (it still reaches the device),
+     * counted, said once; drawn again it is not. */
+    g_sound_log[0] = 0;
+    g_fake_n = 0;
+    replay_frame_start();
+    int let = g_fake_refs == refs;
+    d->lpVtbl->SetRenderState(d, D3DRS_LIGHTING, 1);
+    d->lpVtbl->BeginStateBlock(d);
+    replay_frame_end();
+    c = replay_counts();
+    int passed = g_fake_n == 2 && g_fake_log[1].slot == DSLOT(BeginStateBlock);
+    g_fake_n = 0;
+    check(let && passed && !replay_whole() && c.other == 1 && c.other_slot == DSLOT(BeginStateBlock) &&
+              !replay_run(d, &move) && g_fake_n == 0 && strstr(g_sound_log, "does not know (slot "),
+          "recorder: a frame with a method it does not know is not drawn again, counted and said");
+    replay_frame_start();
+    d->lpVtbl->BeginStateBlock(d);
+    replay_frame_end();
+    c = replay_counts();
+    check(c.other == 2 && !strstr(strstr(g_sound_log, "does not know") + 1, "does not know"),
+          "recorder: such frames counted every time, said once");
+    /* Calls of the layer's own (every return address its own here) are neither recorded nor counted. */
+    replay_self((const void *)0x1000, (const void *)0xfffff000);
+    replay_frame_start();
+    d->lpVtbl->SetRenderState(d, D3DRS_LIGHTING, 0);
+    d->lpVtbl->BeginStateBlock(d);
+    replay_frame_end();
+    c = replay_counts();
+    check(c.calls == 0 && c.other == 2 && !replay_whole(), "recorder: the layer's own calls pass as they are");
+    replay_self(NULL, NULL);
+    /* A call from another thread while a frame is recorded: the frame left out. */
+    replay_frame_start();
+    d->lpVtbl->SetRenderState(d, D3DRS_LIGHTING, 0);
+    HANDLE t = CreateThread(NULL, 0, other_thread_call, d, 0, NULL);
+    WaitForSingleObject(t, INFINITE);
+    CloseHandle(t);
+    replay_frame_end();
+    c = replay_counts();
+    check(c.other == 3 && !replay_whole(), "recorder: a call from another thread leaves the frame out");
+    /* More than the room holds: the frame left out, counted, said once. */
+    static float big[4000 * 5];
+    replay_frame_start();
+    for (int i = 0; i < 40; i++)
+        d->lpVtbl->DrawPrimitiveUP(d, D3DPT_TRIANGLELIST, 3990, big, 20);
+    replay_frame_end();
+    c = replay_counts();
+    check(c.full == 1 && !replay_whole() && strstr(g_sound_log, "needed more than the recorder's"),
+          "recorder: a frame too big for its room is left out, counted and said");
+    /* Before a reset: the record let go of, its objects with it. */
+    replay_frame_start();
+    d->lpVtbl->SetTexture(d, 0, tex);
+    replay_frame_end();
+    int holding = g_fake_refs == refs + 1;
+    replay_drop();
+    check(holding && g_fake_refs == refs && !replay_whole(), "recorder: dropped before a reset, its objects let go of");
+}
+
 int main(void)
 {
     test_single_precision();
+    test_line();
+    test_replay();
     test_clock();
     test_free_play();
     test_score_lag();

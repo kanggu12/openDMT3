@@ -11,7 +11,7 @@
 
 /* Entries watched at most: the device's Present, Reset, the chain's three, the larger picture's sixteen, the flip
  * model's and a few surfaces' and textures' tables are far fewer. */
-#define METHODS_MOST 64
+#define METHODS_MOST 192
 
 /* A method openDMT3 put in a table: its entry, the method it put there (the newest when another of openDMT3's wraps
  * it later: the trace's), and its name and number for the log. 0 when it is not watched: no room, or a table outside
