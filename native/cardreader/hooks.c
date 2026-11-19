@@ -1557,9 +1557,10 @@ static LONGLONG next_frame_start(void)
  * that refresh, through the chain, presented. None with a glass panel up (the frame's own blur stands), while the game
  * is to be held, when frames are not started just in time, or when the frame was not recorded whole. The game's own
  * frame never waits for one. */
-/* Measuring (OPENDMT3_SMOOTH_STRIP=DIR): from the 400th frame the smooth line draws again with the line in it, three
- * frames' pictures in a row, the game's own and each sub-frame's, written into DIR as BMPs (strip-FRAME-K.bmp). */
-static int g_strip_left = -1, g_strip_wait = 400, g_strip_now;
+/* Measuring (OPENDMT3_SMOOTH_STRIP=DIR): from the 400th frame the smooth line draws again with the line in it, and
+ * the first after it whose frame before had sub-frames, six frames' pictures in a row, the game's own and each
+ * sub-frame's, written into DIR as BMPs (strip-FRAME-K.bmp). */
+static int g_strip_left = -1, g_strip_wait = 400, g_strip_now, g_strip_started, g_prev_shown;
 static char g_strip_dir[MAX_PATH];
 
 static void strip_picture(IDirect3DDevice9 *dev, int k)
@@ -1574,7 +1575,7 @@ static int strip_frame(void)
 {
     if (g_strip_left < 0) {
         DWORD got = GetEnvironmentVariableA("OPENDMT3_SMOOTH_STRIP", g_strip_dir, sizeof g_strip_dir);
-        g_strip_left = got > 0 && got < sizeof g_strip_dir ? 3 : 0;
+        g_strip_left = got > 0 && got < sizeof g_strip_dir ? 6 : 0;
         /* Its folder, made when it is not there. */
         if (g_strip_left)
             CreateDirectoryA(g_strip_dir, NULL);
@@ -1585,6 +1586,10 @@ static int strip_frame(void)
         g_strip_wait--;
         return 0;
     }
+    /* Started where the frame before had sub-frames, then frame after frame. */
+    if (!g_strip_started && !g_prev_shown)
+        return 0;
+    g_strip_started = 1;
     g_strip_left--;
     return 1;
 }
@@ -1607,9 +1612,11 @@ static void smooth_subframes(IDirect3DDevice9 *dev, LONGLONG presented, const RE
         LONGLONG due = presented + (LONGLONG)k * g_refresh_ticks;
         LARGE_INTEGER t0;
         QueryPerformanceCounter(&t0);
-        /* Room for it: drawn from now, presented at its refresh, done before the game's next frame starts. */
+        /* Room for it: drawn from now, presented at its refresh, done before the game's next frame starts, with a
+         * quarter of a refresh to spare (a present that takes longer than the recent ones would make the game's frame
+         * late: measured with none, 10 more frames in 4,700 were not done by their tick). */
         LONGLONG from = due > t0.QuadPart ? due : t0.QuadPart;
-        if (from + longest > start) {
+        if (from + longest + g_refresh_ticks / 4 > start) {
             no_room = due < start;
             break;
         }
@@ -1646,6 +1653,7 @@ static void smooth_subframes(IDirect3DDevice9 *dev, LONGLONG presented, const RE
             longest = g_refresh_ticks / 16;
     }
     smooth_counted(shown, no_room, (double)longest * 1000.0 / (double)g_frequency.QuadPart);
+    g_prev_shown = shown;
 }
 
 /* Holding the game still (the menu or the question open during a song): the game's frame is kept and presented again
