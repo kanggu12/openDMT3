@@ -1289,6 +1289,8 @@ static void layer_costs_lines(double f)
 
 /* The smooth line's words for the two-second frames line (below). */
 static const char *smooth_shown_line(LONGLONG span, double f);
+/* The smooth line's sub-frames shown since the chip's last numbers (half a second). */
+static long g_chip_subs;
 
 /* The counter's line every two seconds, and the chip's numbers twice a second. `game`: a frame of the game's (0: one
  * of ours while it is held still, which advances none of its timers, its music or its frame number). */
@@ -1338,10 +1340,11 @@ static void count_present(LONGLONG now, int game)
         /* The chip: frames a second over the last half second (it shows them and the frame's mean length; the chain's
          * own time is in the log's lines, never on the screen). */
         double fps = g_chip_frames * f / (double)(now - g_chip_from);
-        /* The number to the layer, which draws the chip's picture again at the next frame inside the chain, from its
-         * kept pieces (no GDI work); every frame shown is the game's here, so no second number. */
-        layer_fps(fps, 0.0);
+        /* The numbers to the layer, which draws the chip's picture again at the next frame inside the chain, from its
+         * kept pieces (no GDI work): with the smooth line's sub-frames shown, the pictures shown a second too. */
+        layer_fps(fps, g_chip_subs > 0 ? (g_chip_frames + g_chip_subs) * f / (double)(now - g_chip_from) : 0.0);
         g_chip_frames = 0;
+        g_chip_subs = 0;
         g_chip_from = now;
     }
     LONGLONG span = now - g_count_from;
@@ -1628,13 +1631,17 @@ static void smooth_subframes(IDirect3DDevice9 *dev, LONGLONG presented, const RE
     int shown = 0, no_room = 0;
     for (int k = 1; k < 16; k++) {
         LONGLONG due = presented + (LONGLONG)k * g_refresh_ticks;
+        /* Never past the game's next frame's tick, even for the strip. */
+        if (g_strip_now && due >= g_pacer.next)
+            break;
         LARGE_INTEGER t0;
         QueryPerformanceCounter(&t0);
         /* Room for it: drawn from now, presented at its refresh, done before the game's next frame starts, with a
          * quarter of a refresh to spare (a present that takes longer than the recent ones would make the game's frame
          * late: measured with none, 10 more frames in 4,700 were not done by their tick). */
         LONGLONG from = due > t0.QuadPart ? due : t0.QuadPart;
-        if (from + longest + g_refresh_ticks / 4 > start) {
+        /* Measuring the strip: its frames' every sub-frame, room or none (the game's frame may be late then). */
+        if (!g_strip_now && from + longest + g_refresh_ticks / 4 > start) {
             no_room = due < start;
             break;
         }
@@ -1673,6 +1680,7 @@ static void smooth_subframes(IDirect3DDevice9 *dev, LONGLONG presented, const RE
     smooth_counted(shown, no_room, (double)longest * 1000.0 / (double)g_frequency.QuadPart);
     g_prev_shown = shown;
     g_smooth_shown += shown;
+    g_chip_subs += shown;
 }
 
 /* Holding the game still (the menu or the question open during a song): the game's frame is kept and presented again
@@ -2217,8 +2225,10 @@ static HRESULT STDMETHODCALLTYPE our_create_device(IDirect3D9 *d3d, UINT adapter
      * is set (score.c): both follow the score player's update, turned once. */
     line_attach(*out);
     score_offset(g_settings.audio_offset);
-    /* Presses made by the layer to see how the game judges them, when asked (press.c, measuring only). */
+    /* Presses made by the layer to see how the game judges them, and another chart for the score to load, when asked
+     * (press.c, chart.c, measuring only). */
     press_attach();
+    chart_attach();
     /* The smooth line, when chosen: the game's frames recorded and its line's draw followed (smooth.c). */
     smooth_attach(*out, flip);
     /* How the game draws, for study, when asked (after ours, so it sees the game's own calls). */

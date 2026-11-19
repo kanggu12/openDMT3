@@ -239,6 +239,10 @@ void game_read_forget(void);
  * of the game's presents a row of the values for the frame just made. */
 void watch_attach(void);
 void watch_frame(long frame);
+/* Another chart for the score to load (chart.c, measuring only: OPENDMT3_CHART names it, OPENDMT3_CHART_SKIP the
+ * loads before it that go as the game asks, 1 unless given): once the device is made, the score player's load
+ * followed when it is where it was measured; each load said in the log. */
+void chart_attach(void);
 /* The smooth line (smooth.c, OPENDMT3_MOTION_CLARITY=smooth): smooth_attach once the device is made (`ex` for a
  * Direct3D 9Ex device) follows the game's frames and the line's draw when the client is the one measured; each of the
  * game's frames is recorded from smooth_frame_start (its present's end) to smooth_frame_end (the next present's start);
