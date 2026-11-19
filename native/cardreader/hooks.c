@@ -625,11 +625,12 @@ static void take_refresh(IDirect3DDevice9 *dev)
      * to stays the one programs are given (their presents wait for its refreshes, dynamic or not). */
     int advice = refresh_advice(g_screen_current, g_screen_highest, g_screen_signal);
     int could = strobe_refreshes(advice == REFRESH_DYNAMIC ? g_screen_signal : g_screen_highest);
-    if (g_settings.motion && !strobe_subframes() && could && advice == REFRESH_DYNAMIC)
+    int strobe = g_settings.motion == MOTION_CRT || g_settings.motion == MOTION_BFI;
+    if (strobe && !strobe_subframes() && could && advice == REFRESH_DYNAMIC)
         ingame_log("strobe: off: Windows' dynamic refresh rate gives programs %d Hz while the monitor runs at %d Hz "
                    "(choose %d Hz in place of Dynamic in Windows' display settings)",
                    g_screen_current, g_screen_signal, g_screen_signal);
-    else if (g_settings.motion && !strobe_subframes() && could && advice == REFRESH_SET_LOWER)
+    else if (strobe && !strobe_subframes() && could && advice == REFRESH_SET_LOWER)
         ingame_log("strobe: off: the screen is set to %d Hz, its highest at this size is %d Hz (Windows' display "
                    "settings)", g_screen_current, g_screen_highest);
 }
@@ -1721,6 +1722,8 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
                                              const RGNDATA *dirty)
 {
     LARGE_INTEGER t0, now;
+    /* The smooth line: the game's frame recorded up to here (smooth.c). */
+    smooth_frame_end();
     /* Measuring only: the game's frame just made, a row of the score's watch (line.c), before anything of the
      * present's own; the same frame's values (watch.c) when asked. */
     line_present(ingame_frame() + 1);
@@ -1875,6 +1878,8 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
     jit_rest();
     QueryPerformanceCounter(&t1);
     g_frame_start = t1.QuadPart;
+    /* The smooth line: the game's next frame recorded from here. */
+    smooth_frame_start();
     return hr;
 }
 
@@ -1916,6 +1921,8 @@ static HRESULT STDMETHODCALLTYPE our_reset(IDirect3DDevice9 *dev, D3DPRESENT_PAR
     /* The layer's own state block (drawn without the chain) goes too, and motion clarity's kept pictures. */
     post_layer_before_reset();
     strobe_release();
+    /* The smooth line's record holds the game's objects, the device's default ones among them: let go of first. */
+    smooth_reset();
     HRESULT hr;
     if (!post_running() || !pp) {
         hr = reset_device(dev, pp);
@@ -2019,6 +2026,8 @@ static HRESULT STDMETHODCALLTYPE our_create_device(IDirect3D9 *d3d, UINT adapter
     score_offset(g_settings.audio_offset);
     /* Presses made by the layer to see how the game judges them, when asked (press.c, measuring only). */
     press_attach();
+    /* The smooth line, when chosen: the game's frames recorded and its line's draw followed (smooth.c). */
+    smooth_attach(*out, flip);
     /* How the game draws, for study, when asked (after ours, so it sees the game's own calls). */
     trace_attach(*out, pp, flags);
     ingame_log("picture: device made for window %p", (void *)game);
@@ -2262,10 +2271,14 @@ void ingame_attach(HMODULE module)
                g_settings.show_fps ? "on" : "off",
                g_settings.has_device ? device : "default", UPSCALE_NAMES[g_settings.upscale], g_settings.sharpness,
                AA_NAMES[g_settings.antialiasing], g_settings.audio_offset,
-               g_settings.motion == MOTION_CRT ? "crt" : g_settings.motion == MOTION_BFI ? "bfi" : "off");
+               g_settings.motion == MOTION_CRT      ? "crt"
+               : g_settings.motion == MOTION_BFI    ? "bfi"
+               : g_settings.motion == MOTION_SMOOTH ? "smooth"
+                                                    : "off");
     QueryPerformanceFrequency(&g_frequency);
-    /* Motion clarity: the choice, which takes effect where the display's refresh allows (take_refresh). */
-    strobe_choose(g_settings.motion);
+    /* Motion clarity: the choice, which takes effect where the display's refresh allows (take_refresh); the smooth
+     * line is smooth.c's, never the strobe's. */
+    strobe_choose(g_settings.motion == MOTION_SMOOTH ? MOTION_OFF : g_settings.motion);
     /* Measuring only: every frame's length into a file. */
     char series[MAX_PATH];
     DWORD got_series = GetEnvironmentVariableA("OPENDMT3_INGAME_FRAMES", series, sizeof series);

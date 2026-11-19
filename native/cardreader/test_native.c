@@ -2396,6 +2396,8 @@ static void test_audio_offset(void)
     check(s.motion == MOTION_CRT && s.flip, "settings: the CRT beam and the flip model read");
     settings_read(&s, "OPENDMT3_MOTION_CLARITY", "bfi");
     check(s.motion == MOTION_BFI, "settings: black frames read");
+    settings_read(&s, "OPENDMT3_MOTION_CLARITY", "smooth");
+    check(s.motion == MOTION_SMOOTH, "settings: the smooth line read");
     settings_read(&s, "OPENDMT3_MOTION_CLARITY", "strobe");
     settings_read(&s, "OPENDMT3_FLIP_MODEL", "flipex");
     check(s.motion == MOTION_OFF && !s.flip, "settings: other words leave both off");

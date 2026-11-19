@@ -40,13 +40,15 @@ typedef struct {
     int audio_offset;      /* OPENDMT3_AUDIO_OFFSET: milliseconds a song's notes and their judging are held behind its
                             * music, for a sound device that plays late (Sound page, Audio offset; 0 to
                             * AUDIO_OFFSET_MAX, 0 by default): score.c, with any pacing */
-    int motion;            /* OPENDMT3_MOTION_CLARITY: MOTION_* (Screen page, Motion clarity; off by default) */
+    int motion;            /* OPENDMT3_MOTION_CLARITY: MOTION_* (Screen page, Motion; off by default) */
     int flip;              /* OPENDMT3_FLIP_MODEL=on: Direct3D 9Ex's flip model for the borderless window (Screen page,
                             * Advanced, Flip model; off by default) */
 } Settings;
-/* Motion clarity's choices (strobe.c): off, a CRT's rolling beam, black frames (every row lit from the frame's first
- * refresh), by the launcher's names off, crt and bfi (values.py MOTION_CLARITIES). */
-enum { MOTION_OFF = 0, MOTION_CRT = 1, MOTION_BFI = 2 };
+/* The Screen page's Motion choices: off, a CRT's rolling beam and black frames (strobe.c: every row lit from the
+ * frame's first refresh), and the smooth line (smooth.c: the game's frame drawn again at each refresh between its own,
+ * the judgement line where it is then), by the launcher's names off, crt, bfi and smooth (values.py
+ * MOTION_CLARITIES). */
+enum { MOTION_OFF = 0, MOTION_CRT = 1, MOTION_BFI = 2, MOTION_SMOOTH = 3 };
 /* The audio offset's most, ms: past the delays of Bluetooth and HDMI outputs (100 to 300 ms). The frames can always be
  * held back to a later music; none is offered the other way: on a 60 Hz display with VSync, frames cannot come sooner
  * than one a refresh, so frames ahead of the game's own start would never be reached. */

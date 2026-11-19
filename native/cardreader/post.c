@@ -2607,6 +2607,9 @@ const RECT *post_present(IDirect3DDevice9 *dev)
     /* Drawn at the picture's size: what the game asked of render.c's replacements, a line every 600 frames. */
     if (render_on() && ingame_frame() % 600 == 0)
         render_summary();
+    /* The smooth line: what its recorder saw, a line every 600 frames. */
+    if (smooth_on() && ingame_frame() % 600 == 0)
+        smooth_summary();
     /* Measuring by the frame: the chain's and the layer's work done, its whole time counted. */
     if (whole) {
         g_costs.frame_us += ticks_us(whole, idle_now(dev));

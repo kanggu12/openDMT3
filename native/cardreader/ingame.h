@@ -224,6 +224,17 @@ void game_read_forget(void);
  * of the game's presents a row of the values for the frame just made. */
 void watch_attach(void);
 void watch_frame(long frame);
+/* The smooth line (smooth.c, OPENDMT3_MOTION_CLARITY=smooth): smooth_attach once the device is made (`ex` for a
+ * Direct3D 9Ex device) follows the game's frames and the line's draw when the client is the one measured; each of the
+ * game's frames is recorded from smooth_frame_start (its present's end) to smooth_frame_end (the next present's start);
+ * smooth_reset lets the record go before a reset of the device; smooth_summary says the recorder's counts (with the
+ * chain's two-second line). */
+void smooth_attach(struct IDirect3DDevice9 *dev, int ex);
+int smooth_on(void);
+void smooth_frame_end(void);
+void smooth_frame_start(void);
+void smooth_reset(void);
+void smooth_summary(void);
 /* The game's score watched (line.c, measuring only: OPENDMT3_LINE_WATCH names a file): once the device is made, the
  * score player's update followed (score.c) when it is where it was measured; at each of the game's presents, before
  * anything of the present's own, a row of the frame (its number) into the file. */

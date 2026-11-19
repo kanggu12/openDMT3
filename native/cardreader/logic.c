@@ -110,7 +110,10 @@ void settings_read(Settings *s, const char *name, const char *value)
             s->audio_offset = (int)v;
     } else if (!strcmp(name, "OPENDMT3_MOTION_CLARITY")) {
         /* "crt" the rolling beam, "bfi" black frames; anything else leaves it off (the default). */
-        s->motion = same(value, "crt") ? MOTION_CRT : same(value, "bfi") ? MOTION_BFI : MOTION_OFF;
+        s->motion = same(value, "crt")      ? MOTION_CRT
+                    : same(value, "bfi")    ? MOTION_BFI
+                    : same(value, "smooth") ? MOTION_SMOOTH
+                                            : MOTION_OFF;
     } else if (!strcmp(name, "OPENDMT3_FLIP_MODEL")) {
         /* "on" asks for the flip model; anything else leaves the copy model (the default). */
         s->flip = same(value, "on");
