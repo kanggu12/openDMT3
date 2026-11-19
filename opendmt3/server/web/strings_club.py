@@ -10,6 +10,12 @@ TEXT = {
     "card.share.last": ("Lv {level}, the last level", "마지막 레벨 Lv {level}"),
     "profile.next": ("{n} EXP to Lv {next}", "Lv {next}까지 {n} EXP"),
     "profile.last": ("The last level", "마지막 레벨"),
+    # This week's ranking: its tab, its date line (the week's first day, a Monday on the server's clock), and an empty
+    # week.
+    "rankings.by.week": ("This week", "이번 주"),
+    "rankings.week.from": ("From Monday, {month} {day}", "{month} {day}일 월요일부터"),
+    "rankings.week.none": ("No cleared stage in this mode this week yet.",
+                           "이번 주에는 이 모드에서 아직 클리어한 스테이지가 없습니다."),
 }
 
 # The change log's lines of these changes (strings.CHANGES words them for a Korean reader), tried after the others.

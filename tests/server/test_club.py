@@ -14,7 +14,8 @@ from tests.server.test_web import WEB
 
 
 class ClubBase(SiteBase):
-    """SiteBase with the made-up DJ card tables (three levels: 0 to 12, 13 to 42, 43 and on) where the site reads them."""
+    """SiteBase with the made-up DJ card tables (three levels: 0 to 12, 13 to 42, 43 and on) where the site reads
+    them."""
 
     def setUp(self):
         super().setUp()
@@ -85,6 +86,85 @@ class GaugeTest(ClubBase):
             card = self.client.get(path, headers=headers).json()["dj_card"]
             self.assertEqual((card["exp"], card["level"], card["level_start"], card["next_level"]), (20, 2, 13, 43),
                              path)
+
+
+class WeekBoundsTest(unittest.TestCase):
+    """The week's bounds on the server's clock (common._week_start), from moments made on that clock."""
+
+    @staticmethod
+    def at(year, month, day, hour=0, minute=0, second=0):
+        """A moment on the server's clock."""
+        import time
+        return int(time.mktime((year, month, day, hour, minute, second, 0, 0, -1)))
+
+    def test_a_week_starts_on_its_monday_at_midnight(self):
+        from opendmt3.server.web import common
+        # 2026-11-16 is a Monday: its midnight, the Wednesday after, the Sunday night after and the next Monday.
+        monday = self.at(2026, 11, 16)
+        self.assertEqual(common._week_start(monday), monday)
+        self.assertEqual(common._week_start(self.at(2026, 11, 18, 15, 30)), monday)
+        self.assertEqual(common._week_start(self.at(2026, 11, 22, 23, 59, 59)), monday)
+        self.assertEqual(common._week_start(self.at(2026, 11, 23)), self.at(2026, 11, 23))
+        # The next week's start, and the one before, across a month's end and a year's.
+        self.assertEqual(common._week_start(self.at(2026, 11, 18), -1), self.at(2026, 11, 23))
+        self.assertEqual(common._week_start(self.at(2026, 12, 2), 1), self.at(2026, 11, 23))
+        self.assertEqual(common._week_start(self.at(2027, 1, 1)), self.at(2026, 12, 28))
+        self.assertEqual(common._week_start(self.at(2027, 1, 1), -1), self.at(2027, 1, 4))
+
+
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class WeekTest(ClubBase):
+
+    def test_this_week_counts_this_weeks_plays_only_and_says_its_first_day(self):
+        import time
+        from opendmt3.server.web import common, strings
+        start = common._week_start(time.time())
+        nova = self.make()
+        rio = self.make("RIO", dj="RIO")
+        # NOVA scored high last week (a second before this week began); this week only a little.
+        self.play(nova, 1, 1, 5000, at=start - 1)
+        self.play(nova, 1, 1, 100, at=start)
+        self.play(rio, 1, 1, 300, at=start + 5)
+        self.play(rio, 2, 1, 50, at=start + 6)
+        self.sign_in(self.client)
+        page = self.client.get("/rankings?by=week").text
+        board = page.split('<table class="table board">', 1)[1].split("</table>", 1)[0]
+        self.assertEqual(re.findall(r'class="num score">([\d,]+)<', board), ["350", "100"])
+        # A DJ of one chart this week: "1 chart" on the plate, two of them "2 charts".
+        self.assertIn("Total score · 1 chart</span>", page)
+        self.assertIn("Total score · 2 charts</span>", page)
+        # Its date line is the week's first day alone, and the tab sits between best 30 and this month.
+        day = time.localtime(start)
+        first = common._week_name(strings.words("en"), start)
+        self.assertEqual(first, "From Monday, %s %d" % (time.strftime("%B", day), day.tm_mday))
+        self.assertIn('<p class="page-note muted small">%s</p>' % first, page)
+        tabs = re.findall(r'by=(\w+)" class="[^"]*">([^<]+)</a>', page)
+        self.assertEqual([t[0] for t in tabs[-4:]], ["total", "best30", "week", "month"])
+        self.assertIn("This week", [t[1] for t in tabs])
+        # In Korean, the same day in its words.
+        self.client.cookies.set("opendmt3_lang", "ko")
+        page = self.client.get("/rankings?by=week").text
+        self.assertIn(">이번 주</a>", page)
+        self.assertIn("%d월 %d일 월요일부터" % (day.tm_mon, day.tm_mday), page)
+        # The API's twin: the same rows, the week's first moment.
+        token = self.client.post("/api/v1/session", json={"login_id": "NOVA", "password": "pass1234"}).json()["token"]
+        answer = self.client.get("/api/v1/rankings?by=week", headers={"Authorization": "Bearer " + token}).json()
+        self.assertEqual((answer["by"], answer["start"]), ("week", start))
+        self.assertEqual([(r["dj_name"], r["total"], r["place"]) for r in answer["rows"]],
+                         [("RIO", 350, 1), ("DJ NOVA", 100, 2)])
+        self.assertEqual(self.client.get("/api/v1/rankings?by=year", headers={"Authorization": "Bearer " + token})
+                         .status_code, 400)
+
+    def test_a_week_nobody_played_says_so_on_its_date_line(self):
+        import time
+        from opendmt3.server.web import common
+        nova = self.make()
+        # Only last week's play.
+        self.play(nova, 1, 1, 5000, at=common._week_start(time.time()) - 60)
+        self.sign_in(self.client)
+        page = self.client.get("/rankings?by=week").text
+        self.assertNotIn('<table class="table board">', page)
+        self.assertIn('<span class="note-more">No cleared stage in this mode this week yet.</span>', page)
 
 
 if __name__ == "__main__":

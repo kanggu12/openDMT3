@@ -111,6 +111,8 @@ TEXT = {
     "rankings.total": ("Total score", "총점"),
     "rankings.charts": ("Charts", "차트"),
     "rankings.charts.n": ("{n} charts", "차트 {n}개"),
+    # One chart is one (a week's or a month's podium often holds a DJ of one chart).
+    "rankings.charts.one": ("1 chart", "차트 1개"),
     "rankings.dj": ("DJ", "DJ"),
     "rankings.you": ("You", "나"),
     "songs.search": ("Song or composer", "곡이나 작곡가"),

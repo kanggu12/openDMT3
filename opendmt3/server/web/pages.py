@@ -35,6 +35,7 @@ from opendmt3.server.web.common import (ACCOUNT_FIELDS, DB_ERRORS, LANG_COOKIE, 
                                  _accounts_call, admin_side, cookies, _cabinets_for, _card, _check_password, _digits,
                                  _dj, _dj_places, _download, _installer, _licence_texts, _local, _local_path,
                                  _mode_asked, _mode_name, _modes, _month_name, _month_rankings, _new_records,
+                                 _week_name, _week_rankings,
                                  _not_found, _rankings, _recent, _redirect, _song, _song_number, _songs, _songs_found,
                                  LICENCE_PARTS, _own_licence)
 
@@ -306,10 +307,12 @@ def routes(site):
         mode = _mode_asked(request.query_params.get("mode"), modes)
         if mode is None:
             mode = _mode_asked(None, modes)
-        # By total (the default), by the best 30's average, or this month's total with the months before it.
-        by = request.query_params.get("by") if request.query_params.get("by") in ("best30", "month") else "total"
+        # By total (the default), by the best 30's average, this week's total, or this month's total with the months
+        # before it.
+        asked = request.query_params.get("by")
+        by = asked if asked in ("best30", "week", "month") else "total"
         w = strings.words(site.language(request))
-        month = None
+        month, week = None, None
         if by == "month":
             month = _month_rankings(site, mode)
             rows = month["rows"]
@@ -317,11 +320,16 @@ def routes(site):
             month["name"] = _month_name(w, month["start"])
             for past in month["past"]:
                 past["name"] = _month_name(w, past["start"])
+        elif by == "week":
+            week = _week_rankings(site, mode)
+            rows = week["rows"]
+            # The week's first day in the page's words: its date line.
+            week["name"] = _week_name(w, week["start"])
         else:
             rows = _rankings(site, mode, by)
         # The table shows the first RANKING_SHOWN rows and says how many there are when it stops short.
         return site.render(request, "rankings.html", mode=mode, modes=[(m, _mode_name(m)) for m in modes],
-                           rows=rows, shown=RANKING_SHOWN, by=by, best_of=rec.Records.BEST_OF, month=month)
+                           rows=rows, shown=RANKING_SHOWN, by=by, best_of=rec.Records.BEST_OF, month=month, week=week)
 
     def songs_page(request):
         query = request.query_params.get("q", "").strip()

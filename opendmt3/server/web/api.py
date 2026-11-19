@@ -45,7 +45,7 @@ from opendmt3.server.web.common import (LICENCE_FACES, _accounts_call, _allowed,
                                  _licence_texts, _log, _log_change, _log_counts, _message, _mode_asked, _mode_name,
                                  _modes, _month_rankings, _new_password, _new_records, _plays_file, _plays_log,
                                  _plays_wanted, _rankings, _recent, _reset_plays, _set_maintenance,
-                                 _set_notice, _song, _song_number, _songs, _songs_found, _status, _to_look_at,
+                                 _set_notice, _song, _song_number, _songs, _songs_found, _status, _to_look_at, _week_rankings,
                                  _upload_backup, _song_list_state, _song_list_found,
                                  _upload_song_list, LICENCE_PARTS, _own_licence)
 # The Status page's lines to look at, in the page's words (a line of its own here: the list above is shared work).
@@ -587,8 +587,8 @@ def routes(site):
         return JSONResponse({"plays": gone, "kept_as": kept})
 
     def api_rankings(request):
-        """A mode's ranking by total, by the best 30's average, or this month's (with the first three of the months
-        before it), as the Rankings page shows it; Home's top DJs are its first rows by total."""
+        """A mode's ranking by total, by the best 30's average, this week's, or this month's (with the first three of
+        the months before it), as the Rankings page shows it; Home's top DJs are its first rows by total."""
         _, refused = _caller(request)
         if refused:
             return refused
@@ -597,13 +597,17 @@ def routes(site):
         if mode is None:
             return _error(400, "bad_request", "mode is a number from 0 to 255 (0 is STAR)")
         by = request.query_params.get("by", "total")
-        if by not in ("total", "best30", "month"):
-            return _error(400, "bad_request", "by is total, best30 or month")
+        if by not in ("total", "best30", "week", "month"):
+            return _error(400, "bad_request", "by is total, best30, week or month")
         answer = {"mode": mode, "name": _mode_name(mode), "modes": modes, "by": by}
         if by == "month":
             # This calendar month on the server's clock, and each month before it that anybody played in.
             month = _month_rankings(site, mode)
             return JSONResponse(dict(answer, rows=month["rows"], start=month["start"], past=month["past"]))
+        if by == "week":
+            # This week, from its Monday at midnight on the server's clock.
+            week = _week_rankings(site, mode)
+            return JSONResponse(dict(answer, rows=week["rows"], start=week["start"]))
         return JSONResponse(dict(answer, rows=_rankings(site, mode, by)))
 
     def api_songs(request):

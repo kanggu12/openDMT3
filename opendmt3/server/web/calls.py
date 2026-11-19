@@ -182,9 +182,10 @@ CALLS = [
                  query("records", "boolean", "The newest records (1): plays that beat their player's best.")),
          answer={"plays": "array", "total?": "integer"}),
     Call("GET", "/api/v1/rankings", "signed in", RECORDS,
-         "One mode's ranking: by total, by the best 30's average, or this month's with the months before it.",
+         "One mode's ranking: by total, by the best 30's average, this week's, or this month's with the months "
+         "before it.",
          params=(query("mode", "integer", "The mode, 0 to 255 (0 is STAR); without it, the first mode played."),
-                 query("by", "string", "What it ranks by.", enum=("total", "best30", "month"))),
+                 query("by", "string", "What it ranks by.", enum=("total", "best30", "week", "month"))),
          answer={"mode": "integer", "name": "string", "modes": "array", "by": "string", "rows": "array",
                  "start?": "integer", "past?": "array"},
          errors=((400, "bad_request"),)),

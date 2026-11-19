@@ -425,6 +425,35 @@ def _month_rankings(site, mode, now=None):
             "past": [{"start": starts[n + 2], "rows": _placed_rows(top)} for n, top in past]}
 
 
+def _week_start(now, back=0):
+    """The first moment of the week `back` weeks before the one `now` is in: its Monday at midnight on the server's
+    clock (-1: the next week's), as the month is the calendar month (_month_start)."""
+    t = time.localtime(act._day_start(now))
+    # Back to the week's Monday (Monday is weekday 0), then whole weeks; mktime takes a day before the month's first
+    # or past its last and moves the month (and the year) with it, and finds the clock's change of the day itself.
+    return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday - t.tm_wday - 7 * back, 0, 0, 0, 0, 0, -1)))
+
+
+def _week_rankings(site, mode, now=None):
+    """A mode's ranking of this week (its Monday at midnight to the next one's, the server's clock), by total as
+    records.rankings_between makes a stretch's, with places: {"start", "rows"}."""
+    now = now if now is not None else time.time()
+    start, end = _week_start(now), _week_start(now, -1)
+    store = _records(site)
+    try:
+        # Kept until the plays change, for this week's bounds (the next week asks for other ones).
+        rows = _kept(site, store, ("week", mode, start, end), lambda: store.rankings_between(mode, start, end))
+    finally:
+        store.db.close()
+    return {"start": start, "rows": _placed(rows)}
+
+
+def _week_name(w, start):
+    """A week by its first moment, in the page's words: its first day, "From Monday, November 16" ("11월 16일 월요일부터")."""
+    t = time.localtime(start)
+    return w("rankings.week.from", month=w("month.%d" % t.tm_mon), day=t.tm_mday)
+
+
 def _placed_rows(rows):
     """Rows that come with their places (records.past_months) as the pages show a ranking's rows."""
     return [{"place": r["place"], "player": r["player"], "dj_name": r["dj_name"], "total": r["total"],

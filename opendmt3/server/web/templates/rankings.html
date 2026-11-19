@@ -9,12 +9,12 @@
 <section class="page">
   {# Each mode's key lit in its own mode's colour (STAR's lime, POP's pink; the others the title screen's blue). #}
   {% if modes %}<nav class="tabs modes">{% for m, name in modes %}<a href="/rankings?mode={{ m }}&amp;by={{ by }}" class="mode-{{ m }}{{ ' on' if m == mode }}">{{ name }}</a>{% endfor %}</nav>
-  <nav class="tabs quiet">{% for key in ("total", "best30", "month") %}<a href="/rankings?mode={{ mode }}&amp;by={{ key }}" class="{{ 'on' if by == key }}">{{ w("rankings.by." + key, n=best_of) }}</a>{% endfor %}</nav>
+  <nav class="tabs quiet">{% for key in ("total", "best30", "week", "month") %}<a href="/rankings?mode={{ mode }}&amp;by={{ key }}" class="{{ 'on' if by == key }}">{{ w("rankings.by." + key, n=best_of) }}</a>{% endfor %}</nav>
   {% endif %}
-  {# The view's own line (how best 30 and the month are made), and an empty board said on it too: one strip, never a
-     card for one line. #}
-  {% set empty_words = (w("rankings.month.none") if by == "month" and modes else w("rankings.none")) if not rows else "" %}
-  {% set note = w("rankings.best30.hint", n=best_of) if modes and by == "best30" else w("rankings.month.hint", month=month.name) if modes and by == "month" else "" %}
+  {# The view's own line (how best 30 and the month are made; the week's first day, its date line alone), and an empty
+     board said on it too: one strip, never a card for one line. #}
+  {% set empty_words = (w("rankings.month.none") if by == "month" and modes else w("rankings.week.none") if by == "week" and modes else w("rankings.none")) if not rows else "" %}
+  {% set note = w("rankings.best30.hint", n=best_of) if modes and by == "best30" else w("rankings.month.hint", month=month.name) if modes and by == "month" else week.name if modes and by == "week" else "" %}
   {% if note or empty_words %}<p class="page-note muted small">{{ note }}{% if note and empty_words %}<span class="note-more">{{ empty_words }}</span>{% else %}{{ empty_words }}{% endif %}</p>{% endif %}
   {% set value_label = w("rankings.by.best30", n=best_of) if by == "best30" else w("rankings.total") %}
   {% if rows %}
@@ -24,7 +24,7 @@
     {% for r in rows if r.place <= 3 %}
     <a class="plate place-{{ r.place }}{{ ' me' if r.player == user.id }}" href="/dj/{{ r.player }}">
       <span class="numeral">{{ r.place }}</span>
-      <span class="who"><span class="name">{{ r.dj_name }}{% if r.player == user.id %} <span class="tag you">{{ w("rankings.you") }}</span>{% endif %}</span><span class="total">{{ "{:,}".format(r.total) }}</span><span class="label">{{ value_label }} · {{ w("rankings.best30.charts", n=r.charts, of=best_of) if by == "best30" else w("rankings.charts.n", n=r.charts) }}</span></span>
+      <span class="who"><span class="name">{{ r.dj_name }}{% if r.player == user.id %} <span class="tag you">{{ w("rankings.you") }}</span>{% endif %}</span><span class="total">{{ "{:,}".format(r.total) }}</span><span class="label">{{ value_label }} · {{ w("rankings.best30.charts", n=r.charts, of=best_of) if by == "best30" else w("rankings.charts.one") if r.charts == 1 else w("rankings.charts.n", n=r.charts) }}</span></span>
     </a>
     {% endfor %}
   </div>

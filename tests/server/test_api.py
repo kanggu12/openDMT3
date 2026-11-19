@@ -152,7 +152,8 @@ class RecordsTwinsTest(ApiBase):
         # By total, every month together, as before: no months in it.
         total = self.call("GET", "/api/v1/rankings", token).json()
         self.assertEqual((total["by"], total["rows"][0]["dj_name"], "past" in total), ("total", "RIO", False))
-        self.refused(self.call("GET", "/api/v1/rankings?by=week", token), 400, "bad_request")
+        # A view the rankings do not have (the week is one of theirs; a year is none).
+        self.refused(self.call("GET", "/api/v1/rankings?by=year", token), 400, "bad_request")
 
     def test_a_djs_place_in_each_modes_ranking(self):
         nova, rio = self.make(), self.make("RIO", dj="RIO")
