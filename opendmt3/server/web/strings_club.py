@@ -62,6 +62,9 @@ TEXT = {
     "player.old_cards.tried.n": ("{n} times, last {when} from {address}", "{n}번, 마지막 {when}, {address}"),
     "player.old_cards.tried.one": ("Once, {when} from {address}", "1번, {when}, {address}"),
     "player.old_cards.tried.none": ("Never", "없음"),
+    # The Song list card's count of the crew emblems, after the DJ cards' (when the client data has them).
+    "data.count.crews": ("; crew emblems: {plates} plates, {patterns} patterns",
+                         "; 크루 엠블럼: 플레이트 {plates}개, 패턴 {patterns}개"),
     # The change log's line of a move to a new card (its English shape is what the server keeps).
     "log.change.account.card_moved": ("moved {0} to a new card: ...{1} to ...{2}",
                                       "{0}의 카드를 새 카드로 바꿨습니다(...{1} → ...{2})"),

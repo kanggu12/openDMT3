@@ -70,9 +70,9 @@ class Call:
 # Where every call of the table is.
 BASE = "/api/v1/"
 # The guide's headings under Calls, in its order: each call's area is one of them.
-AREAS = ("The server, signing in and out", "Your account", "Records", "Downloads", "The admin's players",
+AREAS = ("The server, signing in and out", "Your account", "Records", "Crews", "Downloads", "The admin's players",
          "The admin's cabinets, status, notice and logs", "The admin's backups")
-SERVER, ACCOUNT, RECORDS, DOWNLOADS, PLAYERS, ADMIN, BACKUPS = AREAS
+SERVER, ACCOUNT, RECORDS, CREWS, DOWNLOADS, PLAYERS, ADMIN, BACKUPS = AREAS
 
 # What an account is, as GET /api/v1/me gives it and many changes answer it.
 ACCOUNT_FIELDS = {"login_id": "string", "dj_name": "string", "card": "string", "card_since": "integer|null",
@@ -152,6 +152,14 @@ CALLS = [
          answer={"icon": "array", "plate": "array", "pattern": "array", "comment_max": "integer"}),
     Call("GET", "/api/v1/dj_cards/{kind}/{number}.png", "signed in", ACCOUNT, "One choice's picture.",
          params=(path("kind", "string", "What the picture is.", enum=("icon", "plate", "pattern")),
+                 path("number", "integer", "The choice's number.")),
+         files="image/png", errors=((404, "not_found"),)),
+    # ------------------------------------------------------------------------------------------- crews
+    Call("GET", "/api/v1/crew_emblems", "signed in", CREWS,
+         "A crew emblem's choices this server has pictures for: its plates and the patterns drawn over them.",
+         answer={"plate": "array", "pattern": "array"}),
+    Call("GET", "/api/v1/crew_emblems/{kind}/{number}.png", "signed in", CREWS, "One emblem choice's picture.",
+         params=(path("kind", "string", "What the picture is.", enum=("plate", "pattern")),
                  path("number", "integer", "The choice's number.")),
          files="image/png", errors=((404, "not_found"),)),
     Call("GET", "/api/v1/tokens", "signed in", ACCOUNT,

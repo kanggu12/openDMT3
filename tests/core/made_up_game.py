@@ -109,10 +109,39 @@ class GameCase(FolderCase):
                         {"Resource\\Script\\Item\\ResultExpPoint.csv": table("Level,A", "1,99")})
         self._pak(os.path.join(pack, "Icon.pak"), {"Resource\\Icon\\nocard.png": png(104, 64, (1, 1, 1, 255)),
                                                    "Resource\\Icon\\basic.png": png(104, 64, (2, 2, 2, 255))})
-        self._pak(os.path.join(pack, "emblem.pak"), {
+        # (Kept: add_crews writes the archive again with the crews' pictures in it too.)
+        self.emblem_files = {
             "Resource\\emblem\\plate\\basic.png": png(204, 64, (3, 3, 3, 255)),
             "Resource\\emblem\\plate\\reward\\1.png": png(204, 64, (4, 4, 4, 255)),
-            "Resource\\emblem\\pattern\\a01.png": png(204, 64, (5, 5, 5, 255))})
+            "Resource\\emblem\\pattern\\a01.png": png(204, 64, (5, 5, 5, 255))}
+        self._pak(os.path.join(pack, "emblem.pak"), self.emblem_files)
+
+    def add_crews(self):
+        """The crews' tables (in a later script patch) and pictures (in the emblems' archive, written again with them),
+        all made up: emblem plates (0 the game's "no crew", 1 a basic one, an S and an A one) and patterns (0 none,
+        1 a basic one, a B one whose picture is missing), and a crew point table of five modes. Found again after."""
+        # The tables at the places the reader looks for them (cards.TABLES: their names are the reader's own).
+        from opendmt3.server.services import cards
+        self._pak(os.path.join(self.pack, "Script02.pak"), {
+            cards.TABLES["crew_plate"]: table(
+                "Index,FileName", "0,Made/Crew/none.png", "1,Made/Crew/Plate/basic_made.png",
+                "2,Made/Crew/Plate/s_shield.png", "3,Made/Crew/Plate/a_ring.png"),
+            cards.TABLES["crew_pattern"]: table(
+                "Index,FileName,", "0,Made/Crew/empty.png", "1,Made/Crew/Pattern/basic_star.png",
+                "5,Made/Crew/Pattern/b_wing.png"),
+            cards.TABLES["crew_points"]: table(
+                "MODE,WINBONUS,LOSEBONUS,CHALLENGEBONUS", "STAR,7,0,0", "POP,8,0,0", "CLUB,6,0,0", "CREW,11,9,3",
+                "CREWCHALLENGE,10,0,0", "LATER,99,0,0")})
+        # The pictures beside the DJ cards' in their family's archive (a numbered patch of it is not one this made-up
+        # client's table opens).
+        self._pak(os.path.join(self.pack, "emblem.pak"), dict(self.emblem_files, **{
+            "Made\\Crew\\none.png": png(80, 80, (1, 1, 1, 255)),
+            "Made\\Crew\\Plate\\basic_made.png": png(96, 96, (10, 10, 10, 255)),
+            "Made\\Crew\\Plate\\s_shield.png": png(96, 96, (20, 20, 20, 255)),
+            "Made\\Crew\\Plate\\a_ring.png": png(96, 96, (30, 30, 30, 255)),
+            "Made\\Crew\\empty.png": png(4, 4, (0, 0, 0, 0)),
+            "Made\\Crew\\Pattern\\basic_star.png": png(96, 96, (40, 40, 40, 255))}))
+        self.game = g.Game.find(self.tmp)
 
     def unreadable(self, path, files):
         unreadable(path, files, self.rng)

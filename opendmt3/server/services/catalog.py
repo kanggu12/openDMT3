@@ -173,11 +173,12 @@ def _songs(game):
 
 
 def _import_cards(game, data_dir):
-    """The card tables and pictures read and saved; {kind: how many pictures} as the saved tables offer them."""
+    """The card tables and pictures read and saved; {kind: how many pictures} as the saved tables offer them (the crew
+    emblems' kinds too when the game's files have them: cards.counts)."""
     cards.import_from(game, data_dir)
     with open(os.path.join(data_dir, cards.FILE), encoding="utf-8") as f:
         tables = json.load(f)
-    return {kind: len(tables.get(kind, [])) for kind in cards.KINDS}
+    return cards.counts(tables)
 
 
 def import_jackets(game, songs, data_dir):
@@ -426,8 +427,11 @@ def line(part, report):
         return "song list: %d songs" % count
     if part == "jackets":
         return "jackets: %d of %d songs" % (count, report["songs"])
-    # The DJ cards' pictures by kind, in the card's own order.
-    return "DJ cards: %d icons, %d plates, %d patterns" % tuple(count.get(k, 0) for k in cards.KINDS)
+    # The DJ cards' pictures by kind, in the card's own order; the crew emblems' after them when there are any.
+    said = "DJ cards: %d icons, %d plates, %d patterns" % tuple(count.get(k, 0) for k in cards.KINDS)
+    if any(kind in count for kind in cards.CREW_KINDS):
+        said += "; crew emblems: %d plates, %d patterns" % tuple(count.get(k, 0) for k in cards.CREW_KINDS)
+    return said
 
 
 def lines(report):
@@ -708,8 +712,8 @@ def state(data_dir):
     # A folder's time changes as each jacket is put in it: it is the last time any was.
     out["jackets"] = {"count": len(jackets), "at": _mtime(folder) if jackets else None}
     tables = cards.load(data_dir)
-    counts = {kind: len(tables.get(kind, [])) for kind in cards.KINDS}
-    out["cards"] = {"count": counts, "at": _mtime(os.path.join(data_dir, cards.FILE)) if tables else None}
+    # The DJ cards' counts, and the crew emblems' when the tables have them.
+    out["cards"] = {"count": cards.counts(tables), "at": _mtime(os.path.join(data_dir, cards.FILE)) if tables else None}
     # Each part with nothing in it, or not read the last time (what an earlier read left is kept and still shown),
     # with the last read's reason when there is one (None: never read).
     kept = report.get("missing") or {}

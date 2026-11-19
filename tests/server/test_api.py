@@ -847,12 +847,13 @@ class RouteDocsTest(ApiBase):
         self.play(nova, 1, 1, 500)
         # A picture of a song and of an icon, an installer, a cabinet seen and a backup, so their calls answer.
         for folder, name in (("jackets", "1.png"), (os.path.join("cards", "icon"), "1.png"),
-                             ("downloads", "openDMT3-win-Setup.exe")):
+                             (os.path.join("cards", "crew_plate"), "1.png"), ("downloads", "openDMT3-win-Setup.exe")):
             os.makedirs(os.path.join(self.tmp, folder), exist_ok=True)
             with open(os.path.join(self.tmp, folder, name), "wb") as f:
                 f.write(b"\x89PNG made-up" if name.endswith(".png") else b"MZ made-up")
         with open(os.path.join(self.tmp, "cards.json"), "w") as f:
-            f.write('{"icon": [{"number": 1, "grade": ""}], "plate": [], "pattern": [], "levels": [12, 42, 92]}')
+            f.write('{"icon": [{"number": 1, "grade": ""}], "plate": [], "pattern": [], "levels": [12, 42, 92],'
+                    ' "crew_plate": [{"number": 1, "grade": ""}], "crew_pattern": [{"number": 0, "grade": ""}]}')
         store = self.site.activity()
         try:
             store.seen("198.51.100.7", "test", "198.51.100.7:50000")
@@ -878,6 +879,8 @@ class RouteDocsTest(ApiBase):
             ("POST", "/api/v1/me/card", "/api/v1/me/card", {"json": {"password": "pass1234"}}),
             ("GET", "/api/v1/dj_cards", "/api/v1/dj_cards", {}),
             ("GET", "/api/v1/dj_cards/{kind}/{number}.png", "/api/v1/dj_cards/icon/1.png", {}),
+            ("GET", "/api/v1/crew_emblems", "/api/v1/crew_emblems", {}),
+            ("GET", "/api/v1/crew_emblems/{kind}/{number}.png", "/api/v1/crew_emblems/plate/1.png", {}),
             ("POST", "/api/v1/tokens", "/api/v1/tokens", {"json": {"name": "bot", "scope": "read"}}),
             ("GET", "/api/v1/tokens", "/api/v1/tokens", {}),
             ("DELETE", "/api/v1/tokens/{id}", "/api/v1/tokens/{made_token}", {}),

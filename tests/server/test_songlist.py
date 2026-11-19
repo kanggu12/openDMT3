@@ -111,8 +111,9 @@ class SongListTest(GameCase):
         # What it says it holds: the newest song list's three songs, every song's jacket (one only in a patch).
         self.assertEqual((self.manifest["songs"], self.manifest["jackets"], self.manifest["cards"]),
                          (3, 3, {"icon": 2, "plate": 2, "pattern": 2}))
+        # Without the crews' parts it is version 1, which a server from before them takes.
         self.assertEqual((self.manifest["format"], self.manifest["version"], self.manifest["missing"]),
-                         (songlist.FORMAT, songlist.VERSION, {}))
+                         (songlist.FORMAT, 1, {}))
 
     def test_taking_it_gives_what_reading_the_folder_gives_byte_for_byte(self):
         data = os.path.join(self.tmp, "taken")
@@ -337,3 +338,77 @@ class SongListPartsTest(GameCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(pictures.available(), "needs Pillow")
+class CrewSongListTest(GameCase):
+    """The crews' tables and pictures (their emblems, their points) read from the game's files with the DJ cards, and
+    a song list of version 2 that carries them."""
+
+    def setUp(self):
+        super().setUp()
+        self.add_crews()
+        self.file = os.path.join(self.tmp, songlist.NAME)
+        self.manifest, self.report = sources.save(self.tmp, self.file, now=1000)
+        self.direct = os.path.join(self.tmp, "direct")
+        catalog.read(self.tmp, self.direct, now=1000)
+
+    def test_the_crews_emblems_and_points_are_read_with_the_dj_cards(self):
+        tables = cards.load(self.direct)
+        # The plates with a picture but the game's "no crew" one; the grade from the client data's own naming.
+        self.assertEqual(tables["crew_plate"], [{"number": 1, "grade": ""}, {"number": 2, "grade": "S"},
+                                               {"number": 3, "grade": "A"}])
+        # The patterns with a picture, and none (0) always.
+        self.assertEqual(tables["crew_pattern"], [{"number": 0, "grade": ""}, {"number": 1, "grade": ""}])
+        # The first five modes' bonuses (win, loss, challenge), in the table's order.
+        self.assertEqual(tables["crew_points"], [[7, 0, 0], [8, 0, 0], [6, 0, 0], [11, 9, 3], [10, 0, 0]])
+        # After the DJ cards' tables, in the reading's order.
+        self.assertEqual(list(tables), ["icon", "plate", "pattern", "points", "levels", "crew_plate", "crew_pattern",
+                                        "crew_points"])
+        self.assertIsNotNone(cards.picture(self.direct, "crew_plate", 2))
+        self.assertIsNone(cards.picture(self.direct, "crew_plate", 0))
+        self.assertEqual(cards.counts(tables), {"icon": 2, "plate": 2, "pattern": 2, "crew_plate": 3,
+                                                "crew_pattern": 2})
+        self.assertIn("crew emblems: 3 plates, 2 patterns", catalog.line("cards", self.report))
+
+    def test_the_song_list_is_version_two_and_takes_in_byte_for_byte(self):
+        self.assertEqual((self.manifest["version"], self.manifest["cards"]),
+                         (2, {"icon": 2, "plate": 2, "pattern": 2, "crew_plate": 3, "crew_pattern": 2}))
+        with zipfile.ZipFile(self.file) as z:
+            names = sorted(n for n in z.namelist() if n.startswith("cards/crew"))
+        # The pattern "none" keeps its empty picture where the game has one; the "no crew" plate is no choice.
+        self.assertEqual(names, ["cards/crew_pattern/0.png", "cards/crew_pattern/1.png", "cards/crew_plate/1.png",
+                                 "cards/crew_plate/2.png", "cards/crew_plate/3.png"])
+        data = os.path.join(self.tmp, "taken")
+        songlist.take(self.file, data, now=2000)
+        taken, direct = tree(data), tree(self.direct)
+        for name in (cards.FILE, os.path.join(cards.FOLDER, "crew_plate", "2.png"),
+                     os.path.join(cards.FOLDER, "crew_pattern", "1.png")):
+            self.assertEqual(taken[name], direct[name], name)
+
+    def test_a_server_before_the_crews_refuses_version_two_in_its_words(self):
+        with mock.patch.object(songlist, "VERSION", 1):
+            with self.assertRaises(songlist.SongListError) as caught:
+                songlist.take(self.file, os.path.join(self.tmp, "old"))
+        self.assertEqual(caught.exception.key, "error.songlist.newer")
+
+    def test_the_crews_parts_are_refused_in_a_version_one_song_list_and_a_picture_its_tables_lack(self):
+        # A version 1 manifest with the crews' parts: its tables are not as openDMT3 saves version 1.
+        manifest = dict(self.manifest, version=1, cards={"icon": 2, "plate": 2, "pattern": 2})
+        out = os.path.join(self.tmp, "v1.zip")
+        with zipfile.ZipFile(self.file) as src, zipfile.ZipFile(out, "w") as dst:
+            for info in src.infolist():
+                kept = json.dumps(manifest).encode() if info.filename == "manifest.json" else src.read(info)
+                dst.writestr(info, kept)
+        with self.assertRaises(songlist.SongListError) as caught:
+            songlist.take(out, os.path.join(self.tmp, "v1"))
+        self.assertEqual(caught.exception.key, "error.songlist.shape")
+        # A crew emblem picture its tables do not offer.
+        out = os.path.join(self.tmp, "extra.zip")
+        with zipfile.ZipFile(self.file) as src, zipfile.ZipFile(out, "w") as dst:
+            for info in src.infolist():
+                dst.writestr(info, src.read(info))
+            dst.writestr("cards/crew_plate/9.png", png(96, 96))
+        with self.assertRaises(songlist.SongListError) as caught:
+            songlist.take(out, os.path.join(self.tmp, "extra"))
+        self.assertEqual(caught.exception.key, "error.songlist.entry")

@@ -26,6 +26,15 @@ log = logging.getLogger("opendmt3.cards")
 FILE = "cards.json"
 FOLDER = "cards"
 KINDS = ("icon", "plate", "pattern")
+# A crew's emblem (services/crews.py): a plate with a pattern drawn over it, as the DJ card's title, from tables and
+# pictures of their own in the same files. Kept beside the DJ cards' (cards.json, cards/<kind>/), offered only when the
+# game's files have them.
+CREW_KINDS = ("crew_plate", "crew_pattern")
+# Every kind of picture the server keeps and serves.
+PICTURE_KINDS = KINDS + CREW_KINDS
+# A new crew's emblem: the basic plate and the basic pattern of the game's tables. Plate 0 is the game's "no crew"
+# picture, never a crew's choice; pattern 0 is none (the plate alone).
+CREW_PLATE, CREW_PATTERN = 1, 1
 
 # A new card (each value seen on the game's screen): the basic DJ icon, the Platinum Crew plate, no pattern.
 ICON, PLATE, PATTERN = 1, 0x8001, 0
@@ -39,9 +48,21 @@ TABLES = {
     "pattern": "Resource\\Script\\Uidata\\UserTitlePattern.csv",
     "points": "Resource\\Script\\Item\\ResultExpPoint.csv",
     "levels": "Resource\\Script\\Uidata\\expTitle.csv",
+    # The crews' (optional: a client without them still has its DJ cards): the emblems' plates and patterns, and the
+    # crew points a session earns by its mode.
+    "crew_plate": "Resource\\Script\\Uidata\\crewEmblemPlate.csv",
+    "crew_pattern": "Resource\\Script\\Uidata\\crewEmblemPattern.csv",
+    "crew_points": "Resource\\Script\\Item\\ResultCrewPoint.csv",
 }
+# The tables a reading may go without (the crews'); the others it needs.
+OPTIONAL_TABLES = ("crew_plate", "crew_pattern", "crew_points")
 # The family of the game's files each kind's pictures are in.
-PICTURES = {"icon": "Icon", "plate": "emblem", "pattern": "emblem"}
+PICTURES = {"icon": "Icon", "plate": "emblem", "pattern": "emblem", "crew_plate": "emblem", "crew_pattern": "emblem"}
+# The game's modes in the order the client reads the crew points' rows (STAR first): a row each, its bonus for a win,
+# a loss and a challenge.
+CREW_POINT_MODES = 5
+# The grades a crew emblem's picture is named with (its table has no grade column), as the DJ cards' tables name them.
+CREW_GRADES = {"s": "S", "a": "A", "b": "B", "c": "C", "d": "D"}
 
 
 class CardError(Worded, ValueError):
@@ -74,6 +95,31 @@ def _pictures_table(raw):
         folder = row[1].replace("/", "\\").rstrip("\\")
         found[int(row[0])] = (folder + "\\" + row[2], row[3] if len(row) > 3 else "")
     return found
+
+
+def _crew_pictures_table(raw):
+    """{number: (archive path, grade)} from a crew emblem table (Index, the picture's path): its grade is the one its
+    picture's name gives (the part before the first underscore: S, A, B, C or D; the basic ones and the game's own
+    have none)."""
+    found = {}
+    for row in _rows(raw)[1:]:
+        if len(row) < 2 or not row[0].isdigit() or not row[1]:
+            continue
+        # The tables write the path with forward slashes; the archive's are the other way.
+        path = row[1].replace("/", "\\")
+        name = path.rsplit("\\", 1)[-1]
+        found[int(row[0])] = (path, CREW_GRADES.get(name.split("_", 1)[0].lower(), "") if "_" in name else "")
+    return found
+
+
+def _crew_points(raw):
+    """The crew points a session earns by mode, from the game's table (MODE, WINBONUS, LOSEBONUS, CHALLENGEBONUS): its
+    first CREW_POINT_MODES rows in order, as the client reads them (mode 0 first), each [win, loss, challenge]."""
+    rows = [row for row in _rows(raw)[1:] if len(row) >= 4]
+    out = []
+    for row in rows[:CREW_POINT_MODES]:
+        out.append([int(row[1]), int(row[2]), int(row[3])])
+    return out
 
 
 def _points(raw):
@@ -124,15 +170,20 @@ def _read_tables(game):
 
 
 def _tables(game):
-    """The tables parsed: ({kind: the pictures' table}, the experience points, the levels). CardError when one of the
-    tables is not there, GameError (damaged) when one is not shaped as the game's (a column missing, a number that is
-    none)."""
+    """The tables parsed: ({kind: the pictures' table}, the experience points, the levels, the crew points or None).
+    The crew emblems' kinds are in the first only when the game's files have their tables. CardError when one of the
+    DJ cards' tables is not there, GameError (damaged) when one is not shaped as the game's (a column missing, a number
+    that is none)."""
     raw = _read_tables(game)
-    if not all(key in raw for key in TABLES):
+    if not all(key in raw for key in TABLES if key not in OPTIONAL_TABLES):
         raise CardError("the game's files have no DJ cards", "error.card.tables")
     try:
-        return ({kind: _pictures_table(raw[kind]) for kind in KINDS}, _points(raw["points"]),
-                _levels(raw["levels"]))
+        found = {kind: _pictures_table(raw[kind]) for kind in KINDS}
+        for kind in CREW_KINDS:
+            if kind in raw:
+                found[kind] = _crew_pictures_table(raw[kind])
+        crew_points = _crew_points(raw["crew_points"]) if "crew_points" in raw else None
+        return found, _points(raw["points"]), _levels(raw["levels"]), crew_points
     except (ValueError, IndexError, UnicodeError):
         # The table is there but not as the game writes it: half-written, or not the game's.
         raise _damaged() from None
@@ -141,7 +192,10 @@ def _tables(game):
 def _each_picture(game, tables):
     """(kind, number, grade, picture bytes) for each number the tables name and the game's files have a picture for,
     kind by kind in KINDS' order, numbers in order. Each picture from the newest file that has it."""
-    for kind in KINDS:
+    for kind in PICTURE_KINDS:
+        if kind not in tables:
+            # A crew emblem kind the game's files have no table for.
+            continue
         with _layers(game, PICTURES[kind]) as layers:
             if layers.damaged:
                 # A damaged file may hold newer pictures: none is offered from a family that has one.
@@ -163,7 +217,7 @@ def survey(game):
     """{kind: how many pictures import_from would offer} without saving anything (./dmt3 setup's live check);
     CardError when the tables are missing, OSError when the game's files cannot be opened, GameError when one that
     holds them is damaged."""
-    tables, _, _ = _tables(game)
+    tables, _, _, _ = _tables(game)
     names = {}
     # Each family opened once (the plates and the patterns share one): opening walks every entry, slow on a network
     # or a Windows drive.
@@ -185,10 +239,12 @@ def import_from(game, data_dir):
     Each picture is kept in the server's one form (pictures.canonical) when Pillow is there, so a song list taken in
     later gives the same bytes; one that does not decode, or is larger than a DJ card's picture may be, is not
     offered. Without Pillow the game's own bytes are kept."""
-    tables, points, levels = _tables(game)
+    tables, points, levels, crew_points = _tables(game)
     keep = pictures.available()
-    saved, offered = 0, {kind: [] for kind in KINDS}
-    for kind in KINDS:
+    # The kinds this reading offers: the DJ cards' always, the crew emblems' when the game's files have them.
+    kinds = [kind for kind in PICTURE_KINDS if kind in tables]
+    saved, offered = 0, {kind: [] for kind in kinds}
+    for kind in kinds:
         os.makedirs(os.path.join(data_dir, FOLDER, kind), exist_ok=True)
     # Each picture tagged with what it is, its kind riding along with its bytes to its thread.
     read = (((kind, number, grade), (kind, data)) for kind, number, grade, data in _each_picture(game, tables))
@@ -205,6 +261,9 @@ def import_from(game, data_dir):
                 # Not offered, as a number without a picture is not: the game would show nothing for it either.
                 log.info("left out %s %d: its picture cannot be kept", kind, number)
                 continue
+            if kind == "crew_plate" and number == 0:
+                # The game's "no crew" plate: never a crew's emblem.
+                continue
             target = os.path.join(data_dir, FOLDER, kind, "%d.png" % number)
             # Never through a link left at the name (files.open_new).
             with files.open_new(target + ".new") as f:
@@ -212,10 +271,19 @@ def import_from(game, data_dir):
             os.replace(target + ".new", target)
             offered[kind].append({"number": number, "grade": grade if grade not in ("-",) else ""})
             saved += 1
-    # A pattern of 0 is "none", always there (its picture is an empty one).
-    if not any(p["number"] == 0 for p in offered["pattern"]):
-        offered["pattern"].insert(0, {"number": 0, "grade": ""})
-    data = dict(offered, points={str(k): v for k, v in points.items()}, levels=levels)
+    # A pattern of 0 is "none", always there (its picture is an empty one); a crew emblem's pattern 0 the same.
+    for kind in ("pattern", "crew_pattern"):
+        if kind in offered and not any(p["number"] == 0 for p in offered[kind]):
+            offered[kind].insert(0, {"number": 0, "grade": ""})
+    # The DJ cards' tables in their order, then the crews' after them when there are any (songlist.py rebuilds them
+    # in this order, so a song list taken gives the same file).
+    data = dict({kind: offered[kind] for kind in KINDS}, points={str(k): v for k, v in points.items()},
+                levels=levels)
+    for kind in CREW_KINDS:
+        if kind in offered:
+            data[kind] = offered[kind]
+    if crew_points is not None:
+        data["crew_points"] = crew_points
     tmp = os.path.join(data_dir, FILE + ".new")
     with files.open_new(tmp, text=True) as f:
         json.dump(data, f)
@@ -230,8 +298,8 @@ def load(data_dir):
 
 
 def picture(data_dir, kind, number):
-    """A saved picture's path, or None."""
-    if kind not in KINDS:
+    """A saved picture's path (a DJ card's or a crew emblem's), or None."""
+    if kind not in PICTURE_KINDS:
         return None
     path = os.path.join(data_dir, FOLDER, kind, "%d.png" % int(number))
     return path if os.path.isfile(path) else None
@@ -358,6 +426,34 @@ def _kept(tables, kind, value, default):
     """The account's choice when the tables still have it, else the default (tables read again from other game
     files may lack a number chosen before; the game must never get a number it has no picture for)."""
     return value if value in (numbers(tables, kind) or {default}) else default
+
+
+def counts(tables):
+    """How many choices of each kind the saved tables offer, as a reading reports them: the DJ cards' kinds always,
+    the crew emblems' when the tables have them."""
+    return {kind: len(tables.get(kind, [])) for kind in PICTURE_KINDS if kind in KINDS or kind in tables}
+
+
+def check_emblem(tables, plate=None, pattern=None):
+    """Refuse a crew emblem the game has no picture for; values left as None are not checked. Before the tables are
+    read only the defaults are taken (the game is sent these numbers once crews show at the cabinet)."""
+    def missing(kind, value, default):
+        # A whole number the tables have a picture for (before any were read, only the default).
+        return value is not None and (type(value) is not int or value not in (numbers(tables, kind) or {default}))
+    if missing("crew_plate", plate, CREW_PLATE):
+        raise CardError("there is no crew emblem plate %s" % plate, "error.crew.plate", number=plate)
+    if missing("crew_pattern", pattern, CREW_PATTERN):
+        raise CardError("there is no crew emblem pattern %s" % pattern, "error.crew.pattern", number=pattern)
+
+
+def emblem_shown(plate, pattern, tables):
+    """The plate and pattern a crew's emblem shows: its choices the tables still have, else the defaults."""
+    return (_kept(tables, "crew_plate", plate, CREW_PLATE), _kept(tables, "crew_pattern", pattern, CREW_PATTERN))
+
+
+def emblem(plate, pattern):
+    """The game's one number for a crew emblem (0x65 at 114): the pattern high, the plate low, as the title's."""
+    return title(plate, pattern)
 
 
 def shown(row, tables):

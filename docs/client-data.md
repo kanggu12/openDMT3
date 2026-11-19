@@ -109,7 +109,8 @@ DATA IN AN ARCHIVE** (**CLIENT DATA** before it is known). The line is one fact 
 ## What a server takes
 
 One thing: **the song list** (titles, composers and levels), which holds the jackets and the DJ cards (their tables
-and pictures) too. No charts, music or videos: every player has the whole game on their own PC.
+and pictures) too, and the crews' emblems and the crew points a session earns. No charts, music or videos: every
+player has the whole game on their own PC.
 
 | It comes from | How |
 | :--- | :--- |
@@ -119,7 +120,9 @@ and pictures) too. No charts, music or videos: every player has the whole game o
 | The launcher itself, signed in to the server as its admin | **Game**, **Send the song list to this server** |
 
 The jackets and the DJ cards are optional: without the jackets the songs show without them, without the DJ cards every
-DJ card keeps the basic icon and plate, and with no song list at all the site shows song numbers. The server keeps
+DJ card keeps the basic icon and plate, without the crews' emblems every crew keeps a plain mark and earns no crew
+points from the server's own count, and with no song list at all the site shows song numbers. A song list with the
+crews' parts is saved as its form's version 2; a server from before them takes version 1 alone. The server keeps
 what it read in its data folder, and never the game. [Running a server](server.md#the-song-list) has each way step by
 step.
 

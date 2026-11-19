@@ -574,7 +574,29 @@ def routes(site):
         _, refused = _caller(request)
         if refused:
             return refused
-        path = cards.picture(site.data_dir, request.path_params["kind"], request.path_params["number"])
+        # A DJ card's kinds only (a crew emblem's picture has its own call).
+        kind = request.path_params["kind"]
+        path = cards.picture(site.data_dir, kind, request.path_params["number"]) if kind in cards.KINDS else None
+        if path is None:
+            return _error(404, "not_found", "no such picture")
+        return FileResponse(path, media_type="image/png")
+
+    def api_crew_emblems(request):
+        """A crew emblem's choices this server has pictures for (read from the owner's game files with the DJ cards),
+        each with the grade the game gives it: its plates and the patterns drawn over them."""
+        _, refused = _caller(request)
+        if refused:
+            return refused
+        tables = cards.load(site.data_dir)
+        return JSONResponse({"plate": tables.get("crew_plate", []), "pattern": tables.get("crew_pattern", [])})
+
+    def api_crew_emblem_picture(request):
+        """An emblem choice's picture, for programs signed in with a token (the site's own pages use /cards/)."""
+        _, refused = _caller(request)
+        if refused:
+            return refused
+        kind = {"plate": "crew_plate", "pattern": "crew_pattern"}.get(request.path_params["kind"])
+        path = cards.picture(site.data_dir, kind, request.path_params["number"]) if kind else None
         if path is None:
             return _error(404, "not_found", "no such picture")
         return FileResponse(path, media_type="image/png")
@@ -1520,6 +1542,8 @@ def routes(site):
         Route("/api/v1/tokens/{id}", api_token, methods=["DELETE"]),
         Route("/api/v1/dj_cards", api_dj_cards),
         Route("/api/v1/dj_cards/{kind}/{number:int}.png", api_card_picture),
+        Route("/api/v1/crew_emblems", api_crew_emblems),
+        Route("/api/v1/crew_emblems/{kind}/{number:int}.png", api_crew_emblem_picture),
         Route("/api/v1/players", api_players, methods=["GET", "POST"]),
         # Beside the list, not under it: an ID is letters and digits, so no player's address is the file's.
         Route("/api/v1/players.csv", api_players_file),

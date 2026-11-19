@@ -14,7 +14,7 @@
         {% for part in ("songs", "jackets", "cards") %}{% set item = data[part] %}
         <div class="hf state-item">
           <span class="value words state {{ 'ok' if item.at else 'wait' }}"><i class="dot{{ ' on' if item.at }}" aria-hidden="true"></i>{{ w("songlist.state.ready") if item.at else w("songlist.state.not_yet") }}</span>
-          <span class="label">{{ w("data." + part) }}{% if item.at %} · {% if part == "cards" %}{{ w("data.count.cards", **item.count) }}{% else %}{{ w("data.count." + part, n=item.count) }}{% endif %}{% endif %}</span>
+          <span class="label">{{ w("data." + part) }}{% if item.at %} · {% if part == "cards" %}{{ w("data.count.cards", **item.count) }}{% if "crew_plate" in item.count %}{{ w("data.count.crews", plates=item.count.crew_plate, patterns=item.count.crew_pattern) }}{% endif %}{% else %}{{ w("data.count." + part, n=item.count) }}{% endif %}{% endif %}</span>
         </div>
         {% endfor %}
       </div>

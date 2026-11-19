@@ -140,6 +140,13 @@ caller's ID, as the same change on the site does.
 | `GET /api/v1/djs/{player}/picture.png` | signed in | | a player's picture (PNG, 256 × 256) | `404 not_found` (none, or a disabled account's) | A DJ, My account (`/pictures/{player}.png`) |
 | `GET /api/v1/cabinets` | signed in | `?all=1` (an admin's) | the cabinets connected now: `{"cabinets": [{"player"}]}`, `player` the DJ name on each (null when free); an admin's token also gets each one's `address`, `version` and `login_id`. With `all`, every cabinet seen: `id`, `host`, `name`, `version`, `first_seen`, `last_seen`, `sessions`, `plays`, `connected`, `player` | `403 admin_only` (`all` with a player's token), `403 read_only` (`all` with a read-only token) | Home, cabinets; Admin, cabinets |
 
+### Crews
+
+| Call | Who | Takes | Answers | Errors | The page |
+|---|---|---|---|---|---|
+| `GET /api/v1/crew_emblems` | signed in | | a crew emblem's choices this server has pictures for: `{"plate": [{"number", "grade"}], "pattern": [...]}`, read from its owner's game files with the DJ cards (pattern 0 is none, the plate alone); empty lists before | | A crew, its emblem |
+| `GET /api/v1/crew_emblems/{kind}/{number}.png` | signed in | `kind`: `plate` or `pattern` | one choice's picture (PNG) | `404 not_found` | A crew, its emblem |
+
 ### Downloads
 
 | Call | Who | Takes | Answers | Errors | The page |
@@ -320,6 +327,8 @@ time it read the client data):
  "read_at": 1762560600, "source": {"from": "folder", "path": "/games/technika", "made": null},
  "read_again": true, "folder": "/games/technika", "command": "./dmt3 catalog"}
 ```
+
+With the crews' emblems read too, `cards.count` also has `crew_plate` and `crew_pattern`.
 
 A song list saved by the launcher goes to a server through the same call, as its body:
 
