@@ -60,6 +60,9 @@ static volatile ScoreWatch g_watch;
  * (the client makes its scores on a loader thread of its own): held only for a few reads and writes. */
 static volatile LONG g_busy;
 
+/* The last update followed (the smooth line reads it at the frame's present): the score player, its counts, when. */
+static ScoreSeen g_seen;
+
 /* Whether the entry is turned (-1: not tried, 0: it held something else), and the method it held. */
 static int g_turned = -1;
 typedef void(__fastcall *ThisCall)(void *self, void *unused);
@@ -203,6 +206,14 @@ static void __fastcall our_after_count(void *self, void *unused)
         ScoreWatch watch = g_watch;
         if (watch)
             watch(p, real, shown);
+        /* The update as the smooth line reads it: whose, its two counts, and the counter right after it. */
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        g_seen.player = p;
+        g_seen.real = real;
+        g_seen.shown = shown;
+        g_seen.qpc = now.QuadPart;
+        g_seen.updates++;
     }
     g_after_real(self, unused);
 }
@@ -228,6 +239,31 @@ int score_follow(void)
     g_turned = 1;
     ingame_log("score: the score player's update followed");
     return 1;
+}
+
+int score_seen(ScoreSeen *out)
+{
+    *out = g_seen;
+    return g_seen.player != NULL;
+}
+
+int score_lag(const BYTE *p, ChartLag *lag, uint32_t *target)
+{
+    /* No offset: no lag (the count shown is the score's own). */
+    if (g_lag_ms <= 0)
+        return 0;
+    int found = 0;
+    hold_places();
+    for (int i = 0; i < FOLLOWED; i++) {
+        if (g_followed[i].player == p) {
+            *lag = g_followed[i].lag;
+            *target = chart_lag_ticks(g_lag_ms, *(volatile double *)(p + SP_MS_PER_TICK));
+            found = 1;
+            break;
+        }
+    }
+    free_places();
+    return found;
 }
 
 void score_watch(ScoreWatch watch)

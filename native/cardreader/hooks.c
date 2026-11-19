@@ -1502,6 +1502,105 @@ static void present_subframes(IDirect3DDevice9 *dev, LONGLONG presented, int n, 
         ingame_log("strobe: frame %ld's %d presents at %s ms from its first", ingame_frame(), n, when);
 }
 
+/* The smooth line's self-check (measuring: OPENDMT3_SMOOTH_CHECK=N, every Nth frame the smooth line could draw
+ * again): whether this frame is one, and its unmoved redraw set beside its own picture, the most a channel differs
+ * said in the log (0 or 1 of 255 is the same picture: the redraw is the game's frame call for call). */
+static int g_check_every = -1;
+static long g_check_frames, g_check_worst = -1;
+
+static int smooth_check_due(void)
+{
+    if (g_check_every < 0) {
+        char v[16] = "";
+        DWORD got = GetEnvironmentVariableA("OPENDMT3_SMOOTH_CHECK", v, sizeof v);
+        g_check_every = got > 0 && got < sizeof v ? atoi(v) : 0;
+        if (g_check_every < 0)
+            g_check_every = 0;
+    }
+    return g_check_every > 0 && smooth_ready() && ++g_check_frames % g_check_every == 0;
+}
+
+static void smooth_check(IDirect3DDevice9 *dev)
+{
+    long at = -1;
+    int w = 0, h = 0, most = -1;
+    if (smooth_redraw(dev, 0.0) && post_present_again(dev) && post_check_take(dev, 1))
+        most = post_check_compare(&at, &w, &h);
+    if (most > g_check_worst)
+        g_check_worst = most;
+    ingame_log("smooth line: self-check at frame %ld: the frame drawn again unmoved differs from its own by %d of 255 "
+               "at most%s (at %ldx%ld of %dx%d; the worst so far %ld)", ingame_frame(), most,
+               most < 0 ? " (nothing compared)" : "", at >= 0 && w ? at % w : -1L, at >= 0 && w ? at / w : -1L, w, h,
+               g_check_worst);
+}
+
+/* When the game's next frame starts, as jit_rest holds it: the pacer's next tick less the lead it keeps (the music
+ * lock's and the display lock's slack as jit_rest counts them); 0 when it starts at once (no frames started just in
+ * time, or no room before the tick). */
+static LONGLONG next_frame_start(void)
+{
+    if (!jit_wanted() || !g_pacer.next || g_skip_next)
+        return 0;
+    double slack_ms = g_settings.music_lock && g_song.playing && !fixed_display() ? music_lock_most(&g_song.lock) : 0.0;
+    LONGLONG slack = (LONGLONG)(slack_ms * (double)g_frequency.QuadPart / 1000.0);
+    if (g_refresh_ticks)
+        slack += g_refresh_ticks / 64;
+    LONGLONG lead = jit_lead(&g_jit, slack);
+    return lead > 0 ? g_pacer.next - lead : 0;
+}
+
+/* The smooth line's sub-frames of the frame just presented at `presented`: at each next refresh, while one ends before
+ * the game's next frame starts (by the longest one's time so far), the frame drawn again with the line where it is at
+ * that refresh, through the chain, presented. None with a glass panel up (the frame's own blur stands), while the game
+ * is to be held, when frames are not started just in time, or when the frame was not recorded whole. The game's own
+ * frame never waits for one. */
+static void smooth_subframes(IDirect3DDevice9 *dev, LONGLONG presented, const RECT *dst, HWND window,
+                             const RGNDATA *dirty)
+{
+    static LONGLONG longest;
+    LONGLONG layer_cpu;
+    int parts, panels;
+    post_layer_cost(&layer_cpu, &parts, &panels);
+    LONGLONG start = next_frame_start();
+    if (!g_refresh_ticks || panels > 0 || layer_hold_wanted() || !start || !smooth_ready())
+        return;
+    /* A sub-frame's time before its first is known: half a refresh. */
+    if (!longest)
+        longest = g_refresh_ticks / 2;
+    int shown = 0, no_room = 0;
+    for (int k = 1; k < 16; k++) {
+        LONGLONG due = presented + (LONGLONG)k * g_refresh_ticks;
+        LARGE_INTEGER t0;
+        QueryPerformanceCounter(&t0);
+        /* Room for it: drawn from now, presented at its refresh, done before the game's next frame starts. */
+        LONGLONG from = due > t0.QuadPart ? due : t0.QuadPart;
+        if (from + longest > start) {
+            no_room = due < start;
+            break;
+        }
+        if (!smooth_draw(dev, due))
+            break;
+        const RECT *again = post_present_again(dev);
+        if (!again)
+            break;
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        if (due > t.QuadPart)
+            wait_ticks(due - t.QuadPart);
+        /* Not the frame's own present: the flip model's statistics are read at its own. */
+        HRESULT hr = present_now(dev, again, dst, window, dirty, 0);
+        LARGE_INTEGER t1;
+        QueryPerformanceCounter(&t1);
+        /* Its own time (drawing and presenting, not the wait for its refresh), the longest of the recent ones. */
+        LONGLONG took = (t.QuadPart - t0.QuadPart) + (t1.QuadPart - (due > t.QuadPart ? due : t.QuadPart));
+        longest = took > longest ? took : longest - (longest - took) / 64;
+        shown++;
+        if (FAILED(hr))
+            break;
+    }
+    smooth_counted(shown, no_room);
+}
+
 /* Holding the game still (the menu or the question open during a song): the game's frame is kept and presented again
  * at 60 a second with the layer over it, the messages pumped here (none reaching the game's own code), its sound
  * stopped where it was; then both go on from where they stopped, the next frame a period after the music. */
@@ -1723,7 +1822,7 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
 {
     LARGE_INTEGER t0, now;
     /* The smooth line: the game's frame recorded up to here (smooth.c). */
-    smooth_frame_end();
+    smooth_frame_end(dev);
     /* Measuring only: the game's frame just made, a row of the score's watch (line.c), before anything of the
      * present's own; the same frame's values (watch.c) when asked. */
     line_present(ingame_frame() + 1);
@@ -1756,6 +1855,9 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
         src = shown;
     else
         post_layer_without_chain(dev);
+    /* Measuring (OPENDMT3_SMOOTH_CHECK=N): every Nth frame the smooth line could draw again, its own picture kept, to
+     * set its unmoved redraw beside after its present. */
+    int checking = shown && smooth_check_due() && post_check_take(dev, 0);
     /* Measuring: the press mark over the picture while the game reads the button down. */
     press_mark(dev);
     /* Motion clarity: the chain's picture kept and its first sub-frame drawn, as part of the frame's own work. */
@@ -1859,6 +1961,13 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
     /* Motion clarity: the frame's other sub-frames, each in the next refresh. */
     if (SUCCEEDED(hr) && subs > 1)
         present_subframes(dev, now.QuadPart, subs, src, dst, window, dirty);
+    /* Measuring: the frame drawn again unmoved, through the same chain, against its own picture. */
+    if (SUCCEEDED(hr) && checking)
+        smooth_check(dev);
+    /* The smooth line: the frame drawn again at each refresh before the game's next frame, the line where it is then
+     * (only through the chain: its picture is what is presented). */
+    if (SUCCEEDED(hr) && shown && smooth_on())
+        smooth_subframes(dev, now.QuadPart, dst, window, dirty);
     /* The event the next frame waits for, then the press measured on this frame (measuring only). */
     mark_frame_done(dev);
     /* By pass (OPENDMT3_PASS_TIMES=on): the game's own next frame begins here. */
@@ -1879,7 +1988,7 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
     QueryPerformanceCounter(&t1);
     g_frame_start = t1.QuadPart;
     /* The smooth line: the game's next frame recorded from here. */
-    smooth_frame_start();
+    smooth_frame_start(dev);
     return hr;
 }
 

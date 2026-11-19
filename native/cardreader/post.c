@@ -2441,9 +2441,94 @@ void post_picture(int *x, int *y, int *w, int *h)
     *h = g_pic.h;
 }
 
+/* The smooth line's self-check (measuring): the back buffer's picture in memory, the frame's own and its redraw's. */
+static IDirect3DSurface9 *g_check[2];
+
+int post_check_take(IDirect3DDevice9 *dev, int slot)
+{
+    D3DSURFACE_DESC d;
+    if (slot < 0 || slot > 1 || !g_real_bb || FAILED(IDirect3DSurface9_GetDesc(g_real_bb, &d)))
+        return 0;
+    /* Four bytes of eight bits a pixel only (what the comparison reads). */
+    if (d.Format != D3DFMT_X8R8G8B8 && d.Format != D3DFMT_A8R8G8B8)
+        return 0;
+    /* A copy of the back buffer's size and format in system memory, made again when the size changed. */
+    if (g_check[slot]) {
+        D3DSURFACE_DESC c;
+        if (FAILED(IDirect3DSurface9_GetDesc(g_check[slot], &c)) || c.Width != d.Width || c.Height != d.Height ||
+            c.Format != d.Format)
+            DROP(g_check[slot]);
+    }
+    if (!g_check[slot] && FAILED(IDirect3DDevice9_CreateOffscreenPlainSurface(dev, d.Width, d.Height, d.Format,
+                                                                              D3DPOOL_SYSTEMMEM, &g_check[slot],
+                                                                              NULL)))
+        return 0;
+    return SUCCEEDED(IDirect3DDevice9_GetRenderTargetData(dev, g_real_bb, g_check[slot]));
+}
+
+int post_check_compare(long *at, int *w, int *h)
+{
+    D3DSURFACE_DESC d;
+    if (!g_check[0] || !g_check[1] || FAILED(IDirect3DSurface9_GetDesc(g_check[0], &d)))
+        return -1;
+    D3DLOCKED_RECT a, b;
+    if (FAILED(IDirect3DSurface9_LockRect(g_check[0], &a, NULL, D3DLOCK_READONLY)))
+        return -1;
+    if (FAILED(IDirect3DSurface9_LockRect(g_check[1], &b, NULL, D3DLOCK_READONLY))) {
+        IDirect3DSurface9_UnlockRect(g_check[0]);
+        return -1;
+    }
+    int most = picture_difference(a.pBits, a.Pitch, b.pBits, b.Pitch, (int)d.Width, (int)d.Height, at);
+    IDirect3DSurface9_UnlockRect(g_check[1]);
+    IDirect3DSurface9_UnlockRect(g_check[0]);
+    *w = (int)d.Width;
+    *h = (int)d.Height;
+    return most;
+}
+
+/* The last frame's own, for post_present_again: the layer's parts it drew, its glass, the rectangle shown, and
+ * whether that frame ran the chain to its end (none yet, or the device lost since: nothing to draw again). */
+static LayerPart g_again_parts[LAYER_PARTS];
+static int g_again_nparts, g_again_glass, g_again_ok;
+static RECT g_again_shown;
+
+const RECT *post_present_again(IDirect3DDevice9 *dev)
+{
+    /* Only after a frame of the chain's own, its objects there and the device well. */
+    if (!g_again_ok || !g_active || !g_proxy || !g_state || IDirect3DDevice9_TestCooperativeLevel(dev) != D3D_OK)
+        return NULL;
+    int w = g_pic.w, h = g_pic.h;
+    /* The game's state, put back exactly after, as post_present does. */
+    IDirect3DStateBlock9_Capture(g_state);
+    /* The frame drawn again in the proxy, its samples resolved on the way as the game's own. */
+    if (!g_proxy_is_src) {
+        IDirect3DSurface9 *src = level0(g_src);
+        IDirect3DDevice9_StretchRect(dev, g_proxy, NULL, src, NULL, D3DTEXF_NONE);
+        DROP(src);
+    }
+    IDirect3DDevice9_BeginScene(dev);
+    pass_state(dev);
+    /* The bars and the chain's passes as the frame's own (no timestamps, no steps: the frame's own measures stand),
+     * then the layer's parts the frame drew (their textures made in it), never a blur of the glass again. */
+    fill_bars(dev);
+    float origin[4] = {(float)g_pic.x, (float)g_pic.y, 0, 0};
+    IDirect3DDevice9_SetPixelShaderConstantF(dev, 8, origin, 1);
+    run_chain(dev, g_upscale, g_aa, w, h);
+    if (g_again_nparts > 0)
+        layer_draw_parts(dev, g_again_parts, g_again_nparts, g_real_bb, w, h, g_again_glass, 0);
+    IDirect3DDevice9_EndScene(dev);
+    /* The game's target and depth back, then its state. */
+    real_set_render_target(dev, 0, g_proxy);
+    IDirect3DDevice9_SetDepthStencilSurface(dev, g_depth);
+    IDirect3DStateBlock9_Apply(g_state);
+    return &g_again_shown;
+}
+
 const RECT *post_present(IDirect3DDevice9 *dev)
 {
     static RECT shown;
+    /* This frame's own for post_present_again only once it has run to its end. */
+    g_again_ok = 0;
     /* Measuring a lost device: with reset.now in the dump folder, a reset as the game asks for one is made here, through
      * the device's table (so through the hooks, as the game's own reset goes); with its own textures alive it fails
      * and the device is lost, as when another program takes the display, and the game must reset it itself. */
@@ -2629,6 +2714,12 @@ const RECT *post_present(IDirect3DDevice9 *dev)
     g_cpu_ticks = t1.QuadPart - t0.QuadPart;
     /* Presented one to one from the back buffer's top-left: the picture and its bars. */
     SetRect(&shown, 0, 0, cw, ch);
+    /* What post_present_again draws over a sub-frame of this frame: its layer's parts and glass, its rectangle. */
+    memcpy(g_again_parts, parts, sizeof parts[0] * (size_t)nparts);
+    g_again_nparts = nparts;
+    g_again_glass = glass;
+    g_again_shown = shown;
+    g_again_ok = 1;
     return &shown;
 }
 

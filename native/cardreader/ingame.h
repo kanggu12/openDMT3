@@ -66,6 +66,10 @@ void post_before_reset(struct IDirect3DDevice9 *dev);
 int post_after_reset(struct IDirect3DDevice9 *dev, long reset_result);
 /* At each present: the passes; the source rectangle to present (NULL: the game's own present, untouched). */
 const RECT *post_present(struct IDirect3DDevice9 *dev);
+/* A sub-frame of the frame post_present last ran (the smooth line): the game's frame drawn again in its target since,
+ * through the same chain, with that frame's layer parts over it (no timestamps, no costs, no layer prepared again);
+ * the rectangle to present, NULL when that frame did not run the chain to its end. */
+const RECT *post_present_again(struct IDirect3DDevice9 *dev);
 /* The picture's GPU time by pass (OPENDMT3_PASS_TIMES=on): just after each present, the oldest frame's timestamps read
  * and the game's own next frame begun (post.c); every two seconds, the medians into the in-game log and, every ten,
  * into the launcher's note beside this DLL. */
@@ -190,6 +194,17 @@ extern volatile ULONG g_clock_count_return;
  * gives the score's own count between the two (the one it counted on its clock). score_watch hands each update's
  * counts, the score's own and the one shown, to `watch` (line.c's). */
 typedef void (*ScoreWatch)(const BYTE *player, uint32_t real, uint32_t shown);
+/* The last update the score's follower saw (score_seen; 0 when none yet): the score player, its own count and the one
+ * shown, the counter right after it, and how many updates there have been. score_lag gives that score player's lag of
+ * the audio offset as it stands and its target in ticks (0: no offset, or no such score). */
+typedef struct {
+    const BYTE *player;
+    uint32_t real, shown;
+    LONGLONG qpc;
+    unsigned long updates;
+} ScoreSeen;
+int score_seen(ScoreSeen *out);
+int score_lag(const BYTE *player, ChartLag *lag, uint32_t *target);
 int score_follow(void);
 void score_offset(int offset_ms);
 void score_lag_ms(int offset_ms);
@@ -231,10 +246,25 @@ void watch_frame(long frame);
  * chain's two-second line). */
 void smooth_attach(struct IDirect3DDevice9 *dev, int ex);
 int smooth_on(void);
-void smooth_frame_end(void);
-void smooth_frame_start(void);
+void smooth_frame_end(struct IDirect3DDevice9 *dev);
+void smooth_frame_start(struct IDirect3DDevice9 *dev);
 void smooth_reset(void);
 void smooth_summary(void);
+/* A sub-frame: smooth_ready when the last frame can be drawn again (recorded whole, a score playing in it);
+ * smooth_move the line's move at the counter's reading `at` from where the frame drew it (the game's pixels);
+ * smooth_draw draws the frame again in its target with the line there (its state from the frame's start, the game's
+ * left as at its present after); smooth_counted counts sub-frames shown and those with no room. */
+int smooth_ready(void);
+double smooth_move(LONGLONG at);
+int smooth_draw(struct IDirect3DDevice9 *dev, LONGLONG at);
+/* The same with the line moved by `dx` of the game's pixels (0: unmoved, the self-check's). */
+int smooth_redraw(struct IDirect3DDevice9 *dev, double dx);
+/* The smooth line's self-check (post.c, measuring: OPENDMT3_SMOOTH_CHECK): the chain's picture in the back buffer
+ * taken into memory, slot 0 the frame's own and slot 1 its redraw's; compared, the most a shown channel differs (-1:
+ * nothing to compare), the first pixel at it in *at and the size in *w, *h. */
+int post_check_take(struct IDirect3DDevice9 *dev, int slot);
+int post_check_compare(long *at, int *w, int *h);
+void smooth_counted(int shown, int no_room);
 /* The game's score watched (line.c, measuring only: OPENDMT3_LINE_WATCH names a file): once the device is made, the
  * score player's update followed (score.c) when it is where it was measured; at each of the game's presents, before
  * anything of the present's own, a row of the frame (its number) into the file. */

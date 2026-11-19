@@ -184,6 +184,12 @@ int press_values(const char *text, int *ms, int most);
 int64_t counter_units(int64_t ticks, int64_t freq);
 double counter_ms_since(int64_t ticks, int64_t base, int64_t freq);
 
+/* Two pictures of `w` x `h` pixels of four bytes each (blue, green, red and a fourth the screen never shows, as
+ * X8R8G8B8 and A8R8G8B8 lie in memory), rows `pitch_a` and `pitch_b` bytes apart: the most any of the three shown
+ * channels differs between them (0: the same picture), and in *at (when not NULL) the first pixel that differs by it
+ * (y * w + x; -1 when none differs). The smooth line's self-check (smooth.c). */
+int picture_difference(const uint8_t *a, int pitch_a, const uint8_t *b, int pitch_b, int w, int h, long *at);
+
 /* Locked to the display (VSync on): the pacer's ticks kept in the middle of a refresh, so each frame's present
  * waits for the same refresh every time (on a 240 Hz display, every fourth) and a tick never wavers either side of
  * one. `phase` is where in its refresh the tick fell (0 the start of the refresh, 1 its end; negative: not known);

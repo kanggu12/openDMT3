@@ -2433,6 +2433,20 @@ static void test_audio_offset(void)
     check(shown == 400 - 32 && slower == 404 - 20, "audio offset: a smaller lag taken at once, the count going on");
     check(chart_lag_frame(&c, 100, 20) == 100 && chart_lag_frame(&c, 104, 20) == 103,
           "audio offset: a count set back starts the lag again at none");
+    /* The smooth line's self-check: two pictures the same but for the unshown fourth byte differ by nothing; one
+     * channel off by one and another by three, the most and where it first is; rows of a pitch past the width. */
+    static BYTE pa[2][16 * 4], pb[2][16 * 4];
+    memset(pa, 0x40, sizeof pa);
+    memset(pb, 0x40, sizeof pb);
+    pb[0][4 * 2 + 3] = 0xff;
+    long where;
+    int same_pic = picture_difference(pa[0], 64, pb[0], 64, 12, 2, &where) == 0 && where == -1;
+    pb[1][4 * 5 + 1] = 0x41;
+    pb[1][4 * 7 + 2] = 0x43;
+    pb[0][4 * 13] = 0x00;
+    int most = picture_difference(pa[0], 64, pb[0], 64, 12, 2, &where);
+    check(same_pic && most == 3 && where == 12 + 7, "self-check: the most a shown channel differs, and where, past the "
+                                                    "width left out");
     /* The presses' milliseconds for measuring (press.c): whole numbers split by commas, a value a music. */
     int ms[8];
     check(press_values("80,0", ms, 8) == 2 && ms[0] == 80 && ms[1] == 0 && press_values("1000", ms, 8) == 1 &&

@@ -371,6 +371,29 @@ double counter_ms_since(int64_t ticks, int64_t base, int64_t freq)
     return (double)(ticks - base) * 1000.0 / (double)freq;
 }
 
+int picture_difference(const uint8_t *a, int pitch_a, const uint8_t *b, int pitch_b, int w, int h, long *at)
+{
+    int most = 0;
+    if (at)
+        *at = -1;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *ra = a + (size_t)y * (size_t)pitch_a, *rb = b + (size_t)y * (size_t)pitch_b;
+        for (int x = 0; x < w; x++) {
+            /* Blue, green and red; the fourth byte is never shown. */
+            for (int c = 0; c < 3; c++) {
+                int d = ra[4 * x + c] - rb[4 * x + c];
+                d = d < 0 ? -d : d;
+                if (d > most) {
+                    most = d;
+                    if (at)
+                        *at = (long)y * w + x;
+                }
+            }
+        }
+    }
+    return most;
+}
+
 int press_values(const char *text, int *ms, int most)
 {
     int n = 0;
