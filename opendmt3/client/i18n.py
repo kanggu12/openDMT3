@@ -42,6 +42,12 @@ TEXT = {
     "play.phase.song_list": ("Reading the song list...", "곡 목록을 읽는 중..."),
     "status.playing": ("The game is open. The launcher waits until it closes.",
                        "게임이 열려 있습니다. 닫힐 때까지 런처가 기다립니다."),
+    # The game opened with a card the server gave since the last PLAY (a new password, or a move to a new card on
+    # its site): taken by itself, said once on the same line.
+    "status.playing.new_card": ("The game is open with this server's new card, ending {end}. The launcher waits "
+                                "until it closes.",
+                                "이 서버가 준 새 카드(끝자리 {end})로 게임을 열었습니다. 게임이 닫힐 때까지 런처가 "
+                                "기다립니다."),
     "status.ended": ("The game closed after {time}.", "{time} 동안 플레이하고 게임이 닫혔습니다."),
     "status.crashed": ("The game closed by itself. The HELP page says what to try.",
                        "게임이 저절로 닫혔습니다. HELP 페이지에 해 볼 것이 있습니다."),

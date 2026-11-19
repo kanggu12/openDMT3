@@ -283,5 +283,111 @@ class PodiumsTest(ClubBase):
         self.assertIn('class="on">Pattern 1</a>', self.client.get("/rankings/songs?pattern=9").text)
 
 
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class CardMoveTest(ClubBase):
+    """The member card's number on My account and the move to a new card, there, on the admin's page of a player and
+    in the API."""
+
+    def card_of(self, login_id):
+        store = self.site.accounts()
+        try:
+            return store.by_login(login_id)["card"]
+        finally:
+            store.db.close()
+
+    def test_my_account_shows_the_number_four_by_five_hidden_but_its_end_and_moves_it_with_the_password(self):
+        self.make()
+        old = self.card_of("NOVA")
+        self.sign_in(self.client)
+        page = self.client.get("/account").text
+        groups = " ".join(old[i:i + 4] for i in range(0, 20, 4))
+        hidden = " ".join(["\u2022" * 4] * 4 + [old[-4:]])
+        # The read-only slot shows the hidden form, its groups apart by thin dashes; Show puts the whole of it there
+        # (site.js), the page holding both.
+        self.assertIn('<span class="number" id="card-number" role="text" data-full="%s" data-hidden="%s"'
+                      % (groups, hidden), page)
+        self.assertIn(">%s</span>" % "<i>\u2013</i>".join(["\u2022" * 4] * 4 + [old[-4:]]), page)
+        self.assertIn('data-reveal-card="card-number"', page)
+        # Home's card shows the end alone, never the whole number.
+        self.assertNotIn(old, self.client.get("/").text)
+        token = self.form_token(self.client, "/account")
+        # A wrong password: said under its own field, the card the same, the section that has it open.
+        page = self.client.post("/account", data={"csrf": token, "action": "card_move", "current": "wrongpass"}).text
+        self.assertIn('<span class="field-error" id="move-current-error" role="alert">The current password is not '
+                      'right.</span>', page)
+        self.assertIn('data-open="security"', page)
+        self.assertEqual(self.card_of("NOVA"), old)
+        # The right one: a new card, the old one never logs in again, and the page says the new end.
+        answer = self.client.post("/account", data={"csrf": token, "action": "card_move", "current": "pass1234"},
+                                  follow_redirects=False)
+        self.assertEqual((answer.status_code, answer.headers["location"]), (303, "/account?done=card_move#member-card"))
+        new = self.card_of("NOVA")
+        self.assertNotEqual(new, old)
+        page = self.client.get(answer.headers["location"]).text
+        self.assertIn("Moved to the card ending %s." % new[-4:], page)
+        # Still signed in (a move keeps the sign-ins), the new number in the slot's whole form.
+        self.assertIn('data-full="%s"' % " ".join(new[i:i + 4] for i in range(0, 20, 4)), page)
+
+    def test_wrong_passwords_on_the_move_are_counted_as_a_sign_ins(self):
+        self.make()
+        self.sign_in(self.client)
+        token = self.form_token(self.client, "/account")
+        for _ in range(5):
+            self.client.post("/account", data={"csrf": token, "action": "card_move", "current": "wrongpass"})
+        page = self.client.post("/account", data={"csrf": token, "action": "card_move", "current": "pass1234"}).text
+        # Held back as a sign-in would be: the card stays, and the field says to wait.
+        said = re.search(r'<span class="field-error" id="move-current-error" role="alert">([^<]*)</span>', page)
+        self.assertIn("wait", said.group(1).lower())
+
+    def test_an_admin_moves_a_player_and_sees_their_old_cards_and_a_cabinets_tries(self):
+        self.admin()
+        self.make()
+        old = self.card_of("NOVA")
+        token = self.form_token(self.client, "/admin/players/NOVA")
+        page = self.client.post("/admin/players/NOVA", data={"csrf": token, "action": "card_move"}).text
+        new = self.card_of("NOVA")
+        self.assertNotEqual(new, old)
+        self.assertIn("Moved NOVA to the card ending %s." % new[-4:], page)
+        # A cabinet tries the old one: counted on its row.
+        store = self.site.accounts()
+        try:
+            store.retired_try(old, "198.51.100.7:50000")
+        finally:
+            store.db.close()
+        page = self.client.get("/admin/players/NOVA").text
+        self.assertIn('<span class="card-end">%s</span>' % "<i>\u2013</i>".join(["\u2022" * 4] * 4 + [new[-4:]]), page)
+        old_cards = page.split('<div id="old-cards"', 1)[1].split("</table>", 1)[0]
+        self.assertIn('<td class="card-end">\u2026%s</td>' % old[-4:], old_cards)
+        self.assertIn("Moved by an admin", old_cards)
+        self.assertIn('<span class="tried">Once, ', old_cards)
+        self.assertIn("from 198.51.100.7:50000", old_cards)
+        # The admin never sees more than the ends.
+        self.assertNotIn(old, page)
+        self.assertNotIn(new, page)
+
+    def test_the_api_moves_a_card_with_the_password_and_an_admin_moves_a_players(self):
+        self.make("BOSS", dj="BOSS", admin=True)
+        self.make()
+        old = self.card_of("NOVA")
+        signed = self.client.post("/api/v1/session", json={"login_id": "NOVA", "password": "pass1234"}).json()
+        headers = {"Authorization": "Bearer " + signed["token"]}
+        self.assertEqual(self.client.post("/api/v1/me/card", json={"password": "wrongpass"}, headers=headers)
+                         .status_code, 403)
+        self.assertEqual(self.client.post("/api/v1/me/card", json={}, headers=headers).status_code, 403)
+        moved = self.client.post("/api/v1/me/card", json={"password": "pass1234"}, headers=headers)
+        self.assertEqual(moved.status_code, 200)
+        self.assertNotEqual(moved.json()["card"], old)
+        self.assertIsNotNone(moved.json()["card_since"])
+        # The token goes on: the launcher asks for the card again at its next PLAY and gets the new one.
+        self.assertEqual(self.client.get("/api/v1/me", headers=headers).json()["card"], moved.json()["card"])
+        # An admin's move, by the player's ID: the player's state with the old card in old_cards.
+        boss = self.client.post("/api/v1/session", json={"login_id": "BOSS", "password": "pass1234"}).json()["token"]
+        answer = self.client.post("/api/v1/players/NOVA/card", headers={"Authorization": "Bearer " + boss}).json()
+        self.assertEqual([c["why"] for c in answer["old_cards"]], ["admin", "moved"])
+        self.assertEqual(answer["card_end"], self.card_of("NOVA")[-4:])
+        # A player's token cannot move another's card.
+        self.assertEqual(self.client.post("/api/v1/players/BOSS/card", headers=headers).status_code, 403)
+
+
 if __name__ == "__main__":
     unittest.main()

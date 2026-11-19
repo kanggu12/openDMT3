@@ -288,8 +288,9 @@ def routes(site):
     def _me(row, card=None):
         # player: the account's number, as the rankings and GET /api/v1/djs/{player} name it. card: the card number
         # the game logs in with; dj_card: what the game shows on the DJ card (given when made for many at once).
+        # card_since: when the card was dealt (None: when the account was made).
         return {"login_id": row["login_id"], "dj_name": row["dj_name"], "card": row["card"],
-                "is_admin": bool(row["is_admin"]), "player": row["id"],
+                "card_since": row["card_since"], "is_admin": bool(row["is_admin"]), "player": row["id"],
                 "dj_card": card if card is not None else _card(site, row)}
 
     # ------------------------------------------------------------------ the server, signing in and out
@@ -442,6 +443,29 @@ def routes(site):
             fresh = _accounts_call(site, "by_login", row["login_id"])
             return JSONResponse(dict(_me(fresh), token=_new_token(fresh)))
         return await threaded(answer)
+
+    async def api_me_card(request):
+        """POST {"password": current}: the account moved to a new card (the Platinum Crew service's card transfer): its
+        old card stops logging in at once; the answer is the account with its new card. Its tokens go on (the
+        launcher takes the new card at its next PLAY)."""
+        row, refused = await threaded(_caller, request)
+        if refused:
+            return refused
+        body = await _json_object(request)
+        if body is None:
+            return _error(400, "bad_request", "send JSON: {\"password\": ...}")
+        # The current password is checked like a sign-in: the same limits, on a worker thread.
+        checked, held = await _check_password(site, request, row["login_id"], _text(body, "password"))
+        if held:
+            return _waited(held)
+        if checked is None:
+            return _error(403, "wrong_password", "the current password is not right")
+
+        def moved():
+            # The new card dealt and the old one retired, then the account as it is now, on a worker thread.
+            _accounts_call(site, "move_card", row["login_id"], "moved", who=row["who"])
+            return JSONResponse(_me(_accounts_call(site, "by_login", row["login_id"])))
+        return await threaded(moved)
 
     async def api_me_dj_name(request):
         """POST {"dj_name": ...}: the name on the DJ card and the site."""
@@ -911,6 +935,11 @@ def routes(site):
     def api_player_picture(request):
         """DELETE: the player's picture taken away."""
         return _controlled(request, {}, lambda b: ("picture_clear", {}))
+
+    def api_player_card(request):
+        """POST: the player moved to a new card by an admin (control.change: card_move); the old card stops logging in
+        at once."""
+        return _controlled(request, {}, lambda b: ("card_move", {}))
 
     async def api_players_points(request):
         """POST {"add", "login_ids"}: MAX points added to (or taken from) many players at once, every player without
@@ -1485,6 +1514,7 @@ def routes(site):
         Route("/api/v1/me/sign_ins", api_me_sign_ins, methods=["DELETE"]),
         Route("/api/v1/me/password", api_me_password, methods=["POST"]),
         Route("/api/v1/me/dj_name", api_me_dj_name, methods=["POST"]),
+        Route("/api/v1/me/card", api_me_card, methods=["POST"]),
         Route("/api/v1/me/dj_card", api_me_dj_card, methods=["POST"]),
         Route("/api/v1/tokens", api_tokens, methods=["GET", "POST"]),
         Route("/api/v1/tokens/{id}", api_token, methods=["DELETE"]),
@@ -1536,5 +1566,6 @@ def routes(site):
         Route("/api/v1/players/{login_id}/ban", api_player_ban, methods=["POST", "DELETE"]),
         Route("/api/v1/players/{login_id}/dj_card", api_player_dj_card, methods=["POST"]),
         Route("/api/v1/players/{login_id}/picture", api_player_picture, methods=["DELETE"]),
+        Route("/api/v1/players/{login_id}/card", api_player_card, methods=["POST"]),
         Route("/api/v1/players/{login_id}", api_player, methods=["GET", "DELETE"]),
     ]

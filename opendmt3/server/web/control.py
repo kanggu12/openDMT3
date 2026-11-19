@@ -21,7 +21,7 @@ RECENT = 8
 HISTORY = 40
 # The changes an admin makes here, by the name the page's forms and the API give them.
 ACTIONS = ("points_set", "points_add", "unlimited_on", "unlimited_off", "level_set", "level_clear", "ban", "unban",
-           "card", "picture_clear")
+           "card", "picture_clear", "card_move")
 
 
 def earned(connection, data_dir, row):
@@ -46,14 +46,17 @@ def state(site, login_id):
         recent = [profile.play(cat.load(site.data_dir), r) for r in store.recent(row["id"], RECENT)]
         history = [{"at": r["at"], "who": r["who"], "what": r["what"]} for r in pl.Players(connection).history(row["id"],
                                                                                                          HISTORY)]
+        # The cards the account moved off (by their ends only), with a cabinet's tries of each.
+        old_cards = [dict(r) for r in acc.Accounts(connection).retired_cards(row["id"])]
     finally:
         connection.close()
     return {"login_id": row["login_id"], "dj_name": row["dj_name"], "player": row["id"],
             "is_admin": bool(row["is_admin"]), "disabled": bool(row["disabled"]),
             "banned": bool(row["disabled"]) and row["ban_reason"] is not None, "ban_reason": row["ban_reason"],
             "created_at": row["created_at"], "last_login": row["last_login"],
-            # The card's last four digits: enough to tell it from another, never enough to log in with.
-            "card_end": (row["card"] or "")[-4:],
+            # The card's last four digits: enough to tell it from another, never enough to log in with; when it was
+            # dealt (None: when the account was made), and the cards it moved off.
+            "card_end": (row["card"] or "")[-4:], "card_since": row["card_since"], "old_cards": old_cards,
             "dj_card": card, "exp_plays": plays_earned, "exp_extra": row["exp_extra"],
             "max_points": row["max_points"], "unlimited_points": bool(row["unlimited_points"]),
             "points_shown": pl.points_shown(row), "levels": len(tables.get("levels") or []),
@@ -100,6 +103,11 @@ def change(site, who, login_id, action, values):
         if action == "picture_clear":
             store.clear_picture(login_id, site.data_dir, who=who)
             return "player.done.picture_clear", {}
+        if action == "card_move":
+            # The player moved to a new card by an admin (a card file the player lost, a number seen by others): the old
+            # card stops logging in at once, and the player's launcher takes the new one at its next PLAY.
+            _, end = store.accounts.move_card(login_id, "admin", who=who)
+            return "player.card_move.done", {"login_id": login_id, "end": end}
         raise pl.PlayerError("there is no change named %s" % action, "error.player.action", action=action)
     finally:
         connection.close()

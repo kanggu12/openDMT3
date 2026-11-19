@@ -945,6 +945,33 @@ class LauncherTest(FolderCase):
             with self.assertRaises(remote.RemoteError):
                 actions.card_for(self.state)
 
+    def test_a_new_card_on_the_server_is_taken_by_itself_and_said_once(self):
+        # The player moved to a new card on the server's site (its card transfer): the token goes on, and the next
+        # PLAY's ask gives the new card, which the launcher keeps and says in one line; the PLAY after says nothing.
+        from opendmt3.client import remote
+        self.state.mode, self.state.server_url = "server", "http://203.0.113.7:4730"
+        self.state.remote = {"game": "203.0.113.7:4725", "token": "t", "card": "11111111111111111111"}
+        said = []
+        with mock.patch.object(remote, "me", return_value={"card": "22222222222222222222"}):
+            self.assertEqual(actions.card_for(self.state, told=said.append), "22222222222222222222")
+            self.assertEqual(said, ["2222"])
+            self.assertEqual(self.state.remote["card"], "22222222222222222222")
+            self.assertEqual(actions.card_for(self.state, told=said.append), "22222222222222222222")
+        self.assertEqual(said, ["2222"])
+        # A sign-in kept from before the launcher kept its card (none kept): nothing to compare, nothing said.
+        self.state.remote = {"game": "203.0.113.7:4725", "token": "t"}
+        with mock.patch.object(remote, "me", return_value={"card": "33333333333333333333"}):
+            self.assertEqual(actions.card_for(self.state, told=said.append), "33333333333333333333")
+        self.assertEqual(said, ["2222"])
+
+    def test_the_window_says_the_new_card_on_the_line_that_the_game_is_open(self):
+        # The window's own words for it, in both languages, with the new card's end.
+        from opendmt3.client import i18n
+        for language in ("en", "ko"):
+            line = i18n.Words(language)("status.playing.new_card", end="2222")
+            self.assertIn("2222", line)
+            self.assertNotIn("\n", line)
+
     def test_a_sign_in_the_server_no_longer_takes_keeps_the_id_for_the_form(self):
         # Review L5: the token, the card and the admin's rights go; the ID (remembered, or signed in with) stays, so
         # the sign-in card's form asks for the password alone.

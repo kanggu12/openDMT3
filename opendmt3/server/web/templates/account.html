@@ -143,6 +143,28 @@
               </form>
             </div>
           </div>
+          {# The member card: its number in the five groups of four a card is read in (the Platinum Crew service's), all but
+             its end hidden until Show, inside its slot, puts the whole of it there (this page is its owner's alone: the
+             API gives the launcher the whole number); since when it is this account's; then the move to a new card (the
+             service's card transfer), the current password first, asked in the site's dialog, as the password is. #}
+          {% set wrong = fields.current if fields.form == "card_move" else None %}
+          <div class="row" id="member-card">
+            <p class="row-label">{{ w("me.card_number") }}</p>
+            <div class="row-value">
+              {# A read-only slot of its own: the groups and the thin dashes between them are drawn, never typed in. #}
+              <span class="field-slot keyed card-number"><span class="number" id="card-number" role="text" data-full="{{ card_groups[0] }}" data-hidden="{{ card_groups[1] }}" aria-label="{{ w('me.card_number.label') }}">{% for group in card_groups[1].split(" ") %}{% if not loop.first %}<i>–</i>{% endif %}{{ group }}{% endfor %}</span><button type="button" class="slot-key" data-reveal-card="card-number" data-show="{{ w('me.password.show') }}" data-hide="{{ w('me.password.hide') }}" aria-pressed="false" aria-label="{{ w('me.password.show') }}: {{ w('me.card_number.label') }}" hidden>{{ w("me.password.show") }}</button></span>
+              <p class="row-note">{{ w("me.card_number.since", when=me.card_since|when) if me.card_since else w("me.card_number.made") }}</p>
+              <form method="post" action="/account#member-card" class="form line" novalidate data-ask="{{ w('me.card_move.ask') }}" data-ask-title="{{ w('me.card_move') }}" data-ask-detail="{{ w('me.card_move.detail', end=me.card[-4:]) }}" data-ask-yes="{{ w('me.card_move') }}" data-ask-tone="warn">
+                <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="card_move">
+                <div class="field w-pass">
+                  <label class="label" for="move-current">{{ w("me.password.current") }}</label>
+                  <span class="field-slot keyed"><input id="move-current" name="current" type="password" maxlength="{{ password_max }}" autocomplete="current-password" required data-missing="{{ w('me.password.missing') }}"{% if wrong %} aria-invalid="true" autofocus aria-describedby="move-current-error"{% endif %}><button type="button" class="slot-key" data-reveal="move-current" data-show="{{ w('me.password.show') }}" data-hide="{{ w('me.password.hide') }}" aria-pressed="false" aria-label="{{ w('me.password.show') }}: {{ w('me.password.current') }}" hidden>{{ w("me.password.show") }}</button></span>
+                  {% if wrong %}<span class="field-error" id="move-current-error" role="alert">{{ wrong }}</span>{% endif %}
+                </div>
+                <button class="btn">{{ w("me.card_move") }}</button>
+              </form>
+            </div>
+          </div>
           <div class="row ctl">
             <p class="row-label">{{ w("me.signins") }}</p>
             <div class="row-value">

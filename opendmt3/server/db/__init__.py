@@ -163,6 +163,30 @@ STEPS = [
         "DROP INDEX IF EXISTS sessions_by_time",
         "CREATE INDEX sessions_by_time ON sessions (started_at, ended_at)",
     ],
+    # 12: a player's move to a new card (services/accounts.py, move_card), as the Platinum Crew service's card transfer:
+    # when the account's card was dealt (NULL: when the account was made), and each card it moved off, by the SHA-256
+    # of its number (never the number; one row a number), with its last four digits, when it was dealt and retired,
+    # why (moved by its player, a new password, moved by an admin) and by whom. A cabinet's tries of a retired card are
+    # counted on its row (the admin's page of the player lists them), and a retired number is never dealt again. Each
+    # row has a number of its own, in the order they were retired (moves in one second keep it: no table of another
+    # database has SQLite's own row number to order by).
+    [
+        "ALTER TABLE accounts ADD COLUMN card_since INTEGER",
+        """CREATE TABLE cards_retired (
+               id INTEGER PRIMARY KEY,
+               hash TEXT NOT NULL UNIQUE,
+               account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+               card_end TEXT NOT NULL,
+               since INTEGER,
+               retired_at INTEGER NOT NULL,
+               why TEXT NOT NULL,
+               who TEXT NOT NULL,
+               tried INTEGER NOT NULL DEFAULT 0,
+               tried_at INTEGER,
+               tried_from TEXT
+           )""",
+        "CREATE INDEX cards_retired_by_account ON cards_retired (account_id, retired_at)",
+    ],
 ]
 VERSION = len(STEPS)
 # How long a statement waits for another connection's write to end before it gives up with "database is locked", in

@@ -75,8 +75,8 @@ AREAS = ("The server, signing in and out", "Your account", "Records", "Downloads
 SERVER, ACCOUNT, RECORDS, DOWNLOADS, PLAYERS, ADMIN, BACKUPS = AREAS
 
 # What an account is, as GET /api/v1/me gives it and many changes answer it.
-ACCOUNT_FIELDS = {"login_id": "string", "dj_name": "string", "card": "string", "is_admin": "boolean",
-                  "player": "integer", "dj_card": "object"}
+ACCOUNT_FIELDS = {"login_id": "string", "dj_name": "string", "card": "string", "card_since": "integer|null",
+                  "is_admin": "boolean", "player": "integer", "dj_card": "object"}
 # The words of an answer meant for people, in English or in Korean.
 LANG = query("lang", "string", "The words meant for people in the answer: English, or Korean with ko.",
              enum=("en", "ko"))
@@ -98,7 +98,7 @@ PLAYER_FIELDS = {"login_id": "string", "dj_name": "string", "player": "integer",
                  "last_login": "integer|null", "card_end": "string", "dj_card": "object", "exp_plays": "integer",
                  "exp_extra": "integer", "max_points": "integer", "unlimited_points": "boolean",
                  "points_shown": "integer", "levels": "integer", "picture": "integer", "summary": "object",
-                 "recent": "array", "history": "array"}
+                 "recent": "array", "history": "array", "card_since": "integer|null", "old_cards": "array"}
 LOG_FILTER = (query("player", "integer", "Only this account's plays (its number)."),
               query("days", "integer", "Only the last 1, 7 or 30 days.", enum=(1, 7, 30)),
               query("q", "string", "Only songs whose title has this word, or the song of this number."))
@@ -134,6 +134,12 @@ CALLS = [
                  body("new_password", "string", "The new one: 6 to 16 letters and digits.", required=True)),
          answer=dict(ACCOUNT_FIELDS, token="string"),
          errors=((400, "bad_request"), (400, "refused"), (403, "wrong_password"), (429, "too_many_tries"))),
+    Call("POST", "/api/v1/me/card", "signed in", ACCOUNT,
+         "A new card (a card transfer): the old card stops logging in at once; the launcher takes the new one at its "
+         "next PLAY.",
+         params=(body("password", "string", "The current password.", required=True),),
+         answer=ACCOUNT_FIELDS,
+         errors=((400, "bad_request"), (403, "wrong_password"), (429, "too_many_tries"))),
     Call("POST", "/api/v1/me/dj_card", "signed in", ACCOUNT,
          "The DJ card's icon, plate, pattern and comment (any of them).",
          params=(body("icon", "integer", "An icon's number from GET /api/v1/dj_cards."),
@@ -312,6 +318,9 @@ CALLS = [
          answer=PLAYER_FIELDS, errors=((400, "bad_request"), (400, "refused"), (404, "unknown_player"))),
     Call("DELETE", "/api/v1/players/{login_id}/picture", "admin", PLAYERS, "The player's picture taken away.",
          params=(LOGIN_ID,), answer=PLAYER_FIELDS, errors=((404, "unknown_player"),)),
+    Call("POST", "/api/v1/players/{login_id}/card", "admin", PLAYERS,
+         "The player moved to a new card: the old card stops logging in at once; their launcher takes the new one at "
+         "its next PLAY.", params=(LOGIN_ID,), answer=PLAYER_FIELDS, errors=((404, "unknown_player"),)),
     # ----------------------------------------------------------------- the admin's cabinets, status, notice, logs
     Call("POST", "/api/v1/cabinets/{id}/name", "admin", ADMIN, "The name the admin pages show for a cabinet.",
          params=(path("id", "integer", "The cabinet's number, as GET /api/v1/cabinets?all=1 gives it."),

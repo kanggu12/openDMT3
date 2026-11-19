@@ -69,7 +69,9 @@ layer) reads it from a file the launcher writes.
 
 The answer comes in this order: the player's records (0x1E, then a 0x5A per chart), the player (0x65), the result
 (0x64), then every chart's first place on the server (0x66, then a 0x5F per chart). An unknown card, a disabled
-account's, and every card while the server is in maintenance get the result alone: 0x64 with 0x0E. The connection
+account's, and every card while the server is in maintenance get the result alone: 0x64 with 0x0E. A card its player
+moved off (a new card on the site, or a new password) is an unknown card from then on; the server knows it again by
+its hash and counts its tries for the admin. The connection
 stays online. The client takes the records
 over as it reads 0x65, and shows the DJ card on its success screen. The song select then shows, for the chart under
 the cursor, BEST RECORD with its DJ, MY RECORD, MAX COMBO and a trophy on the tile. openDMT3 sends the records of

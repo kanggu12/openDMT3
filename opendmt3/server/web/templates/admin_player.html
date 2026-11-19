@@ -22,7 +22,9 @@
         <div><dt>{{ w("dj.plays") }}</dt><dd>{{ "{:,}".format(p.summary.plays) }}</dd></div>
         <div><dt>{{ w("admin.last") }}</dt><dd>{{ p.last_login|when if p.last_login else w("admin.never") }}</dd></div>
         <div><dt>{{ w("me.account.since") }}</dt><dd>{{ p.created_at|when }}</dd></div>
-        <div><dt>{{ w("player.card") }}</dt><dd><code>…{{ p.card_end }}</code></dd></div>
+        {# The card in the five groups of four a card is read in, all but its end hidden (an admin never sees more), and
+           since when it is the account's. #}
+        <div><dt>{{ w("player.card") }}</dt><dd><span class="card-end">••••<i>–</i>••••<i>–</i>••••<i>–</i>••••<i>–</i>{{ p.card_end }}</span><span class="since">{{ w("me.card_number.since", when=p.card_since|when) if p.card_since else w("me.card_number.made") }}</span></dd></div>
       </dl>
       <p class="muted small">{{ w("player.next_login") }} · {% if not p.disabled %}<a href="{{ players }}/dj/{{ p.player }}">{{ w("player.dj_page") }}</a>{% else %}{{ w("player.dj_page.hidden") }}{% endif %} · <a href="/admin/log/plays?player={{ p.player }}">{{ w("player.plays_log") }}</a></p>
     </div>
@@ -180,6 +182,19 @@
       {% else %}<p class="muted">{{ w("player.history.none") }}</p>{% endif %}
     </div>
 
+    {# ---------------------------------------------------------------- the cards the account moved off #}
+    {# Each by its end: when it was the account's, why it went and who moved it, and a cabinet's tries of it since (the
+       one thing here that may want a look: its lamp lit amber). #}
+    {% if p.old_cards %}
+    <div id="old-cards" class="card wide k-list">
+      <h3>{{ w("player.old_cards") }}</h3>
+      <table class="table old-cards">
+        <thead><tr><th>{{ w("player.old_cards.card") }}</th><th>{{ w("player.old_cards.used") }}</th><th>{{ w("player.old_cards.why") }}</th><th>{{ w("player.old_cards.by") }}</th><th>{{ w("player.old_cards.tried") }}</th></tr></thead>
+        <tbody>{% for c in p.old_cards %}<tr><td class="card-end">…{{ c.card_end }}</td><td class="muted when" data-label="{{ w('player.old_cards.used') }}">{{ c.since|when if c.since else p.created_at|when }} ~ {{ c.retired_at|when }}</td><td data-label="{{ w('player.old_cards.why') }}">{{ w("player.old_cards.why." ~ c.why) }}</td><td data-label="{{ w('player.old_cards.by') }}">{{ c.who }}</td><td data-label="{{ w('player.old_cards.tried') }}">{% if c.tried %}<span class="tried">{{ w("player.old_cards.tried.one" if c.tried == 1 else "player.old_cards.tried.n", n=c.tried, when=c.tried_at|when, address=c.tried_from) }}</span>{% else %}<span class="muted">{{ w("player.old_cards.tried.none") }}</span>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% endif %}
+
     {# ---------------------------------------------------------------- what ends sign-ins, takes plays away or removes #}
     {# A danger tray across the page (colour only on its keys), a row each as the account's settings are: what it acts
        on, what happens, and its key at the row's end. A new password ends the account's sign-ins and is shown once (the
@@ -194,6 +209,16 @@
             <form method="post" action="#account" data-ask="{{ w('admin.newpass.ask', login_id=p.login_id) }}" data-ask-title="{{ w('admin.newpass') }}" data-ask-detail="{{ w('admin.newpass.detail') }}" data-ask-yes="{{ w('admin.newpass') }}" data-ask-tone="warn" class="form line"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="password">
               <p class="line-words">{{ w("player.danger.password") }}</p>
               <button class="btn">{{ w("admin.newpass") }}</button>
+            </form>
+          </div>
+        </div>
+        {# The move to a new card (the player lost their card file, or someone else has seen the number). #}
+        <div class="row ctl">
+          <p class="row-label">{{ w("player.card") }}</p>
+          <div class="row-value">
+            <form method="post" action="#old-cards" data-ask="{{ w('player.card_move.ask', login_id=p.login_id) }}" data-ask-title="{{ w('player.card_move') }}" data-ask-detail="{{ w('player.danger.card', end=p.card_end) }}" data-ask-yes="{{ w('player.card_move') }}" data-ask-tone="warn" class="form line"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="card_move">
+              <p class="line-words">{{ w("player.danger.card", end=p.card_end) }}</p>
+              <button class="btn">{{ w("player.card_move") }}</button>
             </form>
           </div>
         </div>

@@ -377,10 +377,18 @@ class LauncherApp:
             if self.getting_ready is not None:
                 self.getting_ready.at(step)
 
+        # The line the game's start says when the server gave a new card since the last PLAY (None: the same card).
+        self.new_card = None
+
+        def card_changed(end):
+            # Kept for _started: the line that says the game is open says so too.
+            self.new_card = end
+
         def work():
             try:
-                # Asked for here, off the window's thread: another server is asked for the card at every PLAY.
-                card = actions.card_for(self.state, self.host)
+                # Asked for here, off the window's thread: another server is asked for the card at every PLAY (a new
+                # one there is taken by itself, card_changed noting it).
+                card = actions.card_for(self.state, self.host, told=card_changed)
                 if self.state.mode == "server":
                     # The server answered with the card: NET is lit for what it knows now.
                     self.post(lambda: self.server_reached(True))
@@ -462,8 +470,11 @@ class LauncherApp:
         self.busy = False
         self.session = session
         # PLAY holds the playing mutex from its start (actions.play): the installer refuses while it is held, and so
-        # does another launcher's PLAY; _watch lets it go when the game closes.
-        self.set_status(self.words("status.playing"), "ok")
+        # does another launcher's PLAY; _watch lets it go when the game closes. A new card the server gave since the
+        # last PLAY is said on the same line, once.
+        new_card, self.new_card = getattr(self, "new_card", None), None
+        self.set_status(self.words("status.playing.new_card", end=new_card) if new_card
+                        else self.words("status.playing"), "ok")
         self._paint_play()
         # Out of the way while the game has the screen; it comes back when the game closes.
         self.root.iconify()

@@ -1790,6 +1790,7 @@ class StatesTest(SiteBase):
                 "곡 목록을 가져왔습니다: /games/t3, 곡 177개, 빠진 것 없음",
             "imported the song list from an uploaded song list (list.zip): 5 songs, jackets missing, cards missing":
                 "곡 목록을 가져왔습니다: 올린 곡 목록(list.zip), 곡 5개, 자켓 없음, DJ 카드 없음",
+            "moved NOVA to a new card: ...0417 to ...8812": "NOVA의 카드를 새 카드로 바꿨습니다(...0417 → ...8812)",
         }
         for kept, shown in lines.items():
             self.assertEqual(strings.changed("ko", kept), shown)
@@ -1804,7 +1805,7 @@ class StatesTest(SiteBase):
                 if name.endswith(".py"):
                     with open(os.path.join(folder, name), encoding="utf-8") as f:
                         calls += len(re.findall(r"(?<!def )\b_log_change\(|self\._log\(", f.read()))
-        self.assertEqual(calls, 20, "a line was added to (or taken from) the change log: give it its words in "
+        self.assertEqual(calls, 21, "a line was added to (or taken from) the change log: give it its words in "
                                     "strings.py (log.change.*) and its line in this test")
 
     def test_home_puts_the_way_to_play_beside_the_dj(self):

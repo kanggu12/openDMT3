@@ -110,9 +110,10 @@ caller's ID, as the same change on the site does.
 
 | Call | Who | Takes | Answers | Errors | The page |
 |---|---|---|---|---|---|
-| `GET /api/v1/me` | signed in | | the account: `login_id`, `dj_name`, `card` (the number the game logs in with), `is_admin`, `player` (its number), `dj_card` (below) | | Home, your DJ |
+| `GET /api/v1/me` | signed in | | the account: `login_id`, `dj_name`, `card` (the number the game logs in with), `card_since` (when it was dealt; null: when the account was made), `is_admin`, `player` (its number), `dj_card` (below) | | Home, your DJ |
 | `POST /api/v1/me/dj_name` | signed in | `{"dj_name"}` | the account, renamed | `400 bad_request`, `400 refused` (1 to 8 characters) | My account, DJ name |
 | `POST /api/v1/me/password` | signed in | `{"password": <current>, "new_password"}` | the account and a new token: a new password gives a new card, and the old tokens end | `400 bad_request`, `400 refused` (6 to 16 letters and digits), `403 wrong_password`, `429 too_many_tries` | My account, password |
+| `POST /api/v1/me/card` | signed in | `{"password"}` | the account with its new card: the account moves to a new card number (the Platinum Crew service's card transfer); the old one stops logging in at once and is never dealt again, the account's tokens go on, and the launcher takes the new card at its next PLAY | `400 bad_request`, `403 wrong_password`, `429 too_many_tries` | My account, Security, member card |
 | `POST /api/v1/me/dj_card` | signed in | any of `{"icon", "plate", "pattern", "comment"}` | the account with its card: numbers from `GET /api/v1/dj_cards`, a comment of up to 12 characters | `400 bad_request`, `400 refused` (a number without a picture, a longer comment) | My account, DJ card |
 | `GET /api/v1/dj_cards` | signed in | | the choices this server has pictures for: `{"icon": [{"number", "grade"}], "plate": [...], "pattern": [...], "comment_max": 12}`; empty lists before it read them from its owner's game files | | My account, DJ card |
 | `GET /api/v1/dj_cards/{kind}/{number}.png` | signed in | `kind`: `icon`, `plate` or `pattern` | one choice's picture (PNG) | `404 not_found` | My account, DJ card |
@@ -171,6 +172,7 @@ caller's ID, as the same change on the site does.
 | `DELETE /api/v1/players/{login_id}/ban` | admin | | the player, enabled again (one disabled before the ban too): their card logs in again, and they sign in anew (what the ban ended stays ended) | `404 unknown_player` | Admin, a player, lift the ban |
 | `POST /api/v1/players/{login_id}/dj_card` | admin | any of `{"icon", "plate", "pattern", "comment"}` | the player with their card, by the rules of `POST /api/v1/me/dj_card` | `400 bad_request`, `400 refused`, `404 unknown_player` | Admin, a player, DJ card |
 | `DELETE /api/v1/players/{login_id}/picture` | admin | | the player, without their picture | `404 unknown_player` | Admin, a player, remove the picture |
+| `POST /api/v1/players/{login_id}/card` | admin | | the player, moved to a new card as `POST /api/v1/me/card` moves one (their old card in `old_cards`) | `404 unknown_player` | Admin, a player, new card |
 
 ### The admin's cabinets, status, notice and logs
 
@@ -288,11 +290,15 @@ the last level; both null without a level): the pages' gauge of the way to the n
 the name: the balance, or 999999 while it is unlimited.
 
 A player, as `GET /api/v1/players/{login_id}` and each change to them answer (`history`: the newest changes made to
-the account, by anyone, newest first; `card_end`: the card number's last four digits):
+the account, by anyone, newest first; `card_end`: the card number's last four digits; `card_since`: when that card was
+dealt, null when the account was made; `old_cards`: the cards they moved off, newest first, each by its end with when
+it was theirs, why it went, by whom, and a cabinet's tries of it since):
 
 ```json
 {"login_id": "NOVA", "dj_name": "DJ NOVA", "player": 2, "is_admin": false, "disabled": false, "banned": false,
- "ban_reason": null, "created_at": 1762560000, "last_login": 1762560600, "card_end": "0417",
+ "ban_reason": null, "created_at": 1762560000, "last_login": 1762560600, "card_end": "0417", "card_since": 1762560300,
+ "old_cards": [{"card_end": "8812", "since": null, "retired_at": 1762560300, "why": "moved", "who": "NOVA",
+                "tried": 2, "tried_at": 1762560500, "tried_from": "198.51.100.7"}],
  "dj_card": {"icon": 6, "plate": 32768, "pattern": 7, "comment": "HELLO", "exp": 1013, "level": 11,
              "pictures": true, "max_points": 4200},
  "exp_plays": 13, "exp_extra": 1000, "max_points": 4200, "unlimited_points": false, "points_shown": 4200,

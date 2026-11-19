@@ -752,9 +752,15 @@ async def card_auth(server, conn, msg):
     card = messages.card_number(msg)
     row, answer = await server.login(card, conn.host, conn.session)
     if answer is None:
+        what = "an unknown card" if row is None else "a disabled account's card"
+        if row is None and server.accounts is not None:
+            # A card its player moved off (or a new password replaced): refused as a banned card is, and the try
+            # counted on its row for the admin's page of the player (on the database's thread: it writes).
+            retired = await server.database(server.accounts.retired_try, card, conn.address)
+            if retired is not None:
+                what = "a retired card of %s" % retired[0]
         # A card number logs in by itself, so the log shows only its last four digits; once a minute per address.
-        server.refusals.note(conn.sender, "an unknown card" if row is None else "a disabled account's card",
-                             "%s, card ...%s" % (conn.address, card[-4:]))
+        server.refusals.note(conn.sender, what, "%s, card ...%s" % (conn.address, card[-4:]))
         conn.send(messages.auth_in_ack(messages.AUTH_FAILED))
         return
     # The link's state first, then the answer: what the game reads next (its results) finds the player logged in.

@@ -33,6 +33,11 @@ PASSWORD_MIN, PASSWORD_MAX = 6, 16
 DJ_NAME_MAX = 8                      # the game's DJ name field: 8 UTF-16 units and the closing zero
 ITERATIONS = 200_000
 CARD_DIGITS = 20
+# The cards an account moved off kept for its admin's page (cards_retired, database step 12): the newest this many,
+# so a script with the right password moving the card over and over never grows the table.
+RETIRED_KEPT = 20
+# Why a card was retired: its player moved to a new one, a new password made a new one, or an admin moved the player.
+RETIRED_WHY = ("moved", "password", "admin")
 
 
 class AccountError(Worded, ValueError):
@@ -72,11 +77,22 @@ def check_password(password):
                            "error.account.password", min=PASSWORD_MIN, max=PASSWORD_MAX)
 
 
+def fits_game_field(name, most):
+    """Whether a name is one the game can show in a field of `most` places: 1 to `most` places counted as the game
+    stores it (UTF-16: a character outside the basic plane, an emoji, takes two), no control characters. The DJ name's
+    rule, and the crew name's (services/crews.py)."""
+    return bool(name) and len(name.encode("utf-16-le")) // 2 <= most and name.isprintable()
+
+
 def check_dj_name(name):
     """A DJ name the game can show: 1 to 8 places in its UTF-16 field, no control characters."""
-    # Counted the way the game stores it: a character outside the basic plane (an emoji) takes two places.
-    if not name or len(name.encode("utf-16-le")) // 2 > DJ_NAME_MAX or not name.isprintable():
+    if not fits_game_field(name, DJ_NAME_MAX):
         raise AccountError("a DJ name is 1 to %d characters" % DJ_NAME_MAX, "error.account.dj", max=DJ_NAME_MAX)
+
+
+def card_hash(card):
+    """How a retired card is known again (cards_retired): the SHA-256 of its number as hex, never the number."""
+    return hashlib.sha256(card.encode("ascii", "replace")).hexdigest()
 
 
 def _last_admin(login_id):
@@ -112,11 +128,72 @@ class Accounts:
                         " (SELECT id FROM accounts WHERE login_id = ?))", (int(time.time()), who, what, login_id))
 
     def _new_card(self):
-        """A card number no account has, of random digits."""
+        """A card number no account has and none ever had (a retired one is never dealt again), of random digits."""
         while True:
             card = "".join(secrets.choice("0123456789") for _ in range(CARD_DIGITS))
-            if not self.db.execute("SELECT 1 FROM accounts WHERE card = ?", (card,)).fetchone():
-                return card
+            if self.db.execute("SELECT 1 FROM accounts WHERE card = ?", (card,)).fetchone():
+                continue
+            if self.db.execute("SELECT 1 FROM cards_retired WHERE hash = ?", (card_hash(card),)).fetchone():
+                continue
+            return card
+
+    def _retire(self, row, why, who, now):
+        """The account's card (`row`, its row as it is now) retired: kept by its hash with its end, when it was dealt
+        and why it goes, so it is never dealt again and a cabinet's tries of it are counted. The account's oldest beyond
+        RETIRED_KEPT go. Inside the caller's write transaction."""
+        if not row["card"]:
+            # An account without a card (none in this release, kept for a database put back by hand).
+            return
+        self.db.execute("INSERT OR IGNORE INTO cards_retired (hash, account_id, card_end, since, retired_at, why, who)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (card_hash(row["card"]), row["id"], row["card"][-4:], row["card_since"], now, why, who))
+        # The newest RETIRED_KEPT of this account's stay (in one second, the last retired: the rows' own order).
+        self.db.execute("DELETE FROM cards_retired WHERE account_id = ? AND id NOT IN (SELECT id FROM cards_retired"
+                        " WHERE account_id = ? ORDER BY retired_at DESC, id DESC LIMIT ?)",
+                        (row["id"], row["id"], RETIRED_KEPT))
+
+    def move_card(self, login_id, why="moved", who="system", now=None):
+        """The account moved to a new card (the Platinum Crew service's card transfer): a new number of the server's
+        dealing, the old one retired at once (its next login at a cabinet is refused as a banned card's is, and counted
+        on its row). The records, the DJ card, the MAX points and the crew stay: they are the account's. Returns the
+        old card's last four digits and the new one's (all the change log and the admin's page ever show of them).
+        AccountError for an ID no account has."""
+        if why not in RETIRED_WHY:
+            raise ValueError("why is one of %s" % ", ".join(RETIRED_WHY))
+        now = int(now if now is not None else time.time())
+        # The old card read, the new one dealt and both written in one write transaction: two moves at once each deal a
+        # number of their own and retire the card the other left, never the same one twice.
+        with db.immediate(self.db):
+            row = self.by_login(login_id)
+            if row is None:
+                raise AccountError("no account with the ID %s" % login_id, "error.player.unknown", login_id=login_id)
+            card = self._new_card()
+            self._retire(row, why, who, now)
+            self.db.execute("UPDATE accounts SET card = ?, card_since = ? WHERE id = ?", (card, now, row["id"]))
+            ends = ((row["card"] or "")[-4:], card[-4:])
+            self._log(who, "moved %s to a new card: ...%s to ...%s" % (row["login_id"], ends[0], ends[1]),
+                      row["login_id"])
+        return ends
+
+    def retired_try(self, card, address, now=None):
+        """A cabinet's login with `card` when no account has it: when it is a retired card, the try counted on its row
+        (when, from the cabinet's address) and (the login ID it belonged to, its last four digits) returned for the
+        game server's line; else None."""
+        now = int(now if now is not None else time.time())
+        cursor = self.db.execute("UPDATE cards_retired SET tried = tried + 1, tried_at = ?, tried_from = ?"
+                                 " WHERE hash = ?", (now, address, card_hash(card)))
+        if not cursor.rowcount:
+            return None
+        row = self.db.execute("SELECT a.login_id, r.card_end FROM cards_retired AS r JOIN accounts AS a"
+                              " ON a.id = r.account_id WHERE r.hash = ?", (card_hash(card),)).fetchone()
+        return (row["login_id"], row["card_end"]) if row else None
+
+    def retired_cards(self, account_id):
+        """The cards the account moved off, newest first: their ends, when each was dealt (None: when the account was
+        made) and retired, why, by whom, and a cabinet's tries of it (how many, the last one's moment and address)."""
+        return self.db.execute("SELECT card_end, since, retired_at, why, who, tried, tried_at, tried_from"
+                               " FROM cards_retired WHERE account_id = ? ORDER BY retired_at DESC, id DESC",
+                               (account_id,)).fetchall()
 
     def create(self, login_id, password, dj_name=None, is_admin=False, who="system", first=False):
         """A new account. `first`: the server's first (the owner's, the first run's): refused once any account is there
@@ -135,10 +212,12 @@ class Accounts:
                 raise AccountError("the server has its first account already", "error.account.not_first")
             if self.by_login(login_id):
                 raise AccountError("the ID %s is taken" % login_id, "error.account.taken", login_id=login_id)
+            now = int(time.time())
+            # The card is dealt as the account is made: it dates from then.
             self.db.execute(
-                "INSERT INTO accounts (login_id, password, dj_name, card, is_admin, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (login_id, secret, name, self._new_card(), int(bool(is_admin)), int(time.time())))
+                "INSERT INTO accounts (login_id, password, dj_name, card, is_admin, created_at, card_since)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (login_id, secret, name, self._new_card(), int(bool(is_admin)), now, now))
             self._log(who, "made the account %s" % login_id, login_id)
         # A new player in the lists of every player (the API's players with their cards).
         changed()
@@ -194,10 +273,17 @@ class Accounts:
 
     def set_password(self, login_id, password, who="system"):
         check_password(password)
+        # The slow hash first, so the write lock below is held for milliseconds, never for a hash.
+        secret = _hash(game_digest(password))
+        now = int(time.time())
         # A new card goes with the new password: a card file left on a PC stops logging in, and the launcher
-        # fetches the new card when it signs in again.
-        self.db.execute("UPDATE accounts SET password = ?, card = ? WHERE login_id = ?",
-                        (_hash(game_digest(password)), self._new_card(), login_id))
+        # fetches the new card when it signs in again. The old card is retired as a moved one is (move_card).
+        with db.immediate(self.db):
+            row = self.by_login(login_id)
+            if row is not None:
+                self._retire(row, "password", who, now)
+            self.db.execute("UPDATE accounts SET password = ?, card = ?, card_since = ? WHERE login_id = ?",
+                            (secret, self._new_card(), now, login_id))
         # The account's named API tokens end with it too, as its sign-ins and sign-in tokens do (services/tokens.py):
         # whoever made one with the old password keeps nothing.
         self.db.execute("DELETE FROM api_tokens WHERE account_id IN (SELECT id FROM accounts WHERE login_id = ?)",

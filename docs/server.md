@@ -377,6 +377,9 @@ listed with when it was made and last used, and revoked there ([api.md](api.md#n
 
 - **A new password** (6 to 16 letters and digits) also gives the account a new card number and ends its old
   sign-ins; the launcher fetches the new card at the next PLAY, or asks its player to sign in again.
+- **Move to a new card** (Security, beside the member card's number) gives the account a new card number and keeps
+  its sign-ins: the launcher takes the new card at its next PLAY by itself and says so in its status line. The
+  records, the DJ card and the MAX points stay.
 - **Sign out** on either site, the players' or the admin pages, ends the account's sign-ins on both, in every
   browser; the launcher stays signed in.
   The launcher's own **Sign out** ends its sign-in on the server too, and only its own: a launcher signed in on
@@ -663,8 +666,10 @@ the `.tar.gz` unpacked again over the folder), the data folder and the ports.
 ## What to keep private
 
 - A player's card number logs that player in at the cabinet by itself, as a real card would. The site shows it only
-  to its owner; the launcher puts it in `openDMT3-card.txt` in openDMT3's own folder while the game runs, readable by
-  that PC's user. A new password also makes a new card number.
+  to its owner (My account, behind Show); the launcher puts it in `openDMT3-card.txt` in openDMT3's own folder while
+  the game runs, readable by that PC's user. A new password also makes a new card number, and so does **Move to a new
+  card** on My account (or an admin's **New card**): the old number stops logging in at once, and the server keeps it
+  only as a hash, so it is never dealt again and a cabinet's tries of it are counted for the admin.
 - The database (`data/openDMT3.sqlite`) and its backups (`data/backups/`) hold the card numbers too, and the
   passwords only as slow hashes.
 - `data/web.secret` signs the sign-ins: whoever has it can make one. A new one signs everybody out.

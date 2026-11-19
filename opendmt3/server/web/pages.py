@@ -55,12 +55,21 @@ BESTS_SHOWN = 20
 
 
 # The changes the account page says it made (?done=), each with its words me.<name>.done, and the section it is in.
-DONE = ("dj_name", "password", "card", "picture", "picture_clear", "signout_others")
+DONE = ("dj_name", "password", "card", "picture", "picture_clear", "signout_others", "card_move")
 SECTIONS = {"card": "profile", "picture": "profile", "picture_clear": "profile", "dj_name": "account",
-            "password": "security", "signout_others": "security", "delete_me": "security"}
+            "password": "security", "signout_others": "security", "delete_me": "security", "card_move": "security"}
 # Why a picture was refused (?picture=, from its own route: player_pages.py), by the words that say it.
 PICTURE_REFUSALS = {"size": "me.picture.size", "kind": "me.picture.kind", "pixels": "me.picture.pixels",
                     "expired": "form.expired"}
+
+
+def _card_groups(card):
+    """A card's number as the member card shows it on My account: the whole of it and the same with all but its end
+    hidden, both as the five groups of four a card is read in (the Platinum Crew service's 4 x 5), a space between two
+    (the page draws a thin dash there): (whole, hidden)."""
+    groups = [card[i:i + 4] for i in range(0, len(card), 4)] or [""]
+    hidden = ["\u2022" * len(g) for g in groups[:-1]] + [groups[-1]]
+    return " ".join(groups), " ".join(hidden)
 
 
 def _number(text):
@@ -457,13 +466,19 @@ def routes(site):
                 # Every other sign-in on the site ends (a new round of sign-ins), this one comes along to the next.
                 fresh = await threaded(_others_out, user)
                 return _signed_in(request, fresh, "/account?done=signout_others")
-            elif action in ("password", "delete_me"):
+            elif action in ("password", "delete_me", "card_move"):
                 # The current password is checked like a sign-in: the same limits, on a worker thread.
                 checked, held = await _check_password(site, request, user["login_id"], form.get("current", ""))
                 if held:
                     fields["current"] = w(held[0])
                 elif checked is None:
                     fields["current"] = w("me.password.wrong")
+                elif action == "card_move":
+                    # The move to a new card (the Platinum Crew service's card transfer): the old card stops logging
+                    # in at once; back on the page with the new card's end said.
+                    await threaded(_accounts_call, site, "move_card", user["login_id"], "moved",
+                                   who=user["login_id"])
+                    return _redirect("/account?done=card_move#member-card")
                 elif action == "delete_me":
                     refused = await threaded(_delete_me, w, user)
                     if refused is None:
@@ -485,7 +500,8 @@ def routes(site):
                 fields["form"] = action
         done = request.query_params.get("done")
         if notice is None and done in DONE and not error:
-            notice = w("me.%s.done" % done)
+            # A move to a new card says the new card's end (the account's own, read now).
+            notice = w("me.%s.done" % done, end=(user["card"] or "")[-4:] if done == "card_move" else "")
         # A picture refused on its own route comes back here with why, as a word of the address.
         refused = request.query_params.get("picture")
         if refused in PICTURE_REFUSALS and not error:
@@ -567,6 +583,7 @@ def routes(site):
         action = fields.get("form") or (done if done in DONE else None)
         opened = SECTIONS.get(action, "security" if made or fields else "profile")
         return site.render(request, "account.html", user=user, me=fresh, notice=notice, error=error,
+                           card_groups=_card_groups(fresh["card"] or ""),
                            card=_card(site, fresh), choices=cards.load(site.data_dir), comment_max=cards.COMMENT_MAX,
                            password_min=acc.PASSWORD_MIN, password_max=acc.PASSWORD_MAX, dj_max=acc.DJ_NAME_MAX,
                            tokens=listed, made=made, token_name_max=tok.NAME_MAX, tokens_most=tok.MOST,

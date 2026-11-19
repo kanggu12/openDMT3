@@ -242,12 +242,15 @@ class SignedOut(Exception):
     """Another server no longer takes the launcher's sign-in (a new password, a disabled account)."""
 
 
-def card_for(state, host=None):
+def card_for(state, host=None, told=None):
     """The card number to put in for this PLAY, or None to play as a guest.
 
     On this PC it is the chosen player's card on the built-in server. On another server it is asked for again
-    at every PLAY, because a new password there gives a new card; SignedOut when that server no longer takes
-    the sign-in. When the server cannot be reached, PLAY stops with that reason (RemoteError, worded): the
+    at every PLAY, because a new password there gives a new card, and so does a move to a new card on its site (its
+    card transfer): the launcher takes the new card by itself, keeps it, and calls told(the new card's last four
+    digits) when it is not the one it had, so the window or the command line says so in one line. SignedOut when that
+    server no longer takes the sign-in. When the server cannot be reached, PLAY stops with that reason (RemoteError,
+    worded): the
     game would not reach it either, and the plays would be kept nowhere (Offline plays without a server).
     """
     if state.mode == "this_pc":
@@ -266,8 +269,13 @@ def card_for(state, host=None):
         from opendmt3.client import remote
         try:
             me = remote.me(state.server_url, signed["token"])
-            # Admin rights given or taken on the server since the sign-in: the Game page follows them.
-            state.remote = dict(state.remote, is_admin=me.get("is_admin") is True)
+            kept = signed.get("card")
+            # Admin rights given or taken on the server since the sign-in: the Game page follows them; the card it
+            # gave is the one kept from now on (a new password or a move to a new card on its site changed it).
+            state.remote = dict(state.remote, is_admin=me.get("is_admin") is True, card=me["card"])
+            if told is not None and kept and me["card"] != kept:
+                # Taken by itself: no step for the player, one line that says so.
+                told(me["card"][-4:])
             return me["card"]
         except remote.RemoteError as e:
             if e.code == "sign_in":

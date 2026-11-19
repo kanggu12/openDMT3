@@ -899,7 +899,9 @@ def run_jobs(args, state, play_failed):
             return play_failed(state, "quick.failed", blocked=blocked)
         host = hosting.BuiltinServer()
         try:
-            card = actions.card_for(state, host)
+            # A new card the server gave since the last PLAY is taken by itself, and said in one line.
+            card = actions.card_for(state, host, told=lambda end: say(
+                "This server gave you a new card, ending %s: the game logs in with it." % end))
 
             def go(report):
                 return actions.play(state, report=report, host=host, card=card)

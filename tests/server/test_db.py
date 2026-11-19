@@ -105,9 +105,23 @@ class MigrationTest(unittest.TestCase):
                     self.assertEqual(connection.execute("SELECT COUNT(*) FROM api_tokens").fetchone()[0], 0)
                     connection.execute("INSERT INTO api_tokens (id, account_id, name, scope, hash, created_at)"
                                        " VALUES ('0123456789ab', 1, 'bot', 'read', 'h', 1)")
+                    # Step 12: the account's card dates from when it was made (none said), no retired card yet, and
+                    # the account's retired cards go with it.
+                    self.assertIsNone(connection.execute("SELECT card_since FROM accounts").fetchone()[0])
+                    self.assertEqual(connection.execute("SELECT COUNT(*) FROM cards_retired").fetchone()[0], 0)
+                    # Each retired card a number of its own, in the order retired; one row a card's hash.
+                    connection.execute("INSERT INTO cards_retired (hash, account_id, card_end, retired_at, why, who)"
+                                       " VALUES ('g', 1, '0416', 1, 'moved', 'NOVA')")
+                    self.assertEqual(connection.execute("SELECT id FROM cards_retired").fetchone()[0], 1)
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        connection.execute("INSERT INTO cards_retired (hash, account_id, card_end, retired_at, why,"
+                                           " who) VALUES ('g', 1, '0416', 2, 'moved', 'NOVA')")
+                    connection.execute("INSERT INTO cards_retired (hash, account_id, card_end, retired_at, why, who)"
+                                       " VALUES ('h', 1, '0417', 2, 'moved', 'NOVA')")
                     connection.execute("DELETE FROM accounts")
                     self.assertEqual(connection.execute("SELECT COUNT(*) FROM revoked_tokens").fetchone()[0], 0)
                     self.assertEqual(connection.execute("SELECT COUNT(*) FROM api_tokens").fetchone()[0], 0)
+                    self.assertEqual(connection.execute("SELECT COUNT(*) FROM cards_retired").fetchone()[0], 0)
                 finally:
                     connection.close()
                 kept = [n for n in os.listdir(self.tmp) if n.startswith("openDMT3.sqlite.v%d-" % version)]

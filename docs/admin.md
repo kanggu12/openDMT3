@@ -67,9 +67,16 @@ names as they are), times in ISO 8601 on the server's clock.
 
 The list is for looking; every change to a player is on their own page, which a player's ID or name opens
 (`/admin/players/<ID>`): MAX points (set, added to, taken from, or unlimited), the level the game shows, a ban with its
-reason, their DJ card and picture, a new password, a new DJ name, admin rights, reset plays, delete, and every change
-made to them. A new password, a reset and a delete ask first; a reset backs the database up first. Under the list,
-reset every play. Its API twin is `GET /api/v1/players/{login_id}` with a call for each control.
+reason, their DJ card and picture, a new password, a new card, a new DJ name, admin rights, reset plays, delete, and
+every change made to them. A new password, a new card, a reset and a delete ask first; a reset backs the database up
+first. Under the list, reset every play. Its API twin is `GET /api/v1/players/{login_id}` with a call for each control.
+
+**A new card** moves the player to a new card number, as the Platinum Crew service's card transfer did (a player can
+do it on **My account** too, with their password): the old card stops logging in at once, as a banned card does, and
+the player's launcher takes the new one at its next PLAY. Their records, DJ card and MAX points stay. The page shows
+the card's last four digits and since when it is theirs, never the whole number, and **Old cards** lists the cards
+they moved off: each one's end, when it was theirs, why it went (moved by the player, a new password, moved by an
+admin) and by whom, and how many times a cabinet tried it since, when last and from which address.
 
 A ban ends the player's sign-ins at once, as a new password does: on the site, in the launcher, and their API tokens.
 Lifting it does not bring them back: the player signs in again. Their card number stays, so the card logs in at the

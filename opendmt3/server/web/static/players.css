@@ -22,6 +22,30 @@ body.lang-ko .area-section .card > h2 { font: 700 15px/1.4 var(--text-face); let
 .level-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; font-size: 13px;
               color: var(--ash); font-variant-numeric: tabular-nums; }
 .level-line .meter.level { flex: none; width: 160px; margin-top: 0; }
+/* The member card's number (Security): a read-only slot (its edge quiet, no shade: nothing to type) as wide as its
+   five groups of four and Show; the groups in figures of one width, a thin dash between two as the member card
+   draws them, all but the end hidden until Show. */
+.field-slot.card-number { display: flex; align-items: center; box-sizing: border-box; width: 360px; max-width: 100%;
+                          height: var(--ctl); background: var(--slot); border: 1px solid var(--slot-off-edge); }
+.card-number .number { flex: 1; min-width: 0; padding: 0 92px 0 14px; overflow: hidden; white-space: nowrap;
+                       font: 600 15px/1 var(--text-face); font-variant-numeric: tabular-nums; letter-spacing: 0.12em;
+                       color: var(--chalk); }
+.card-number .number i { font-style: normal; color: var(--faint); margin: 0 0.3em 0 0.18em; letter-spacing: 0; }
+/* On a phone the slot is the row's width: the number a step smaller and closer, Show as narrow as its word, so the whole
+   number (shown too) fits the narrowest phone looked after (360 px). */
+@media (max-width: 760px) {
+  .card-number .number { padding: 0 64px 0 12px; font-size: 13px; letter-spacing: 0; }
+  .card-number .number i { margin: 0 0.15em; }
+  .field-slot.card-number .slot-key { min-width: 0; }
+}
+/* A card's end on the admin's page of a player, in figures of one width; an old card a cabinet tried since it went,
+   with the amber lamp of what may want a look before its words. */
+.card-end { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; white-space: nowrap; }
+.card-end i { font-style: normal; color: var(--faint); margin: 0 0.25em 0 0.09em; letter-spacing: 0; }
+/* Since when it is the account's, on a line of its own under it, in the facts' quiet ink. */
+.facts dd .since { display: block; font: 400 13px/1.4 var(--text-face); color: var(--ash); }
+.old-cards .tried::before { content: ""; display: inline-block; width: 11px; height: 7px; margin-right: 8px; border-radius: 1px;
+                            transform: translateY(-1px) skewX(-24deg); box-shadow: var(--lamp-light); background: var(--lamp-amber); }
 .picture-forms { display: grid; gap: 10px; }
 .picture-forms h3 { margin-bottom: 4px; }
 .picture-forms .buttons { display: flex; gap: 8px; }

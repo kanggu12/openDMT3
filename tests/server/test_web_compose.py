@@ -138,13 +138,14 @@ class NoBoxOfOneThingTest(AdminSiteBase):
         tray = card_of(page, 'id="danger"')
         # A row each, as the account's settings are: what it acts on, the words of what happens, then its key, an
         # ordinary one as a row's control is (three small keys one under another once stood at the tray's left).
-        self.assertEqual(re.findall(r'<p class="row-label">([^<]+)</p>', tray), ["Password", "Plays", "Account"])
-        self.assertEqual(tray.count('<p class="line-words">'), 3)
-        self.assertEqual(tray.count('class="form line"'), 3)
+        # (Card: the move to a new card, the Platinum Crew service's card transfer, beside the new password.)
+        self.assertEqual(re.findall(r'<p class="row-label">([^<]+)</p>', tray), ["Password", "Card", "Plays", "Account"])
+        self.assertEqual(tray.count('<p class="line-words">'), 4)
+        self.assertEqual(tray.count('class="form line"'), 4)
         self.assertNotIn("btn small", tray)
-        # One's own page has no Delete (that is My account's): the tray keeps its other two rows.
+        # One's own page has no Delete (that is My account's): the tray keeps its other three rows.
         own = card_of(self.console.get("/admin/players/BOSS").text, 'id="danger"')
-        self.assertEqual(re.findall(r'<p class="row-label">([^<]+)</p>', own), ["Password", "Plays"])
+        self.assertEqual(re.findall(r'<p class="row-label">([^<]+)</p>', own), ["Password", "Card", "Plays"])
         # The account's other keys (admin rights, the picture) on one line under the name's field.
         self.assertIn('<div class="key-row">', card_of(page, 'id="account"'))
 

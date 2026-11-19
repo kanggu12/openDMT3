@@ -111,6 +111,32 @@
     if (field.form) { field.form.addEventListener("submit", function (event) { if (!event.defaultPrevented) { set(false); } }); }
   });
 
+  // Show, inside the member card's number on My account: the whole number in its five groups of four until pressed
+  // again, then all but its end hidden again (the page holds both: it is its owner's alone). Each group is drawn as
+  // text, a thin dash between two, as the page draws them.
+  document.querySelectorAll("button[data-reveal-card]").forEach(function (key) {
+    var field = document.getElementById(key.dataset.revealCard);
+    if (!field) { return; }
+    key.hidden = false;
+    function draw(groups) {
+      field.textContent = "";
+      groups.split(" ").forEach(function (group, i) {
+        if (i) {
+          var dash = document.createElement("i");
+          dash.textContent = "\u2013";
+          field.appendChild(dash);
+        }
+        field.appendChild(document.createTextNode(group));
+      });
+    }
+    key.addEventListener("click", function () {
+      var shown = key.getAttribute("aria-pressed") === "true";
+      draw(shown ? field.dataset.hidden : field.dataset.full);
+      key.setAttribute("aria-pressed", shown ? "false" : "true");
+      key.textContent = shown ? key.dataset.show : key.dataset.hide;
+    });
+  });
+
   // Copy, beside a value to copy (a token, a message, an address): the whole value, and the key says so for a while.
   // The browser's clipboard is a page's only over HTTPS or on this PC; over plain http on the network (the usual way to a
   // server on a LAN) the value is selected whole and copied as the browser's own Copy does it (execCommand), which works
