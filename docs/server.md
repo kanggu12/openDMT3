@@ -388,7 +388,7 @@ listed with when it was made and last used, and revoked there ([api.md](api.md#n
 | Page | Shows |
 | :--- | :--- |
 | **Home** | Your DJ and card (its level with the way to the next one), the cabinets and who plays on them, the newest records (plays that beat their player's best on a chart, with the gain), the first five DJs of the first mode, the latest plays (NEW marks a new best) |
-| **Rankings** | Per mode, the total of each DJ's best scores on every chart, the average of their best 30, this week's total (from Monday, the server's clock), or this month's total with the first three of each of the 12 months before it; every DJ by level, then the experience in it |
+| **Rankings** | Per mode, the total of each DJ's best scores on every chart, the average of their best 30, this week's total (from Monday, the server's clock), or this month's total with the first three of each of the 12 months before it; each song's first three on a pattern; every DJ by level, then the experience in it |
 | **Songs**, a song | The song list, filtered as you type, with each chart's level; a board per chart |
 | A DJ | Numbers, their place in each mode's ranking by total, the last 12 weeks, the modes, most played songs, best scores, recent plays |
 | **Download** | The installer (its size, when it was put there, its version), named after the server's address, with the address and the steps |

@@ -24,6 +24,8 @@ from starlette.responses import RedirectResponse, StreamingResponse
 
 from opendmt3 import __version__
 from opendmt3.server import db
+# The game's four patterns of a mode (a song's podiums: By song).
+from opendmt3.server.messages import PATTERNS
 from opendmt3.core import errors, preset
 from opendmt3.core.errors import Worded
 from opendmt3.server.services import activity as act
@@ -472,6 +474,38 @@ def _levels(site):
         store.db.close()
 
 
+def _podium_rows(connection, data_dir, mode, pattern):
+    """Each song's podium on one pattern of a mode (records.podiums) with each place's DJ: {song: [{"place", "player",
+    "dj_name", "icon", "score", "at"}]}, the places in order (equal scores: the earlier play first, as the service had
+    them), each DJ's icon as their card shows it."""
+    found = rec.Records(connection).podiums(mode, pattern)
+    tables = cards.load(data_dir)
+    # Every enabled player's name and icon at once (a podium's players are enabled ones: records.podiums).
+    who = {row["id"]: (row["dj_name"], cards.shown(row, tables)[0])
+           for row in connection.execute("SELECT * FROM accounts WHERE disabled = 0")}
+    return {song: [{"place": i + 1, "player": player, "dj_name": who[player][0], "icon": who[player][1],
+                    "score": score, "at": at} for i, (player, score, at) in enumerate(places) if player in who]
+            for song, places in found.items()}
+
+
+def _podiums(site, mode, pattern):
+    """Each song's podium on one pattern of a mode, as the Rankings page's By song shows it: the most played song
+    first (as Songs: _songs), each with its title, composer, jacket and this chart's level, and its places. The
+    podiums are kept until the plays change, for the song list and the card tables they were made with."""
+    songs = _songs(site)
+    store = _records(site)
+    try:
+        stamps = (files.stamp(os.path.join(site.data_dir, cards.FILE)),
+                  files.stamp(os.path.join(site.data_dir, cat.FILE)))
+        boards = site.lists.get(store.db, ("podiums", mode, pattern, stamps),
+                                lambda: _podium_rows(store.db, site.data_dir, mode, pattern))
+    finally:
+        store.db.close()
+    catalog = cat.load(site.data_dir)
+    return [dict(s, level=cat.level(catalog, s["number"], mode, pattern), places=boards[s["number"]])
+            for s in songs if boards.get(s["number"])]
+
+
 def _week_start(now, back=0):
     """The first moment of the week `back` weeks before the one `now` is in: its Monday at midnight on the server's
     clock (-1: the next week's), as the month is the calendar month (_month_start)."""
@@ -649,6 +683,14 @@ def _mode_asked(text, modes):
     except ValueError:
         return None
     return mode if 0 <= mode <= 255 else None
+
+
+def _pattern_asked(text):
+    """The pattern a request asks for (By song): one of the game's four, 1 when none is asked, else None."""
+    if text is None or text == "":
+        return 1
+    # ASCII digits alone (_digits: "\u0663" is no 3 here), one of the four.
+    return int(text) if _digits(text) and len(text) < 3 and int(text) in PATTERNS else None
 
 
 def _song_number(request):

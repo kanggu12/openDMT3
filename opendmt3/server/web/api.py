@@ -46,6 +46,7 @@ from opendmt3.server.web.common import (LICENCE_FACES, _accounts_call, _allowed,
                                  _modes, _month_rankings, _new_password, _new_records, _plays_file, _plays_log,
                                  _plays_wanted, _rankings, _recent, _reset_plays, _set_maintenance,
                                  _set_notice, _song, _song_number, _songs, _songs_found, _status, _to_look_at, _week_rankings, _levels,
+                                 _pattern_asked, _podiums,
                                  _upload_backup, _song_list_state, _song_list_found,
                                  _upload_song_list, LICENCE_PARTS, _own_licence)
 # The Status page's lines to look at, in the page's words (a line of its own here: the list above is shared work).
@@ -617,6 +618,24 @@ def routes(site):
         if refused:
             return refused
         return JSONResponse({"rows": _levels(site)})
+
+    def api_rankings_songs(request):
+        """Each song's podium on one pattern of a mode, as the Rankings page's By song shows it (?q= narrows the songs
+        as Find does)."""
+        _, refused = _caller(request)
+        if refused:
+            return refused
+        modes = _modes(site)
+        mode = _mode_asked(request.query_params.get("mode"), modes)
+        if mode is None:
+            return _error(400, "bad_request", "mode is a number from 0 to 255 (0 is STAR)")
+        pattern = _pattern_asked(request.query_params.get("pattern"))
+        if pattern is None:
+            return _error(400, "bad_request", "pattern is 1, 2, 3 or 4")
+        songs = _podiums(site, mode, pattern) if modes else []
+        return JSONResponse({"mode": mode, "name": _mode_name(mode), "modes": modes, "pattern": pattern,
+                             "songs": _songs_found(songs, request.query_params.get("q", "").strip()),
+                             "total": len(songs)})
 
     def api_songs(request):
         """Every song with what was played, or those Find leaves (?q=), and how many songs there are in all."""
@@ -1497,6 +1516,7 @@ def routes(site):
         Route("/api/v1/plays", api_plays, methods=["GET", "DELETE"]),
         Route("/api/v1/rankings", api_rankings),
         Route("/api/v1/rankings/levels", api_rankings_levels),
+        Route("/api/v1/rankings/songs", api_rankings_songs),
         Route("/api/v1/songs", api_songs),
         Route("/api/v1/songs/{number:int}", api_song),
         Route("/api/v1/songs/{number:int}/jacket.png", api_jacket),

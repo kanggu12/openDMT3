@@ -22,6 +22,15 @@ TEXT = {
     "rankings.exp": ("EXP", "경험치"),
     "rankings.exp.n": ("{n} EXP", "경험치 {n}"),
     "rankings.levels.none": ("No DJ has experience yet.", "아직 경험치가 있는 DJ가 없습니다."),
+    # Each song's podium on one pattern of a mode (the service's ranking by song): its view's tab, the patterns' tabs,
+    # the places, a chart's level under a song, and a pattern nobody cleared.
+    "rankings.by.songs": ("By song", "곡별"),
+    "rankings.pattern": ("Pattern {n}", "패턴 {n}"),
+    "rankings.place.1": ("1st", "1위"),
+    "rankings.place.2": ("2nd", "2위"),
+    "rankings.place.3": ("3rd", "3위"),
+    "rankings.chart.level": ("Lv {level}", "Lv {level}"),
+    "rankings.songs.none": ("No song cleared on this pattern yet.", "아직 이 패턴을 클리어한 곡이 없습니다."),
 }
 
 # The change log's lines of these changes (strings.CHANGES words them for a Korean reader), tried after the others.

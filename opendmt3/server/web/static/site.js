@@ -277,15 +277,16 @@
   });
 }());
 
-// The songs list filtered as the visitor types: rows that do not match hide at once (no request), the line above the
-// list says how many show, and a word nothing matches says so. The same match as the server's search (Find): the
-// title or the composer holds the word (in any case), or it is the song's number.
+// The songs list (and each song's podium on a pattern: Rankings, By song) filtered as the visitor types: rows that do
+// not match hide at once (no request), the line above the list says how many show, and a word nothing matches says so.
+// The same match as the server's search (Find): the title or the composer holds the word (in any case), or it is the
+// song's number.
 (function () {
   "use strict";
   var box = document.getElementById("song-filter");
   var count = document.getElementById("song-count");
   var none = document.getElementById("song-none");
-  var rows = document.querySelectorAll("table.songs tbody tr");
+  var rows = document.querySelectorAll("table.songs tbody tr, table.podiums tbody tr");
   // No list on the page (no song, or the server's search found none): its own words stand.
   if (!box || !count || !none || !rows.length) { return; }
   box.addEventListener("input", function () {

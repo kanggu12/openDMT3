@@ -25,6 +25,8 @@ from opendmt3.server.services import pictures
 from opendmt3.server.services import players as pl
 from opendmt3.server.services import records as rec
 from opendmt3.server.services import tokens as tok
+# The game's four patterns of a mode: By song's tabs.
+from opendmt3.server.messages import PATTERNS
 # The worker threads a handler hands its work to, its processor time counted (work.py).
 from opendmt3.server.web.work import long, threaded
 from opendmt3.server.web import control
@@ -35,7 +37,7 @@ from opendmt3.server.web.common import (ACCOUNT_FIELDS, DB_ERRORS, LANG_COOKIE, 
                                  _accounts_call, admin_side, cookies, _cabinets_for, _card, _check_password, _digits,
                                  _dj, _dj_places, _download, _installer, _licence_texts, _local, _local_path,
                                  _mode_asked, _mode_name, _modes, _month_name, _month_rankings, _new_records,
-                                 _week_name, _week_rankings, _levels,
+                                 _week_name, _week_rankings, _levels, _pattern_asked, _podiums,
                                  _not_found, _rankings, _recent, _redirect, _song, _song_number, _songs, _songs_found,
                                  LICENCE_PARTS, _own_licence)
 
@@ -346,6 +348,23 @@ def routes(site):
                            modes=[(m, _mode_name(m)) for m in modes], rows=_levels(site), shown=RANKING_SHOWN,
                            by=None, best_of=rec.Records.BEST_OF, month=None, week=None, **_ranking_tabs())
 
+    def rankings_songs(request):
+        """Each song's podium on one pattern of a mode (the Platinum Crew service's ranking by song): the first three
+        DJs of every song cleared on it, the most played song first, narrowed by Find (?q=) as the Songs page is."""
+        modes = _modes(site)
+        mode = _mode_asked(request.query_params.get("mode"), modes)
+        if mode is None:
+            mode = _mode_asked(None, modes)
+        pattern = _pattern_asked(request.query_params.get("pattern"))
+        if pattern is None:
+            pattern = 1
+        query = request.query_params.get("q", "").strip()
+        songs = _podiums(site, mode, pattern) if modes else []
+        return site.render(request, "rankings.html", kind="songs", mode=mode, modes=[(m, _mode_name(m)) for m in modes],
+                           rows=_songs_found(songs, query), songs_total=len(songs), query=query, pattern=pattern,
+                           patterns=PATTERNS, shown=RANKING_SHOWN, by="songs", best_of=rec.Records.BEST_OF, month=None,
+                           week=None, **_ranking_tabs())
+
     def songs_page(request):
         query = request.query_params.get("q", "").strip()
         rows = _songs(site)
@@ -572,6 +591,7 @@ def routes(site):
         Route("/", home),
         Route("/rankings", rankings),
         Route("/rankings/levels", rankings_levels),
+        Route("/rankings/songs", rankings_songs),
         Route("/songs", songs_page),
         Route("/songs/{number:int}", song_page),
         Route("/jackets/{number:int}.png", jacket),

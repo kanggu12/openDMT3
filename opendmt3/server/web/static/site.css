@@ -1294,6 +1294,10 @@ body.lang-ko .ask .tab { font: 600 13px/1 var(--text-face); letter-spacing: 0; }
      share (the wide table's experience is left out too). */
   .board .row-icon, .level-share { display: none; }
   .level-cell .meter.level { width: 40px; }
+  /* Each song's podium on a phone: a block a song, its places as lines under it, each a name and its score on one
+     line beside the place's name (no icon). */
+  .podiums .row-icon { display: none; }
+  .podium-place .who { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
   .ask .answers .btn { min-width: 0; }
 }
 
@@ -1337,6 +1341,15 @@ textarea.message { font-size: 14px; }
 /* A song's disc picture (from the owner's own game files): small beside its title in the list, larger on its page. */
 .songcell { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .songcell .jacket { flex: none; width: 40px; height: 40px; }
+/* Each song's podium (Rankings, By song): the song, then its three places of one width, each place a DJ's icon, name
+   and score under the name (the result's score colour); the reader's own place tinted as one's own row is. */
+.podiums .podium-place { width: 22%; }
+.podium-place .who { display: grid; min-width: 0; }
+.podium-place .who .name { overflow-wrap: anywhere; }
+/* Under a song's title, the chart's level on its own line (as the Songs page puts the composer there). */
+.podiums .by { display: block; color: var(--ash); font-size: 12px; font-weight: 400; }
+.podium-place .score { font-size: 15px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.table td.me { background: rgba(42, 95, 240, 0.14); }
 /* A song without a picture keeps the column, as a faint ring. */
 .songcell .jacket.none { display: block; box-sizing: border-box; border: 1px solid var(--seam); border-radius: 50%; }
 .hero-text.with-disc { display: flex; align-items: center; gap: 22px; }

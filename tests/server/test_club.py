@@ -221,5 +221,67 @@ class LevelsTest(ClubBase):
         self.assertIn("No DJ has experience yet.", self.client.get("/rankings/levels").text)
 
 
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class PodiumsTest(ClubBase):
+
+    def test_each_songs_podium_is_its_first_three_players_the_earlier_first_on_equal_scores(self):
+        self.catalog([{"number": 1, "title": "Made-up First", "composer": "Nobody", "star": [3, 5, 7, 9]},
+                      {"number": 2, "title": "Made-up Second", "composer": "Somebody", "star": [2, 4, 6, 8]},
+                      {"number": 3, "title": "Made-up Third", "composer": "Nobody", "star": [1, 1, 1, 1]}])
+        people = {name: self.make(name, dj="DJ " + name) for name in ("NOVA", "RIO", "KAI", "SUN", "GHOST")}
+        # Song 1, pattern 1: RIO's two plays (their lower one is passed over), KAI and SUN equal (the earlier first),
+        # NOVA fourth (off the podium), GHOST above them all but disabled.
+        for name, score, at in (("RIO", 900, 10), ("RIO", 800, 11), ("KAI", 700, 30), ("SUN", 700, 20),
+                                ("NOVA", 600, 40), ("GHOST", 999, 50)):
+            self.play(people[name], 1, 1, score, at=at)
+        # Song 2 has one player on pattern 1, and others on pattern 2 only; song 3 nobody on pattern 1.
+        self.play(people["NOVA"], 2, 1, 500, at=60)
+        self.play(people["RIO"], 2, 2, 400, at=61)
+        self.play(people["KAI"], 3, 2, 300, at=62)
+        self.disable("GHOST")
+        self.sign_in(self.client, "SUN")
+        page = self.client.get("/rankings/songs?mode=0&pattern=1").text
+        rows = page.split('<table class="table podiums">', 1)[1].split("</table>", 1)[0].split("<tr data-find")[1:]
+        found = [(re.search(r'href="/songs/(\d+)">', row).group(1),
+                  re.findall(r'<a href="/dj/\d+">([^<]+)</a>.*?<span class="score">([\d,]+)</span>', row, re.S))
+                 for row in rows]
+        # The most played song first (as Songs), each with its places; song 3 has no podium on pattern 1.
+        self.assertEqual(found, [("1", [("DJ RIO", "900"), ("DJ SUN", "700"), ("DJ KAI", "700")]),
+                                 ("2", [("DJ NOVA", "500")])])
+        # The chart's level under the title, one's own place tinted with its tag, the empty places a dash.
+        self.assertIn('<span class="by">Lv 3</span>', rows[0])
+        self.assertRegex(rows[0], r'<td class="podium-place place-2 me" data-label="2nd">.*?DJ SUN</a> '
+                                  r'<span class="tag you">You</span>')
+        self.assertEqual(rows[1].count('<span class="muted">-</span>'), 2)
+        # The pattern's tabs, this one lit; By song lit among the views; Find narrows by the title or the composer.
+        self.assertIn('<a href="/rankings/songs?mode=0&amp;pattern=1" class="on">Pattern 1</a>', page)
+        self.assertIn('<a href="/rankings/songs?mode=0&amp;pattern=1" class="on">By song</a>', page)
+        found = self.client.get("/rankings/songs?mode=0&pattern=1&q=somebody").text
+        self.assertIn("1 of 2 songs", found)
+        self.assertNotIn('href="/songs/1"', found.split('<table class="table podiums">', 1)[1])
+        # Pattern 2: RIO's song 2 and KAI's song 3.
+        page = self.client.get("/rankings/songs?mode=0&pattern=2").text
+        self.assertEqual(re.findall(r'<a class="song" href="/songs/(\d+)">', page), ["2", "3"])
+
+    def test_the_api_gives_the_same_podiums_and_refuses_a_pattern_the_game_has_not(self):
+        self.catalog([{"number": 1, "title": "Made-up First", "composer": "Nobody", "star": [3, 5, 7, 9]}])
+        nova = self.make()
+        self.play(nova, 1, 1, 600, at=40)
+        token = self.client.post("/api/v1/session", json={"login_id": "NOVA", "password": "pass1234"}).json()["token"]
+        headers = {"Authorization": "Bearer " + token}
+        answer = self.client.get("/api/v1/rankings/songs?mode=0&pattern=1", headers=headers).json()
+        self.assertEqual((answer["mode"], answer["pattern"], answer["total"]), (0, 1, 1))
+        song = answer["songs"][0]
+        self.assertEqual((song["number"], song["title"], song["level"]), (1, "Made-up First", 3))
+        self.assertEqual([(p["place"], p["dj_name"], p["score"], p["player"]) for p in song["places"]],
+                         [(1, "DJ NOVA", 600, nova["id"])])
+        for bad in ("5", "0", "x", "\u0663"):
+            self.assertEqual(self.client.get("/api/v1/rankings/songs?pattern=" + bad, headers=headers).status_code,
+                             400, bad)
+        # The page takes a pattern it cannot read as the first one.
+        self.sign_in(self.client)
+        self.assertIn('class="on">Pattern 1</a>', self.client.get("/rankings/songs?pattern=9").text)
+
+
 if __name__ == "__main__":
     unittest.main()

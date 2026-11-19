@@ -395,6 +395,44 @@ class Records:
             " GROUP BY p.mode, p.pattern, a.id ORDER BY p.mode, p.pattern, score DESC, at, a.id",
             (song,)).fetchall()
 
+    # How many places a song's podium has (the Platinum Crew service's songs ranking: 1st, 2nd and 3rd).
+    PODIUM = 3
+
+    def podiums(self, mode, pattern):
+        """Each song's podium on one pattern of a mode: its first PODIUM enabled players by their best (the higher
+        score, then the earlier play, then the lower id, the order every first place is picked by), one place each:
+        {song: [(player id, score, played_at)]}, the songs nobody enabled cleared on it left out.
+
+        The songs of the mode come from the index plays_by_chart by skipping from one song to the next (a look per song,
+        not a read of the mode's every play); each song's chart is read down its entries in that order until PODIUM
+        different enabled players are found (a player's later plays below their best are passed over)."""
+        disabled = {row[0] for row in self.db.execute("SELECT id FROM accounts WHERE disabled = 1")}
+        songs = [row[0] for row in self.db.execute(
+            # The mode's first song, then each next one: a seek each through plays_by_chart (mode, song, ...).
+            "WITH RECURSIVE s(song) AS ("
+            " SELECT (SELECT MIN(q.song) FROM plays AS q INDEXED BY plays_by_chart WHERE q.mode = ?)"
+            " UNION ALL SELECT (SELECT MIN(q.song) FROM plays AS q INDEXED BY plays_by_chart"
+            "  WHERE q.mode = ? AND q.song > s.song) FROM s WHERE s.song IS NOT NULL)"
+            " SELECT song FROM s WHERE song IS NOT NULL", (mode, mode))]
+        out = {}
+        for song in songs:
+            places, seen = [], set()
+            # The chart's plays from its best down, read one at a time: most charts give their three at once.
+            for account_id, score, at in self.db.execute(
+                    "SELECT q.account_id, q.score, q.played_at FROM plays AS q INDEXED BY plays_by_chart"
+                    " WHERE q.mode = ? AND q.song = ? AND q.pattern = ? ORDER BY " + BEST_FIRST,
+                    (mode, song, pattern)):
+                if account_id in seen or account_id in disabled or account_id is None:
+                    # A player's own lower play, or a player the lists leave out.
+                    continue
+                seen.add(account_id)
+                places.append((account_id, score, at))
+                if len(places) == self.PODIUM:
+                    break
+            if places:
+                out[song] = places
+        return out
+
     def cleared(self, account_id):
         """How many times a player cleared each chart: rows of (mode, song, pattern, times), for experience."""
         return [tuple(row) for row in self.db.execute(
