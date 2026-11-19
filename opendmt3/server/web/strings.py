@@ -6,7 +6,7 @@ The words of errors are in errors.py, shared with the launcher.
 import re
 
 from opendmt3.core import errors
-from opendmt3.server.web import strings_crew
+from opendmt3.server.web import strings_club, strings_crew
 
 TEXT = {
     "site.tagline": ("Open-source TECHNIKA 3 project", "오픈소스 TECHNIKA 3 프로젝트"),
@@ -904,6 +904,9 @@ TEXT = {
 
 # The account area's and the admin's page of one player's words (strings_crew.py), in the same table.
 TEXT.update(strings_crew.TEXT)
+# The members' club's words (strings_club.py: the level's gauge, the week's and the level's rankings, the songs'
+# podiums, the member card, the crews), in the same table.
+TEXT.update(strings_club.TEXT)
 
 
 def words(language):
@@ -950,6 +953,8 @@ def _shape(english):
 
 # The account area's and the player page's changes, tried after the others.
 CHANGES += strings_crew.CHANGES
+# The members' club's changes (the crews, the cards), after those.
+CHANGES += strings_club.CHANGES
 # Each shape made once, when the site starts.
 _SHAPES = [(key, _shape(TEXT[key][0])) for key in CHANGES]
 

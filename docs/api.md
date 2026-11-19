@@ -273,12 +273,15 @@ A player's records:
 A DJ card, as `dj_card` in the account and a player's records:
 
 ```json
-{"icon": 6, "plate": 32768, "pattern": 7, "comment": "HELLO", "exp": 1000, "level": 10, "pictures": true,
- "max_points": 4200}
+{"icon": 6, "plate": 32768, "pattern": 7, "comment": "HELLO", "exp": 1000, "level": 10, "level_start": 811,
+ "next_level": 1001, "pictures": true, "max_points": 4200}
 ```
 
 `exp` is the experience the game is sent: that of the stages the player cleared, with an admin's change of the level
 on top. `level` is the level the game shows for it (null before the server read its owner's game files).
+`level_start` is the experience that level starts at and `next_level` the experience the next one starts at (null at
+the last level; both null without a level): the pages' gauge of the way to the next level is
+`(exp - level_start) / (next_level - level_start)`, full at the last level.
 `pictures` is whether the server has the pictures to show the card. `max_points` is what the song select shows beside
 the name: the balance, or 999999 while it is unlimited.
 

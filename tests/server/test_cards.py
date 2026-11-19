@@ -145,6 +145,32 @@ class CardTest(unittest.TestCase):
         self.assertEqual([cards.level(self.TABLES, e) for e in (0, 12, 13, 42, 92, 93, 10 ** 9)], [1, 1, 2, 2, 3, 3, 3])
         self.assertIsNone(cards.level({}, 100))
 
+    def test_a_levels_bounds_and_the_share_of_the_way_to_the_next(self):
+        # Level 1 holds 0 to 12, level 2 13 to 42, level 3 (the last) 43 and on.
+        self.assertEqual([cards.bounds(self.TABLES, n) for n in (1, 2, 3)], [(0, 13), (13, 43), (43, None)])
+        # Without the table or a level, nothing; a level past the table (read again with fewer rows) is its last.
+        self.assertEqual(cards.bounds({}, 2), (None, None))
+        self.assertEqual(cards.bounds(self.TABLES, None), (None, None))
+        self.assertEqual(cards.bounds(self.TABLES, 7), (43, None))
+
+        def card(exp):
+            # A card's level fields as view() gives them for this much experience.
+            number = cards.level(self.TABLES, exp)
+            start, next_level = cards.bounds(self.TABLES, number)
+            return {"exp": exp, "level": number, "level_start": start, "next_level": next_level}
+        # Nothing at a level's start, rounded down on the way (never 100 before the next level), full at the last.
+        self.assertEqual([cards.share(card(e)) for e in (0, 6, 12, 13, 42, 43, 10 ** 6)], [0, 46, 92, 0, 96, 100, 100])
+        self.assertIsNone(cards.share({"exp": 5, "level": None, "level_start": None, "next_level": None}))
+        # The card the pages and the API show carries both bounds (an admin's change of 20 on no plays: level 2).
+        row = {"icon": 1, "plate": 32769, "pattern": 0, "comment": "", "exp_extra": 20, "max_points": 0,
+               "unlimited_points": 0}
+        shown = cards.view(row, self.TABLES, {}, [])
+        self.assertEqual((shown["exp"], shown["level"], shown["level_start"], shown["next_level"]), (20, 2, 13, 43))
+        self.assertEqual(cards.share(shown), 23)
+        # Before the server read the game's tables: no level, no bounds.
+        bare = cards.view(row, {}, {}, [])
+        self.assertEqual((bare["level"], bare["level_start"], bare["next_level"]), (None, None, None))
+
     def test_experience_adds_each_cleared_stage_by_its_charts_level(self):
         songs = {56: {"star": [1, 3, 0, 0], "pop": [2, 2, 2, 2]}}
         # Two clears of a level-3 STAR chart, one of a level-2 POP chart, one of a song not in the list (level 1),

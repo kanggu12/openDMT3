@@ -387,7 +387,7 @@ listed with when it was made and last used, and revoked there ([api.md](api.md#n
 
 | Page | Shows |
 | :--- | :--- |
-| **Home** | Your DJ and card, the cabinets and who plays on them, the newest records (plays that beat their player's best on a chart, with the gain), the first five DJs of the first mode, the latest plays (NEW marks a new best) |
+| **Home** | Your DJ and card (its level with the way to the next one), the cabinets and who plays on them, the newest records (plays that beat their player's best on a chart, with the gain), the first five DJs of the first mode, the latest plays (NEW marks a new best) |
 | **Rankings** | Per mode, the total of each DJ's best scores on every chart, the average of their best 30, or this month's total (the server's clock) with the first three of each of the 12 months before it |
 | **Songs**, a song | The song list, filtered as you type, with each chart's level; a board per chart |
 | A DJ | Numbers, their place in each mode's ranking by total, the last 12 weeks, the modes, most played songs, best scores, recent plays |

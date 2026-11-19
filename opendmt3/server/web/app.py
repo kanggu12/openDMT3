@@ -47,6 +47,8 @@ from opendmt3 import __version__
 from opendmt3.server import db
 from opendmt3.server.services import accounts as acc
 from opendmt3.server.services import activity as act
+# A DJ card's way through its level, for the gauge the pages draw (the template filter share).
+from opendmt3.server.services import cards
 from opendmt3.server.services import limits
 # The machine's last day (Status tab) and the site's requests log (Logs tab), one each per data folder.
 from opendmt3.server.services import machine
@@ -234,6 +236,9 @@ class Site:
         self.templates.filters["clock"] = lambda t: time.strftime("%H:%M", time.localtime(t))
         # A size in bytes as the admin pages say sizes (KB, MB, GB with one decimal).
         self.templates.filters["size"] = _size_words
+        # How far a DJ card's experience has come through its level, in whole per cent (cards.share): the level's
+        # gauge on the member card and on My account.
+        self.templates.filters["share"] = cards.share
         # The stage behind the players' pages' heads (stage.py: core/stage.py's one composition, as SVG).
         self.templates.globals["stage"] = stage.svg
         # The lists made from everyone's plays, kept until the plays change (cache.py).

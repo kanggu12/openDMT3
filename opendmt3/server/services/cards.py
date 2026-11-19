@@ -252,6 +252,38 @@ def level(tables, exp):
     return len(tables["levels"]) if tables.get("levels") else None
 
 
+def bounds(tables, number):
+    """Where level `number` starts and where the next one starts, in experience, by the game's table of levels: (start,
+    next), next None at the last level; (None, None) without the table or a level. A level holds up to its row's
+    experience (level()), so the next one starts just past it."""
+    tops = tables.get("levels") or []
+    if not tops or not number:
+        return None, None
+    # A level past the table (a table read again with fewer rows) is its last one, as level() would give it.
+    number = min(int(number), len(tops))
+    # Level 1 starts at nothing; every other one just past the top of the one before it (players.level_start).
+    start = 0 if number == 1 else tops[number - 2] + 1
+    # The last level has no next one: the gauge stays full there.
+    return start, (tops[number - 1] + 1 if number < len(tops) else None)
+
+
+def share(card):
+    """How far a card's experience has come through its level (a card as view() gives it), in whole per cent: 0 to 99
+    on the way (never 100 before the next level is reached), 100 at the last level; None without a level (the server
+    has not read the game's table)."""
+    if not card.get("level") or card.get("level_start") is None:
+        return None
+    if card.get("next_level") is None:
+        # The last level: the gauge is full.
+        return 100
+    span = card["next_level"] - card["level_start"]
+    if span <= 0:
+        # A table that repeats a top (not the game's): nothing to show of the way.
+        return 0
+    # Rounded down, so 99.9 % says 99 and the gauge fills only when the level is reached.
+    return max(0, min(99, (card["exp"] - card["level_start"]) * 100 // span))
+
+
 def experience(tables, catalog, cleared):
     """The experience of the stages cleared: rows of (mode, song, pattern, how many times) and the song list's
     levels (catalog.level). A chart whose level is not known counts as level 1."""
@@ -320,6 +352,9 @@ def view(row, tables, catalog, cleared):
     icon, plate, pattern = shown(row, tables)
     # What the game is sent: the stages cleared's experience with the admin's change on top (players.py).
     exp = players.experience(row, experience(tables, catalog, cleared))
+    shown_level = level(tables, exp)
+    # Where that level starts and where the next one does: the gauge of the way to the next level (share()).
+    start, next_level = bounds(tables, shown_level)
     return {"icon": icon, "plate": plate, "pattern": pattern, "comment": row["comment"], "exp": exp,
-            "level": level(tables, exp), "pictures": bool(tables.get("icon")),
+            "level": shown_level, "level_start": start, "next_level": next_level, "pictures": bool(tables.get("icon")),
             "max_points": players.points_shown(row)}

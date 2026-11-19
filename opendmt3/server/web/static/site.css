@@ -959,16 +959,23 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
             color: #2c333b; --gem: #85929d; --gem-hi: #c9d0d6; --gem-lo: #4a525b; }
 .dj-level::before { content: ""; flex: none; width: 12px; height: 12px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
   background: conic-gradient(from 0deg, var(--gem) 0 90deg, var(--gem-lo) 90deg 180deg, var(--gem) 180deg 270deg, var(--gem-hi) 270deg 360deg); }
-.dj-level[data-tier="1"] { --gem: #c67c2f; --gem-hi: #f0b57a; --gem-lo: #6d4318; }
-.dj-level[data-tier="2"] { --gem: #d6c50c; --gem-hi: #f5ea7a; --gem-lo: #766c06; }
-.dj-level[data-tier="3"] { --gem: #b1c80b; --gem-hi: #e2f27a; --gem-lo: #616e06; }
-.dj-level[data-tier="4"] { --gem: #2ddc3c; --gem-hi: #9cf2a3; --gem-lo: #187a21; }
-.dj-level[data-tier="5"] { --gem: #0ac1b1; --gem-hi: #7fe9df; --gem-lo: #056a61; }
-.dj-level[data-tier="6"] { --gem: #0995df; --gem-hi: #7fcaf3; --gem-lo: #05527a; }
-.dj-level[data-tier="7"] { --gem: #2370f4; --gem-hi: #93b8fa; --gem-lo: #133d86; }
-.dj-level[data-tier="8"] { --gem: #dc23ad; --gem-hi: #f08fd6; --gem-lo: #79135f; }
-.dj-level[data-tier="9"] { --gem: #ed1134; --gem-hi: #f78a9b; --gem-lo: #82091c; }
-.dj-level[data-tier="master"] { --gem: #dd8630; --gem-hi: #ffe08a; --gem-lo: #9a0567; }
+:is(.dj-level, .meter.level)[data-tier="1"] { --gem: #c67c2f; --gem-hi: #f0b57a; --gem-lo: #6d4318; }
+:is(.dj-level, .meter.level)[data-tier="2"] { --gem: #d6c50c; --gem-hi: #f5ea7a; --gem-lo: #766c06; }
+:is(.dj-level, .meter.level)[data-tier="3"] { --gem: #b1c80b; --gem-hi: #e2f27a; --gem-lo: #616e06; }
+:is(.dj-level, .meter.level)[data-tier="4"] { --gem: #2ddc3c; --gem-hi: #9cf2a3; --gem-lo: #187a21; }
+:is(.dj-level, .meter.level)[data-tier="5"] { --gem: #0ac1b1; --gem-hi: #7fe9df; --gem-lo: #056a61; }
+:is(.dj-level, .meter.level)[data-tier="6"] { --gem: #0995df; --gem-hi: #7fcaf3; --gem-lo: #05527a; }
+:is(.dj-level, .meter.level)[data-tier="7"] { --gem: #2370f4; --gem-hi: #93b8fa; --gem-lo: #133d86; }
+:is(.dj-level, .meter.level)[data-tier="8"] { --gem: #dc23ad; --gem-hi: #f08fd6; --gem-lo: #79135f; }
+:is(.dj-level, .meter.level)[data-tier="9"] { --gem: #ed1134; --gem-hi: #f78a9b; --gem-lo: #82091c; }
+:is(.dj-level, .meter.level)[data-tier="master"] { --gem: #dd8630; --gem-hi: #ffe08a; --gem-lo: #9a0567; }
+/* The way to the next level on the card, in the level's own box: a groove sunk into the platinum (shade along its top,
+   light caught at its foot, as a sunken part is lit) filled from its start in the gem's colour of the level's tier, then
+   the share in the card's second ink, in figures of one width. The last level's groove is full and says nothing more. */
+.dj-gauge { display: block; flex: none; width: 64px; height: 4px; margin-left: 2px; border-radius: 2px; overflow: hidden;
+            background: rgba(20, 28, 36, 0.16); box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.7); }
+.dj-gauge i, .meter.level i { display: block; height: 100%; width: var(--share); background: var(--gem); }
+.dj-share { font: 600 12px/1 var(--text-face); font-variant-numeric: tabular-nums; letter-spacing: 0; color: var(--platinum-ink-2); }
 .dj-name { font-weight: 700; overflow-wrap: anywhere; }
 /* The choices: pictures in a grid that scrolls in its own box, the chosen one ringed. */
 .picker summary { cursor: pointer; padding: 6px 0; }

@@ -32,6 +32,10 @@
               <div><dt>{{ w("profile.exp") }}</dt><dd>{{ "{:,}".format(card.exp) }}</dd></div>
               <div><dt>{{ w("profile.points") }}</dt><dd>{{ "{:,}".format(card.max_points) }}</dd></div>
             </dl>
+            {# The way to the next level under the level's facts: the same gauge as the member card's, sunk into the plate
+               and filled in the level gem's colour, and how much experience is left (the last level: said so). #}
+            {% set share = card|share %}
+            {% if share is not none %}<p class="level-line"><span class="meter level" data-tier="{{ 'master' if card.level >= 99 else card.level // 10 }}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ share }}" aria-label="{{ w('card.share', share=share, next=card.level + 1) if card.next_level is not none else w('card.share.last', level=card.level) }}"><i style="--share: {{ share }}%"></i></span><span class="level-left">{{ w("profile.next", n="{:,}".format(card.next_level - card.exp), next=card.level + 1) if card.next_level is not none else w("profile.last") }}</span></p>{% endif %}
             <p><a href="/dj/{{ me.id }}">{{ w("me.profile.public") }}</a></p>
           </div>
           {# The picture: the site's own (the game shows the icon of its table). Asked for as a file, made a square here. #}

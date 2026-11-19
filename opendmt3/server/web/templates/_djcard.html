@@ -1,6 +1,7 @@
 {# The DJ card as the member's card (the Platinum Crew service's): the icon and the plate as the game draws them (its
-   pattern over the plate, the comment over both), the number's end on one's own card, then the name and the level's
-   gem. Pictures only when the server read them from its owner's game files.
+   pattern over the plate, the comment over both), the number's end on one's own card, then the name, the level's gem
+   and the gauge of the way to the next level (the service's level line: "Lv" and the number, a thin gauge, the share).
+   Pictures only when the server read them from its owner's game files.
    Needs: card (cards.view), name; card_end on one's own card. #}
 <div class="djcard">
   <span class="mc-face">
@@ -14,5 +15,8 @@
   </span>
   {# One's own card (the home page's): its number's end, the rest hidden, in the five groups of four a card is read in. #}
   {% if card_end %}<span class="mc-number" aria-label="{{ w('card.ending', end=card_end) }}">••••<i>–</i>••••<i>–</i>••••<i>–</i>••••<i>–</i>{{ card_end }}</span>{% endif %}
-  <span class="dj-who"><span class="dj-name">{{ name }}</span>{% if card.level %}<span class="dj-level" data-tier="{{ 'master' if card.level >= 99 else card.level // 10 }}">Lv {{ card.level }}</span>{% endif %}</span>
+  {# The gauge sits in the level's own box, so it takes the gem's colour of its tier; the share is said beside it on the
+     way (the last level's gauge is full and says nothing more), and the whole is a meter for screen readers. #}
+  {% set share = card|share %}
+  <span class="dj-who"><span class="dj-name">{{ name }}</span>{% if card.level %}<span class="dj-level" data-tier="{{ 'master' if card.level >= 99 else card.level // 10 }}">Lv {{ card.level }}{% if share is not none %}<span class="dj-gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ share }}" aria-label="{{ w('card.share', share=share, next=card.level + 1) if card.next_level is not none else w('card.share.last', level=card.level) }}"><i style="--share: {{ share }}%"></i></span>{% if card.next_level is not none %}<span class="dj-share" aria-hidden="true">{{ share }}%</span>{% endif %}{% endif %}</span>{% endif %}</span>
 </div>
