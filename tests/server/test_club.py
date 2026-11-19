@@ -167,5 +167,59 @@ class WeekTest(ClubBase):
         self.assertIn('<span class="note-more">No cleared stage in this mode this week yet.</span>', page)
 
 
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class LevelsTest(ClubBase):
+
+    def test_the_ranking_by_level_orders_by_experience_and_shares_places(self):
+        nova = self.make()
+        rio = self.make("RIO", dj="RIO")
+        kai = self.make("KAI", dj="KAI")
+        self.make("GHOST", dj="GHOST")
+        self.make("NEW", dj="NEW")
+        # RIO and KAI hold the same experience (a shared place); NOVA less; a disabled player above all is left out,
+        # and a player with no experience is no row.
+        for login, amount in (("NOVA", 20), ("RIO", 50), ("KAI", 50), ("GHOST", 900)):
+            self.give_experience(login, amount)
+        self.disable("GHOST")
+        self.sign_in(self.client)
+        page = self.client.get("/rankings/levels").text
+        board = page.split('<table class="table board levels">', 1)[1].split("</table>", 1)[0]
+        rows = re.findall(r'<td class="num place">(\d+)</td>.*?<a href="/dj/(\d+)">([^<]+)</a>.*?'
+                          r'<span class="level-n"><span class="gem"[^>]*></span>Lv (\d+)</span>.*?'
+                          r'<td class="num score wide-only">([\d,]+)</td>',
+                          board, re.S)
+        self.assertEqual(rows, [("1", str(rio["id"]), "RIO", "3", "50"), ("1", str(kai["id"]), "KAI", "3", "50"),
+                                ("3", str(nova["id"]), "DJ NOVA", "2", "20")])
+        # The last level's row: a full meter and no share; NOVA's row (one's own) tinted, with its share.
+        self.assertIn('aria-valuenow="100" aria-label="Lv 3, the last level"', board)
+        self.assertRegex(board, re.compile(r'<tr class="me p3">.*?aria-valuenow="23".*?'
+                                           r'<span class="level-share"[^>]*>23%</span>', re.S))
+        # The first three on the podium's plates: the level's gem and number, the experience under it.
+        podium = page.split('<div class="podium">', 1)[1].split('<div class="card k-list">', 1)[0]
+        self.assertEqual(re.findall(r'<span class="total level"><span class="gem" data-tier="0" aria-hidden="true">'
+                                    r'</span>Lv (\d+)</span><span class="label">([^<]+)</span>', podium),
+                         [("3", "50 EXP"), ("3", "50 EXP"), ("2", "20 EXP")])
+        # The tab beside the modes, lit; the icons from the card tables' pictures.
+        self.assertIn('<a href="/rankings/levels" class="on">Level</a>', page)
+        self.assertIn('<img class="row-icon" src="/cards/icon/1.png"', board)
+        # The API's twin: the same rows.
+        token = self.client.post("/api/v1/session", json={"login_id": "NOVA", "password": "pass1234"}).json()["token"]
+        answer = self.client.get("/api/v1/rankings/levels", headers={"Authorization": "Bearer " + token}).json()
+        self.assertEqual([(r["place"], r["dj_name"], r["level"], r["exp"], r["level_start"], r["next_level"])
+                          for r in answer["rows"]],
+                         [(1, "RIO", 3, 50, 43, None), (1, "KAI", 3, 50, 43, None), (3, "DJ NOVA", 2, 20, 13, 43)])
+
+    def test_without_the_games_levels_there_is_no_ranking_by_level(self):
+        import os
+        from opendmt3.server.services import cards
+        self.make()
+        self.give_experience("NOVA", 20)
+        self.sign_in(self.client)
+        os.remove(os.path.join(self.tmp, cards.FILE))
+        # No tab beside the modes, and the page itself says there is nobody (no level without the table).
+        self.assertNotIn('href="/rankings/levels"', self.client.get("/rankings").text)
+        self.assertIn("No DJ has experience yet.", self.client.get("/rankings/levels").text)
+
+
 if __name__ == "__main__":
     unittest.main()

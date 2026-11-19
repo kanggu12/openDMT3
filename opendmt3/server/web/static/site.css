@@ -881,6 +881,19 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .plate .name { font: 700 17px/1.3 var(--text-face); overflow-wrap: anywhere; }
 .plate .total { font: 800 24px/1.2 var(--text-face); font-variant-numeric: tabular-nums; color: var(--score); }
 .plate .label { color: var(--ash); font-size: 12px; }
+/* The ranking by level's plate: a level is no score, so its line is the chalk, the gem before "Lv". */
+.plate .total.level { display: inline-flex; align-items: center; gap: 10px; color: var(--chalk); }
+.plate .total.level .gem { width: 18px; height: 18px; }
+/* A DJ in a ranking's row with their icon (half the game's size) before the name, on the row's middle. */
+.dj-cell { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.row-icon { display: block; flex: none; width: 52px; height: 32px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+/* A level in a row: its gem and number, the way to the next level as a short meter, and the share. */
+.level-cell { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; vertical-align: middle; }
+/* The gem inside the level's words: one part with them, so the meter's distance is from the words (a gem to a meter with
+   words between was a gap of the words' width, off the site's scale). */
+.level-n { display: inline-flex; align-items: center; gap: 8px; font: 700 15px/1 var(--text-face); font-variant-numeric: tabular-nums; }
+.level-cell .meter.level { width: 64px; margin-top: 0; }
+.level-share { font: 600 13px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--ash); }
 /* The reader's own plate says so in words (the table's "You" tag), beside the name. */
 .plate .name .tag { vertical-align: 3px; margin: 0 0 0 6px; }
 .search { display: flex; gap: 8px; margin-bottom: 18px; max-width: 520px; }
@@ -959,22 +972,30 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
             color: #2c333b; --gem: #85929d; --gem-hi: #c9d0d6; --gem-lo: #4a525b; }
 .dj-level::before { content: ""; flex: none; width: 12px; height: 12px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
   background: conic-gradient(from 0deg, var(--gem) 0 90deg, var(--gem-lo) 90deg 180deg, var(--gem) 180deg 270deg, var(--gem-hi) 270deg 360deg); }
-:is(.dj-level, .meter.level)[data-tier="1"] { --gem: #c67c2f; --gem-hi: #f0b57a; --gem-lo: #6d4318; }
-:is(.dj-level, .meter.level)[data-tier="2"] { --gem: #d6c50c; --gem-hi: #f5ea7a; --gem-lo: #766c06; }
-:is(.dj-level, .meter.level)[data-tier="3"] { --gem: #b1c80b; --gem-hi: #e2f27a; --gem-lo: #616e06; }
-:is(.dj-level, .meter.level)[data-tier="4"] { --gem: #2ddc3c; --gem-hi: #9cf2a3; --gem-lo: #187a21; }
-:is(.dj-level, .meter.level)[data-tier="5"] { --gem: #0ac1b1; --gem-hi: #7fe9df; --gem-lo: #056a61; }
-:is(.dj-level, .meter.level)[data-tier="6"] { --gem: #0995df; --gem-hi: #7fcaf3; --gem-lo: #05527a; }
-:is(.dj-level, .meter.level)[data-tier="7"] { --gem: #2370f4; --gem-hi: #93b8fa; --gem-lo: #133d86; }
-:is(.dj-level, .meter.level)[data-tier="8"] { --gem: #dc23ad; --gem-hi: #f08fd6; --gem-lo: #79135f; }
-:is(.dj-level, .meter.level)[data-tier="9"] { --gem: #ed1134; --gem-hi: #f78a9b; --gem-lo: #82091c; }
-:is(.dj-level, .meter.level)[data-tier="master"] { --gem: #dd8630; --gem-hi: #ffe08a; --gem-lo: #9a0567; }
+:is(.dj-level, .meter.level, .gem)[data-tier="1"] { --gem: #c67c2f; --gem-hi: #f0b57a; --gem-lo: #6d4318; }
+:is(.dj-level, .meter.level, .gem)[data-tier="2"] { --gem: #d6c50c; --gem-hi: #f5ea7a; --gem-lo: #766c06; }
+:is(.dj-level, .meter.level, .gem)[data-tier="3"] { --gem: #b1c80b; --gem-hi: #e2f27a; --gem-lo: #616e06; }
+:is(.dj-level, .meter.level, .gem)[data-tier="4"] { --gem: #2ddc3c; --gem-hi: #9cf2a3; --gem-lo: #187a21; }
+:is(.dj-level, .meter.level, .gem)[data-tier="5"] { --gem: #0ac1b1; --gem-hi: #7fe9df; --gem-lo: #056a61; }
+:is(.dj-level, .meter.level, .gem)[data-tier="6"] { --gem: #0995df; --gem-hi: #7fcaf3; --gem-lo: #05527a; }
+:is(.dj-level, .meter.level, .gem)[data-tier="7"] { --gem: #2370f4; --gem-hi: #93b8fa; --gem-lo: #133d86; }
+:is(.dj-level, .meter.level, .gem)[data-tier="8"] { --gem: #dc23ad; --gem-hi: #f08fd6; --gem-lo: #79135f; }
+:is(.dj-level, .meter.level, .gem)[data-tier="9"] { --gem: #ed1134; --gem-hi: #f78a9b; --gem-lo: #82091c; }
+:is(.dj-level, .meter.level, .gem)[data-tier="master"] { --gem: #dd8630; --gem-hi: #ffe08a; --gem-lo: #9a0567; }
 /* The way to the next level on the card, in the level's own box: a groove sunk into the platinum (shade along its top,
    light caught at its foot, as a sunken part is lit) filled from its start in the gem's colour of the level's tier, then
    the share in the card's second ink, in figures of one width. The last level's groove is full and says nothing more. */
 .dj-gauge { display: block; flex: none; width: 64px; height: 4px; margin-left: 2px; border-radius: 2px; overflow: hidden;
             background: rgba(20, 28, 36, 0.16); box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.35), 0 1px 0 rgba(255, 255, 255, 0.7); }
 .dj-gauge i, .meter.level i { display: block; height: 100%; width: var(--share); background: var(--gem); }
+/* The level's meter on the dark plate (My account, the ranking by level): the site's sunken meter, in the gem's
+   colour; a level below ten has no tier of its own and takes the gem's grey, as the level's box does. */
+.meter.level { --gem: #85929d; }
+/* The level's gem by itself, as the level's box draws it before "Lv": the ranking by level's plates and rows. */
+.gem { display: inline-block; flex: none; width: 14px; height: 14px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+       --gem: #85929d; --gem-hi: #c9d0d6; --gem-lo: #4a525b;
+       background: conic-gradient(from 0deg, var(--gem) 0 90deg, var(--gem-lo) 90deg 180deg, var(--gem) 180deg 270deg,
+                                  var(--gem-hi) 270deg 360deg); }
 .dj-share { font: 600 12px/1 var(--text-face); font-variant-numeric: tabular-nums; letter-spacing: 0; color: var(--platinum-ink-2); }
 .dj-name { font-weight: 700; overflow-wrap: anywhere; }
 /* The choices: pictures in a grid that scrolls in its own box, the chosen one ringed. */
@@ -1269,6 +1290,10 @@ body.lang-ko .ask .tab { font: 600 13px/1 var(--text-face); letter-spacing: 0; }
                                         clip-path: polygon(0 0, 100% 0, calc(100% - 24px) 100%, 24px 100%); }
   /* A board's column head may take two lines on a phone, so the board keeps to the card's width. */
   .table.board th.num { white-space: normal; }
+  /* A ranking's row on a phone: the DJ's name without the icon; a level's gem, number and a shorter meter, without the
+     share (the wide table's experience is left out too). */
+  .board .row-icon, .level-share { display: none; }
+  .level-cell .meter.level { width: 40px; }
   .ask .answers .btn { min-width: 0; }
 }
 

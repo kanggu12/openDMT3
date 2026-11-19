@@ -16,6 +16,12 @@ TEXT = {
     "rankings.week.from": ("From Monday, {month} {day}", "{month} {day}일 월요일부터"),
     "rankings.week.none": ("No cleared stage in this mode this week yet.",
                            "이번 주에는 이 모드에서 아직 클리어한 스테이지가 없습니다."),
+    # The ranking by level (the service's DJ title ranking): its tab, its columns, and none yet.
+    "rankings.levels": ("Level", "레벨"),
+    "rankings.level": ("Level", "레벨"),
+    "rankings.exp": ("EXP", "경험치"),
+    "rankings.exp.n": ("{n} EXP", "경험치 {n}"),
+    "rankings.levels.none": ("No DJ has experience yet.", "아직 경험치가 있는 DJ가 없습니다."),
 }
 
 # The change log's lines of these changes (strings.CHANGES words them for a Korean reader), tried after the others.

@@ -45,7 +45,7 @@ from opendmt3.server.web.common import (LICENCE_FACES, _accounts_call, _allowed,
                                  _licence_texts, _log, _log_change, _log_counts, _message, _mode_asked, _mode_name,
                                  _modes, _month_rankings, _new_password, _new_records, _plays_file, _plays_log,
                                  _plays_wanted, _rankings, _recent, _reset_plays, _set_maintenance,
-                                 _set_notice, _song, _song_number, _songs, _songs_found, _status, _to_look_at, _week_rankings,
+                                 _set_notice, _song, _song_number, _songs, _songs_found, _status, _to_look_at, _week_rankings, _levels,
                                  _upload_backup, _song_list_state, _song_list_found,
                                  _upload_song_list, LICENCE_PARTS, _own_licence)
 # The Status page's lines to look at, in the page's words (a line of its own here: the list above is shared work).
@@ -609,6 +609,14 @@ def routes(site):
             week = _week_rankings(site, mode)
             return JSONResponse(dict(answer, rows=week["rows"], start=week["start"]))
         return JSONResponse(dict(answer, rows=_rankings(site, mode, by)))
+
+    def api_rankings_levels(request):
+        """The ranking by level, then the experience in it, as the Rankings page's LEVEL shows it: every enabled DJ with
+        experience (none before the server read the game's table of levels)."""
+        _, refused = _caller(request)
+        if refused:
+            return refused
+        return JSONResponse({"rows": _levels(site)})
 
     def api_songs(request):
         """Every song with what was played, or those Find leaves (?q=), and how many songs there are in all."""
@@ -1488,6 +1496,7 @@ def routes(site):
         Route("/api/v1/log/requests.csv", api_log_requests_csv),
         Route("/api/v1/plays", api_plays, methods=["GET", "DELETE"]),
         Route("/api/v1/rankings", api_rankings),
+        Route("/api/v1/rankings/levels", api_rankings_levels),
         Route("/api/v1/songs", api_songs),
         Route("/api/v1/songs/{number:int}", api_song),
         Route("/api/v1/songs/{number:int}/jacket.png", api_jacket),

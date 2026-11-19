@@ -21,8 +21,7 @@ body.lang-ko .area-section .card > h2 { font: 700 15px/1.4 var(--text-face); let
    gem's colour of the level's tier (site.css), then how much experience is left, in the facts' quiet ink. */
 .level-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; font-size: 13px;
               color: var(--ash); font-variant-numeric: tabular-nums; }
-/* A level below ten has no tier of its own: the gem's grey, as the card's level box has it. */
-.meter.level { --gem: #85929d; flex: none; width: 160px; margin-top: 0; }
+.level-line .meter.level { flex: none; width: 160px; margin-top: 0; }
 .picture-forms { display: grid; gap: 10px; }
 .picture-forms h3 { margin-bottom: 4px; }
 .picture-forms .buttons { display: flex; gap: 8px; }

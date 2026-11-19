@@ -192,5 +192,42 @@ class CardTest(unittest.TestCase):
             cards.check({}, icon=6)
 
 
+class ExperienceByAccountTest(unittest.TestCase):
+    """cards.experience_by_account: every account's experience counted in the database, the same as experience()."""
+
+    def test_every_accounts_experience_in_one_query_is_each_cards_own(self):
+        import random
+        import shutil
+        import tempfile
+        from opendmt3.server import db
+        from opendmt3.server.services import accounts, records
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        connection = db.connect(os.path.join(folder, "server.sqlite"))
+        self.addCleanup(connection.close)
+        store = accounts.Accounts(connection)
+        ids = [store.create("P%d" % n, "pass1234", "DJ%d" % n)["id"] for n in range(4)]
+        # A song list with levels for some charts: a level past the table's top, a 0 (no such chart), a song with a
+        # STAR column only; songs 8 and 9 are not in it (level 1).
+        songs = {1: {"star": [1, 3, 13, 0], "pop": [2, 2, 5, 12]}, 2: {"star": [12, 6]}, 3: {"pop": [4]}}
+        tables = {"points": {"1": 9, "2": 9, "3": 10, "4": 10, "5": 11, "6": 11, "12": 15}, "levels": [12, 42, 92]}
+        plays = records.Records(connection)
+        rng = random.Random(5)
+        for n in range(300):
+            # The three game modes the song list has levels for, a crew mode, songs in the list and out of it.
+            record = {"song": rng.choice([1, 2, 3, 8, 9]), "pattern": rng.randint(1, 4), "score": rng.randint(1, 900),
+                      "counts": [0] * 7, "raw": bytes(47)}
+            plays.add(rng.choice(ids[:3]), "198.51.100.7", rng.choice([0, 1, 2, 3]), record, at=1000 + n)
+        counted = cards.experience_by_account(connection, tables, songs)
+        each = {a: cards.experience(tables, songs, plays.cleared(a)) for a in ids[:3]}
+        self.assertEqual(counted, each)
+        # The fourth account has no play: no entry. Without the points table: nothing for anyone.
+        self.assertNotIn(ids[3], counted)
+        self.assertEqual(cards.experience_by_account(connection, {}, songs), {})
+        # The temporary table is the connection's own: the database file has no such table.
+        names = [r[0] for r in connection.execute("SELECT name FROM sqlite_master")]
+        self.assertNotIn("opendmt3_chart_points", names)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -30,6 +30,8 @@ from opendmt3.server.services import activity as act
 from opendmt3.server.services import backups as bak
 from opendmt3.server.services import catalog as cat
 from opendmt3.server.services import cards, downloads, files, maintenance, notice, profile, qr, songlist, sources
+# An account's experience with the admin's change on top (the ranking by level counts it as each card does).
+from opendmt3.server.services import players
 from opendmt3.server.services import records as rec
 # The upload's own reading of a request's body, into a file in backups/ (the Backups tab and its API twin).
 # The worker threads a handler hands its work to, its processor time counted (work.py).
@@ -423,6 +425,51 @@ def _month_rankings(site, mode, now=None):
         store.db.close()
     return {"start": starts[1], "rows": _placed(rows),
             "past": [{"start": starts[n + 2], "rows": _placed_rows(top)} for n, top in past]}
+
+
+def _level_rows(connection, data_dir):
+    """Every enabled player with experience, highest first (the Platinum Crew service's DJ title ranking: the level,
+    then the experience in it, which the experience alone orders, a level holding the experience up to its top): each
+    as its DJ card counts it (cards.view: the stages cleared by the game's table, with an admin's change), with its
+    icon, level and the level's bounds. Equal experience shares a place; the lower account number first among them.
+    Nothing without the game's table of levels (no card has a level then)."""
+    tables, songs = cards.load(data_dir), cat.load(data_dir)
+    if not tables.get("levels"):
+        return []
+    # Every player's experience of their cleared stages in one query (cards.experience_by_account: the same count as
+    # each card's), with the admin's change on top as each card has it.
+    earned = cards.experience_by_account(connection, tables, songs)
+    rows = []
+    for row in connection.execute("SELECT * FROM accounts WHERE disabled = 0").fetchall():
+        exp = players.experience(row, earned.get(row["id"], 0))
+        if exp <= 0:
+            # Nothing cleared and no admin's change: no level of its own to rank.
+            continue
+        number = cards.level(tables, exp)
+        start, next_level = cards.bounds(tables, number)
+        rows.append({"player": row["id"], "dj_name": row["dj_name"], "icon": cards.shown(row, tables)[0], "exp": exp,
+                     "level": number, "level_start": start, "next_level": next_level})
+    rows.sort(key=lambda r: (-r["exp"], r["player"]))
+    place, last = 0, None
+    for i, r in enumerate(rows):
+        # Equal experience shares the place of the first of them.
+        if r["exp"] != last:
+            place, last = i + 1, r["exp"]
+        r["place"] = place
+    return rows
+
+
+def _levels(site):
+    """The ranking by level (_level_rows), kept until the plays change, for the card tables and the song list it was
+    made with (the levels come from the one, the charts' levels from the other)."""
+    store = _records(site)
+    try:
+        # The files' stamps first, then what is made of them inside (as a song's boards are: _song).
+        stamps = (files.stamp(os.path.join(site.data_dir, cards.FILE)),
+                  files.stamp(os.path.join(site.data_dir, cat.FILE)))
+        return site.lists.get(store.db, ("levels", stamps), lambda: _level_rows(store.db, site.data_dir))
+    finally:
+        store.db.close()
 
 
 def _week_start(now, back=0):

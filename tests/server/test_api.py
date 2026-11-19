@@ -887,6 +887,7 @@ class RouteDocsTest(ApiBase):
             ("DELETE", "/api/v1/me", "/api/v1/me", {"json": {"password": "pass1234"}, "token": self.token("GONE")}),
             ("GET", "/api/v1/plays", "/api/v1/plays", {}),
             ("GET", "/api/v1/rankings", "/api/v1/rankings", {}),
+            ("GET", "/api/v1/rankings/levels", "/api/v1/rankings/levels", {}),
             ("GET", "/api/v1/songs", "/api/v1/songs", {}),
             ("GET", "/api/v1/songs/{number}", "/api/v1/songs/1", {}),
             ("GET", "/api/v1/songs/{number}/jacket.png", "/api/v1/songs/1/jacket.png", {}),

@@ -1,0 +1,31 @@
+{# The ranking by level, then the experience in it (the Platinum Crew service's DJ title ranking), on the Rankings page:
+   the first three on the podium's plates (a level is no score: its gem and "Lv" in the chalk, the experience under it),
+   then the table, each DJ with their icon (when the server has the pictures), the level's gem with the way to the next
+   level, and the experience. Needs: rows (common._levels), shown, pictures, user. #}
+{% if not rows %}<p class="page-note muted small">{{ w("rankings.levels.none") }}</p>{% else %}
+<div class="podium">
+  {# Every DJ placed first, second or third: equal experience shares a place and its look. #}
+  {% for r in rows if r.place <= 3 %}
+  <a class="plate place-{{ r.place }}{{ ' me' if r.player == user.id }}" href="/dj/{{ r.player }}">
+    <span class="numeral">{{ r.place }}</span>
+    <span class="who"><span class="name">{{ r.dj_name }}{% if r.player == user.id %} <span class="tag you">{{ w("rankings.you") }}</span>{% endif %}</span><span class="total level"><span class="gem" data-tier="{{ 'master' if r.level >= 99 else r.level // 10 }}" aria-hidden="true"></span>Lv {{ r.level }}</span><span class="label">{{ w("rankings.exp.n", n="{:,}".format(r.exp)) }}</span></span>
+  </a>
+  {% endfor %}
+</div>
+<div class="card k-list">
+  <table class="table board levels">
+    <thead><tr><th class="num">#</th><th>{{ w("rankings.dj") }}</th><th>{{ w("rankings.level") }}</th><th class="num wide-only">{{ w("rankings.exp") }}</th></tr></thead>
+    <tbody>
+    {% for r in rows[:shown] %}
+      {% set share = r|share %}
+      <tr class="{{ ['me' if r.player == user.id else '', 'p%d' % r.place if r.place <= 3 else '']|select|join(' ') }}"><td class="num place">{{ r.place }}</td>
+        <td><span class="dj-cell">{% if pictures %}<img class="row-icon" src="/cards/icon/{{ r.icon }}.png" alt="" width="52" height="32" loading="lazy">{% endif %}<span><a href="/dj/{{ r.player }}">{{ r.dj_name }}</a>{% if r.player == user.id %} <span class="tag you">{{ w("rankings.you") }}</span>{% endif %}</span></span></td>
+        {# The level's gem and number, then its gauge and share (the last level: a full gauge, no figure). #}
+        <td><span class="level-cell"><span class="level-n"><span class="gem" data-tier="{{ 'master' if r.level >= 99 else r.level // 10 }}" aria-hidden="true"></span>Lv {{ r.level }}</span><span class="meter level" data-tier="{{ 'master' if r.level >= 99 else r.level // 10 }}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ share }}" aria-label="{{ w('card.share', share=share, next=r.level + 1) if r.next_level is not none else w('card.share.last', level=r.level) }}"><i style="--share: {{ share }}%"></i></span>{% if r.next_level is not none %}<span class="level-share" aria-hidden="true">{{ share }}%</span>{% endif %}</span></td>
+        <td class="num score wide-only">{{ "{:,}".format(r.exp) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if rows|length > shown %}<p class="muted small cut">{{ w("list.top", n=shown, of="{:,}".format(rows|length)) }}</p>{% endif %}
+</div>
+{% endif %}

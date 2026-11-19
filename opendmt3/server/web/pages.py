@@ -35,7 +35,7 @@ from opendmt3.server.web.common import (ACCOUNT_FIELDS, DB_ERRORS, LANG_COOKIE, 
                                  _accounts_call, admin_side, cookies, _cabinets_for, _card, _check_password, _digits,
                                  _dj, _dj_places, _download, _installer, _licence_texts, _local, _local_path,
                                  _mode_asked, _mode_name, _modes, _month_name, _month_rankings, _new_records,
-                                 _week_name, _week_rankings,
+                                 _week_name, _week_rankings, _levels,
                                  _not_found, _rankings, _recent, _redirect, _song, _song_number, _songs, _songs_found,
                                  LICENCE_PARTS, _own_licence)
 
@@ -328,8 +328,23 @@ def routes(site):
         else:
             rows = _rankings(site, mode, by)
         # The table shows the first RANKING_SHOWN rows and says how many there are when it stops short.
-        return site.render(request, "rankings.html", mode=mode, modes=[(m, _mode_name(m)) for m in modes],
-                           rows=rows, shown=RANKING_SHOWN, by=by, best_of=rec.Records.BEST_OF, month=month, week=week)
+        return site.render(request, "rankings.html", kind="mode", mode=mode, modes=[(m, _mode_name(m)) for m in modes],
+                           rows=rows, shown=RANKING_SHOWN, by=by, best_of=rec.Records.BEST_OF, month=month, week=week,
+                           **_ranking_tabs())
+
+    def _ranking_tabs():
+        """What the Rankings page's first row of tabs offers beside the modes: LEVEL once the server has the game's
+        table of levels (no card has a level before), and whether the DJ cards' pictures are there to show."""
+        tables = cards.load(site.data_dir)
+        return {"levels_tab": bool(tables.get("levels")), "pictures": bool(tables.get("icon"))}
+
+    def rankings_levels(request):
+        """The ranking by level, then the experience in it (the Platinum Crew service's DJ title ranking): every
+        enabled DJ with experience, with their icon, level and the way to the next one."""
+        modes = _modes(site)
+        return site.render(request, "rankings.html", kind="levels", mode=None,
+                           modes=[(m, _mode_name(m)) for m in modes], rows=_levels(site), shown=RANKING_SHOWN,
+                           by=None, best_of=rec.Records.BEST_OF, month=None, week=None, **_ranking_tabs())
 
     def songs_page(request):
         query = request.query_params.get("q", "").strip()
@@ -556,6 +571,7 @@ def routes(site):
         Route("/lang/{code}", language),
         Route("/", home),
         Route("/rankings", rankings),
+        Route("/rankings/levels", rankings_levels),
         Route("/songs", songs_page),
         Route("/songs/{number:int}", song_page),
         Route("/jackets/{number:int}.png", jacket),
