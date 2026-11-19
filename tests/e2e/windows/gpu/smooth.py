@@ -116,13 +116,24 @@ def main(argv):
     return 0
 
 
+def count_at(tick, rem, first, each, passed):
+    """linemath.c score_count_at: the count `passed` (100 ns units) after an update that left `rem` to its next tick,
+    the tick under way `first` long and the ticks after it `each`; never past the whole ticks' count plus less than
+    one."""
+    left = rem - passed
+    count = tick + 1.0 - left / (first if left > 0 else each)
+    whole = tick if left > 0 else tick + 1 + int(-left // each)
+    return min(max(count, float(whole)), whole + 1.0 - 1e-12)
+
+
 def model(pictures, line_csv, height, refresh):
     """Every frame's sub-frames as smooth.c places them, from the frame's own state a refresh further each from its
     present (whether or not there was room to draw them), against the line through the game's own frames as presented:
     so a tempo change, which a sub-frame drawn seldom falls on, is measured at each one. Its count: the frame's count
     shown and the time since its present at the frame's own tempo (smooth.c smooth_move, with no audio offset). Frames
     on time only (presented a period apart within half a refresh, updated less than two periods apart: not a stall or
-    a score's first frame); at most the refreshes a period holds less one. Said beside: the model against the
+    a score's first frame); at most the refreshes a period holds less one. The tick under way after a tempo change
+    keeps the length it began with, as the game counts it (smooth.c from this file's version on). Said beside: the model against the
     sub-frames drawn, at their refreshes; and how old each frame's reading of the score's clock was at its update (the
     interrupt time from Windows' shared page, which Wine keeps in steps of about 16 ms and Windows of a millisecond
     once a program asks for its finer timer, as the client does) with the same sub-frames placed from each frame's
@@ -139,7 +150,13 @@ def model(pictures, line_csv, height, refresh):
         if None in (frame, tick, rem, per, rows, width, clock, adv) or per <= 0 or not rows:
             continue
         shown_tick = number(r, "shown", int)
-        state[frame] = (tick if shown_tick is None else shown_tick, rem, per * 10000.0, rows, width, clock, adv)
+        state[frame] = (tick if shown_tick is None else shown_tick, rem, per * 10000.0, rows, width, clock, adv, tick)
+    # The tick under way at the last update's tempo where this update reached a change of it (smooth.c take_score).
+    first = {}
+    for frame in state:
+        before = state.get(frame - 1)
+        first[frame] = before[2] if before and before[2] != state[frame][2] and state[frame][7] >= before[7] else \
+            state[frame][2]
     if not freq or not state:
         print("  the model: nothing to place")
         return
@@ -152,7 +169,9 @@ def model(pictures, line_csv, height, refresh):
         nxt = frame + 1
         if nxt not in state or frame not in present or nxt not in present:
             continue
-        (s0, rem0, each0, rows, width, clock0, adv0), (s1, rem1, each1, _, _, clock1, adv1) = state[frame], state[nxt]
+        (s0, rem0, each0, rows, width, clock0, adv0, _), (s1, rem1, each1, _, _, clock1, adv1, _) = state[frame], \
+            state[nxt]
+        first0, first1 = first[frame], first[nxt]
         p0, p1 = present[frame], present[nxt]
         # Not on time (a stall, a frame left unshown, a score's first frame): counted apart.
         if abs((p1 - p0) - frame_period) > period / 2 or adv1 - adv0 > 2 * frame_period:
@@ -160,21 +179,22 @@ def model(pictures, line_csv, height, refresh):
             continue
         # The two frames' counts at their updates, not in whole ticks; and at their updates' own times (the clock's
         # reading as old as it was taken out).
-        c0, c1 = s0 + 1.0 - rem0 / each0, s1 + 1.0 - rem1 / each1
+        c0, c1 = count_at(s0, rem0, first0, each0, 0.0), count_at(s1, rem1, first1, each1, 0.0)
         age0, age1 = adv0 * units - clock0, adv1 * units - clock1
         ages.append(age0 / 10000.0)
-        f0, f1 = c0 + age0 / each0, c1 + age1 / each1
-        change = each0 != each1
-        changes += change
+        f0, f1 = count_at(s0, rem0, first0, each0, age0), count_at(s1, rem1, first1, each1, age1)
+        # A tempo change between the two frames, or reached by the first's update (its tick under way the old length).
+        change = each0 != each1 or first0 != each0
+        changes += each0 != each1
         px_tick = (width / rows) * (height / 768.0)
         for k in range(1, most + 1):
             if p0 + k * period >= p1:
                 break
             since = k * period
-            placed = s0 + since * units / each0
+            placed = s0 + count_at(s0, rem0, first0, each0, since * units) - c0
             truth = c0 + (c1 - c0) * since / float(p1 - p0)
             (at_change if change else errors).append(abs(placed - truth) * px_tick)
-            placed_fresh = math.floor(f0) + since * units / each0
+            placed_fresh = math.floor(f0) + count_at(s0, rem0, first0, each0, age0 + since * units) - f0
             truth_fresh = f0 + (f1 - f0) * since / float(p1 - p0)
             fresh.append(abs(placed_fresh - truth_fresh) * px_tick)
     if errors:
@@ -200,7 +220,8 @@ def model(pictures, line_csv, height, refresh):
         if not k or frame not in state or frame not in present:
             continue
         s0, rem0, each0 = state[frame][:3]
-        placed = s0 + (number(r, "due", int) - present[frame]) * units / each0
+        since = (number(r, "due", int) - present[frame]) * units
+        placed = s0 + count_at(s0, rem0, first[frame], each0, since) - count_at(s0, rem0, first[frame], each0, 0.0)
         drawn.append(abs(number(r, "count") - placed))
     if drawn:
         print("  the model against the sub-frames drawn: largest difference %.4f ticks (%d)" % (max(drawn), len(drawn)))

@@ -4262,6 +4262,18 @@ static void test_line(void)
               chart_lag_peek(&next, 1000.0, 32) == 1000.0 - 32.0,
           "audio offset: the count shown between two frames, as the next frame shows it");
     check(sub_even, "line: sub-frames between two frames move forward by a refresh's ticks each");
+    /* Across a tempo change: the frame that reached it keeps the tick under way at the length it began with (2.5 ms),
+     * the ticks after it at the new (1.25 ms); the count is even through the tick under way, steps a whole tick where
+     * the game counts it, and goes on at the new pace; with the new length taken for the tick under way it would have
+     * stood still at the whole tick first. */
+    ScoreClock ch = {100, 20000.0, 1000000, 1.25, 768, 1200.0f, 2.5};
+    ScoreClock wrong = ch;
+    wrong.rem_ms_per_tick = 0.0;
+    check(fabs(score_count_at(&ch, 1000000) - 100.2) < 1e-9 && fabs(score_count_at(&ch, 1010000) - 100.6) < 1e-9 &&
+              fabs(score_count_at(&ch, 1020000) - 101.0) < 1e-9 && fabs(score_count_at(&ch, 1026250) - 101.5) < 1e-9 &&
+              score_tick_at(&ch, 1020000, NULL) == 101 && score_tick_at(&ch, 1032500, NULL) == 102 &&
+              score_count_at(&wrong, 1000000) == 100.0 && score_count_at(&wrong, 1005000) == 100.0,
+          "line: over a tempo change the tick under way keeps the length it began with, the next ticks the new one");
 }
 
 

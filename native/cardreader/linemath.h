@@ -22,6 +22,9 @@ typedef struct {
     double ms_per_tick;    /* one tick's length at the tempo then, in ms */
     int row_ticks;         /* the ticks of one row of the line's sweep */
     float width;           /* one row's width, in the game's pixels */
+    double rem_ms_per_tick; /* the length of the tick under way (the one `rem` is left of), in ms, where it is not the
+                             * tempo's: a tempo change the update reached takes effect after its count, from the next
+                             * tick on (0: the tempo's own) */
 } ScoreClock;
 
 /* The tick the game's update would reach at interrupt time `at` from the clock `c`: the same steps as its own (the time

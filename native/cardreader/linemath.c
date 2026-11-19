@@ -101,11 +101,15 @@ double score_count_at(const ScoreClock *c, int64_t at)
     double each = c->ms_per_tick * 10000.0;
     if (!(each > 0) || each == INFINITY)
         return (double)c->tick;
+    /* The tick under way is as long as it was when it began: a tempo change the update reached counts from the next
+     * tick on (the game adds a tick's new length only as it counts one). */
+    double first = c->rem_ms_per_tick > 0 ? c->rem_ms_per_tick * 10000.0 : each;
     /* What is left to the next tick at `at`: the next tick comes when it reaches 0, a whole tick after that the one
-     * after; before it, the part of the current tick gone by is what is not left of it. */
+     * after; before it, the part of the tick under way gone by is what is not left of it (at its own length), after it
+     * the ticks of the tempo's length gone by. */
     double passed = at > c->clock ? (double)(at - c->clock) : 0.0;
     double left = c->rem - passed;
-    double count = (double)c->tick + 1.0 - left / each;
+    double count = (double)c->tick + 1.0 - left / (left > 0 ? first : each);
     /* Never past the whole ticks' own count plus less than one (the sum's rounding kept inside it). */
     uint32_t whole = score_tick_at(c, at > c->clock ? at : c->clock, NULL);
     if (count < (double)whole)

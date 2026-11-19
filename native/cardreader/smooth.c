@@ -166,6 +166,11 @@ int smooth_on(void)
     } while (0)
 
 /* The score as this frame's update left it, and the clock base from it. */
+/* The tempo the score's last update ended with and the tick it reached: the next update counts with that tempo, so
+ * the tick under way after a tempo change it reaches keeps the length it began with. */
+static double g_last_ms;
+static uint32_t g_last_tick;
+
 static void take_score(void)
 {
     ScoreSeen seen;
@@ -183,6 +188,12 @@ static void take_score(void)
     g_frame.clock.ms_per_tick = *(volatile double *)(p + 0x20);
     g_frame.clock.row_ticks = *(volatile int32_t *)(p + 0x5c0) * 4;
     g_frame.clock.width = *(volatile float *)(p + 0x578);
+    /* The tick under way at the last update's tempo when this update reached a change of it (and went on from the last
+     * update's count, not a score started again). */
+    double ms = g_frame.clock.ms_per_tick;
+    g_frame.clock.rem_ms_per_tick = g_last_ms > 0 && g_last_ms != ms && seen.real >= g_last_tick ? g_last_ms : 0.0;
+    g_last_ms = ms;
+    g_last_tick = seen.real;
     g_frame.shown = seen.shown;
     g_frame.qpc = seen.qpc;
     g_frame.lagged = score_lag(p, &g_frame.lag, &g_frame.target);
