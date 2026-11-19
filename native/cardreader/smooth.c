@@ -13,6 +13,7 @@
 #include "linemath.h"
 #include "replay.h"
 
+#include <stdio.h>
 #include <string.h>
 
 /* The score player's call of the line panel's draw, and the draw it reaches, in the build measured. */
@@ -52,8 +53,27 @@ static int g_base_n, g_base_at;
 static int64_t g_base_held;
 static LARGE_INTEGER g_freq;
 
-/* The sub-frames since the last summary: drawn and shown, and those there was no room for. */
+/* The sub-frames since the last summary: drawn and shown, and those there was no room for; a sub-frame's time of
+ * late, ms. */
 static long g_shown, g_no_room;
+static double g_late_ms;
+
+/* Measuring (OPENDMT3_SMOOTH_WATCH=FILE): a row each picture presented, the game's own (k 0) and each sub-frame,
+ * with its times by the counter, the line's move, the count shown there, and its GPU time from timestamps read a frame
+ * later. The queries: a disjoint and a frequency a frame, two timestamps a picture. */
+#define WATCH_PICTURES 16
+static FILE *g_watch_rows;
+static IDirect3DQuery9 *g_q_disjoint, *g_q_freq, *g_q_stamp[WATCH_PICTURES][2];
+static struct {
+    long frame;
+    int k;
+    LONGLONG due, start, drawn, presented;
+    double dx, count, ms_per_tick;
+    uint32_t shown;
+    int row_ticks, timed;
+    float width;
+} g_rows[WATCH_PICTURES];
+static int g_nrows, g_issued;
 
 /* The counter's ticks as the clock's 100 ns units. */
 static double qpc_units(LONGLONG qpc)
@@ -121,6 +141,21 @@ void smooth_attach(IDirect3DDevice9 *dev, int ex)
         return;
     }
     QueryPerformanceFrequency(&g_freq);
+    /* Measuring only: the pictures' rows, and the queries that time them on the GPU. */
+    char path[MAX_PATH];
+    DWORD got = GetEnvironmentVariableA("OPENDMT3_SMOOTH_WATCH", path, sizeof path);
+    if (got && got < sizeof path && (g_watch_rows = fopen(path, "w"))) {
+        fprintf(g_watch_rows, "frame,k,due,start,drawn,presented,qpc_freq,dx,count,frame_shown,ms_per_tick,row_ticks,"
+                              "width,gpu_us\n");
+        int ok = SUCCEEDED(dev->lpVtbl->CreateQuery(dev, D3DQUERYTYPE_TIMESTAMPDISJOINT, &g_q_disjoint)) &&
+                 SUCCEEDED(dev->lpVtbl->CreateQuery(dev, D3DQUERYTYPE_TIMESTAMPFREQ, &g_q_freq));
+        for (int i = 0; ok && i < WATCH_PICTURES; i++)
+            ok = SUCCEEDED(dev->lpVtbl->CreateQuery(dev, D3DQUERYTYPE_TIMESTAMP, &g_q_stamp[i][0])) &&
+                 SUCCEEDED(dev->lpVtbl->CreateQuery(dev, D3DQUERYTYPE_TIMESTAMP, &g_q_stamp[i][1]));
+        ingame_log("smooth line: watching each picture presented (measuring)%s", ok ? "" : ", no GPU times");
+        if (!ok)
+            g_q_disjoint = NULL;
+    }
     g_on = 1;
     ingame_log("smooth line: the game's frames recorded, the line's draw followed");
 }
@@ -251,10 +286,100 @@ int smooth_redraw(IDirect3DDevice9 *dev, double dx)
     return drawn;
 }
 
-void smooth_counted(int shown, int no_room)
+/* The last frame's rows written, their GPU times read now (a frame later: done by then, or waited for). */
+static void write_rows(void)
+{
+    if (!g_watch_rows || !g_nrows)
+        return;
+    UINT64 freq = 0;
+    BOOL disjoint = TRUE;
+    int have = g_issued && g_q_disjoint;
+    while (have && g_q_disjoint->lpVtbl->GetData(g_q_disjoint, &disjoint, sizeof disjoint, D3DGETDATA_FLUSH) == S_FALSE)
+        ;
+    while (have && g_q_freq->lpVtbl->GetData(g_q_freq, &freq, sizeof freq, D3DGETDATA_FLUSH) == S_FALSE)
+        ;
+    for (int i = 0; i < g_nrows; i++) {
+        double gpu = -1;
+        if (have && !disjoint && freq && g_rows[i].timed) {
+            UINT64 a = 0, b = 0;
+            while (g_q_stamp[i][0]->lpVtbl->GetData(g_q_stamp[i][0], &a, sizeof a, D3DGETDATA_FLUSH) == S_FALSE)
+                ;
+            while (g_q_stamp[i][1]->lpVtbl->GetData(g_q_stamp[i][1], &b, sizeof b, D3DGETDATA_FLUSH) == S_FALSE)
+                ;
+            gpu = b > a ? (double)(b - a) * 1e6 / (double)freq : 0;
+        }
+        fprintf(g_watch_rows, "%ld,%d,%lld,%lld,%lld,%lld,%lld,%.4f,%.4f,%u,%.6f,%d,%.2f,%.1f\n", g_rows[i].frame,
+                g_rows[i].k, (long long)g_rows[i].due, (long long)g_rows[i].start, (long long)g_rows[i].drawn,
+                (long long)g_rows[i].presented, (long long)g_freq.QuadPart, g_rows[i].dx, g_rows[i].count,
+                g_rows[i].shown, g_rows[i].ms_per_tick, g_rows[i].row_ticks, (double)g_rows[i].width, gpu);
+    }
+    fflush(g_watch_rows);
+    g_nrows = 0;
+    g_issued = 0;
+}
+
+int smooth_watching(void)
+{
+    return g_watch_rows != NULL;
+}
+
+void smooth_watch_begin(void)
+{
+    /* The last frame's rows first; this frame's GPU times between a disjoint's begin and end. */
+    write_rows();
+    if (g_watch_rows && g_q_disjoint) {
+        g_q_disjoint->lpVtbl->Issue(g_q_disjoint, D3DISSUE_BEGIN);
+        g_issued = 1;
+    }
+}
+
+void smooth_watch_stamp(int k, int end)
+{
+    /* A picture's GPU work between its two timestamps (k 0: the game's own frame's, not timed here). */
+    if (!g_watch_rows || !g_issued || g_nrows >= WATCH_PICTURES || k <= 0)
+        return;
+    g_q_stamp[g_nrows][end]->lpVtbl->Issue(g_q_stamp[g_nrows][end], D3DISSUE_END);
+}
+
+void smooth_watch_row(long frame, int k, LONGLONG due, LONGLONG start, LONGLONG drawn, LONGLONG presented)
+{
+    if (!g_watch_rows || g_nrows >= WATCH_PICTURES)
+        return;
+    /* The line's move and the count shown at that picture's refresh (the game's own: none, the frame's own count). */
+    double dx = k > 0 ? smooth_move(due) : 0.0;
+    g_rows[g_nrows].frame = frame;
+    g_rows[g_nrows].k = k;
+    g_rows[g_nrows].due = due;
+    g_rows[g_nrows].start = start;
+    g_rows[g_nrows].drawn = drawn;
+    g_rows[g_nrows].presented = presented;
+    g_rows[g_nrows].dx = dx;
+    g_rows[g_nrows].count = g_frame.clock.row_ticks > 0 && g_frame.clock.width > 0
+                                ? (double)g_frame.shown + dx * (double)g_frame.clock.row_ticks /
+                                                              (double)g_frame.clock.width
+                                : 0.0;
+    g_rows[g_nrows].timed = k > 0 && g_issued;
+    /* The frame's own as it stood then (the rows are written a frame later). */
+    g_rows[g_nrows].shown = g_frame.shown;
+    g_rows[g_nrows].ms_per_tick = g_frame.clock.ms_per_tick;
+    g_rows[g_nrows].row_ticks = g_frame.clock.row_ticks;
+    g_rows[g_nrows].width = g_frame.clock.width;
+    g_nrows++;
+}
+
+void smooth_watch_end(void)
+{
+    if (g_watch_rows && g_issued) {
+        g_q_disjoint->lpVtbl->Issue(g_q_disjoint, D3DISSUE_END);
+        g_q_freq->lpVtbl->Issue(g_q_freq, D3DISSUE_END);
+    }
+}
+
+void smooth_counted(int shown, int no_room, double late_ms)
 {
     g_shown += shown;
     g_no_room += no_room;
+    g_late_ms = late_ms;
 }
 
 void smooth_summary(void)
@@ -267,10 +392,11 @@ void smooth_summary(void)
     long frames = now.frames - last.frames;
     if (frames > 0)
         ingame_log("smooth line: %ld frames recorded, %ld whole, %ld with a method the recorder does not know%s, %ld "
-                   "too big; the last %ld calls, %ld of the line's quads; %ld sub-frames shown, %ld with no room",
+                   "too big; the last %ld calls, %ld of the line's quads; %ld sub-frames shown, %ld with no room (a "
+                   "sub-frame's time of late %.2f ms)",
                    frames, now.whole - last.whole, now.other - last.other,
                    now.other > last.other ? " (see the line above)" : "", now.full - last.full, now.calls,
-                   now.line_draws, g_shown, g_no_room);
+                   now.line_draws, g_shown, g_no_room, g_late_ms);
     last = now;
     g_shown = g_no_room = 0;
 }

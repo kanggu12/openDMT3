@@ -253,7 +253,8 @@ void smooth_summary(void);
 /* A sub-frame: smooth_ready when the last frame can be drawn again (recorded whole, a score playing in it);
  * smooth_move the line's move at the counter's reading `at` from where the frame drew it (the game's pixels);
  * smooth_draw draws the frame again in its target with the line there (its state from the frame's start, the game's
- * left as at its present after); smooth_counted counts sub-frames shown and those with no room. */
+ * left as at its present after); smooth_counted counts sub-frames shown and those with no room, with a sub-frame's
+ * time of late (ms). */
 int smooth_ready(void);
 double smooth_move(LONGLONG at);
 int smooth_draw(struct IDirect3DDevice9 *dev, LONGLONG at);
@@ -263,8 +264,18 @@ int smooth_redraw(struct IDirect3DDevice9 *dev, double dx);
  * taken into memory, slot 0 the frame's own and slot 1 its redraw's; compared, the most a shown channel differs (-1:
  * nothing to compare), the first pixel at it in *at and the size in *w, *h. */
 int post_check_take(struct IDirect3DDevice9 *dev, int slot);
+/* The picture the chain left in the back buffer written as a BMP at `path` (measuring: the smooth line's strip). */
+int post_save_shown(struct IDirect3DDevice9 *dev, const char *path);
 int post_check_compare(long *at, int *w, int *h);
-void smooth_counted(int shown, int no_room);
+void smooth_counted(int shown, int no_room, double late_ms);
+/* Measuring (OPENDMT3_SMOOTH_WATCH=FILE): smooth_watching when on; each frame's pictures between smooth_watch_begin
+ * and smooth_watch_end, a sub-frame's GPU work between its two smooth_watch_stamp (0 before, 1 after), and a row for
+ * each picture presented (k 0 the game's own) with its times by the counter. */
+int smooth_watching(void);
+void smooth_watch_begin(void);
+void smooth_watch_stamp(int k, int end);
+void smooth_watch_row(long frame, int k, LONGLONG due, LONGLONG start, LONGLONG drawn, LONGLONG presented);
+void smooth_watch_end(void);
 /* The game's score watched (line.c, measuring only: OPENDMT3_LINE_WATCH names a file): once the device is made, the
  * score player's update followed (score.c) when it is where it was measured; at each of the game's presents, before
  * anything of the present's own, a row of the frame (its number) into the file. */

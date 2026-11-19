@@ -2020,7 +2020,26 @@ void post_layer_before_reset(void)
 /* ---------------------------------------------------------------------------------------------- measuring */
 
 /* Write the top-left w x h of a render target as a 24-bit BMP; 1 on success. */
+static int write_bmp_to(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, int w, int h, const char *path);
+
+/* A target's picture into the dump folder under `name`. */
 static int write_bmp(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, int w, int h, const char *name)
+{
+    char path[MAX_PATH * 2];
+    snprintf(path, sizeof path, "%s\\%s", g_dump_dir, name);
+    return write_bmp_to(dev, rt, w, h, path);
+}
+
+int post_save_shown(IDirect3DDevice9 *dev, const char *path)
+{
+    /* The picture the chain left in the back buffer, at the client's size (what is presented). */
+    if (!g_real_bb || g_client_w <= 0 || g_client_h <= 0)
+        return 0;
+    return write_bmp_to(dev, g_real_bb, g_client_w, g_client_h, path);
+}
+
+/* A target's picture into a 24-bit BMP at `path`. */
+static int write_bmp_to(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, int w, int h, const char *path)
 {
     D3DSURFACE_DESC d;
     /* Its real size (the game is answered its own for a target drawn larger: render.c). */
@@ -2033,8 +2052,6 @@ static int write_bmp(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, int w, int h,
         return 0;
     int ok = 0;
     D3DLOCKED_RECT lr;
-    char path[MAX_PATH * 2];
-    snprintf(path, sizeof path, "%s\\%s", g_dump_dir, name);
     FILE *f = NULL;
     if (SUCCEEDED(IDirect3DDevice9_GetRenderTargetData(dev, rt, sys)) &&
         SUCCEEDED(IDirect3DSurface9_LockRect(sys, &lr, NULL, D3DLOCK_READONLY)) && (f = fopen(path, "wb"))) {

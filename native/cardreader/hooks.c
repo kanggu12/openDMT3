@@ -30,6 +30,8 @@
 #include <mmsystem.h>
 #include <d3d9.h>
 #include <dsound.h>
+/* After d3d9.h with initguid.h: the recorder's counts (replay.h names Direct3D's types). */
+#include "replay.h"
 #include <stdarg.h>
 #include <math.h>
 #include <stdio.h>
@@ -1550,10 +1552,43 @@ static LONGLONG next_frame_start(void)
 }
 
 /* The smooth line's sub-frames of the frame just presented at `presented`: at each next refresh, while one ends before
- * the game's next frame starts (by the longest one's time so far), the frame drawn again with the line where it is at
+ * the game's next frame starts (by a sub-frame's time of late: the longest of the recent ones, a slow one aging out
+ * over a second or two, so a frame with no room tries again later), the frame drawn again with the line where it is at
  * that refresh, through the chain, presented. None with a glass panel up (the frame's own blur stands), while the game
  * is to be held, when frames are not started just in time, or when the frame was not recorded whole. The game's own
  * frame never waits for one. */
+/* Measuring (OPENDMT3_SMOOTH_STRIP=DIR): from the 400th frame the smooth line draws again with the line in it, three
+ * frames' pictures in a row, the game's own and each sub-frame's, written into DIR as BMPs (strip-FRAME-K.bmp). */
+static int g_strip_left = -1, g_strip_wait = 400, g_strip_now;
+static char g_strip_dir[MAX_PATH];
+
+static void strip_picture(IDirect3DDevice9 *dev, int k)
+{
+    char path[MAX_PATH * 2];
+    snprintf(path, sizeof path, "%s\\strip-%06ld-%d.bmp", g_strip_dir, ingame_frame(), k);
+    post_save_shown(dev, path);
+}
+
+/* Whether this frame's pictures go into the strip (asked once a frame, after the chain ran). */
+static int strip_frame(void)
+{
+    if (g_strip_left < 0) {
+        DWORD got = GetEnvironmentVariableA("OPENDMT3_SMOOTH_STRIP", g_strip_dir, sizeof g_strip_dir);
+        g_strip_left = got > 0 && got < sizeof g_strip_dir ? 3 : 0;
+        /* Its folder, made when it is not there. */
+        if (g_strip_left)
+            CreateDirectoryA(g_strip_dir, NULL);
+    }
+    if (!g_strip_left || !smooth_ready() || replay_counts().line_draws <= 0)
+        return 0;
+    if (g_strip_wait > 0) {
+        g_strip_wait--;
+        return 0;
+    }
+    g_strip_left--;
+    return 1;
+}
+
 static void smooth_subframes(IDirect3DDevice9 *dev, LONGLONG presented, const RECT *dst, HWND window,
                              const RGNDATA *dirty)
 {
@@ -1578,11 +1613,15 @@ static void smooth_subframes(IDirect3DDevice9 *dev, LONGLONG presented, const RE
             no_room = due < start;
             break;
         }
+        smooth_watch_stamp(k, 0);
         if (!smooth_draw(dev, due))
             break;
         const RECT *again = post_present_again(dev);
         if (!again)
             break;
+        smooth_watch_stamp(k, 1);
+        if (g_strip_now)
+            strip_picture(dev, k);
         LARGE_INTEGER t;
         QueryPerformanceCounter(&t);
         if (due > t.QuadPart)
@@ -1591,14 +1630,22 @@ static void smooth_subframes(IDirect3DDevice9 *dev, LONGLONG presented, const RE
         HRESULT hr = present_now(dev, again, dst, window, dirty, 0);
         LARGE_INTEGER t1;
         QueryPerformanceCounter(&t1);
+        smooth_watch_row(ingame_frame(), k, due, t0.QuadPart, t.QuadPart, t1.QuadPart);
         /* Its own time (drawing and presenting, not the wait for its refresh), the longest of the recent ones. */
         LONGLONG took = (t.QuadPart - t0.QuadPart) + (t1.QuadPart - (due > t.QuadPart ? due : t.QuadPart));
-        longest = took > longest ? took : longest - (longest - took) / 64;
+        longest = took > longest ? took : longest - (longest - took) / 16;
         shown++;
         if (FAILED(hr))
             break;
     }
-    smooth_counted(shown, no_room);
+    /* None drawn: the time of late ages (a thirty-second a frame, down to a sixteenth of a refresh), so one slow
+     * sub-frame never keeps the rest out. */
+    if (!shown) {
+        longest -= longest / 32;
+        if (longest < g_refresh_ticks / 16)
+            longest = g_refresh_ticks / 16;
+    }
+    smooth_counted(shown, no_room, (double)longest * 1000.0 / (double)g_frequency.QuadPart);
 }
 
 /* Holding the game still (the menu or the question open during a song): the game's frame is kept and presented again
@@ -1858,6 +1905,10 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
     /* Measuring (OPENDMT3_SMOOTH_CHECK=N): every Nth frame the smooth line could draw again, its own picture kept, to
      * set its unmoved redraw beside after its present. */
     int checking = shown && smooth_check_due() && post_check_take(dev, 0);
+    /* Measuring (OPENDMT3_SMOOTH_STRIP): this frame's own picture into the strip, its sub-frames' after. */
+    g_strip_now = shown && smooth_on() && strip_frame();
+    if (g_strip_now)
+        strip_picture(dev, 0);
     /* Measuring: the press mark over the picture while the game reads the button down. */
     press_mark(dev);
     /* Motion clarity: the chain's picture kept and its first sub-frame drawn, as part of the frame's own work. */
@@ -1965,9 +2016,15 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
     if (SUCCEEDED(hr) && checking)
         smooth_check(dev);
     /* The smooth line: the frame drawn again at each refresh before the game's next frame, the line where it is then
-     * (only through the chain: its picture is what is presented). */
-    if (SUCCEEDED(hr) && shown && smooth_on())
+     * (only through the chain: its picture is what is presented). Measuring: the frame's own picture a row first. */
+    if (SUCCEEDED(hr) && shown && smooth_on()) {
+        LARGE_INTEGER t2;
+        QueryPerformanceCounter(&t2);
+        smooth_watch_begin();
+        smooth_watch_row(ingame_frame(), 0, now.QuadPart, t0.QuadPart, ready.QuadPart, t2.QuadPart);
         smooth_subframes(dev, now.QuadPart, dst, window, dirty);
+        smooth_watch_end();
+    }
     /* The event the next frame waits for, then the press measured on this frame (measuring only). */
     mark_frame_done(dev);
     /* By pass (OPENDMT3_PASS_TIMES=on): the game's own next frame begins here. */

@@ -1085,12 +1085,12 @@ with the judgement line where the score is at that refresh. The line is the one 
   to one that marks the panel's draws; the line's quads are those drawn there with the texture of its first draw (its
   bar counts have another), the upper row's sweeping to the right and the lower row's, drawn flipped, to the left.
 - **A sub-frame** (`hooks.c` `smooth_subframes`): after the game's frame is presented, at each next refresh while one
-  ends before the game's next frame starts (as frames started just in time hold it, by the longest sub-frame's time
-  so far), the frame is drawn again from the state it started with (a state block of the layer's own, its target and
-  depth), the line's quads moved, then through the same chain with the frame's own layer parts (`post.c`
-  `post_present_again`: no timestamps, no costs, nothing prepared again) and presented. The game's own frame never
-  waits for one; those there is no room for are counted. None with a glass panel up, while the game is to be held, or
-  when the frame was not recorded whole.
+  ends before the game's next frame starts (as frames started just in time hold it, by a sub-frame's time of late: the
+  longest of the recent ones, a slow one aging out over a second or two), the frame is drawn again from the state it
+  started with (a state block of the layer's own, its target and depth), the line's quads moved, then through the same
+  chain with the frame's own layer parts (`post.c` `post_present_again`: no timestamps, no costs, nothing prepared
+  again) and presented. The game's own frame never waits for one; those there is no room for are counted. None with a
+  glass panel up, while the game is to be held, or when the frame was not recorded whole.
 - **Where the line is**: the score's clock is the interrupt time, read in steps, so the score's time at a refresh is
   the counter plus the most of the last 64 frames' differences between the score's clock and the counter (a hold
   starts them again); its count there is not in whole ticks (the whole ticks of the game's own sum, how far into the
