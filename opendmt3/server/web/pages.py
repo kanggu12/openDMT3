@@ -21,6 +21,8 @@ from starlette.routing import Route
 from opendmt3.server.services import accounts as acc
 from opendmt3.server.services import cards
 from opendmt3.server.services import catalog as cat
+# A leader asking a DJ into their crew from the DJ's page (services/crews.py).
+from opendmt3.server.services import crews as crw
 from opendmt3.server.services import pictures
 from opendmt3.server.services import players as pl
 from opendmt3.server.services import records as rec
@@ -30,6 +32,8 @@ from opendmt3.server.messages import PATTERNS
 # The worker threads a handler hands its work to, its processor time counted (work.py).
 from opendmt3.server.web.work import long, threaded
 from opendmt3.server.web import control
+# The crews' answers the pages show (Home's crew, a DJ's crew, Rankings' CREWS): crew_views.py, the API's too.
+from opendmt3.server.web import crew_views
 from opendmt3.server.web import session as sess
 from opendmt3.server.web import strings
 # The cookies' names and the helpers the admin pages and the API use too (common.py).
@@ -357,6 +361,23 @@ def routes(site):
                            modes=[(m, _mode_name(m)) for m in modes], rows=_levels(site), shown=RANKING_SHOWN,
                            by=None, best_of=rec.Records.BEST_OF, month=None, week=None, **_ranking_tabs())
 
+    def rankings_crews(request):
+        """The crews by their points (the Platinum Crew service's crew ranking): every crew by all of them, or this
+        week's (?by=week: the crews that earned points since its Monday), the reader's own crew marked."""
+        modes = _modes(site)
+        by = "week" if request.query_params.get("by") == "week" else "total"
+        user = site.account(request)
+        board = crew_views.ranking(site, by)
+        week = None
+        if by == "week":
+            # The week's first day in the page's words: its date line, as a mode's week has it.
+            week = {"start": board["start"], "name": _week_name(strings.words(site.language(request)), board["start"])}
+        mine = crew_views.mine(site, user["id"])["crew"]
+        return site.render(request, "rankings.html", user=user, kind="crews", mode=None,
+                           modes=[(m, _mode_name(m)) for m in modes], rows=board["rows"], shown=RANKING_SHOWN, by=by,
+                           best_of=rec.Records.BEST_OF, month=None, week=week,
+                           my_crew=mine["crew"] if mine is not None else None, **_ranking_tabs())
+
     def rankings_songs(request):
         """Each song's podium on one pattern of a mode (the Platinum Crew service's ranking by song): the first three
         DJs of every song cleared on it, the most played song first, narrowed by Find (?q=) as the Songs page is."""
@@ -389,12 +410,50 @@ def routes(site):
         # Each chart's board shows its first RANKING_SHOWN and says how many there are when it stops short.
         return site.render(request, "song.html", song=song, shown=RANKING_SHOWN)
 
-    def dj_page(request):
-        dj = _dj(site, request.path_params["player"]) if request.path_params["player"] < 2 ** 63 else None
+    async def dj_page(request):
+        """A DJ's page: GET shows it; POST is its one form, a leader asking this DJ into their crew (Invite to
+        {crew}, shown only while the invite would pass), which comes back here with what it did."""
+        player = request.path_params["player"]
+        form = await request.form() if request.method == "POST" else None
+        user = await threaded(site.account, request)
+        error = None
+        if form is not None and player < 2 ** 63:
+            w = strings.words(site.language(request))
+            if not hmac.compare_digest(form.get("csrf", ""), site.csrf(request)):
+                error = w("form.expired")
+            elif form.get("action") == "invite":
+                try:
+                    await threaded(_dj_invite, user, player, form)
+                    return _redirect("/dj/%d?done=invited" % player)
+                except crw.CrewError as e:
+                    # Refused after all (another leader asked first, the crew filled): said in the toast here.
+                    error = w.error(e)
+        return await threaded(_dj_shown, request, user, player, error)
+
+    def _dj_invite(user, player, form):
+        """The reader's crew (the form's, which they must lead: the service checks it) asks the DJ in, on a worker
+        thread. CrewError when refused."""
+        crew_id = _number(form.get("crew"))
+        store = crw.Crews(site.connect())
+        try:
+            store.invite(crew_id if isinstance(crew_id, int) else 0, player, user["id"], user["login_id"])
+        finally:
+            store.db.close()
+
+    def _dj_shown(request, user, player, error=None):
+        """The DJ's page on a worker thread, or the page that is not there for nobody (or a disabled account)."""
+        dj = _dj(site, player) if player < 2 ** 63 else None
         if dj is None:
             return _not_found(site, request)
-        # Where the DJ stands in each mode's ranking by total; the best scores show their first BESTS_SHOWN.
-        return site.render(request, "dj.html", dj=dj, places=_dj_places(site, dj["player"]), bests_shown=BESTS_SHOWN)
+        notice = None
+        if request.query_params.get("done") == "invited" and not error:
+            # The invite just sent, said with the DJ's name.
+            notice = strings.words(site.language(request))("crew.done.invited", dj=dj["dj_name"])
+        # Where the DJ stands in each mode's ranking by total; the best scores show their first BESTS_SHOWN. Their crew
+        # (or, for a leader who may ask them in now, the way to), as their records in the API have it.
+        return site.render(request, "dj.html", user=user, dj=dj, places=_dj_places(site, dj["player"]),
+                           bests_shown=BESTS_SHOWN, club=crew_views.dj_crew(site, dj["player"], user["id"]),
+                           notice=notice, error=error)
 
     def home(request):
         user = site.account(request)
@@ -407,8 +466,9 @@ def routes(site):
                "rows": _rankings(site, modes[0])[:TOP_SHOWN]} if modes else None
         # One's own DJ card as the game draws it (Your DJ), and what the game keeps of them.
         # Its number's end on one's own card (the admin's page of a player shows the same end), never the whole number.
+        # Beside the card's facts: one's crew (its emblem and name) and the invites waiting, when there are any.
         return site.render(request, "home.html", user=user, card=_card(site, user), card_end=(user["card"] or "")[-4:],
-                           cabinets=_cabinets_for(site, user),
+                           club=crew_views.mine(site, user["id"]), cabinets=_cabinets_for(site, user),
                            mine=mine, mine_total=mine_total, everyone=everyone, everyone_total=everyone_total,
                            records=_new_records(site, RECORDS_SHOWN), shown=RECENT_SHOWN, top=top)
 
@@ -609,11 +669,12 @@ def routes(site):
         Route("/rankings", rankings),
         Route("/rankings/levels", rankings_levels),
         Route("/rankings/songs", rankings_songs),
+        Route("/rankings/crews", rankings_crews),
         Route("/songs", songs_page),
         Route("/songs/{number:int}", song_page),
         Route("/jackets/{number:int}.png", jacket),
         Route("/cards/{kind}/{number:int}.png", card_picture),
-        Route("/dj/{player:int}", dj_page),
+        Route("/dj/{player:int}", dj_page, methods=["GET", "POST"]),
         Route("/account", account_page, methods=["GET", "POST"]),
         Route("/download", download),
         Route("/download/windows", installer),

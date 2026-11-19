@@ -288,10 +288,10 @@ class Crews:
 
     def _pending(self, where, args, now):
         """Waiting invites (neither declined nor past their days, the invited player enabled) with their crew's and
-        players' names and the crew's members shown, newest first."""
+        players' names (and the invited player's card icon), and the crew's members shown, newest first."""
         return self.db.execute(
             "SELECT i.crew_id, i.account_id, i.invited_by, i.at, c.name, c.plate, c.pattern, c.members_most,"
-            " a.dj_name, a.login_id, b.dj_name AS by_name,"
+            " a.dj_name, a.login_id, a.icon, b.dj_name AS by_name,"
             " (SELECT COUNT(*) FROM crew_members AS m JOIN accounts AS x ON x.id = m.account_id"
             "  WHERE m.crew_id = c.id AND x.disabled = 0) AS members"
             " FROM crew_invites AS i JOIN crews AS c ON c.id = i.crew_id JOIN accounts AS a ON a.id = i.account_id"
@@ -361,13 +361,18 @@ class Crews:
 
     # ------------------------------------------------------------------------------------------- members
 
-    def leave(self, account_id, who):
+    def leave(self, account_id, who, crew_id=None):
         """A member leaves their crew; their points stay with it. The leader hands the crew over first (or, alone,
-        disbands it). Returns the crew's number."""
+        disbands it). `crew_id`: the crew the page asking was about (a crew's page), refused when the player is in
+        another one by now (left and joined another since the page was made); None: whichever it is (the API's call
+        names none). Returns the crew's number."""
         with db.immediate(self.db):
             mine = self.of(account_id)
             if mine is None:
                 raise CrewError("you are not in a crew", "error.crew.no_crew")
+            # Read inside the transaction: the crew left is the one asked about, never another the player joined since.
+            if crew_id is not None and mine["id"] != crew_id:
+                raise CrewError("you are not in this crew", "error.crew.not_in")
             # No crew is left without a leader.
             if mine["role"] == LEADER:
                 raise CrewError("the leader hands the crew over before leaving", "error.crew.leader_leaves")
@@ -503,13 +508,18 @@ class Crews:
         of changes (web/cache.py)."""
         return self.db.execute("SELECT COALESCE(MAX(id), 0) FROM crew_points").fetchone()[0]
 
-    def ledger(self, crew_id, limit=50):
-        """A crew's newest point rows (the admin's page): when, whose (None: an admin's, or a deleted player's), how
-        many, the crew MAX points the game counted, from where, why."""
+    def ledger(self, crew_id, limit=50, offset=0):
+        """A crew's point rows, newest first, `limit` of them after the newest `offset` (the admin's page shows them a
+        page at a time): when, whose (None: an admin's, or a deleted player's), how many, the crew MAX points the game
+        counted, from where, why."""
         return self.db.execute(
             "SELECT p.at, p.account_id, a.dj_name, a.login_id, p.points, p.max_points, p.source, p.note"
             " FROM crew_points AS p LEFT JOIN accounts AS a ON a.id = p.account_id WHERE p.crew_id = ?"
-            " ORDER BY p.at DESC, p.id DESC LIMIT ?", (crew_id, int(limit))).fetchall()
+            " ORDER BY p.at DESC, p.id DESC LIMIT ? OFFSET ?", (crew_id, int(limit), int(offset))).fetchall()
+
+    def ledger_count(self, crew_id):
+        """How many point rows a crew's ledger holds (its pages' count)."""
+        return self.db.execute("SELECT COUNT(*) FROM crew_points WHERE crew_id = ?", (crew_id,)).fetchone()[0]
 
     # ------------------------------------------------------------------------------------------- the lists
 

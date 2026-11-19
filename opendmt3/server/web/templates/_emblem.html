@@ -1,0 +1,13 @@
+{# A crew's emblem as the game draws it: its plate, the pattern over it (pattern 0 is none: the plate alone), on a
+   square tile of `size` pixels; without the pictures (the server has not read the client data's crew emblems), the
+   crew name's first letter on the tile's dark. Its words are the crew's name beside it, so the tile itself is hidden
+   from screen readers. Needs: e (crew_views.emblem), name. #}
+{% macro emblem_tile(e, name, size=48) -%}
+{# The size's class sets the first letter's step on the type scale (11 px on a line or a row's tile, 20 on a plate's, 40
+   on the crew head's). #}
+<span class="emblem{{ ' big' if size >= 96 else ' mid' if size >= 48 }}" style="--size: {{ size }}px" aria-hidden="true">
+  {%- if e.pictures %}<img src="/cards/crew_plate/{{ e.plate }}.png" alt="" width="{{ size }}" height="{{ size }}" loading="lazy">
+  {%- if e.pattern %}<img class="over" src="/cards/crew_pattern/{{ e.pattern }}.png" alt="" width="{{ size }}" height="{{ size }}" loading="lazy">{% endif %}
+  {%- else %}<span class="emblem-letter">{{ name[:1] }}</span>{% endif -%}
+</span>
+{%- endmacro %}

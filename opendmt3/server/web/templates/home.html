@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_emblem.html" import emblem_tile %}
 {% block title %}{{ w("title.home") }} · {% endblock %}
 {% block top %}
 <section class="hero"><div class="shards" aria-hidden="true">{{ stage() }}</div>
@@ -20,9 +21,13 @@
   <div class="card dj k-member{{ ' wide' if not top }}">
     <h3 lang="en">{{ w("home.dj") }}</h3>
     {% set name = user.dj_name %}{% include "_djcard.html" %}
+    {# After the card's facts: one's crew (its emblem and name, a way to its page) and the crews' invites waiting (a way
+       to CREW, where they are answered), each only when there is one. #}
     <dl class="facts">
       <div><dt>{{ w("profile.points") }}</dt><dd>{{ "{:,}".format(card.max_points) }}</dd></div>
       <div><dt>{{ w("dj.plays") }}</dt><dd>{{ "{:,}".format(mine_total) }}</dd></div>
+      {% if club.crew %}<div><dt>{{ w("home.crew") }}</dt><dd><a class="crew-cell" href="/crews/{{ club.crew.crew }}">{{ emblem_tile(club.crew.emblem, club.crew.name, 24) }}<span>{{ club.crew.name }}</span></a></dd></div>{% endif %}
+      {% if club.invites %}<div><dt>{{ w("home.invites") }}</dt><dd><a href="/crews">{{ club.invites }}</a></dd></div>{% endif %}
     </dl>
     {% if not mine %}<p class="muted">{{ w("home.plays.none") }}</p>{% endif %}
     <p class="cut"><a href="/account">{{ w("me.title") }}</a> · <a href="/dj/{{ user.id }}">{{ w("me.profile.public") }}</a></p>

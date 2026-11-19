@@ -390,10 +390,12 @@ listed with when it was made and last used, and revoked there ([api.md](api.md#n
 
 | Page | Shows |
 | :--- | :--- |
-| **Home** | Your DJ and card (its level with the way to the next one), the cabinets and who plays on them, the newest records (plays that beat their player's best on a chart, with the gain), the first five DJs of the first mode, the latest plays (NEW marks a new best) |
-| **Rankings** | Per mode, the total of each DJ's best scores on every chart, the average of their best 30, this week's total (from Monday, the server's clock), or this month's total with the first three of each of the 12 months before it; each song's first three on a pattern; every DJ by level, then the experience in it |
+| **Home** | Your DJ and card (its level with the way to the next one), your crew or the crews' invites waiting for you, the cabinets and who plays on them, the newest records (plays that beat their player's best on a chart, with the gain), the first five DJs of the first mode, the latest plays (NEW marks a new best) |
+| **Rankings** | Per mode, the total of each DJ's best scores on every chart, the average of their best 30, this week's total (from Monday, the server's clock), or this month's total with the first three of each of the 12 months before it; each song's first three on a pattern; every DJ by level, then the experience in it; the crews by their crew points, in all or this week |
 | **Songs**, a song | The song list, filtered as you type, with each chart's level; a board per chart |
-| A DJ | Numbers, their place in each mode's ranking by total, the last 12 weeks, the modes, most played songs, best scores, recent plays |
+| **CREW** | Your crew's page; in none, the invites waiting for you (accept or decline), making a crew, and the first crews |
+| A crew | Its emblem, crew points in all and this week, its places, members and leader; its leader invites DJs (found by name), takes an invite back, makes another member the leader, removes a member, renames the crew, picks its emblem and disbands it; a member leaves it |
+| A DJ | Numbers, their place in each mode's ranking by total, the last 12 weeks, the modes, most played songs, best scores, recent plays, their crew; a crew's leader asks a DJ in no crew to join theirs |
 | **Download** | The installer (its size, when it was put there, its version), named after the server's address, with the address and the steps |
 | **Licenses** | openDMT3's license, the parts the server and the launcher it hands out are made with, and the fonts the site serves, with their licenses |
 
@@ -475,6 +477,20 @@ When a player logs in at the cabinet, the server sends what the game shows of th
   server's first place with its DJ (BEST RECORD).
 
 Guests (NO ID CARD) see neither. The game shows a new choice from the player's next login.
+
+## Crews
+
+Players make crews on the site, under **CREW**: one crew a player, its name up to 10 characters the game can show (no
+two crews of one name in any letter case), up to 30 members unless an admin sets 1 to 100. The one who makes a crew
+leads it: the leader invites players, and a player joins on an invite (it waits seven days; declining one keeps that
+crew from asking again for seven days); the leader hands the crew over before leaving it.
+
+A crew earns crew points from its members' sessions: a session that kept a stage earns its mode's bonus by the game's
+own table, read from your game files with the DJ cards (the song list holds it), once a card login. A member's points
+stay with the crew when they leave or are removed; disbanding a crew takes its members, invites and points with it;
+resetting plays takes the points those plays earned. The crews' emblems are the game's own pictures, from the same
+files. Each crew's page and the crews' ranking (**Rankings**, **Crews**) show them; the game itself shows nothing of a
+crew at the cabinet yet.
 
 ## The data folder
 

@@ -845,6 +845,22 @@ class RouteDocsTest(ApiBase):
         picture = made_up_picture()
         self.catalog([{"number": 1, "title": "Made-up Song"}])
         self.play(nova, 1, 1, 500)
+        # A crew led by KAI with a member (ZOE) and two invites waiting (MIA's, to decline; ZED's, to take back), beside
+        # the one the plan makes (BOSS's, which NOVA joins and comes to lead): all made up.
+        from opendmt3.server.services import crews
+        kai, zoe, mia, zed = (self.make(n, dj=n) for n in ("KAI", "ZOE", "MIA", "ZED"))
+        connection = self.site.connect()
+        try:
+            store = crews.Crews(connection)
+            other = store.make(kai["id"], "OTHER", "KAI")
+            store.invite(other, zoe["id"], kai["id"], "KAI")
+            store.join(other, zoe["id"], "ZOE")
+            for invited in (mia, zed):
+                store.invite(other, invited["id"], kai["id"], "KAI")
+        finally:
+            connection.close()
+        # The plan's own crew is the next one made; NOVA's token serves the calls NOVA makes in it.
+        crew, nova_token = other + 1, self.token("NOVA")
         # A picture of a song and of an icon, an installer, a cabinet seen and a backup, so their calls answer.
         for folder, name in (("jackets", "1.png"), (os.path.join("cards", "icon"), "1.png"),
                              (os.path.join("cards", "crew_plate"), "1.png"), ("downloads", "openDMT3-win-Setup.exe")):
@@ -881,6 +897,32 @@ class RouteDocsTest(ApiBase):
             ("GET", "/api/v1/dj_cards/{kind}/{number}.png", "/api/v1/dj_cards/icon/1.png", {}),
             ("GET", "/api/v1/crew_emblems", "/api/v1/crew_emblems", {}),
             ("GET", "/api/v1/crew_emblems/{kind}/{number}.png", "/api/v1/crew_emblems/plate/1.png", {}),
+            ("POST", "/api/v1/crews", "/api/v1/crews", {"json": {"name": "MADE UP"}}),
+            ("GET", "/api/v1/crews", "/api/v1/crews", {}),
+            ("GET", "/api/v1/crews/{crew}", "/api/v1/crews/%d" % crew, {}),
+            ("POST", "/api/v1/crews/{crew}/invites", "/api/v1/crews/%d/invites" % crew,
+             {"json": {"player": nova["id"]}}),
+            ("GET", "/api/v1/me/invites", "/api/v1/me/invites", {"token": nova_token}),
+            ("POST", "/api/v1/crews/{crew}/join", "/api/v1/crews/%d/join" % crew, {"token": nova_token}),
+            ("POST", "/api/v1/crews/{crew}/name", "/api/v1/crews/%d/name" % crew, {"json": {"name": "NEW NAME"}}),
+            ("POST", "/api/v1/crews/{crew}/emblem", "/api/v1/crews/%d/emblem" % crew, {"json": {"plate": 1}}),
+            ("POST", "/api/v1/crews/{crew}/leader", "/api/v1/crews/%d/leader" % crew,
+             {"json": {"player": nova["id"]}}),
+            ("GET", "/api/v1/djs", "/api/v1/djs?q=MIA", {"token": nova_token}),
+            # BOSS, a member once NOVA leads, leaves.
+            ("DELETE", "/api/v1/me/crew", "/api/v1/me/crew", {}),
+            ("DELETE", "/api/v1/me/invites/{crew}", "/api/v1/me/invites/%d" % other, {"token": self.token("MIA")}),
+            ("DELETE", "/api/v1/crews/{crew}/invites/{player}", "/api/v1/crews/%d/invites/%d" % (other, zed["id"]),
+             {}),
+            ("DELETE", "/api/v1/crews/{crew}/members/{player}", "/api/v1/crews/%d/members/%d" % (other, zoe["id"]),
+             {}),
+            ("POST", "/api/v1/crews/{crew}/points", "/api/v1/crews/%d/points" % crew,
+             {"json": {"add": 5, "reason": "Made up"}}),
+            ("GET", "/api/v1/crews/{crew}/points", "/api/v1/crews/%d/points" % crew, {}),
+            ("POST", "/api/v1/crews/{crew}/members_most", "/api/v1/crews/%d/members_most" % crew,
+             {"json": {"most": 40}}),
+            ("GET", "/api/v1/rankings/crews", "/api/v1/rankings/crews?by=week", {}),
+            ("DELETE", "/api/v1/crews/{crew}", "/api/v1/crews/%d" % crew, {}),
             ("POST", "/api/v1/tokens", "/api/v1/tokens", {"json": {"name": "bot", "scope": "read"}}),
             ("GET", "/api/v1/tokens", "/api/v1/tokens", {}),
             ("DELETE", "/api/v1/tokens/{id}", "/api/v1/tokens/{made_token}", {}),

@@ -845,6 +845,8 @@ body.lang-ko .table th { font: 600 12px/1.4 var(--text-face); text-transform: no
 /* A tag in Korean words: the text face, bold, a step up (its syllables are drawn larger than the wide capitals). */
 body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter-spacing: 0; }
 .tag.bad { color: var(--ink); background: var(--pink); }
+/* A role in a list (a crew's leader): quiet metal, never a colour (the blue tag is the reader's own, You). */
+.tag.role { color: var(--chalk); background: var(--rail-up); }
 
 /* ------------------------------------------------------------------------------------ rankings, songs */
 /* Places and scores line up as columns of digits. */
@@ -896,6 +898,20 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .level-share { font: 600 13px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--ash); }
 /* The reader's own plate says so in words (the table's "You" tag), beside the name. */
 .plate .name .tag { vertical-align: 3px; margin: 0 0 0 6px; }
+/* A crew's emblem (templates/_emblem.html): the game's picture of it, a plate with its pattern drawn over it, on a
+   square tile of the size its place needs (--size: 24 px on a line of words, 28 to 32 in a list's row, 48 on a plate, 96
+   on the crew's head), its edge a 1 px line of light drawn over the picture; without the pictures, the crew name's
+   first letter in the ash on the well's dark. Square, as the game draws it (a picture is not cut, as a slot is not). */
+.emblem { position: relative; flex: none; display: inline-grid; place-items: center; width: var(--size); height: var(--size);
+          overflow: hidden; vertical-align: middle; background: var(--well); }
+.emblem img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.emblem::after { content: ""; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.emblem-letter { font: 400 11px/1 var(--wide); color: var(--ash); text-transform: uppercase; }
+.emblem.mid .emblem-letter { font-size: 20px; }
+.emblem.big .emblem-letter { font-size: 40px; }
+/* A crew named in a line or a row (Home's facts, the crews' ranking): its emblem, then its name on the emblem's middle. */
+.crew-cell { display: inline-flex; align-items: center; gap: 10px; min-width: 0; vertical-align: middle; }
+.crew-cell > span { min-width: 0; overflow-wrap: anywhere; }
 .search { display: flex; gap: 8px; margin-bottom: 18px; max-width: 520px; }
 /* How many songs the filter shows, right under the box. */
 .song-count { margin: 0 0 12px; }

@@ -58,6 +58,8 @@ from opendmt3.server.services import requestlog
 from opendmt3.server.services import sources
 # The areas: each builds its own routes for a Site, and create_app joins them into one table.
 from opendmt3.server.web import admin, api, pages, player_pages
+# The players' crews (CREW and a crew's page): the players' site's alone, never the admin site's.
+from opendmt3.server.web import crew_pages
 from opendmt3.server.web import launchers as launchers_mod
 # The lists made from everyone's plays, kept until the plays change.
 from opendmt3.server.web import cache
@@ -861,11 +863,13 @@ def _make_app(site, admin_site):
         # it has one (the owner's account), and their addresses answer as elsewhere() says.
         moved = site.admin_address is not None
         chosen = ([r for r in pages.routes(site) if not (moved and r.path == "/owner")]
-                  + [r for r in player_pages.routes(site) if not r.path.startswith("/admin/")] + api.routes(site)
+                  + [r for r in player_pages.routes(site) if not r.path.startswith("/admin/")]
+                  + crew_pages.routes(site) + api.routes(site)
                   + [Route(path, elsewhere, methods=EVERY_METHOD) for path in ELSEWHERE + (("/owner",) if moved else ())])
     else:
         # One port for everything, as before the admin site had its own.
-        chosen = pages.routes(site) + admin.routes(site) + player_pages.routes(site) + api.routes(site)
+        chosen = (pages.routes(site) + admin.routes(site) + player_pages.routes(site) + crew_pages.routes(site)
+                  + api.routes(site))
     areas = [route if not isinstance(route, Route) or asyncio.iscoroutinefunction(route.endpoint)
              else Route(route.path, charged(route.endpoint), methods=route.methods, name=route.name)
              for route in chosen]

@@ -33,8 +33,9 @@
 {% if console %}
 {% include "_console.html" %}
 {% else %}
-{# The players' sections; the admin pages are a site of their own (the footer's way to them, for an admin). #}
-{% set sections = [("/", "nav.home", path == "/"), ("/rankings", "nav.rankings", path.startswith("/rankings") or path.startswith("/dj/")), ("/songs", "nav.songs", path.startswith("/songs")), ("/download", "nav.download", path.startswith("/download"))] %}
+{# The players' sections; the admin pages are a site of their own (the footer's way to them, for an admin). CREW (one's
+   crew, or the way into one) between SONGS and DOWNLOAD, as the Platinum Crew service had its menu. #}
+{% set sections = [("/", "nav.home", path == "/"), ("/rankings", "nav.rankings", path.startswith("/rankings") or path.startswith("/dj/")), ("/songs", "nav.songs", path.startswith("/songs")), ("/crews", "nav.crew", path.startswith("/crews")), ("/download", "nav.download", path.startswith("/download"))] %}
 <header class="bar{{ ' door-bar' if door }}">
   <a class="brand" href="/" aria-label="openDMT3"{% if door %} tabindex="-1" aria-hidden="true"{% endif %}>{{ mark("SERVER", version) }}</a>
   {% if user %}

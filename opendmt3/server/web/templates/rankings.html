@@ -8,14 +8,18 @@
 {% block main %}
 <section class="page">
   {# What is ranked: each mode's key lit in its own mode's colour (STAR's lime, POP's pink; the others the title
-     screen's blue), then the ranking by level (the choice's blue) once the server has the game's levels. A mode's key
-     keeps the view it is on; from another ranking it opens on the total. #}
-  {% if modes or levels_tab %}<nav class="tabs modes">{% for m, name in modes %}<a href="{{ '/rankings/songs?mode=%d&pattern=%d'|format(m, pattern) if kind == 'songs' else '/rankings?mode=%d&by=%s'|format(m, by or 'total') }}" class="mode-{{ m }}{{ ' on' if kind in ('mode', 'songs') and m == mode }}">{{ name }}</a>{% endfor %}{% if levels_tab %}<a href="/rankings/levels" class="{{ 'on' if kind == 'levels' }}">{{ w("rankings.levels") }}</a>{% endif %}</nav>{% endif %}
-  {# A mode's views: its rankings, then each song's podium on one of its patterns (By song). #}
+     screen's blue), then the ranking by level once the server has the game's levels, and the crews' (both in the
+     choice's blue). A mode's key and the crews' keep the view they are on where they have it (this week); from another
+     ranking a mode opens on the total. #}
+  <nav class="tabs modes">{% for m, name in modes %}<a href="{{ '/rankings/songs?mode=%d&pattern=%d'|format(m, pattern) if kind == 'songs' else '/rankings?mode=%d&by=%s'|format(m, by or 'total') }}" class="mode-{{ m }}{{ ' on' if kind in ('mode', 'songs') and m == mode }}">{{ name }}</a>{% endfor %}{% if levels_tab %}<a href="/rankings/levels" class="{{ 'on' if kind == 'levels' }}">{{ w("rankings.levels") }}</a>{% endif %}<a href="/rankings/crews{{ '?by=week' if by == 'week' }}" class="{{ 'on' if kind == 'crews' }}">{{ w("rankings.crews") }}</a></nav>
+  {# A mode's views: its rankings, then each song's podium on one of its patterns (By song). The crews': all their
+     points, or this week's. #}
   {% if kind in ("mode", "songs") and modes %}
   <nav class="tabs quiet">{% for key in ("total", "best30", "week", "month") %}<a href="/rankings?mode={{ mode }}&amp;by={{ key }}" class="{{ 'on' if by == key }}">{{ w("rankings.by." + key, n=best_of) }}</a>{% endfor %}<a href="/rankings/songs?mode={{ mode }}&amp;pattern=1" class="{{ 'on' if kind == 'songs' }}">{{ w("rankings.by.songs") }}</a></nav>
+  {% elif kind == "crews" %}
+  <nav class="tabs quiet"><a href="/rankings/crews" class="{{ 'on' if by == 'total' }}">{{ w("rankings.crews.total") }}</a><a href="/rankings/crews?by=week" class="{{ 'on' if by == 'week' }}">{{ w("rankings.by.week") }}</a></nav>
   {% endif %}
-  {% if kind == "levels" %}{% include "_rankings_levels.html" %}{% elif kind == "songs" %}{% include "_rankings_songs.html" %}{% else %}
+  {% if kind == "levels" %}{% include "_rankings_levels.html" %}{% elif kind == "songs" %}{% include "_rankings_songs.html" %}{% elif kind == "crews" %}{% include "_rankings_crews.html" %}{% else %}
   {# The view's own line (how best 30 and the month are made; the week's first day, its date line alone), and an empty
      board said on it too: one strip, never a card for one line. #}
   {% set empty_words = (w("rankings.month.none") if by == "month" and modes else w("rankings.week.none") if by == "week" and modes else w("rankings.none")) if not rows else "" %}

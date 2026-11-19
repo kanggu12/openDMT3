@@ -110,7 +110,7 @@ caller's ID, as the same change on the site does.
 
 | Call | Who | Takes | Answers | Errors | The page |
 |---|---|---|---|---|---|
-| `GET /api/v1/me` | signed in | | the account: `login_id`, `dj_name`, `card` (the number the game logs in with), `card_since` (when it was dealt; null: when the account was made), `is_admin`, `player` (its number), `dj_card` (below) | | Home, your DJ |
+| `GET /api/v1/me` | signed in | | the account: `login_id`, `dj_name`, `card` (the number the game logs in with), `card_since` (when it was dealt; null: when the account was made), `is_admin`, `player` (its number), `dj_card` (below), `crew` (the crew it is in: `{"crew", "name", "emblem", "role"}`, null outside one) and `invites` (how many crews' invites wait for it) | | Home, your DJ |
 | `POST /api/v1/me/dj_name` | signed in | `{"dj_name"}` | the account, renamed | `400 bad_request`, `400 refused` (1 to 8 characters) | My account, DJ name |
 | `POST /api/v1/me/password` | signed in | `{"password": <current>, "new_password"}` | the account and a new token: a new password gives a new card, and the old tokens end | `400 bad_request`, `400 refused` (6 to 16 letters and digits), `403 wrong_password`, `429 too_many_tries` | My account, password |
 | `POST /api/v1/me/card` | signed in | `{"password"}` | the account with its new card: the account moves to a new card number (the Platinum Crew service's card transfer); the old one stops logging in at once and is never dealt again, the account's tokens go on, and the launcher takes the new card at its next PLAY | `400 bad_request`, `403 wrong_password`, `429 too_many_tries` | My account, Security, member card |
@@ -136,7 +136,7 @@ caller's ID, as the same change on the site does.
 | `GET /api/v1/songs` | signed in | `?q=` | `{"songs", "total"}`: every song with its plays, players, best score and whether it has a jacket (`jacket`), the most played first; with `q`, only those whose title or composer has it in any case, or whose number it is. `total` counts every song | | Songs, and its Find |
 | `GET /api/v1/songs/{number}` | signed in | | one song's boards, one per chart (below) | `404 unknown_song` (no song of that number, or no number) | A song |
 | `GET /api/v1/songs/{number}/jacket.png` | signed in | | the song's jacket (PNG), read from its owner's game files | `404 not_found` | Songs and a song (`/jackets/{number}.png`) |
-| `GET /api/v1/djs/{player}` | signed in | | a player's records (below): `dj_card`, counts, best scores, recent plays, `activity` (stages per week for 12 weeks, per mode, most played songs, sessions, seconds played) and `places`, their place in each mode's ranking by total (`[{"mode", "mode_name", "place", "of"}]`), and `picture`, how many pictures they have had (0 without one) | `404 unknown_player` (no player of that number, or no number) | A DJ (`/dj/{player}`) |
+| `GET /api/v1/djs/{player}` | signed in | | a player's records (below): `dj_card`, counts, best scores, recent plays, `activity` (stages per week for 12 weeks, per mode, most played songs, sessions, seconds played) and `places`, their place in each mode's ranking by total (`[{"mode", "mode_name", "place", "of"}]`), `picture`, how many pictures they have had (0 without one), `crew`, the crew they are in (`{"crew", "name", "emblem", "role"}`, null outside one), and `invite_to`, the caller's own crew (`{"crew", "name", "emblem"}`) when the caller leads one that may invite this player now (the player in no crew, not invited by it, not declining it lately, the crew not full), else null | `404 unknown_player` (no player of that number, or no number) | A DJ (`/dj/{player}`), Invite to the crew |
 | `GET /api/v1/djs/{player}/picture.png` | signed in | | a player's picture (PNG, 256 × 256) | `404 not_found` (none, or a disabled account's) | A DJ, My account (`/pictures/{player}.png`) |
 | `GET /api/v1/cabinets` | signed in | `?all=1` (an admin's) | the cabinets connected now: `{"cabinets": [{"player"}]}`, `player` the DJ name on each (null when free); an admin's token also gets each one's `address`, `version` and `login_id`. With `all`, every cabinet seen: `id`, `host`, `name`, `version`, `first_seen`, `last_seen`, `sessions`, `plays`, `connected`, `player` | `403 admin_only` (`all` with a player's token), `403 read_only` (`all` with a read-only token) | Home, cabinets; Admin, cabinets |
 
@@ -146,6 +146,25 @@ caller's ID, as the same change on the site does.
 |---|---|---|---|---|---|
 | `GET /api/v1/crew_emblems` | signed in | | a crew emblem's choices this server has pictures for: `{"plate": [{"number", "grade"}], "pattern": [...]}`, read from its owner's game files with the DJ cards (pattern 0 is none, the plate alone); empty lists before | | A crew, its emblem |
 | `GET /api/v1/crew_emblems/{kind}/{number}.png` | signed in | `kind`: `plate` or `pattern` | one choice's picture (PNG) | `404 not_found` | A crew, its emblem |
+| `GET /api/v1/crews` | signed in | | `{"crews"}`: every crew by name, each with `crew` (its number), `name`, `emblem`, `members`, `members_most`, `points`, `week` (this week's points), `created_at` and `leader` (`{"player", "dj_name"}`, and `login_id` for an admin's token) | | Admin, crews |
+| `POST /api/v1/crews` | signed in | `{"name"}` | `201` with the crew made (a crew, below), led by the caller | `400 bad_request`, `400 refused` (a name of 1 to 10 characters the game can show, a name taken in any letter case, a caller in a crew already) | CREW, make the crew |
+| `GET /api/v1/crews/{crew}` | signed in | | a crew (below) | `404 unknown_crew` | A crew (`/crews/{crew}`) |
+| `DELETE /api/v1/crews/{crew}` | signed in | | `{"disbanded", "name"}`: the crew's number and name; its members, invites and points go with it | `403 not_leader`, `404 unknown_crew` | A crew, disband (the leader), or the admin's crew page |
+| `POST /api/v1/crews/{crew}/join` | signed in | | the crew the caller joined on its waiting invite; their other invites go | `400 refused` (a full crew, a caller in a crew already), `404 unknown_crew`, `404 unknown_invite` | CREW, accept |
+| `POST /api/v1/crews/{crew}/invites` | signed in | `{"player"}` (a DJ's account number) | `201` with the crew and its invites: the invite waits seven days | `400 bad_request`, `400 refused` (a DJ in a crew, invited already, declining this crew less than seven days ago; a full crew; twenty invites waiting), `403 not_leader`, `404 unknown_crew`, `404 unknown_player` | A crew, invite; a DJ's page, invite |
+| `DELETE /api/v1/crews/{crew}/invites/{player}` | signed in | | the crew, the invite taken back (the leader's, or an admin's) | `403 not_leader`, `404 unknown_crew`, `404 unknown_invite` | A crew, invited, cancel |
+| `POST /api/v1/crews/{crew}/leader` | signed in | `{"player"}` (a member's account number) | the crew with its new leader; the leader before stays a member | `400 bad_request`, `400 refused`, `403 not_leader`, `404 unknown_crew`, `404 unknown_member` | A crew, make leader |
+| `DELETE /api/v1/crews/{crew}/members/{player}` | signed in | | the crew without the member; their points stay with it | `400 refused` (the leader), `403 not_leader`, `404 unknown_crew`, `404 unknown_member` | A crew, remove |
+| `POST /api/v1/crews/{crew}/name` | signed in | `{"name"}` | the crew renamed | `400 bad_request`, `400 refused` (the name's rules), `403 not_leader`, `404 unknown_crew` | A crew, rename |
+| `POST /api/v1/crews/{crew}/emblem` | signed in | `{"plate", "pattern"}` (either; numbers from `GET /api/v1/crew_emblems`) | the crew with its emblem | `400 bad_request`, `400 refused` (a number without a picture), `403 not_leader`, `404 unknown_crew` | A crew, emblem |
+| `GET /api/v1/crews/{crew}/points` | admin | `?per=` (rows a page, 1 to 200; without it 10, as the admin's crew page shows them), `?page=` (1 the newest) | `{"crew", "points", "ledger", "page", "newer", "older", "last_page", "past"}`: `points` in all (`total`) and this week (`week`), and a page of its ledger, newest first: `at`, `account_id`, `dj_name` and `login_id` (null: an admin's change, or a deleted player's), `points`, `max_points` (the crew MAX points the game counted), `source` (`game`, `server`: the server's own count by the game's table, or `admin`) and `note` (an admin's reason); `newer` and `older` whether there are pages either side, `last_page` the last there is and `past` whether `page` is beyond it (a page kept while plays were reset, which takes the rows they earned) | `400 bad_request` (a `per` or a `page` that cannot be read), `404 unknown_crew` | Admin, a crew, crew points |
+| `POST /api/v1/crews/{crew}/points` | admin | `{"add", "reason"}` (`add` -1,000,000 to 1,000,000, not 0; below 0 takes) | the crew with its points | `400 bad_request`, `400 refused` (a reason of 1 to 120 characters on one line; a crew left below 0), `404 unknown_crew` | Admin, a crew, add points |
+| `POST /api/v1/crews/{crew}/members_most` | admin | `{"most"}` | the crew holding 1 to 100 members | `400 bad_request`, `400 refused` (fewer than it has), `404 unknown_crew` | Admin, a crew, members limit |
+| `GET /api/v1/me/invites` | signed in | | `{"invites"}`: the caller's waiting invites, newest first, each with `crew`, `name`, `emblem`, `members`, `members_most`, `by` and `by_name` (who asked) and `at` | | CREW, invites |
+| `DELETE /api/v1/me/invites/{crew}` | signed in | | `{"declined"}`: the crew's number; it cannot invite the caller again for seven days | `404 unknown_crew`, `404 unknown_invite` | CREW, decline |
+| `DELETE /api/v1/me/crew` | signed in | | `{"left"}`: the crew's number; the caller's points stay with it | `400 refused` (no crew; the leader hands it over first) | A crew, leave the crew |
+| `GET /api/v1/djs` | signed in | `?q=` (words of a DJ name, any letter case) | `{"djs"}`: the enabled DJs whose name has them, at most 20, by name, each with `player`, `dj_name`, `icon`, `level`, `crew` (its badge, null outside one) and, for a leader's token, `cannot`: why their crew cannot invite this DJ now (`in_crew`, `invited`, `declined`) or null | | A crew, find a DJ |
+| `GET /api/v1/rankings/crews` | signed in | `?by=` (`total`, `week`) | `{"by", "start", "rows"}`: every crew by its points (`total`), or the crews that earned points this week (`week`, from `start`, its Monday at midnight on the server's clock; null for the total), each row with `place` (equal points share one), `crew`, `name`, `emblem`, `points`, `members`, `members_most` and `created_at` | `400 bad_request` | Rankings, CREWS |
 
 ### Downloads
 
@@ -315,6 +334,31 @@ it was theirs, why it went, by whom, and a cabinet's tries of it since):
  "history": [{"at": 1762560700, "who": "BOSS", "what": "set the level of NOVA to 11"}]}
 ```
 
+A crew, as `GET /api/v1/crews/{crew}` and each change to it answer (`emblem`: the plate and the pattern drawn over
+it that the game would show, and whether the server has their pictures; `places`: its place in the crews' rankings in
+all and this week, null outside one; `members`: by their points for this crew, each with their icon and level; `you`:
+the caller's `role` in it, null outside it, and a waiting `invite` to it; `full`: whether it holds no more members, a
+banned one keeping their place). Its leader and an admin also get `invites`, the ones it sent, newest first (each DJ's
+`player`, `dj_name` and card `icon`, `by_name` who asked, `at` and `until` when it ends); an admin's token every member
+(`disabled` and `login_id` too), `history` (its change log lines, newest first) and `ledger` (the first page of `GET
+/api/v1/crews/{crew}/points`, its newest 10 rows):
+
+```json
+{"crew": 3, "name": "MADE UP", "emblem": {"plate": 4, "pattern": 17, "pictures": true}, "created_at": 1762560000,
+ "members_most": 30, "members_count": 2, "full": false, "leader": {"player": 2, "dj_name": "DJ NOVA"},
+ "points": {"total": 1440, "week": 96}, "places": {"total": {"place": 2, "of": 9}, "week": {"place": 1, "of": 4}},
+ "members": [{"place": 1, "player": 2, "dj_name": "DJ NOVA", "role": "leader", "joined_at": 1762560000,
+              "points": 1200, "icon": 6, "level": 12},
+             {"place": 2, "player": 3, "dj_name": "RIO", "role": "member", "joined_at": 1762560300, "points": 240,
+              "icon": 1, "level": null}],
+ "week_start": 1762128000, "you": {"role": "member", "invite": null}}
+```
+
+Crew points come from the members' sessions: the server counts a session that kept a stage by the game's own table
+of the mode's bonus (`source` `server`), or keeps the game's own count when the game sends one (`game`); an admin's
+change is `admin`. A member's points stay with the crew when they leave; resetting a player's plays takes the points
+those plays earned.
+
 Disabled accounts are in no ranking, board or list of everyone's plays, and have no DJ page.
 
 The song list's state, as `song_list` in `GET /api/v1/server` (here a server whose DJ cards were not there the last
@@ -343,7 +387,9 @@ Every error under `/api/`, a wrong path or method included, answers its HTTP sta
 `{"error": {"code": "...", "message": "..."}}`: `bad_request` (400, such as a mode outside 0 to 255),
 `refused` (400, a change the rules refuse, with the reason), `wrong_sign_in` (401), `sign_in` (401, no token, or
 one that no longer works), `admin_only`, `read_only` (a read-only named token), `wrong_password` (403, the current
-password on a change) and `banned` (403, a banned account's sign-in, with its `reason`), `unknown_song`, `unknown_player`, `unknown_backup`, `unknown_cabinet`, `unknown_token`,
+password on a change), `not_leader` (403, a crew's change by a member who does not lead it) and `banned` (403, a
+banned account's sign-in, with its `reason`), `unknown_song`, `unknown_player`, `unknown_crew`, `unknown_invite`,
+`unknown_member`, `unknown_backup`, `unknown_cabinet`, `unknown_token`,
 `no_installer`, `no_game_folder` and `not_found` (404), `method_not_allowed` (405, with `Allow`, the methods the path
 takes), `busy` and `not_read` (409, the song list imported while another import goes, or a song list that cannot be
 read),

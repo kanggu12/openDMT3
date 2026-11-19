@@ -1,6 +1,7 @@
-// The account area and the admin's page of one player (templates/account.html, admin_player.html): the DJ card's
-// preview follows each choice as it is made, and the page opens at the section of what was just done (a password's Show
-// and the comment's count are the site's own: site.js). Without this file every form still works.
+// The account area, the admin's page of one player and a crew's page (templates/account.html, admin_player.html,
+// crew.html): the DJ card's preview and a crew emblem's follow each choice as it is made, and the account area opens
+// at the section of what was just done (a password's Show and the comment's count are the site's own: site.js).
+// Without this file every form still works.
 (function () {
   "use strict";
 
@@ -20,9 +21,13 @@
     });
   });
 
-  // The DJ card's editors: each form with data-card-editor holds its own preview (_card_editor.html).
+  // The editors: each form with data-card-editor holds its own preview, a DJ card's (_card_editor.html) or, with
+  // data-card-editor="crew", a crew emblem's (_emblem_editor.html), whose pictures are the crew kinds' (crew_plate,
+  // crew_pattern: services/cards.py).
   document.querySelectorAll("form[data-card-editor]").forEach(function (form) {
-    var preview = form.querySelector(".card-preview");
+    var crew = form.dataset.cardEditor === "crew";
+    var folder = crew ? "crew_" : "";
+    var preview = form.querySelector(crew ? ".emblem-preview" : ".card-preview");
     if (!preview) { return; }
     form.addEventListener("change", function (event) {
       var input = event.target;
@@ -31,12 +36,12 @@
       if (picture) {
         // Pattern 0 is none: the plate alone, as the game draws it.
         picture.hidden = input.name === "pattern" && input.value === "0";
-        if (!picture.hidden) { picture.src = "/cards/" + input.name + "/" + input.value + ".png"; }
+        if (!picture.hidden) { picture.src = "/cards/" + folder + input.name + "/" + input.value + ".png"; }
       }
       if (input.name === "plate") {
         // Each pattern is seen over the plate chosen now.
-        form.querySelectorAll(".choices-pattern .choice").forEach(function (choice) {
-          choice.style.backgroundImage = "url(/cards/plate/" + input.value + ".png)";
+        form.querySelectorAll(crew ? ".choices-crew-pattern .choice" : ".choices-pattern .choice").forEach(function (choice) {
+          choice.style.backgroundImage = "url(/cards/" + folder + "plate/" + input.value + ".png)";
         });
       }
     });

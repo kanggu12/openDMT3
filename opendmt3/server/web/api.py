@@ -37,6 +37,8 @@ from opendmt3.server.services import tokens as tok
 # The worker threads a handler hands its work to, its processor time counted (work.py).
 from opendmt3.server.web.work import long, threaded
 from opendmt3.server.web import calls, control, launchers, player_pages, upload
+# The account's crew and invites in its answer (crew_views.py, the crews' pages' own).
+from opendmt3.server.web import crew_views
 from opendmt3.server.web import session as sess
 from opendmt3.server.web import strings
 # The password check and what the pages show and do too, which the API gives and takes as JSON (common.py).
@@ -285,13 +287,16 @@ def routes(site):
         return site.signer.sign({"kind": "api", "uid": row["id"], "pw": sess.password_mark(row["password"]),
                                  "g": row["token_generation"], "j": secrets.token_urlsafe(12)})
 
-    def _me(row, card=None):
+    def _me(row, card=None, crew=None):
         # player: the account's number, as the rankings and GET /api/v1/djs/{player} name it. card: the card number
         # the game logs in with; dj_card: what the game shows on the DJ card (given when made for many at once).
-        # card_since: when the card was dealt (None: when the account was made).
-        return {"login_id": row["login_id"], "dj_name": row["dj_name"], "card": row["card"],
-                "card_since": row["card_since"], "is_admin": bool(row["is_admin"]), "player": row["id"],
-                "dj_card": card if card is not None else _card(site, row)}
+        # card_since: when the card was dealt (None: when the account was made). crew: the crew the account is in
+        # (its number, name, emblem and the account's role; None outside one); invites: how many wait for it (both
+        # given, as the card, when made for many at once).
+        return dict({"login_id": row["login_id"], "dj_name": row["dj_name"], "card": row["card"],
+                     "card_since": row["card_since"], "is_admin": bool(row["is_admin"]), "player": row["id"],
+                     "dj_card": card if card is not None else _card(site, row)},
+                    **(crew if crew is not None else crew_views.mine(site, row["id"])))
 
     # ------------------------------------------------------------------ the server, signing in and out
 
@@ -714,16 +719,18 @@ def routes(site):
         return FileResponse(path, media_type="image/png")
 
     def api_records(request):
-        """A DJ's page: their card, numbers, best scores, recent plays, activity, and their place in each mode."""
-        _, refused = _caller(request)
+        """A DJ's page: their card, numbers, best scores, recent plays, activity, their place in each mode, and their
+        crew (with the caller's own crew when the caller leads one that may ask this DJ in now)."""
+        row, refused = _caller(request)
         if refused:
             return refused
         player = request.path_params["player"]
         dj = _dj(site, player) if player < 2 ** 63 else None
         if dj is None:
             return _error(404, "unknown_player", "no player with that number on this server")
-        # Where they stand in each mode's ranking by total, as the DJ page shows it.
-        return JSONResponse(dict(dj, places=_dj_places(site, dj["player"])))
+        # Where they stand in each mode's ranking by total, and their crew, as the DJ page shows them.
+        return JSONResponse(dict(dj, places=_dj_places(site, dj["player"]),
+                                 **crew_views.dj_crew(site, dj["player"], row["id"])))
 
     # ------------------------------------------------------------------------------------- downloads
 
@@ -789,7 +796,11 @@ def routes(site):
         # Every player's DJ card at once: one query over the plays (kept until the plays change), the tables and the
         # song list read once.
         dj_cards = _dj_cards(site, rows)
-        return JSONResponse({"players": [dict(_me(r, dj_cards[r["id"]]), disabled=bool(r["disabled"]),
+        # And every player's crew and invites at once, as their cards.
+        crews = crew_views.for_accounts(site)
+        nothing = {"crew": None, "invites": 0}
+        return JSONResponse({"players": [dict(_me(r, dj_cards[r["id"]], crews.get(r["id"], nothing)),
+                                              disabled=bool(r["disabled"]),
                                               last_login=r["last_login"], last_play=r["last_play"], plays=r["plays"],
                                               days=list(r["days"])) for r in rows],
                              "sort": sort, "order": order, "days_from": start})
@@ -1517,6 +1528,10 @@ def routes(site):
             raise job.exception
         return JSONResponse(job.result)
 
+    # The crews' calls (api_crews.py), with this API's token check: imported here, once this module is whole (they
+    # answer with its helpers).
+    from opendmt3.server.web import api_crews
+
     # The route table's last run before the static files, in its order: the launcher's status and update feed, then
     # the rest of the API (the new twins after the routes they join). Each path is one route, with every method it
     # takes, so a wrong method's 405 names them all (Allow).
@@ -1592,4 +1607,4 @@ def routes(site):
         Route("/api/v1/players/{login_id}/picture", api_player_picture, methods=["DELETE"]),
         Route("/api/v1/players/{login_id}/card", api_player_card, methods=["POST"]),
         Route("/api/v1/players/{login_id}", api_player, methods=["GET", "DELETE"]),
-    ]
+    ] + api_crews.routes(site, _caller)

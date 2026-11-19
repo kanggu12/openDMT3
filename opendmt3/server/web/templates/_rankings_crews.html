@@ -1,0 +1,35 @@
+{# The crews by their points (the Platinum Crew service's crew ranking), on the Rankings page: every crew by all its
+   points, or this week's (the crews that earned some since its Monday, the week's first day on its date line). The first
+   three on the podium's plates (the place, the emblem, the name, the points in the score colour, the members), then the
+   table, each crew with its emblem and name; the reader's own crew's row in the blue tint, with its tag. An empty board
+   is said on the date line's strip (never a card for one line).
+   Needs: rows (crew_views.ranking), by, week, shown, my_crew. #}
+{% from "_emblem.html" import emblem_tile %}
+{% set empty_words = (w("rankings.crews.week.none") if by == "week" else w("rankings.crews.none")) if not rows else "" %}
+{% set note = week.name if by == "week" else "" %}
+{% if note or empty_words %}<p class="page-note muted small">{{ note }}{% if note and empty_words %}<span class="note-more">{{ empty_words }}</span>{% else %}{{ empty_words }}{% endif %}</p>{% endif %}
+{% if rows %}
+<div class="podium">
+  {# Every crew placed first, second or third: equal points share a place and its look. #}
+  {% for r in rows if r.place <= 3 %}
+  <a class="plate place-{{ r.place }}{{ ' me' if r.crew == my_crew }}" href="/crews/{{ r.crew }}">
+    <span class="numeral">{{ r.place }}</span>
+    {{ emblem_tile(r.emblem, r.name, 48) }}
+    <span class="who"><span class="name">{{ r.name }}{% if r.crew == my_crew %} <span class="tag you">{{ w("rankings.your_crew") }}</span>{% endif %}</span><span class="total">{{ "{:,}".format(r.points) }}</span><span class="label">{{ w("rankings.crew.members.one") if r.members == 1 else w("rankings.crew.members", n=r.members) }}</span></span>
+  </a>
+  {% endfor %}
+</div>
+<div class="card k-list">
+  <table class="table board crews">
+    <thead><tr><th class="num">#</th><th>{{ w("rankings.crew") }}</th><th class="num wide-only">{{ w("rankings.members") }}</th><th class="num">{{ w("rankings.points") }}</th></tr></thead>
+    <tbody>
+    {% for r in rows[:shown] %}
+      <tr class="{{ ['me' if r.crew == my_crew else '', 'p%d' % r.place if r.place <= 3 else '']|select|join(' ') }}"><td class="num place">{{ r.place }}</td>
+        <td><span class="crew-cell">{{ emblem_tile(r.emblem, r.name, 28) }}<span><a href="/crews/{{ r.crew }}">{{ r.name }}</a>{% if r.crew == my_crew %} <span class="tag you">{{ w("rankings.your_crew") }}</span>{% endif %}</span></span></td>
+        <td class="num wide-only">{{ r.members }}</td><td class="num score">{{ "{:,}".format(r.points) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if rows|length > shown %}<p class="muted small cut">{{ w("list.top", n=shown, of="{:,}".format(rows|length)) }}</p>{% endif %}
+</div>
+{% endif %}

@@ -257,6 +257,19 @@ class MembersTest(CrewBase):
         self.assertEqual(self.lines(crew)[-3:], ["KAI left the crew MADE UP", "made RIO the leader of the crew MADE UP",
                                                  "NOVA left the crew MADE UP"])
 
+    def test_leaving_a_crew_a_page_names_never_takes_the_player_out_of_another(self):
+        first = self.made(members=("KAI",))
+        second = self.made("RIO", "OTHER")
+        # KAI left the first and joined the second since a page of the first was made: that page's Leave is refused.
+        self.crews.leave(self.ids["KAI"], "KAI", crew_id=first)
+        self.crews.invite(second, self.ids["KAI"], self.ids["RIO"], "RIO")
+        self.crews.join(second, self.ids["KAI"], "KAI")
+        self.refused("error.crew.not_in", self.crews.leave, self.ids["KAI"], "KAI", crew_id=first)
+        self.assertEqual(self.crews.of(self.ids["KAI"])["id"], second)
+        # The crew they are in is left; without a crew named (the API's call), whichever it is.
+        self.assertEqual(self.crews.leave(self.ids["KAI"], "KAI", crew_id=second), second)
+        self.refused("error.crew.no_crew", self.crews.leave, self.ids["KAI"], "KAI", crew_id=second)
+
     def test_the_leader_or_an_admin_removes_a_member_but_never_the_leader(self):
         crew = self.made(members=("RIO", "KAI"))
         self.refused("error.crew.not_leader", self.crews.remove, crew, self.ids["KAI"], "RIO", leader=self.ids["RIO"])

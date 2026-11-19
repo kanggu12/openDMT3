@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_emblem.html" import emblem_tile %}
+{% block title %}{{ w("title.crews") }} · {% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}">{% endblock %}
+{% block top %}
+{# A page that works rather than shows: the low head (the page's name, no sentence under it). #}
+<section class="page-head"><div class="page-head-text"><h1 class="word">{{ w("nav.crew") }}</h1></div></section>
+{% endblock %}
+{% block main %}
+{# CREW for a player in no crew: the invites waiting for them across the page (when any), then making a crew beside the
+   first crews of the ranking, the two ending on one line (while the server has no crew yet, making one stands alone in
+   the left column, on the head's left edge). #}
+<section class="grid crews-page">
+  {% if invites %}
+  <div class="card wide k-list" id="invites">
+    <h3>{{ w("crews.invites") }}</h3>
+    <ul class="crew-rows">
+    {% for i in invites %}
+      {# A row each: the crew's emblem and name (a way to its page), its members, who asked and when; Accept and Decline
+         at its end (neither asks first: nothing goes). #}
+      <li class="crew-row">{{ emblem_tile(i.emblem, i.name, 32) }}
+        <span class="crew-row-text"><a class="crew-row-name" href="/crews/{{ i.crew }}">{{ i.name }}</a><span class="crew-row-sub">{{ w("crews.members", n=i.members, most=i.members_most) }}{% if i.by_name %} · {{ w("crews.invited_by", dj=i.by_name) }}{% endif %} · {{ i.at|when }}</span></span>
+        <span class="crew-row-keys">
+          <form method="post" action="/crews"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="join"><input type="hidden" name="crew" value="{{ i.crew }}"><button class="btn small">{{ w("crews.accept") }}</button></form>
+          <form method="post" action="/crews"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="decline"><input type="hidden" name="crew" value="{{ i.crew }}"><button class="btn small">{{ w("crews.decline") }}</button></form>
+        </span></li>
+    {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {# Making a crew: its name, the rule under it (or what was wrong with it); the page's one main key. #}
+  <div class="card make-crew" id="make">
+    <h3>{{ w("crews.make") }}</h3>
+    <form method="post" action="/crews#make" class="form" novalidate>
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="make">
+      <div class="field w-id">
+        <label class="label" for="crew-name">{{ w("crews.name") }}</label>
+        <input id="crew-name" name="name" value="{{ typed }}" maxlength="{{ name_max }}" required data-missing="{{ w('crews.name.missing') }}" aria-describedby="{{ 'crew-name-error' if wrong else 'crew-name-hint' }}"{% if wrong %} aria-invalid="true" autofocus{% endif %}>
+        {% if wrong %}<span class="field-error" id="crew-name-error" role="alert">{{ wrong }}</span>{% else %}<p class="field-hint" id="crew-name-hint">{{ w("crews.name.hint", max=name_max) }}</p>{% endif %}
+      </div>
+      <div class="form-actions"><button class="btn primary">{{ w("crews.make.key") }}</button></div>
+    </form>
+  </div>
+  {# The first crews by their points, and the way to the whole ranking. #}
+  {% if top %}
+  <div class="card k-list">
+    <h3>{{ w("crews.top") }}</h3>
+    <ol class="past-top top-crews">
+      {% for r in top %}<li><span class="past-place place-{{ r.place }}">{{ r.place }}</span><a class="crew-cell" href="/crews/{{ r.crew }}">{{ emblem_tile(r.emblem, r.name, 24) }}<span>{{ r.name }}</span></a><span class="score">{{ "{:,}".format(r.points) }}</span></li>{% endfor %}
+    </ol>
+    <p class="cut"><a href="/rankings/crews">{{ w("home.top.all") }}</a></p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
