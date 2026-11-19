@@ -80,8 +80,7 @@ static int g_nrows, g_issued;
  * only differences between them, small, are ever taken as floats. */
 static int64_t qpc_units(LONGLONG qpc)
 {
-    LONGLONG f = g_freq.QuadPart;
-    return (int64_t)(qpc / f) * 10000000 + (int64_t)(qpc % f) * 10000000 / f;
+    return counter_units(qpc, g_freq.QuadPart);
 }
 
 /* The line panel's draw: the draws it makes are the line's (and its bar counts'). */
