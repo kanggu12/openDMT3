@@ -221,6 +221,8 @@ the cabinet's touch screen library, which hands the game every finger through th
 | `clock.c` | The score's clock: the client's one read of the system's interrupt time, which its score player counts a song's ticks on, turned to openDMT3's, which leaves out the time the game was held still ([holding the game still](#frame-pacing-and-the-music)); called at the start of the score's count with an audio offset, it first puts the count back (`score.c`) |
 | `score.c` | The score player's update followed, when an audio offset is set or the score is watched: after each update its count set back by the offset's lag, so the notes and the judging are that far behind the music, and put back before the next count ([the audio offset](#frame-pacing-and-the-music)) |
 | `freeplay.c` | The game's FREE PLAY label left out: the five copies of the string the client's font draws it from, each handed over by one push, made blank at the first device when they and their pushes hold the bytes measured; any other client left as it is, said in the log ([the chip's corner](#the-layer-in-the-chain)) |
+| `replay.c` | The smooth line's recorder: every entry of the game's device's table turned once, the calls a frame is drawn with recorded as the game makes them (with what their pointers point at), the rest left alone or marked, and a frame recorded whole drawn again call for call, the judgement line's quads moved ([the smooth line](#the-smooth-line)) |
+| `smooth.c`, `linemath.c` | The smooth line: the game's frames recorded and the line panel's draw marked, the frame's start and end states, the score's clock against the counter, the line's place between whole ticks at a refresh, and each sub-frame drawn again ([the smooth line](#the-smooth-line)) |
 | `press.c` | With `OPENDMT3_PRESS_LATE` set, each plain note pressed by the layer at a set time after it and its judgement written into the log (measuring only; `tests/e2e/windows/gpu/judge.sh`); never set by the launcher |
 | `line.c` | With `OPENDMT3_LINE_WATCH` naming a file, the score watched (through `score.c`): a row a frame of the score player's clock, its ticks (counted, and shown and judged) and tempo, the line's place by the game's own fields and the music's position (`tests/e2e/windows/gpu/line.py` reads it); never set by the launcher |
 | `native.c` | The native rate: on a display faster than 61 Hz the game's song states at its refresh, every other state at 60; the visual players' update, the song HUD's phase step and the state timer's wait turned when they are where they were measured, so what the game steps a frame at a time keeps 60 a second ([the native rate](#the-native-rate)) |
@@ -857,7 +859,9 @@ note's time plus those milliseconds, the notes taking the values in turn, the ga
 writes each judgement into the log: the music it is in, the count the judge took, the distance and the level the
 game gave (`press.c`: the plain note judge's call of the press check and of the level turned, only when their bytes
 are as measured; the guest's tutorial and the attract screens play themselves, a note there judged on its own once
-the count shown is past it).
+the count shown is past it); and `OPENDMT3_SMOOTH_CHECK=N`, with the smooth line chosen, draws every Nth frame it
+could draw again a second time unmoved, through the chain, and logs the most a shown channel of that picture differs
+from the frame's own (`hooks.c` `smooth_check`, `logic.c` `picture_difference`).
 
 While the menu, the question or the sound panel is open during a song (the song's music buffer playing), or the game
 is minimised in one, the game is held still:
@@ -1060,6 +1064,39 @@ The music lock keeps frame k of a song at k/R s of its music: its step is millis
 ticks by the frame's period, so its 1 ms and 4 ms limits are 60/R ms a frame at R (the same a second), and its readings
 are smoothed by the share that weighs them as a tenth a 60th of a second does (`logic.c` `music_lock_step_at`). The
 frame rate chip counts the frames shown: R in a song, 60 elsewhere.
+
+### The smooth line
+
+With **Smooth line** chosen (**Screen**, **Motion**; `OPENDMT3_MOTION_CLARITY=smooth`), on a display faster than
+60 Hz with VSync on and frames started just in time, the game's frame is drawn again at each refresh between its own,
+with the judgement line where the score is at that refresh. The line is the one thing that sweeps across the picture
+(notes stand where they are and fade); the score counts its place on the system's interrupt time, not on frames
+(`clock.c`), so its place at any moment is the game's own sum from the score's state (`linemath.c`).
+
+- **The record** (`replay.c`): every entry of the device's method table is turned once. The calls a frame is drawn
+  with (its states, textures, shaders and their constants, draws, clears and copies, a state block's Capture and
+  Apply) are recorded as the game makes them, with what their pointers point at and the objects they name held, from
+  the end of one of its presents to the start of the next; the calls that change nothing a frame is drawn with (the
+  getters, the makers of objects, the cursor's, the present and the reset) are left as they are; every other method
+  goes through a marker, and a frame in which the game calls one, or calls the device from another thread, or that
+  needs more than the recorder's 2 MB, is never drawn again (counted, said once in the log). The layer's own calls,
+  returning into its own code, are never recorded.
+- **The line** (`smooth.c`): the score player draws its line panel with one call, turned (its bytes checked first)
+  to one that marks the panel's draws; the line's quads are those drawn there with the texture of its first draw (its
+  bar counts have another), the upper row's sweeping to the right and the lower row's, drawn flipped, to the left.
+- **A sub-frame** (`hooks.c` `smooth_subframes`): after the game's frame is presented, at each next refresh while one
+  ends before the game's next frame starts (as frames started just in time hold it, by the longest sub-frame's time
+  so far), the frame is drawn again from the state it started with (a state block of the layer's own, its target and
+  depth), the line's quads moved, then through the same chain with the frame's own layer parts (`post.c`
+  `post_present_again`: no timestamps, no costs, nothing prepared again) and presented. The game's own frame never
+  waits for one; those there is no room for are counted. None with a glass panel up, while the game is to be held, or
+  when the frame was not recorded whole.
+- **Where the line is**: the score's clock is the interrupt time, read in steps, so the score's time at a refresh is
+  the counter plus the most of the last 64 frames' differences between the score's clock and the counter (a hold
+  starts them again); its count there is not in whole ticks (the whole ticks of the game's own sum, how far into the
+  next), and with an audio offset the count shown less its lag, grown as the next frame will grow it (`logic.c`
+  `chart_lag_peek`). The game takes a new tempo only after the count that reaches it, so the count from one frame's
+  state at the next frame's time is the one that frame counts (`test_native.c` `test_line`).
 
 ### The flip model
 

@@ -37,6 +37,10 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   keep their own pace while they move each refresh too, their pictures changing 60 times a second as they were made.
   Every song ends, judges and scores as it does at 60. The menus, the song select and the results stay at 60. With
   **Frame pacing** set to the game's own, or with the CRT beam or black frames, every state stays at 60.
+- The Screen page's Motion row (once Motion clarity) has a Smooth line: on a screen faster than 60 Hz, the judgement
+  line moves at the screen's refresh rate, the game's frame drawn again at each refresh between its own with the line
+  where it is then. The row is one choice: Off, Smooth line, and at a whole multiple of 60 Hz from 120 the CRT beam
+  and black frames.
 
 ## [0.4.2] - 2026-11-26
 
