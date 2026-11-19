@@ -2039,6 +2039,10 @@ class LauncherTest(FolderCase):
         rates = (None, 0, 59, 60, 100, 118, 119, 120, 121, 144, 165, 180, 237, 239, 240, 360, 480)
         self.assertEqual([hz for hz in rates if window_room.strobe_offered(hz)],
                          [119, 120, 121, 180, 239, 240, 360, 480])
+        # The smooth line at any rate above 60, so the row is offered there (60.x as some screens give counts as 60).
+        self.assertEqual([hz for hz in rates if window_room.smooth_offered(hz)],
+                         [100, 118, 119, 120, 121, 144, 165, 180, 237, 239, 240, 360, 480])
+        self.assertFalse(window_room.smooth_offered(61))
         # Off Windows the screen's rate is not known, so the row is not offered there.
         if sys.platform != "win32":
             self.assertIsNone(window_room.refresh_rate())
@@ -2069,6 +2073,8 @@ class LauncherTest(FolderCase):
         self.assertEqual(st.LauncherState.load().values["motion_clarity"], "crt")
         self.assertEqual(main.main(["--set", "motion_clarity=strobe"]), 2)
         self.assertEqual(st.LauncherState.load().values["motion_clarity"], "crt")
+        self.assertEqual(main.main(["--set", "motion_clarity=smooth"]), 0)
+        self.assertEqual(st.LauncherState.load().values["motion_clarity"], "smooth")
         # The flip model, the Advanced section's experiment, by --set too.
         self.assertEqual(main.main(["--set", "flip_model=on"]), 0)
         self.assertIs(st.LauncherState.load().values["flip_model"], True)
@@ -2125,7 +2131,7 @@ class LauncherTest(FolderCase):
         # The Sound page's audio offset and its hint; motion clarity, its hint and its three values.
         keys += ["sound.offset", "sound.offset.hint", "screen.motion", "screen.motion.hint", "screen.flip",
                  "screen.flip.hint"]
-        keys += ["screen.motion." + value for value in values.MOTION_CLARITIES]
+        keys += ["screen.motion." + value for value in values.MOTION_CLARITIES] + ["screen.motion.hint.smooth"]
         for key in keys:
             with self.subTest(key=key):
                 en, ko = i18n.TEXT[key]

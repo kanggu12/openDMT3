@@ -67,7 +67,7 @@ FPS_POSITION_DEFAULT = "bottom_right"
 # moving notes smears less (up to 50 % at 120 Hz, 75 % at 240 Hz), the picture darker: "crt" a rolling beam from the top
 # down, "bfi" black frames (every row lit from the frame's first refresh), "off" each frame shown whole (the default).
 # The Screen page offers it only on such a display; the layer turns it off on any other.
-MOTION_CLARITIES = ("off", "crt", "bfi")
+MOTION_CLARITIES = ("off", "smooth", "crt", "bfi")
 MOTION_CLARITY_DEFAULT = "off"
 
 # The game's 1280x768 picture (5:3) in a window or screen of another shape: "keep" its shape, the largest such
@@ -141,7 +141,7 @@ DEFAULTS = {
                                     # game runs, 10 ms otherwise (the layer's: native/cardreader/engine.c)
     "sound_path": SOUND_PATH_DEFAULT,  # who mixes the game's sounds: Windows' DirectSound (the layer's)
     "audio_offset": 0,              # ms the frames are kept behind a song's music (the layer's music lock; none)
-    "motion_clarity": MOTION_CLARITY_DEFAULT,  # each frame shown whole, or over its refreshes as a CRT (the layer's)
+    "motion_clarity": MOTION_CLARITY_DEFAULT,  # each frame shown whole, the line drawn at every refresh, or a CRT's
     "flip_model": False,            # Direct3D 9Ex's flip model for the borderless full screen, in place of the copy
                                     # (the layer's; an experiment, off by default)
     "upscale": UPSCALE_DEFAULT,     # how the picture is enlarged to the window (the layer's)

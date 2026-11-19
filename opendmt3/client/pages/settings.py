@@ -99,17 +99,33 @@ def build_screen(app, parent):
         # twice (for the rate, then for the hint) at each visit of the page and each time it was made again.
         screen = window_room.main_screen()
         offered = window_room.rate_of(screen)
-        if window_room.strobe_offered(offered):
+        if window_room.smooth_offered(offered):
+            # One choice: off, the smooth line at any rate above 60, the CRT beam and black frames only at a whole
+            # multiple of 60 (their sub-frames are whole refreshes). The hint says the one chosen.
+            strobe = window_room.strobe_offered(offered)
+            offers = [value for value in choices.MOTION_CLARITIES if strobe or value in ("off", "smooth")]
+            chosen = v["motion_clarity"]
+            # The choice's own fact, then the row's note when Windows keeps the game at 60 Hz (no choice works then).
+            notes = []
+            if chosen == "smooth":
+                notes.append(w("screen.motion.hint.smooth"))
+            elif chosen in ("crt", "bfi") and strobe:
+                notes.append(w("screen.motion.hint"))
             advice = screen.get("advice", window_room.AS_IS)
-            hint = w("screen.motion.hint")
             if advice != window_room.AS_IS:
                 # The rate to choose: the one on the cable when dynamic, else the screen's highest at its size.
                 hz = (screen.get("signal") if advice == window_room.DYNAMIC else screen.get("highest")) or offered
-                hint += " " + w("screen.motion.hint." + advice, now=screen.get("current"), hz=hz)
+                notes.append(w("screen.motion.hint." + advice, now=screen.get("current"), hz=hz))
+            hint = " ".join(notes) or None
+
+            def set_motion(value):
+                app.changed("motion_clarity", value)
+                # The hint says the choice: this card again.
+                sections.redo("frames")
+
             _row(made, ui, w("screen.motion"),
-                 lambda p: widgets.Segmented(p, ui, [(value, w("screen.motion." + value))
-                                                     for value in choices.MOTION_CLARITIES],
-                                             v["motion_clarity"], lambda value: app.changed("motion_clarity", value)),
+                 lambda p: widgets.Segmented(p, ui, [(value, w("screen.motion." + value)) for value in offers],
+                                             chosen, set_motion),
                  hint)
 
         def set_fps(on):

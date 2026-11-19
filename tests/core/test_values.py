@@ -81,10 +81,15 @@ class LayerChoicesTest(unittest.TestCase):
         self.assertEqual(values.ini_changes({"audio_offset": 200}), values.ini_changes({}))
 
     def test_motion_clarity_by_its_names(self):
-        # Off by default; the rolling beam and black frames by the layer's names, in any case; nothing else.
-        self.assertEqual((values.DEFAULTS["motion_clarity"], values.MOTION_CLARITIES), ("off", ("off", "crt", "bfi")))
+        # Off by default; the smooth line, the rolling beam and black frames by the layer's names, in any case; nothing
+        # else.
+        self.assertEqual((values.DEFAULTS["motion_clarity"], values.MOTION_CLARITIES),
+                         ("off", ("off", "smooth", "crt", "bfi")))
         self.assertEqual(values.normalize({"motion_clarity": "CRT"})["motion_clarity"], "crt")
         self.assertEqual(values.layer_environment({"motion_clarity": "bfi"})["OPENDMT3_MOTION_CLARITY"], "bfi")
+        # The smooth line by its name too, handed to the layer as the launcher keeps it.
+        self.assertEqual(values.normalize({"motion_clarity": "Smooth"})["motion_clarity"], "smooth")
+        self.assertEqual(values.layer_environment({"motion_clarity": "smooth"})["OPENDMT3_MOTION_CLARITY"], "smooth")
         for bad in ("strobe", "on", "", 240):
             with self.subTest(bad=bad), self.assertRaises(values.ChoiceError):
                 values.normalize({"motion_clarity": bad})
