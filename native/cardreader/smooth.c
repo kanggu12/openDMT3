@@ -48,7 +48,7 @@ static unsigned long g_updates;
  * the last 64 frames (a minute's drift of the two clocks never stays in it); a hold (its length taken off the clock)
  * starts it again. */
 #define BASE_FRAMES 64
-static double g_base[BASE_FRAMES];
+static int64_t g_base[BASE_FRAMES];
 static int g_base_n, g_base_at;
 static int64_t g_base_held;
 static LARGE_INTEGER g_freq;
@@ -75,10 +75,13 @@ static struct {
 } g_rows[WATCH_PICTURES];
 static int g_nrows, g_issued;
 
-/* The counter's ticks as the clock's 100 ns units. */
-static double qpc_units(LONGLONG qpc)
+/* The counter's ticks as the clock's 100 ns units, in whole numbers: Direct3D leaves the game's thread computing
+ * floats in single precision, where a counter's or a clock's value (some 4e12) is only known to tens of milliseconds;
+ * only differences between them, small, are ever taken as floats. */
+static int64_t qpc_units(LONGLONG qpc)
 {
-    return (double)qpc * 1e7 / (double)g_freq.QuadPart;
+    LONGLONG f = g_freq.QuadPart;
+    return (int64_t)(qpc / f) * 10000000 + (int64_t)(qpc % f) * 10000000 / f;
 }
 
 /* The line panel's draw: the draws it makes are the line's (and its bar counts'). */
@@ -201,7 +204,7 @@ static void take_score(void)
         g_base_held = held;
         g_base_n = 0;
     }
-    g_base[g_base_at] = (double)g_frame.clock.clock - qpc_units(seen.qpc);
+    g_base[g_base_at] = g_frame.clock.clock - qpc_units(seen.qpc);
     g_base_at = (g_base_at + 1) % BASE_FRAMES;
     if (g_base_n < BASE_FRAMES)
         g_base_n++;
@@ -252,11 +255,11 @@ double smooth_move(LONGLONG at)
 {
     /* The score's time at the counter's reading `at`, by the base; its count there, not in whole ticks; the count
      * shown there (less the offset's lag as it grows); the line's move from where the frame drew it. */
-    double base = g_base[0];
+    int64_t base = g_base[0];
     for (int i = 1; i < g_base_n; i++)
         if (g_base[i] > base)
             base = g_base[i];
-    int64_t time = (int64_t)(qpc_units(at) + base);
+    int64_t time = qpc_units(at) + base;
     double count = score_count_at(&g_frame.clock, time);
     double shown = g_frame.lagged ? chart_lag_peek(&g_frame.lag, count, g_frame.target) : count;
     return line_moved_by(&g_frame.clock, (double)g_frame.shown, shown);
