@@ -1584,10 +1584,15 @@ static LONGLONG next_frame_start(void)
 static int g_strip_left = -1, g_strip_wait = 400, g_strip_now, g_strip_started, g_prev_shown;
 static char g_strip_dir[MAX_PATH];
 
+/* The frame a strip picture belongs to: its own picture's number (its sub-frames come after the count moved on). */
+static long g_strip_frame;
+
 static void strip_picture(IDirect3DDevice9 *dev, int k)
 {
     char path[MAX_PATH * 2];
-    snprintf(path, sizeof path, "%s\\strip-%06ld-%d.bmp", g_strip_dir, ingame_frame(), k);
+    if (k == 0)
+        g_strip_frame = ingame_frame();
+    snprintf(path, sizeof path, "%s\\strip-%06ld-%d.bmp", g_strip_dir, g_strip_frame, k);
     post_save_shown(dev, path);
 }
 
@@ -2055,6 +2060,7 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
     if (SUCCEEDED(hr) && shown && smooth_on()) {
         LARGE_INTEGER t2;
         QueryPerformanceCounter(&t2);
+        smooth_presented(now.QuadPart);
         smooth_watch_begin();
         smooth_watch_row(ingame_frame(), 0, now.QuadPart, t0.QuadPart, ready.QuadPart, t2.QuadPart);
         smooth_subframes(dev, now.QuadPart, dst, window, dirty);

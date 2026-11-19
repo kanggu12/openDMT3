@@ -255,12 +255,15 @@ void smooth_frame_start(struct IDirect3DDevice9 *dev);
 void smooth_reset(void);
 void smooth_summary(void);
 /* A sub-frame: smooth_ready when the last frame can be drawn again (recorded whole, a score playing in it);
- * smooth_move the line's move at the counter's reading `at` from where the frame drew it (the game's pixels);
+ * smooth_move the line's move at the counter's reading `at` from where the frame drew it (the game's pixels), as
+ * much further on the score as `at` is after the frame's own present;
  * smooth_draw draws the frame again in its target with the line there (its state from the frame's start, the game's
  * left as at its present after); smooth_counted counts sub-frames shown and those with no room, with a sub-frame's
  * time of late (ms). */
 int smooth_ready(void);
 double smooth_move(LONGLONG at);
+/* When the game's own frame was presented (the counter): the sub-frames' timeline starts there. */
+void smooth_presented(LONGLONG at);
 int smooth_draw(struct IDirect3DDevice9 *dev, LONGLONG at);
 /* The same with the line moved by `dx` of the game's pixels (0: unmoved, the self-check's). */
 int smooth_redraw(struct IDirect3DDevice9 *dev, double dx);

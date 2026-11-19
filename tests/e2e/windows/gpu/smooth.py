@@ -6,11 +6,11 @@ OPENDMT3_LINE_WATCH).
 
 Says, over the pictures presented while a score played: the sub-frames a second; a sub-frame's time on the
 processor (from its start to its picture drawn through the chain, before its wait) and on the GPU (between its two
-timestamps), their median and slowest 1 %; and where each sub-frame put the line against the score's own frames:
-the count it showed less the count the game's own frames give at its refresh (the frames' count, not in whole ticks,
-at each of their updates, the line between two of them), in ticks and in screen pixels at HEIGHT lines (2160 unless
-given: 4K), the largest and the 99th percentile. A sub-frame whose two frames have different tempos (a tempo change
-between them) is counted apart, its error said beside.
+timestamps), their median and slowest 1 %; and where each sub-frame put the line against the game's own frames as
+they were presented (each shows the score as of its update): the count it showed less the line through the two
+frames' counts at their presents, in screen pixels at HEIGHT lines (2160 unless given: 4K), the largest, the 99th
+percentile and the median. A sub-frame whose two frames have different tempos (a tempo change between them) is
+counted apart, its error said beside.
 """
 import csv
 import statistics
@@ -79,31 +79,33 @@ def main(argv):
     if gpu:
         print("  a sub-frame on the GPU: median %.3f ms, slowest 1 %% %.3f ms (%d timed)" % (
             statistics.median(gpu), percentile(gpu, 99), len(gpu)))
-    # Where each sub-frame put the line, against the score's own frames on either side of its refresh.
+    # Where each sub-frame put the line: on the game's own frames' timeline as they were presented (each frame shows
+    # the score as of its update, presented a lead later), the line through two frames' own pictures at their
+    # presents; a sub-frame between them should lie on it.
+    anchors = [(number(r, "due", int), number(r, "count"), number(r, "ms_per_tick"), number(r, "row_ticks", int),
+                number(r, "width"), number(r, "frame", int)) for r in pictures if number(r, "k", int) == 0]
+    anchors = [a for a in anchors if a[2] and a[2] > 0 and a[3] and a[4]]
     errors, at_change = [], []
     j = 0
     for r in subs:
         due = number(r, "due", int)
-        while j + 1 < len(own) and own[j + 1][0] < due:
+        while j + 1 < len(anchors) and anchors[j + 1][0] < due:
             j += 1
-        if j + 1 >= len(own) or own[j][0] > due:
+        if j + 1 >= len(anchors) or anchors[j][0] > due:
             continue
-        (q0, c0, p0, rows, width), (q1, c1, p1, _, _) = own[j], own[j + 1]
-        truth = c0 + (c1 - c0) * (due - q0) / float(q1 - q0)
-        # Its count shown: the frame's own count shown and the line's move as smooth.c wrote them.
-        count = number(r, "count")
-        error_ticks = count - truth
-        # In screen pixels at HEIGHT lines: the game's 768 lines scaled, a tick the row's pixels over its ticks.
+        (d0, c0, p0, rows, width, f0), (d1, c1, p1, _, _, _) = anchors[j], anchors[j + 1]
+        if d1 <= d0:
+            continue
+        truth = c0 + (c1 - c0) * (due - d0) / float(d1 - d0)
+        error_ticks = number(r, "count") - truth
         px = error_ticks * (width / rows) * (height / 768.0)
-        (at_change if p0 != p1 else errors).append((abs(px), error_ticks))
+        (at_change if p0 != p1 else errors).append(abs(px))
     if errors:
-        worst = max(e[0] for e in errors)
-        print("  the line against the score's own frames at %d lines: largest %.2f px, 99th percentile %.2f px, "
-              "median %.2f px (%d sub-frames)" % (height, worst, percentile([e[0] for e in errors], 99),
-                                                  statistics.median([e[0] for e in errors]), len(errors)))
+        print("  the line against the game's own frames as presented, at %d lines: largest %.2f px, 99th percentile "
+              "%.2f px, median %.2f px (%d sub-frames)" % (height, max(errors), percentile(errors, 99),
+                                                           statistics.median(errors), len(errors)))
     if at_change:
-        print("  across a tempo change: %d sub-frames, largest %.2f px" % (len(at_change),
-                                                                         max(e[0] for e in at_change)))
+        print("  across a tempo change: %d sub-frames, largest %.2f px" % (len(at_change), max(at_change)))
     else:
         print("  across a tempo change: none in this run")
     return 0

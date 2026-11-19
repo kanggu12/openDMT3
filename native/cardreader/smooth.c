@@ -43,15 +43,12 @@ static struct {
 } g_frame;
 static unsigned long g_updates;
 
-/* The score's clock against the counter: the clock is the interrupt time, read in steps (each reading at or behind
- * the time itself), so the time at a counter's reading is the counter plus the most of the readings' differences over
- * the last 64 frames (a minute's drift of the two clocks never stays in it); a hold (its length taken off the clock)
- * starts it again. */
-#define BASE_FRAMES 64
-static int64_t g_base[BASE_FRAMES];
-static int g_base_n, g_base_at;
-static int64_t g_base_held;
+/* The counter's rate, and when the game's own frame was presented: a sub-frame shows the line where the score is that
+ * much later than at the frame's own update, so each picture, the game's own and its sub-frames, is a refresh further
+ * on the frame's own timeline (the game's frames show the score as of their update, a lead before their present; the
+ * sub-frames keep that, and step evenly into the next frame). */
 static LARGE_INTEGER g_freq;
+static LONGLONG g_presented;
 
 /* The sub-frames since the last summary: drawn and shown, and those there was no room for; a sub-frame's time of
  * late, ms. */
@@ -74,14 +71,6 @@ static struct {
     float width;
 } g_rows[WATCH_PICTURES];
 static int g_nrows, g_issued;
-
-/* The counter's ticks as the clock's 100 ns units, in whole numbers: Direct3D leaves the game's thread computing
- * floats in single precision, where a counter's or a clock's value (some 4e12) is only known to tens of milliseconds;
- * only differences between them, small, are ever taken as floats. */
-static int64_t qpc_units(LONGLONG qpc)
-{
-    return counter_units(qpc, g_freq.QuadPart);
-}
 
 /* The line panel's draw: the draws it makes are the line's (and its bar counts'). */
 static void __fastcall our_line_draw(void *panel, void *unused)
@@ -197,16 +186,6 @@ static void take_score(void)
     g_frame.shown = seen.shown;
     g_frame.qpc = seen.qpc;
     g_frame.lagged = score_lag(p, &g_frame.lag, &g_frame.target);
-    /* The base: started again after a hold (the held total moved), else the most of the last frames'. */
-    int64_t held = clock_held_total();
-    if (held != g_base_held) {
-        g_base_held = held;
-        g_base_n = 0;
-    }
-    g_base[g_base_at] = g_frame.clock.clock - qpc_units(seen.qpc);
-    g_base_at = (g_base_at + 1) % BASE_FRAMES;
-    if (g_base_n < BASE_FRAMES)
-        g_base_n++;
     g_frame.ok = g_frame.clock.row_ticks > 0 && g_frame.clock.ms_per_tick > 0;
 }
 
@@ -247,21 +226,27 @@ void smooth_reset(void)
 
 int smooth_ready(void)
 {
-    return g_on && g_frame.ok && g_base_n > 0 && g_start_rt && replay_whole();
+    return g_on && g_frame.ok && g_presented && g_start_rt && replay_whole();
+}
+
+void smooth_presented(LONGLONG at)
+{
+    g_presented = at;
 }
 
 double smooth_move(LONGLONG at)
 {
-    /* The score's time at the counter's reading `at`, by the base; its count there, not in whole ticks; the count
-     * shown there (less the offset's lag as it grows); the line's move from where the frame drew it. */
-    int64_t base = g_base[0];
-    for (int i = 1; i < g_base_n; i++)
-        if (g_base[i] > base)
-            base = g_base[i];
-    int64_t time = qpc_units(at) + base;
-    double count = score_count_at(&g_frame.clock, time);
-    double shown = g_frame.lagged ? chart_lag_peek(&g_frame.lag, count, g_frame.target) : count;
-    return line_moved_by(&g_frame.clock, (double)g_frame.shown, shown);
+    /* The time from the frame's own present to the counter's reading `at`, in the clock's units (whole numbers, then
+     * small); the score's count that much after the frame's update, and at its update, not in whole ticks; the counts
+     * shown (less the offset's lag as it grows); the line's move between them. */
+    int64_t since = at > g_presented ? counter_units(at - g_presented, g_freq.QuadPart) : 0;
+    double from = score_count_at(&g_frame.clock, g_frame.clock.clock);
+    double to = score_count_at(&g_frame.clock, g_frame.clock.clock + since);
+    if (g_frame.lagged) {
+        from = chart_lag_peek(&g_frame.lag, from, g_frame.target);
+        to = chart_lag_peek(&g_frame.lag, to, g_frame.target);
+    }
+    return line_moved_by(&g_frame.clock, from, to);
 }
 
 int smooth_draw(IDirect3DDevice9 *dev, LONGLONG at)

@@ -1091,12 +1091,14 @@ with the judgement line where the score is at that refresh. The line is the one 
   chain with the frame's own layer parts (`post.c` `post_present_again`: no timestamps, no costs, nothing prepared
   again) and presented. The game's own frame never waits for one; those there is no room for are counted. None with a
   glass panel up, while the game is to be held, or when the frame was not recorded whole.
-- **Where the line is**: the score's clock is the interrupt time, read in steps, so the score's time at a refresh is
-  the counter plus the most of the last 64 frames' differences between the score's clock and the counter (a hold
-  starts them again); its count there is not in whole ticks (the whole ticks of the game's own sum, how far into the
+- **Where the line is**: each of the game's frames shows the score as of its update, a lead before its present; a
+  sub-frame a refresh after the frame's present shows the score a refresh after the frame's update, so every picture,
+  the game's own and its sub-frames, is a refresh further on the frame's own timeline and the line steps evenly into
+  the next frame. Its count there is not in whole ticks (the whole ticks of the game's own sum, how far into the
   next), and with an audio offset the count shown less its lag, grown as the next frame will grow it (`logic.c`
   `chart_lag_peek`). The game takes a new tempo only after the count that reaches it, so the count from one frame's
-  state at the next frame's time is the one that frame counts (`test_native.c` `test_line`).
+  state at the next frame's time is the one that frame counts (`test_native.c` `test_line`). The time sums keep the
+  counter's readings whole (Direct3D leaves the game's thread computing floats in single precision).
 
 ### The flip model
 
