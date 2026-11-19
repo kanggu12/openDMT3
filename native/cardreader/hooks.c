@@ -1287,6 +1287,9 @@ static void layer_costs_lines(double f)
                    "frames)", c.frame_us / c.frame_n, c.frame_n);
 }
 
+/* The smooth line's words for the two-second frames line (below). */
+static const char *smooth_shown_line(LONGLONG span, double f);
+
 /* The counter's line every two seconds, and the chip's numbers twice a second. `game`: a frame of the game's (0: one
  * of ours while it is held still, which advances none of its timers, its music or its frame number). */
 static void count_present(LONGLONG now, int game)
@@ -1358,9 +1361,9 @@ static void count_present(LONGLONG now, int game)
             over += g_buckets[i];
     }
     ingame_log("frames: %.1f a second, frame time %.2f ms (sd %.2f, 99 %% within %.2f, longest %.2f, over 20 ms %.1f %%); "
-               "openDMT3 %.1f us a frame (longest %.1f)", (double)g_frames * f / (double)span, mean * 1000 / f,
+               "openDMT3 %.1f us a frame (longest %.1f)%s", (double)g_frames * f / (double)span, mean * 1000 / f,
                (var > 0 ? sqrt(var) : 0) * 1000 / f, p99, (double)g_gap_max * 1000 / f, 100.0 * over / gaps,
-               (double)g_layer_sum * 1e6 / f / g_frames, (double)g_layer_max * 1e6 / f);
+               (double)g_layer_sum * 1e6 / f / g_frames, (double)g_layer_max * 1e6 / f, smooth_shown_line(span, f));
     if (jit_wanted()) {
         /* The frames started just in time in these two seconds (the game's own: held frames are not), how far ahead of
          * their tick, their work then; the clock's view now; the frames whose picture was not done by their tick. */
@@ -1536,6 +1539,21 @@ static void smooth_check(IDirect3DDevice9 *dev)
                g_check_worst);
 }
 
+/* The smooth line's sub-frames shown since the last two-second line, and its words there: the pictures shown a second,
+ * the game's own frames and the sub-frames (empty with no smooth line). */
+static long g_smooth_shown;
+
+static const char *smooth_shown_line(LONGLONG span, double f)
+{
+    static char line[96];
+    line[0] = 0;
+    if (smooth_on() && span > 0)
+        snprintf(line, sizeof line, "; pictures shown %.1f a second (%.1f of them sub-frames)",
+                 (double)(g_frames + g_smooth_shown) * f / (double)span, (double)g_smooth_shown * f / (double)span);
+    g_smooth_shown = 0;
+    return line;
+}
+
 /* When the game's next frame starts, as jit_rest holds it: the pacer's next tick less the lead it keeps (the music
  * lock's and the display lock's slack as jit_rest counts them); 0 when it starts at once (no frames started just in
  * time, or no room before the tick). */
@@ -1654,6 +1672,7 @@ static void smooth_subframes(IDirect3DDevice9 *dev, LONGLONG presented, const RE
     }
     smooth_counted(shown, no_room, (double)longest * 1000.0 / (double)g_frequency.QuadPart);
     g_prev_shown = shown;
+    g_smooth_shown += shown;
 }
 
 /* Holding the game still (the menu or the question open during a song): the game's frame is kept and presented again
