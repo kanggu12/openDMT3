@@ -2030,12 +2030,35 @@ static int write_bmp(IDirect3DDevice9 *dev, IDirect3DSurface9 *rt, int w, int h,
     return write_bmp_to(dev, rt, w, h, path);
 }
 
-int post_save_shown(IDirect3DDevice9 *dev, const char *path)
+IDirect3DSurface9 *post_copy_shown(IDirect3DDevice9 *dev)
 {
     /* The picture the chain left in the back buffer, at the client's size (what is presented). */
     if (!g_real_bb || g_client_w <= 0 || g_client_h <= 0)
+        return NULL;
+    /* The back buffer's format, for a copy of the same pixels. */
+    D3DSURFACE_DESC d;
+    if (FAILED(render_real_desc(g_real_bb, &d)))
+        return NULL;
+    /* A target of its own on the card: the copy is the card's work, nothing waits for it. */
+    IDirect3DSurface9 *copy = NULL;
+    if (FAILED(IDirect3DDevice9_CreateRenderTarget(dev, (UINT)g_client_w, (UINT)g_client_h, d.Format,
+                                                   D3DMULTISAMPLE_NONE, 0, FALSE, &copy, NULL)))
+        return NULL;
+    /* The client's part of the back buffer, pixel for pixel (no scaling: one size on both sides). */
+    RECT r = {0, 0, g_client_w, g_client_h};
+    if (FAILED(IDirect3DDevice9_StretchRect(dev, g_real_bb, &r, copy, &r, D3DTEXF_NONE))) {
+        DROP(copy);
+        return NULL;
+    }
+    return copy;
+}
+
+int post_write_copy(IDirect3DDevice9 *dev, IDirect3DSurface9 *copy, const char *path)
+{
+    /* Read back now (the copy's target is the client's size) and written. */
+    if (!copy || g_client_w <= 0 || g_client_h <= 0)
         return 0;
-    return write_bmp_to(dev, g_real_bb, g_client_w, g_client_h, path);
+    return write_bmp_to(dev, copy, g_client_w, g_client_h, path);
 }
 
 /* A target's picture into a 24-bit BMP at `path`. */

@@ -251,8 +251,9 @@ is read as late as the frame's own work allows.
   in the picture the game draws): **Off** (the default), **FXAA**, **SMAA Low**, **SMAA Medium**, **SMAA High** or
   **SMAA Ultra**.
 - **FPS counter** (**Screen**, off by default): a small card over the game, the frames a second (white, amber with
-  the line under it in a half second short of 60) and the frame's length, updated twice a second. **SHOW FPS** in the
-  in-game menu turns it on or off for that run; the launcher's choice is how each run starts.
+  the line under it in a half second short of 60) and the frame's length, updated twice a second; while the smooth
+  line draws between the game's frames, the pictures shown a second beside the game's frames (`60 · 132`). **SHOW
+  FPS** in the in-game menu turns it on or off for that run; the launcher's choice is how each run starts.
 - **Position** (**Screen**, shown while **FPS counter** is on): the counter's corner, **Bottom right** by default
   (the game's bottom right corner, under its notes, where it covers none of the game's own labels); **Top left**,
   **Top right** or **Bottom left** can be chosen instead.

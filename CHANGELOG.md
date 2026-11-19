@@ -40,7 +40,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - The Screen page's Motion row (once Motion clarity) has a Smooth line: on a screen faster than 60 Hz, the judgement
   line moves at the screen's refresh rate, the game's frame drawn again at each refresh between its own with the line
   where it is then. The row is one choice: Off, Smooth line, and at a whole multiple of 60 Hz from 120 the CRT beam
-  and black frames.
+  and black frames. While the line moves between the game's frames, the FPS counter shows the pictures a second
+  beside them (60 · 132 FPS).
 
 ## [0.4.2] - 2026-11-26
 

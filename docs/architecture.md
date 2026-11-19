@@ -222,8 +222,9 @@ the cabinet's touch screen library, which hands the game every finger through th
 | `score.c` | The score player's update followed, when an audio offset is set or the score is watched: after each update its count set back by the offset's lag, so the notes and the judging are that far behind the music, and put back before the next count ([the audio offset](#frame-pacing-and-the-music)) |
 | `freeplay.c` | The game's FREE PLAY label left out: the five copies of the string the client's font draws it from, each handed over by one push, made blank at the first device when they and their pushes hold the bytes measured; any other client left as it is, said in the log ([the chip's corner](#the-layer-in-the-chain)) |
 | `replay.c` | The smooth line's recorder: every entry of the game's device's table turned once, the calls a frame is drawn with recorded as the game makes them (with what their pointers point at), the rest left alone or marked, and a frame recorded whole drawn again call for call, the judgement line's quads moved ([the smooth line](#the-smooth-line)) |
-| `smooth.c`, `linemath.c` | The smooth line: the game's frames recorded and the line panel's draw marked, the frame's start and end states, the score's clock against the counter, the line's place between whole ticks at a refresh, and each sub-frame drawn again ([the smooth line](#the-smooth-line)) |
+| `smooth.c`, `linemath.c` | The smooth line: the game's frames recorded and the line panel's draw marked, the frame's start and end states, the line's place between whole ticks a refresh further on the frame's own timeline, and each sub-frame drawn again ([the smooth line](#the-smooth-line)) |
 | `press.c` | With `OPENDMT3_PRESS_LATE` set, each plain note pressed by the layer at a set time after it and its judgement written into the log (measuring only; `tests/e2e/windows/gpu/judge.sh`); never set by the launcher |
+| `chart.c` | With `OPENDMT3_CHART` set, another of the game's own charts loaded in place of one the game loads, to measure the smooth line on other tempos (the score player's load entry turned only when its bytes are as measured) |
 | `line.c` | With `OPENDMT3_LINE_WATCH` naming a file, the score watched (through `score.c`): a row a frame of the score player's clock, its ticks (counted, and shown and judged) and tempo, the line's place by the game's own fields and the music's position (`tests/e2e/windows/gpu/line.py` reads it); never set by the launcher |
 | `native.c` | The native rate: on a display faster than 61 Hz the game's song states at its refresh, every other state at 60; the visual players' update, the song HUD's phase step and the state timer's wait turned when they are where they were measured, so what the game steps a frame at a time keeps 60 a second ([the native rate](#the-native-rate)) |
 | `watch.c` | With `OPENDMT3_WATCH` naming a file, values of the game's memory found through pointer chains (`OPENDMT3_WATCH_ITEMS`, each step's object table checked where asked) written a row a frame, read safely (`tests/e2e/windows/gpu/native.py` reads them); never set by the launcher |
@@ -859,9 +860,18 @@ note's time plus those milliseconds, the notes taking the values in turn, the ga
 writes each judgement into the log: the music it is in, the count the judge took, the distance and the level the
 game gave (`press.c`: the plain note judge's call of the press check and of the level turned, only when their bytes
 are as measured; the guest's tutorial and the attract screens play themselves, a note there judged on its own once
-the count shown is past it); and `OPENDMT3_SMOOTH_CHECK=N`, with the smooth line chosen, draws every Nth frame it
+the count shown is past it); `OPENDMT3_SMOOTH_CHECK=N`, with the smooth line chosen, draws every Nth frame it
 could draw again a second time unmoved, through the chain, and logs the most a shown channel of that picture differs
-from the frame's own (`hooks.c` `smooth_check`, `logic.c` `picture_difference`).
+from the frame's own (`hooks.c` `smooth_check`, `logic.c` `picture_difference`); `OPENDMT3_SMOOTH_WATCH=FILE` writes
+a row for each picture the smooth line presents, the game's own and each sub-frame's (its refresh, its start, drawn
+and presented times, the line's move and the count shown, its time on the GPU by two timestamps), which
+`tests/e2e/windows/gpu/smooth.py` reads; `OPENDMT3_SMOOTH_STRIP=DIR` copies six frames' pictures in a row from the
+400th frame on, the game's own and its sub-frames' for every refresh before its next (drawn for their refreshes, copied
+on the card, neither waited for nor presented, so the game's frames keep their pace), and writes them into DIR as BMPs
+once the six are done, which `tests/e2e/windows/gpu/strip.py` sets one under another; and `OPENDMT3_CHART=PATH` loads
+another of the game's own charts (a path in its pattern files) in place of the N-th chart the game loads
+(`OPENDMT3_CHART_SKIP=N`, 1 by default: the guest's tutorial is the first), to measure the line on other tempos
+(`chart.c`: the score player's load entry turned only when its bytes are as measured; each load said in the log).
 
 While the menu, the question or the sound panel is open during a song (the song's music buffer playing), or the game
 is minimised in one, the game is held still:
@@ -1069,7 +1079,8 @@ frame rate chip counts the frames shown: R in a song, 60 elsewhere.
 
 With **Smooth line** chosen (**Screen**, **Motion**; `OPENDMT3_MOTION_CLARITY=smooth`), on a display faster than
 60 Hz with VSync on and frames started just in time, the game's frame is drawn again at each refresh between its own,
-with the judgement line where the score is at that refresh. The line is the one thing that sweeps across the picture
+with the judgement line where the game's own frame for that refresh would show it. The line is the one thing that sweeps
+across the picture
 (notes stand where they are and fade); the score counts its place on the system's interrupt time, not on frames
 (`clock.c`), so its place at any moment is the game's own sum from the score's state (`linemath.c`).
 
@@ -1099,6 +1110,8 @@ with the judgement line where the score is at that refresh. The line is the one 
   `chart_lag_peek`). The game takes a new tempo only after the count that reaches it, so the count from one frame's
   state at the next frame's time is the one that frame counts (`test_native.c` `test_line`). The time sums keep the
   counter's readings whole (Direct3D leaves the game's thread computing floats in single precision).
+- **The frame rate chip** says the pictures shown a second beside the game's frames (`60 · 132 FPS`) while sub-frames
+  are shown, and the game's frames alone (`60 FPS`) otherwise.
 
 ### The flip model
 

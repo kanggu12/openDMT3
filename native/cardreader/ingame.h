@@ -271,8 +271,11 @@ int smooth_redraw(struct IDirect3DDevice9 *dev, double dx);
  * taken into memory, slot 0 the frame's own and slot 1 its redraw's; compared, the most a shown channel differs (-1:
  * nothing to compare), the first pixel at it in *at and the size in *w, *h. */
 int post_check_take(struct IDirect3DDevice9 *dev, int slot);
-/* The picture the chain left in the back buffer written as a BMP at `path` (measuring: the smooth line's strip). */
-int post_save_shown(struct IDirect3DDevice9 *dev, const char *path);
+/* Measuring (the smooth line's strip): post_copy_shown copies the picture the chain left in the back buffer into a
+ * render target of its own on the card (NULL when it cannot; the caller lets it go), post_write_copy reads such a copy
+ * back and writes it as a BMP at `path`. */
+struct IDirect3DSurface9 *post_copy_shown(struct IDirect3DDevice9 *dev);
+int post_write_copy(struct IDirect3DDevice9 *dev, struct IDirect3DSurface9 *copy, const char *path);
 int post_check_compare(long *at, int *w, int *h);
 void smooth_counted(int shown, int no_room, double late_ms);
 /* Measuring (OPENDMT3_SMOOTH_WATCH=FILE): smooth_watching when on; each frame's pictures between smooth_watch_begin

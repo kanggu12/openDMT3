@@ -1580,25 +1580,68 @@ static LONGLONG next_frame_start(void)
  * frame never waits for one. */
 /* Measuring (OPENDMT3_SMOOTH_STRIP=DIR): from the 400th frame the smooth line draws again with the line in it, and
  * the first after it whose frame before had sub-frames, six frames' pictures in a row, the game's own and each
- * sub-frame's, written into DIR as BMPs (strip-FRAME-K.bmp). */
+ * sub-frame's for every refresh before the game's next frame, written into DIR as BMPs (strip-FRAME-K.bmp) once the
+ * six are done. Each picture is copied on the card as it is drawn, and the sub-frames are drawn for their refreshes
+ * but neither waited for nor presented, so the game's frames keep their pace through the strip (written as they came,
+ * or presented where there was no room, they made the game's frames 74 ms apart and the strip a jump at each). */
 static int g_strip_left = -1, g_strip_wait = 400, g_strip_now, g_strip_started, g_prev_shown;
 static char g_strip_dir[MAX_PATH];
 
 /* The frame a strip picture belongs to: its own picture's number (its sub-frames come after the count moved on). */
 static long g_strip_frame;
 
+/* The strip's pictures until they are written: each a copy on the card, its frame and its K (six frames of at most
+ * five refreshes each at 300 Hz fit). */
+#define STRIP_MOST 32
+static IDirect3DSurface9 *g_strip_copy[STRIP_MOST];
+static long g_strip_at[STRIP_MOST];
+static int g_strip_k[STRIP_MOST], g_strip_n;
+
 static void strip_picture(IDirect3DDevice9 *dev, int k)
 {
-    char path[MAX_PATH * 2];
     if (k == 0)
         g_strip_frame = ingame_frame();
-    snprintf(path, sizeof path, "%s\\strip-%06ld-%d.bmp", g_strip_dir, g_strip_frame, k);
-    post_save_shown(dev, path);
+    /* More than the strip has room for: left out (said with the count when written). */
+    if (g_strip_n >= STRIP_MOST)
+        return;
+    IDirect3DSurface9 *copy = post_copy_shown(dev);
+    if (!copy)
+        return;
+    g_strip_copy[g_strip_n] = copy;
+    g_strip_at[g_strip_n] = g_strip_frame;
+    g_strip_k[g_strip_n] = k;
+    g_strip_n++;
 }
 
-/* Whether this frame's pictures go into the strip (asked once a frame, after the chain ran). */
-static int strip_frame(void)
+/* The strip's copies let go (written, or before a reset: a default-pool object alive fails it). */
+static void strip_drop(void)
 {
+    for (int i = 0; i < g_strip_n; i++) {
+        IDirect3DSurface9_Release(g_strip_copy[i]);
+        g_strip_copy[i] = NULL;
+    }
+    g_strip_n = 0;
+}
+
+/* The strip's pictures written, once its six frames are done: the frame this runs in is late, the strip is over. */
+static void strip_write(IDirect3DDevice9 *dev)
+{
+    int written = 0;
+    for (int i = 0; i < g_strip_n; i++) {
+        char path[MAX_PATH * 2];
+        snprintf(path, sizeof path, "%s\\strip-%06ld-%d.bmp", g_strip_dir, g_strip_at[i], g_strip_k[i]);
+        written += post_write_copy(dev, g_strip_copy[i], path);
+    }
+    ingame_log("smooth: the strip's %d pictures written into %s (%d copied)", written, g_strip_dir, g_strip_n);
+    strip_drop();
+}
+
+/* Whether this frame's pictures go into the strip (asked once a frame, after the chain ran); the strip written once
+ * its frames are done. */
+static int strip_frame(IDirect3DDevice9 *dev)
+{
+    if (!g_strip_left && g_strip_n)
+        strip_write(dev);
     if (g_strip_left < 0) {
         DWORD got = GetEnvironmentVariableA("OPENDMT3_SMOOTH_STRIP", g_strip_dir, sizeof g_strip_dir);
         g_strip_left = got > 0 && got < sizeof g_strip_dir ? 6 : 0;
@@ -1657,8 +1700,14 @@ static void smooth_subframes(IDirect3DDevice9 *dev, LONGLONG presented, const RE
         if (!again)
             break;
         smooth_watch_stamp(k, 1);
-        if (g_strip_now)
+        /* Measuring the strip: the picture for its refresh copied, the next drawn at once (no wait, no present). */
+        if (g_strip_now) {
+            LARGE_INTEGER copied;
             strip_picture(dev, k);
+            QueryPerformanceCounter(&copied);
+            smooth_watch_row(ingame_frame(), k, due, t0.QuadPart, copied.QuadPart, copied.QuadPart);
+            continue;
+        }
         LARGE_INTEGER t;
         QueryPerformanceCounter(&t);
         if (due > t.QuadPart)
@@ -1946,7 +1995,7 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
      * set its unmoved redraw beside after its present. */
     int checking = shown && smooth_check_due() && post_check_take(dev, 0);
     /* Measuring (OPENDMT3_SMOOTH_STRIP): this frame's own picture into the strip, its sub-frames' after. */
-    g_strip_now = shown && smooth_on() && strip_frame();
+    g_strip_now = shown && smooth_on() && strip_frame(dev);
     if (g_strip_now)
         strip_picture(dev, 0);
     /* Measuring: the press mark over the picture while the game reads the button down. */
@@ -2128,8 +2177,13 @@ static HRESULT STDMETHODCALLTYPE our_reset(IDirect3DDevice9 *dev, D3DPRESENT_PAR
     /* The layer's own state block (drawn without the chain) goes too, and motion clarity's kept pictures. */
     post_layer_before_reset();
     strobe_release();
-    /* The smooth line's record holds the game's objects, the device's default ones among them: let go of first. */
+    /* The smooth line's record holds the game's objects, the device's default ones among them: let go of first; and
+     * the strip's copies (measuring), lost with a reset, said. */
     smooth_reset();
+    if (g_strip_n) {
+        ingame_log("smooth: the strip's %d copies let go before a reset, not written", g_strip_n);
+        strip_drop();
+    }
     HRESULT hr;
     if (!post_running() || !pp) {
         hr = reset_device(dev, pp);
