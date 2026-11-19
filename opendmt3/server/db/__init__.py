@@ -187,6 +187,58 @@ STEPS = [
            )""",
         "CREATE INDEX cards_retired_by_account ON cards_retired (account_id, retired_at)",
     ],
+    # 13: crews, the Platinum Crew service's teams (services/crews.py): a crew's name and its key (the name with its
+    # ASCII letters lowered, written beside it by the program: SQLite's NOCASE exactly, so no two crews have one name
+    # in any letter case, and a database without NOCASE compares and orders them the same), its emblem (a plate and
+    # the pattern over it, the game's crew emblem tables), how many members it holds and when it was made; its members (one crew a player: the account is the key; one leader a crew), the invites it sent (one a
+    # player and crew, kept a while once declined), and its points, a ledger of what its members earned and an admin
+    # changed (who, the session, how many, the crew MAX points the game counted, from where, why, when), each index
+    # holding the points so a crew's sum, a week's and a member's are read from the index alone. The change log names
+    # the crew a line was made to, for the admin's page of a crew.
+    [
+        """CREATE TABLE crews (
+               id INTEGER PRIMARY KEY,
+               name TEXT NOT NULL,
+               name_key TEXT NOT NULL UNIQUE,
+               plate INTEGER NOT NULL DEFAULT 1,
+               pattern INTEGER NOT NULL DEFAULT 1,
+               members_most INTEGER NOT NULL DEFAULT 30,
+               created_at INTEGER NOT NULL
+           )""",
+        """CREATE TABLE crew_members (
+               account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+               crew_id INTEGER NOT NULL REFERENCES crews(id) ON DELETE CASCADE,
+               role TEXT NOT NULL DEFAULT 'member',
+               joined_at INTEGER NOT NULL
+           )""",
+        "CREATE INDEX crew_members_by_crew ON crew_members (crew_id, joined_at)",
+        "CREATE UNIQUE INDEX crew_one_leader ON crew_members (crew_id) WHERE role = 'leader'",
+        """CREATE TABLE crew_invites (
+               crew_id INTEGER NOT NULL REFERENCES crews(id) ON DELETE CASCADE,
+               account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+               invited_by INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+               at INTEGER NOT NULL,
+               declined_at INTEGER,
+               PRIMARY KEY (crew_id, account_id)
+           )""",
+        "CREATE INDEX crew_invites_by_account ON crew_invites (account_id, at)",
+        """CREATE TABLE crew_points (
+               id INTEGER PRIMARY KEY,
+               crew_id INTEGER NOT NULL REFERENCES crews(id) ON DELETE CASCADE,
+               account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+               session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+               points INTEGER NOT NULL,
+               max_points INTEGER NOT NULL DEFAULT 0,
+               source TEXT NOT NULL,
+               note TEXT,
+               at INTEGER NOT NULL
+           )""",
+        "CREATE INDEX crew_points_by_crew ON crew_points (crew_id, at, points)",
+        "CREATE INDEX crew_points_by_time ON crew_points (at, crew_id, points)",
+        "CREATE INDEX crew_points_by_member ON crew_points (account_id, crew_id, points)",
+        "ALTER TABLE changes ADD COLUMN crew_id INTEGER",
+        "CREATE INDEX changes_by_crew ON changes (crew_id, id)",
+    ],
 ]
 VERSION = len(STEPS)
 # How long a statement waits for another connection's write to end before it gives up with "database is locked", in

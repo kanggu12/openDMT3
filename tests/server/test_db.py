@@ -118,10 +118,43 @@ class MigrationTest(unittest.TestCase):
                                            " who) VALUES ('g', 1, '0416', 2, 'moved', 'NOVA')")
                     connection.execute("INSERT INTO cards_retired (hash, account_id, card_end, retired_at, why, who)"
                                        " VALUES ('h', 1, '0417', 2, 'moved', 'NOVA')")
-                    connection.execute("DELETE FROM accounts")
+                    # Step 13: no crew yet; the account's membership and invites go with it, a crew's with the crew,
+                    # its points stay with the crew (no longer naming the player), and one leader a crew.
+                    self.assertEqual(connection.execute("SELECT COUNT(*) FROM crews").fetchone()[0], 0)
+                    connection.execute("INSERT INTO accounts (login_id, password, dj_name, card, created_at)"
+                                       " VALUES ('RIO', 'x', 'RIO', '22345678901234567890', 1)")
+                    connection.execute("INSERT INTO crews (id, name, name_key, created_at)"
+                                       " VALUES (1, 'MADE UP', 'made up', 3)")
+                    connection.execute("INSERT INTO crews (id, name, name_key, created_at)"
+                                       " VALUES (2, 'OTHER', 'other', 3)")
+                    connection.execute("INSERT INTO crew_members (account_id, crew_id, role, joined_at)"
+                                       " VALUES (1, 1, 'leader', 3)")
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        connection.execute("INSERT INTO crew_members (account_id, crew_id, role, joined_at)"
+                                           " VALUES (2, 1, 'leader', 3)")
+                    # One name a crew in any letter case, by its key (the program writes it); none without one.
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        connection.execute("INSERT INTO crews (name, name_key, created_at)"
+                                           " VALUES ('Made Up', 'made up', 3)")
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        connection.execute("INSERT INTO crews (name, created_at) VALUES ('THIRD', 3)")
+                    connection.execute("INSERT INTO crew_invites (crew_id, account_id, invited_by, at)"
+                                       " VALUES (2, 1, 2, 3)")
+                    connection.execute("INSERT INTO crew_points (crew_id, account_id, points, source, at)"
+                                       " VALUES (1, 1, 7, 'server', 3)")
+                    connection.execute("INSERT INTO changes (at, who, what, crew_id) VALUES (3, 'NOVA', 'x', 1)")
+                    connection.execute("DELETE FROM accounts WHERE login_id = 'NOVA'")
                     self.assertEqual(connection.execute("SELECT COUNT(*) FROM revoked_tokens").fetchone()[0], 0)
                     self.assertEqual(connection.execute("SELECT COUNT(*) FROM api_tokens").fetchone()[0], 0)
                     self.assertEqual(connection.execute("SELECT COUNT(*) FROM cards_retired").fetchone()[0], 0)
+                    self.assertEqual(connection.execute("SELECT COUNT(*) FROM crew_members").fetchone()[0], 0)
+                    self.assertEqual(connection.execute("SELECT COUNT(*) FROM crew_invites").fetchone()[0], 0)
+                    self.assertEqual([tuple(r) for r in connection.execute(
+                        "SELECT crew_id, account_id, points FROM crew_points")], [(1, None, 7)])
+                    connection.execute("DELETE FROM crews WHERE id = 1")
+                    self.assertEqual(connection.execute("SELECT COUNT(*) FROM crew_points").fetchone()[0], 0)
+                    line = connection.execute("SELECT crew_id FROM changes WHERE what = 'x'").fetchone()
+                    self.assertEqual(line[0], 1)
                 finally:
                     connection.close()
                 kept = [n for n in os.listdir(self.tmp) if n.startswith("openDMT3.sqlite.v%d-" % version)]

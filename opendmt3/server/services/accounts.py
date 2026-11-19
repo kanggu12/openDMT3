@@ -166,7 +166,7 @@ class Accounts:
         with db.immediate(self.db):
             row = self.by_login(login_id)
             if row is None:
-                raise AccountError("no account with the ID %s" % login_id, "error.player.unknown", login_id=login_id)
+                raise AccountError("no player with the ID %s" % login_id, "error.player.unknown", login_id=login_id)
             card = self._new_card()
             self._retire(row, why, who, now)
             self.db.execute("UPDATE accounts SET card = ?, card_since = ? WHERE id = ?", (card, now, row["id"]))
@@ -401,8 +401,15 @@ class Accounts:
         self._log(who, "%s the account %s" % ("disabled" if disabled else "enabled", login_id), login_id)
 
     def delete(self, login_id, who="system"):
-        # Logged first, while the account is there to name: its page's history keeps the line under its number.
-        self._log(who, "deleted the account %s" % login_id, login_id)
-        self.db.execute("DELETE FROM accounts WHERE login_id = ?", (login_id,))
+        # The crew it leads passes to its longest member, or goes with it (services/crews.py), in one transaction with
+        # the account's deletion, so a crew is never left without a leader.
+        from opendmt3.server.services import crews
+        with db.immediate(self.db):
+            row = self.by_login(login_id)
+            if row is not None:
+                crews.Crews(self.db).on_account_deleted(row["id"], who)
+            # Logged first, while the account is there to name: its page's history keeps the line under its number.
+            self._log(who, "deleted the account %s" % login_id, login_id)
+            self.db.execute("DELETE FROM accounts WHERE login_id = ?", (login_id,))
         # Its plays go with it (ON DELETE CASCADE).
         changed()

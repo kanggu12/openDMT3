@@ -35,6 +35,8 @@ from opendmt3.server import connection, crypto, db, messages
 from opendmt3.server.db import roll_back
 from opendmt3.server.services import accounts as accounts_service
 from opendmt3.server.services import cards, catalog, firsts, limits, maintenance, players
+# The crew points a session earns go to the player's crew (the game's count, or the server's by the game's table).
+from opendmt3.server.services import crews
 from opendmt3.server.services import records as records_service
 
 log = logging.getLogger("opendmt3.server")
@@ -461,12 +463,16 @@ class GameServer:
         row, rest = written
         return row, dict(read, **rest)
 
-    def keep_results(self, player, address, session, mode, records, kept_before):
+    def keep_results(self, player, address, session, mode, records, kept_before, count_crew=True):
         """A 0x6E's stages, on the database thread: the account logged in (`player`, its login ID) checked again, then
         each stage the game can have sent kept for it, all in one write transaction with the session's end (an account
         the site disables meanwhile cannot slip in between the check and the plays). Returns (row, what became of each
         stage: (record, why it was not kept or None, the first place it took from another player or None)); row None
-        (a guest) or disabled: (row, None), nothing kept."""
+        (a guest) or disabled: (row, None), nothing kept.
+
+        A session that kept a stage earns the player's crew its mode's crew points by the game's own table (the server's
+        count, in the same transaction) when they are the server's to count (`count_crew`): not when the game counted
+        them itself for this login (0x7B), nor a second time in one login (the game counts once a session)."""
         songs = self.songs()
 
         def keep():
@@ -496,11 +502,39 @@ class GameServer:
                         # First place taken from someone else.
                         taken = before
                 outcome.append((record, None, taken))
+            if count_crew and any(why is None for _, why, _ in outcome):
+                # The session kept a stage: its mode's crew points (the bonus the game's table gives a session of it,
+                # the game's own count while it does not count them itself) to the player's crew, if they are in one.
+                bonus = self._crew_bonus(mode)
+                if bonus:
+                    crews.Crews(self._db()).credit(row["id"], bonus, "server", session_id=self._session_kept(session))
             if self.activity is not None and session is not None:
                 # The results come when the player's game is over: the session ends here, not when the cabinet (left
                 # on for days) finally disconnects. The next card starts the next one.
                 self.activity.end(session)
             return row, outcome
+        return self.write(keep)
+
+    def _crew_bonus(self, mode):
+        """The crew points the game's table gives a session of `mode` (its win bonus: a session's total result counts
+        it so), or 0 without the table (no value is made up) or for a mode past it."""
+        table = (cards.load(self.data) if self.data else {}).get("crew_points") or []
+        return table[mode][0] if 0 <= mode < len(table) else 0
+
+    def keep_crew_points(self, player, user, points, max_points, kept_before, session):
+        """A 0x7B's crew points, on the database thread: credited to the crew of the account logged in (`player`, its
+        login ID), checked again, when the message names that account (`user`) and what this card login brought by the
+        game's count stays within what a login can bring (crews.EARNED_MOST, MAX_EARNED_MOST). Returns the row and
+        whether they were kept (not when the player is in no crew)."""
+        def keep():
+            row = self.accounts.by_login(player) if self.accounts is not None else None
+            if row is None or row["disabled"] or row["id"] != user:
+                return row, False
+            if kept_before[0] + points > crews.EARNED_MOST or kept_before[1] + max_points > crews.MAX_EARNED_MOST:
+                return row, False
+            crew = crews.Crews(self._db()).credit(row["id"], points, "game", session_id=self._session_kept(session),
+                                                  max_points=max_points)
+            return row, crew is not None
         return self.write(keep)
 
     def keep_points(self, player, user, points, kept_before):
@@ -767,8 +801,11 @@ async def card_auth(server, conn, msg):
     conn.player = row["login_id"]
     # A new login: its own count of stages kept.
     conn.stages_kept = 0
-    # And its own count of MAX points earned (services/players.py EARNED_MOST).
+    # And its own count of MAX points earned (services/players.py EARNED_MOST), and of the crew points the game counted
+    # (services/crews.py EARNED_MOST), which the server's own count of them then stays out of, or the server counted
+    # (once a login).
     conn.points_kept = 0
+    conn.crew_kept, conn.crew_by_game, conn.crew_counted = (0, 0), False, False
     if server.activity is not None:
         # The session card_login started (the cabinet's last one ended there).
         conn.session = answer["session"]
@@ -823,6 +860,31 @@ async def session_points(server, conn, msg):
     log.info("%s %s: %d MAX points", conn.address, row["login_id"], points)
 
 
+@handles(0x7B)
+async def session_crew_points(server, conn, msg):
+    """The crew points (and crew MAX points) the session earned by the game's own count, sent with its results: credited
+    to the crew of the player logged in on this cabinet. The game counts them only for a player its login named a crew
+    member, which this server does not do yet: until then they come as nothing, and the server counts a session's crew
+    points itself with its results (GameServer.keep_results). Once they come, the results add no count of its own."""
+    user, points, max_points = messages.session_crew_points(msg)
+    if points == 0 and max_points == 0:
+        # Nothing counted (a player outside a crew, every session today): nothing to keep or say.
+        return
+    if server.accounts is None or not conn.player:
+        _not_kept(conn, "%d crew points of a guest" % points)
+        return
+    # The game counts this login's crew points itself: the results that follow add no count of the server's own,
+    # whether this count is kept or not.
+    conn.crew_by_game = True
+    row, kept = await server.database(server.keep_crew_points, conn.player, user, points, max_points,
+                                      conn.crew_kept, conn.session)
+    if not kept:
+        _not_kept(conn, "%d crew points for player %d" % (points, user))
+        return
+    conn.crew_kept = (conn.crew_kept[0] + points, conn.crew_kept[1] + max_points)
+    log.info("%s %s: %d crew points", conn.address, row["login_id"], points)
+
+
 @handles(0x6E)
 async def stage_results(server, conn, msg):
     """The session's cleared stages: kept for the player logged in on this cabinet (guests' are not kept, and
@@ -833,7 +895,7 @@ async def stage_results(server, conn, msg):
     row, outcome = (None, None)
     if server.accounts is not None and conn.player:
         row, outcome = await server.database(server.keep_results, conn.player, conn.address, conn.session, mode,
-                                             records, conn.stages_kept)
+                                             records, conn.stages_kept, not (conn.crew_by_game or conn.crew_counted))
     if outcome is None:
         _not_kept(conn, "%d stages of %s" % (len(records), "a guest" if row is None else "a disabled account"))
         return
@@ -842,6 +904,8 @@ async def stage_results(server, conn, msg):
             _not_kept(conn, "%s: %s" % (row["login_id"], why))
             continue
         conn.stages_kept += 1
+        # A stage kept: this login's crew points are counted (keep_results did, for a player in a crew), once a login.
+        conn.crew_counted = True
         if taken is not None:
             # First place taken from someone else: a line to the players' chat (on a thread of its own).
             server.webhook.new_top(row["dj_name"], taken[1], mode, record)

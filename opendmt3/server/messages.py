@@ -36,6 +36,7 @@ NAMES = {
     0x01: "HandshakeRequest", 0x02: "HandshakeAnswer", 0x03: "HandshakeResult", 0x06: "Ping", 0x07: "Pong",
     0x0A: "Alive", 0x0B: "AliveAck", 0x5E: "OnlineNotify", 0x5F: "MusicHiScoreAck", 0x60: "CardAuth",
     0x61: "IdAuth", 0x62: "Join", 0x64: "AuthInAck", 0x65: "UserInfo", 0x79: "SessionMaxPoints",
+    0x7B: "SessionCrewPoints",
 }
 
 
@@ -283,3 +284,12 @@ def session_points(msg):
     results (0x78 to 0x6E, every session, captured), its two values from its player (uiGSN) and the points it added up
     this session (iAddMaxPoint, the names in the client's own build): CNetLayer 0x713de0, called from 0x480940."""
     return struct.unpack_from("<II", msg, 8)
+
+
+def session_crew_points(msg):
+    """0x7B at the end of a session: (user number, the crew points the session earned, the crew MAX points it earned).
+    The client sends it with the results; its builder (0x480a00) hands the sender (CNetLayer 0x713d40) the player
+    (uiGSN), then the crew points (iAddCrewPoint), then the crew MAX points (iAddCrewMaxpoint), which it writes at 8,
+    12 and 16. The client counts crew points only for a player its login named a crew member (0x65 at 86 not 0), so
+    with every login naming none it sends (player, 0, 0)."""
+    return struct.unpack_from("<III", msg, 8)

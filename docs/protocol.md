@@ -106,8 +106,22 @@ When a session ends the client sends 0x78 (120), 0x79 (16), 0x7A (16), 0x7B (20)
 expects no answer. 0x79 carries the player's number (u32 at 8) and the MAX points the session earned (u32 at 12, the
 client's own count from its table of points per chart level and rank): openDMT3 adds them to the balance of the player
 logged in on that link, when the number is theirs and a card login's points stay within 4,000 (eight stages of the
-table's most, doubled). 0x7A carries the experience the session earned and 0x7B the crew's points; their values in
-the captures are not understood yet, so openDMT3 counts experience from the stages kept. It keeps 0x6E:
+table's most, doubled). 0x7A carries the experience the session earned; its value in the captures is not understood
+yet, so openDMT3 counts experience from the stages kept. 0x7B carries the crew points the session earned:
+
+| Offset | Size | What |
+|---|---|---|
+| 8 | 4 | The player's number (from 0x65) |
+| 12 | 4 | The crew points the session earned: the client's own count, once a session at its total result, from its table of bonuses by mode |
+| 16 | 4 | The crew MAX points the session earned, from its table by chart level and rank |
+
+The client counts them only for a player its login named a crew member (0x65 at 86 not 0). openDMT3's 0x65 names no
+crew yet, so the client sends the player and two zeros, and openDMT3 counts a session's crew points itself: when the
+player is in a crew and the session kept a stage, its 0x6E adds the bonus the client data's table gives the session's
+mode, once a card login, in the same write as the stages. When a 0x7B brings a count of the client's own, openDMT3
+keeps that one instead (when the number is the logged-in player's and a card login's stays within 100 crew points and
+400 crew MAX points, the tables' most with the client's bonuses, doubled), and that login's 0x6E adds none. Crew points
+are credited to the crew the player is in. It keeps 0x6E:
 
 | Offset | Size | What |
 |---|---|---|

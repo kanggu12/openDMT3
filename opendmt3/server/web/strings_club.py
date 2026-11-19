@@ -68,7 +68,26 @@ TEXT = {
     # The change log's line of a move to a new card (its English shape is what the server keeps).
     "log.change.account.card_moved": ("moved {0} to a new card: ...{1} to ...{2}",
                                       "{0}의 카드를 새 카드로 바꿨습니다(...{1} → ...{2})"),
+    # The crews' lines (services/crews.py), each naming the crew and the player by their login ID.
+    "log.change.crew.made": ("made the crew {0}", "크루 만듦: {0}"),
+    "log.change.crew.renamed": ("renamed the crew {0} to {1}", "크루 이름 바꿈: {0} → {1}"),
+    "log.change.crew.emblem": ("changed the emblem of the crew {0}", "크루 엠블럼 바꿈: {0}"),
+    "log.change.crew.most": ("let the crew {0} hold {1} members", "크루 정원 {1}명으로 정함: {0}"),
+    "log.change.crew.invited": ("invited {0} to the crew {1}", "크루 {1}: {0} 초대"),
+    "log.change.crew.invite_back": ("took back the invite of {0} to the crew {1}", "크루 {1}: {0} 초대 취소"),
+    "log.change.crew.joined": ("{0} joined the crew {1}", "크루 {1}: {0} 가입"),
+    "log.change.crew.declined": ("{0} declined the invite of the crew {1}", "크루 {1}: {0} 초대 거절"),
+    "log.change.crew.left": ("{0} left the crew {1}", "크루 {1}: {0} 나감"),
+    "log.change.crew.removed": ("took {0} out of the crew {1}", "크루 {1}: {0} 내보냄"),
+    "log.change.crew.leader": ("made {0} the leader of the crew {1}", "크루 {1}: {0}에게 리더 넘김"),
+    "log.change.crew.disbanded": ("disbanded the crew {0}", "크루 해체: {0}"),
+    "log.change.crew.points.gave": ("gave {0} crew points to the crew {1}: {2}", "크루 {1}에 크루 포인트 {0} 더함: {2}"),
+    "log.change.crew.points.took": ("took {0} crew points from the crew {1}: {2}", "크루 {1}의 크루 포인트 {0} 뺌: {2}"),
 }
 
 # The change log's lines of these changes (strings.CHANGES words them for a Korean reader), tried after the others.
-CHANGES = ("log.change.account.card_moved",)
+CHANGES = ("log.change.account.card_moved", "log.change.crew.made", "log.change.crew.renamed",
+           "log.change.crew.emblem", "log.change.crew.most", "log.change.crew.invited", "log.change.crew.invite_back",
+           "log.change.crew.joined", "log.change.crew.declined", "log.change.crew.left", "log.change.crew.removed",
+           "log.change.crew.leader", "log.change.crew.disbanded", "log.change.crew.points.gave",
+           "log.change.crew.points.took")

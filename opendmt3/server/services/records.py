@@ -9,6 +9,9 @@ players. Players are shown by their account number, never by their login ID (hal
 import threading
 import time
 
+# One transaction for a reset's two deletions (the plays and the crew points they earned).
+from opendmt3.server import db
+
 # The accounts whose plays the lists of everyone's plays show.
 ENABLED = "SELECT id FROM accounts WHERE disabled = 0"
 # A chart's plays in the order its first place is picked by (the higher score, then the earlier play, then the lower
@@ -247,14 +250,21 @@ class Records:
 
     def reset(self, account_id=None):
         """Delete every play, or one player's (account_id): their cleared stages leave the rankings, the boards, the
-        DJ pages and the game's song select. Accounts, their DJ cards, the play sessions and the cabinets stay.
-        Returns how many plays went."""
-        if account_id is None:
-            # Every play, in one statement (SQLite empties the table without reading its rows one by one).
-            cursor = self.db.execute("DELETE FROM plays")
-        else:
-            # One player's, found by the index on (account, time).
-            cursor = self.db.execute("DELETE FROM plays WHERE account_id = ?", (account_id,))
+        DJ pages and the game's song select, and the crew points they earned leave their crews. Accounts, their DJ
+        cards, the play sessions, the cabinets and an admin's change of a crew's points stay. Returns how many plays
+        went."""
+        # Imported here: the crews' service reads the change count of this module.
+        from opendmt3.server.services import crews
+        # The plays and the crew points they earned go together, or neither does.
+        with db.immediate(self.db):
+            if account_id is None:
+                # Every play, in one statement (SQLite empties the table without reading its rows one by one).
+                cursor = self.db.execute("DELETE FROM plays")
+            else:
+                # One player's, found by the index on (account, time).
+                cursor = self.db.execute("DELETE FROM plays WHERE account_id = ?", (account_id,))
+            # The crew points those plays earned go with them; an admin's change of a crew's points stays.
+            crews.forget_earned(self.db, account_id)
         # The site's lists of everyone's plays are made again (a reset can leave the newest play's number as it was).
         changed()
         # How many went, for the change log and the answer.

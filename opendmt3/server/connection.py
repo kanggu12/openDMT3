@@ -59,6 +59,9 @@ class Connection:
         self.player = None          # the ID of the player logged in on this cabinet, if any
         self.stages_kept = 0        # cleared stages kept since the player's card login (server.STAGES_PER_LOGIN)
         self.points_kept = 0        # MAX points kept since the player's card login (players.EARNED_MOST)
+        self.crew_kept = (0, 0)     # crew points and crew MAX points kept by the game's count since the login (crews)
+        self.crew_by_game = False   # the game counted this login's crew points (0x7B): none of the server's own
+        self.crew_counted = False   # the server counted this login's crew points (once a login, as the game does)
         self.results_told = False   # results not kept were already named in the log for this link
         self.opened = time.monotonic()
         self.last_heard = self.opened       # the last bytes received
