@@ -7,6 +7,7 @@
  */
 #include "linemath.h"
 
+#include <math.h>
 #include <stddef.h>
 
 /* The most ticks counted one by one: a tick of a tenth of a millisecond over a ten-second gap (a hold, a stall). Past
@@ -92,4 +93,34 @@ double line_moved(const ScoreClock *c, uint32_t from, uint32_t to)
     /* The pixels a tick, as line_pos stores it, so a move within a row is the difference of its two places. */
     volatile float scale = (float)((double)c->width / (double)c->row_ticks);
     return (double)((int64_t)to - (int64_t)from) * (double)scale;
+}
+
+double score_count_at(const ScoreClock *c, int64_t at)
+{
+    /* One tick's length in the clock's units; no tempo (a tick of nothing or of no end): the count as it is. */
+    double each = c->ms_per_tick * 10000.0;
+    if (!(each > 0) || each == INFINITY)
+        return (double)c->tick;
+    /* What is left to the next tick at `at`: the next tick comes when it reaches 0, a whole tick after that the one
+     * after; before it, the part of the current tick gone by is what is not left of it. */
+    double passed = at > c->clock ? (double)(at - c->clock) : 0.0;
+    double left = c->rem - passed;
+    double count = (double)c->tick + 1.0 - left / each;
+    /* Never past the whole ticks' own count plus less than one (the sum's rounding kept inside it). */
+    uint32_t whole = score_tick_at(c, at > c->clock ? at : c->clock, NULL);
+    if (count < (double)whole)
+        count = (double)whole;
+    if (count >= (double)whole + 1.0)
+        count = nextafter((double)whole + 1.0, 0.0);
+    return count;
+}
+
+double line_moved_by(const ScoreClock *c, double from, double to)
+{
+    /* The pixels a tick as line_pos and line_moved store them, the rows one after the other as line_moved takes
+     * them. */
+    if (c->row_ticks <= 0)
+        return 0.0;
+    volatile float scale = (float)((double)c->width / (double)c->row_ticks);
+    return (to - from) * (double)scale;
 }

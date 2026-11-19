@@ -4210,6 +4210,36 @@ static void test_line(void)
         t = next;
     }
     check(g.changed && lands, "line: from each frame's clock the next frame's tick lands exactly, over a tempo change");
+    /* The count between whole ticks: the whole ticks' own count plus how far into the next, the same tick boundaries
+     * as the game's loop; moving on at every 240 Hz refresh where the whole ticks step a tick and two in turn. */
+    ScoreClock k = {100, 15000.0, 1000000, 2.5, 1536, 960.0f};
+    int whole_part = 1, steady = 1;
+    double last = score_count_at(&k, 1000000);
+    for (int64_t passed = 0; passed <= 200000; passed += 997) {
+        double at = score_count_at(&k, 1000000 + passed);
+        whole_part &= (uint32_t)at == score_tick_at(&k, 1000000 + passed, NULL) && at >= last;
+        last = at;
+    }
+    for (int64_t passed = 41667; passed <= 166668; passed += 41667) {
+        double step = score_count_at(&k, 1000000 + passed) - score_count_at(&k, 1000000 + passed - 41667);
+        steady &= fabs(step - 41667.0 / 25000.0) < 1e-9;
+    }
+    check(score_count_at(&k, 1000000) == 100.4 && score_count_at(&k, 1015000) == 101.0 && whole_part && steady,
+          "line: the count between whole ticks moves on evenly, its whole part the game's own ticks");
+    check(fabs(line_moved_by(&k, 100.4, 101.0) - 0.6 * 0.625) < 1e-6 && line_moved_by(&k, 101.0, 100.4) < 0,
+          "line: the move over part of a tick is that part of a tick's pixels");
+    /* The count shown between two frames with an offset's lag: grown a quarter of the ticks since, as the next frame
+     * grows it, never back. */
+    ChartLag cl;
+    chart_lag_start(&cl);
+    for (uint32_t real = 0; real <= 40; real += 4)
+        chart_lag_frame(&cl, real, 32);
+    double peek = chart_lag_peek(&cl, 42.0, 32);
+    ChartLag next = cl;
+    uint32_t then = chart_lag_frame(&next, 44, 32);
+    check(fabs(peek - (42.0 - (40.0 + 2.0) / 4.0)) < 1e-9 && peek <= (double)then && peek >= (double)cl.shown &&
+              chart_lag_peek(&next, 1000.0, 32) == 1000.0 - 32.0,
+          "audio offset: the count shown between two frames, as the next frame shows it");
     check(sub_even, "line: sub-frames between two frames move forward by a refresh's ticks each");
 }
 

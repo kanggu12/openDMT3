@@ -396,6 +396,20 @@ int press_values(const char *text, int *ms, int most)
     return n;
 }
 
+double chart_lag_peek(const ChartLag *c, double real, uint32_t target)
+{
+    /* No frame seen: no lag yet. */
+    if (!c->primed || real < (double)c->real)
+        return real;
+    /* The quarters grown since the last frame, up to the target's; a smaller target at once, as the frames do. */
+    double q = (double)c->quarters + (real - (double)c->real);
+    if (q > (double)target * 4.0)
+        q = (double)target * 4.0;
+    double shown = real - q / 4.0;
+    /* Never back from the last frame's count shown. */
+    return shown < (double)c->shown ? (double)c->shown : shown;
+}
+
 uint32_t chart_lag_frame(ChartLag *c, uint32_t real, uint32_t target)
 {
     /* The first frame of a score, or its count gone back (the game set it back): the lag starts again at none. */

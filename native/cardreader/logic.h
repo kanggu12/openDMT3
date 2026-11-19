@@ -163,6 +163,10 @@ uint32_t chart_lag_ticks(int offset_ms, double ms_per_tick);
 /* A frame of the score: its own count `real` and the lag's ticks `target` now; the count to show and judge. A count
  * gone back from the last frame's (set back by the game) starts the lag again at none. */
 uint32_t chart_lag_frame(ChartLag *c, uint32_t real, uint32_t target);
+/* The count shown at the score's own count `real` (not in whole ticks, at or past the last frame's) with the lag `c`
+ * left as it is: the lag grown by a quarter of the ticks since the last frame up to `target`'s, as chart_lag_frame
+ * would grow it, not in whole ticks either (the smooth line's place between two frames). */
+double chart_lag_peek(const ChartLag *c, double real, uint32_t target);
 
 /* The presses' milliseconds after their notes (press.c, OPENDMT3_PRESS_LATE, measuring only): whole numbers from 0 to
  * PRESS_LATE_MAX split by commas, taken by the notes in turn, at most `most` of them into `ms`. The number read, or 0

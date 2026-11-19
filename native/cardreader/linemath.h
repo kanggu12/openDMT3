@@ -47,4 +47,13 @@ int line_sixteenth(const ScoreClock *c, float pos);
  * off. */
 double line_moved(const ScoreClock *c, uint32_t from, uint32_t to);
 
+/* The score's count at interrupt time `at` from the clock `c`, not in whole ticks: the tick it is in and how far into
+ * it, as the game's own tempo then counts (the whole ticks are those score_tick_at gives: the count's whole part,
+ * never more). A time before the clock's own reading gives the count at the reading. The line drawn from it moves on
+ * at every refresh, where the game's whole ticks step a tick and two in turn at 240 Hz. */
+double score_count_at(const ScoreClock *c, int64_t at);
+
+/* How far the line moves from count `from` to count `to` (not in whole ticks), in the game's pixels, as line_moved. */
+double line_moved_by(const ScoreClock *c, double from, double to);
+
 #endif
