@@ -318,7 +318,8 @@ the name: the balance, or 999999 while it is unlimited.
 A player, as `GET /api/v1/players/{login_id}` and each change to them answer (`history`: the newest changes made to
 the account, by anyone, newest first; `card_end`: the card number's last four digits; `card_since`: when that card was
 dealt, null when the account was made; `old_cards`: the cards they moved off, newest first, each by its end with when
-it was theirs, why it went, by whom, and a cabinet's tries of it since):
+it was theirs, why it went, by whom, and a cabinet's tries of it since; `crew`: the crew they are in, with their role,
+null outside one):
 
 ```json
 {"login_id": "NOVA", "dj_name": "DJ NOVA", "player": 2, "is_admin": false, "disabled": false, "banned": false,
@@ -331,7 +332,8 @@ it was theirs, why it went, by whom, and a cabinet's tries of it since):
  "levels": 99, "picture": 1, "summary": {"plays": 1, "songs": 1, "charts": 1, "last": 1762560600},
  "recent": [{"song": 1, "title": "...", "pattern": 1, "score": 1300, "mode": 0, "mode_name": "STAR", "dj": "DJ NOVA",
              "player": 2, "level": 7, "at": 1762560600}],
- "history": [{"at": 1762560700, "who": "BOSS", "what": "set the level of NOVA to 11"}]}
+ "history": [{"at": 1762560700, "who": "BOSS", "what": "set the level of NOVA to 11"}],
+ "crew": {"crew": 3, "name": "MADE UP", "emblem": {"plate": 4, "pattern": 17, "pictures": true}, "role": "member"}}
 ```
 
 A crew, as `GET /api/v1/crews/{crew}` and each change to it answer (`emblem`: the plate and the pattern drawn over

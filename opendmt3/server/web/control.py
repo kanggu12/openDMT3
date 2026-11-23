@@ -13,6 +13,8 @@ from opendmt3.server.services import catalog as cat
 from opendmt3.server.services import players as pl
 from opendmt3.server.services import profile
 from opendmt3.server.services import records as rec
+# The player's crew, as the crews' pages show it (crew_views.py).
+from opendmt3.server.web import crew_views
 # The request being answered: what its password check found of a ban (ban_note).
 from opendmt3.server.web.work import REQUEST
 
@@ -32,7 +34,7 @@ def earned(connection, data_dir, row):
 def state(site, login_id):
     """Everything the player's page and GET /api/v1/players/{login_id} show of an account, or None without one: the
     account, its DJ card as the game draws it, the level and where it comes from, the MAX points, the ban, the picture,
-    its plays (how many, the newest) and the changes made to it (newest first)."""
+    its plays (how many, the newest), its crew and the changes made to it (newest first)."""
     connection = site.connect()
     try:
         row = acc.Accounts(connection).by_login(login_id)
@@ -60,7 +62,9 @@ def state(site, login_id):
             "dj_card": card, "exp_plays": plays_earned, "exp_extra": row["exp_extra"],
             "max_points": row["max_points"], "unlimited_points": bool(row["unlimited_points"]),
             "points_shown": pl.points_shown(row), "levels": len(tables.get("levels") or []),
-            "picture": row["picture"], "summary": dict(summary), "recent": recent, "history": history}
+            "picture": row["picture"], "summary": dict(summary), "recent": recent, "history": history,
+            # The crew it is in (its number, name, emblem and the account's role), None outside one.
+            "crew": crew_views.mine(site, row["id"])["crew"]}
 
 
 def change(site, who, login_id, action, values):

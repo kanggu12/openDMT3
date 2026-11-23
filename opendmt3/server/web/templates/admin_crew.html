@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% from "_emblem.html" import emblem_tile %}
+{% block title %}{{ crew.name }} · {{ w("admin.crews") }} · {{ w("admin.title") }} · {% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}">{% endblock %}
+{% block main %}
+{% set tab = "crews" %}{% set heading = crew.name %}{% include "_admin_open.html" %}
+  <p><a class="btn small" href="/admin/crews">{{ w("admin.crew.back") }}</a></p>
+  {# The crew at a glance, as its players' page shows it (its emblem's tile, its figures, its leader, here a way to the
+     leader's admin page, with their ID). #}
+  {% set lead = crew.members|selectattr("role", "equalto", "leader")|first %}
+  <div class="card k-result crew-head">
+    <div class="crew-top">
+      {{ emblem_tile(crew.emblem, crew.name, 96) }}
+      <div class="stats crew-stats">
+        <div class="stat"><span class="value">{{ "{:,}".format(crew.points.total) }}</span><span class="label">{{ w("crew.points") }}</span></div>
+        <div class="stat"><span class="value">{{ "{:,}".format(crew.points.week) }}</span><span class="label">{{ w("crew.week") }}</span></div>
+        <div class="stat"><span class="value">{{ w("dj.place", n=crew.places.total.place, of=crew.places.total.of) if crew.places.total else "-" }}</span><span class="label">{{ w("crew.place") }}</span></div>
+        <div class="stat"><span class="value">{{ w("dj.place", n=crew.places.week.place, of=crew.places.week.of) if crew.places.week else "-" }}</span><span class="label">{{ w("crew.place.week") }}</span></div>
+        <div class="stat"><span class="value">{{ crew.members_count }} / {{ crew.members_most }}</span><span class="label">{{ w("crew.members") }}</span></div>
+        <div class="stat lead"><span class="value small-value">{% if lead %}<a href="/admin/players/{{ lead.login_id }}">{{ lead.dj_name }}</a> <code>{{ lead.login_id }}</code>{% else %}-{% endif %}</span><span class="label">{{ w("crew.leader") }}</span></div>
+        <div class="stat date"><span class="value small-value">{{ crew.created_at|when }}</span><span class="label">{{ w("crew.made") }}</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="player-grid">
+    {# ---------------------------------------------------------------- the members #}
+    {# Every member, a disabled one too (they keep their place; the players do not see them), by their points for the
+       crew; each a way to their admin page, with their ID and when they joined. Make leader and Remove at each other
+       enabled member's row end, each asked first. #}
+    <div id="members" class="card wide k-list">
+      <h3>{{ w("crew.members") }}</h3>
+      <table class="table admin-members">
+        <thead><tr><th>{{ w("rankings.dj") }}</th><th>{{ w("account.id") }}</th><th class="num">{{ w("crew.member_points") }}</th><th>{{ w("crew.joined") }}</th><th></th></tr></thead>
+        <tbody>
+        {% for m in crew.members %}
+          <tr class="{{ 'off' if m.disabled }}">
+            <td><a href="/admin/players/{{ m.login_id }}">{{ m.dj_name }}</a>{% if m.role == "leader" %} <span class="tag role">{{ w("crew.role.leader") }}</span>{% endif %}{% if m.disabled %} <span class="tag bad">{{ w("admin.disabled") }}</span>{% endif %}</td>
+            <td data-label="{{ w('account.id') }}"><code>{{ m.login_id }}</code></td>
+            <td class="num" data-label="{{ w('crew.member_points') }}">{{ "{:,}".format(m.points) }}</td>
+            <td class="muted when" data-label="{{ w('crew.joined') }}">{{ m.joined_at|when }}</td>
+            <td class="actions">{% if m.role != "leader" and not m.disabled %}<form method="post" action="#members" data-ask="{{ w('admin.crew.leader.ask', dj=m.dj_name, crew=crew.name) }}" data-ask-title="{{ w('crew.make_leader') }}" data-ask-detail="{{ w('admin.crew.leader.detail', leader=lead.dj_name if lead else '-') }}" data-ask-yes="{{ w('crew.make_leader') }}" data-ask-tone="warn"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="leader"><input type="hidden" name="player" value="{{ m.player }}"><button class="btn small">{{ w("crew.make_leader") }}</button></form>{% endif %}{% if m.role != "leader" %}<form method="post" action="#members" data-ask="{{ w('crew.remove.ask', dj=m.dj_name, crew=crew.name) }}" data-ask-title="{{ w('crew.remove') }}" data-ask-detail="{{ w('crew.remove.detail') }}" data-ask-yes="{{ w('crew.remove') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="player" value="{{ m.player }}"><button class="btn small danger">{{ w("crew.remove") }}</button></form>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if crew.invites %}
+    {# ---------------------------------------------------------------- the invites waiting #}
+    {# The invites it sent, waiting for an answer, under the members they would join: whom (a way to their admin page),
+       who asked and until when (seven days from the asking); Cancel takes one back. A list across the page, as long as
+       the invites are (twenty at most), beside no card it would leave empty. #}
+    <div id="invites" class="card wide k-list">
+      <h3>{{ w("admin.crew.invites") }}</h3>
+      <table class="table invites">
+        <thead><tr><th>{{ w("rankings.dj") }}</th><th>{{ w("admin.crew.by") }}</th><th>{{ w("crew.sent.until") }}</th><th></th></tr></thead>
+        <tbody>
+        {% for i in crew.invites %}
+          <tr><td><a href="/admin/players/{{ i.login_id }}">{{ i.dj_name }}</a></td>
+            <td data-label="{{ w('admin.crew.by') }}">{{ i.by_name or "-" }}</td>
+            <td class="muted when" data-label="{{ w('crew.sent.until') }}">{{ i.until|when }}</td>
+            <td class="actions"><form method="post" action="#invites"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="cancel"><input type="hidden" name="player" value="{{ i.player }}"><button class="btn small">{{ w("crew.invite.cancel") }}</button></form></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    {# ---------------------------------------------------------------- the crew's settings and its emblem #}
+    {# Its name and how many members it holds (an admin's alone: 1 to the most, never below its members), as rows;
+       beside them its emblem, the other half of what the crew is called and looks like. The two are of one height
+       whatever the crew holds (two rows of a field; the emblem's preview beside its pickers, its key under them). #}
+    <div id="settings" class="card crew-settings">
+      <h3>{{ w("crew.settings") }}</h3>
+      <div class="rows">
+        {% set mine = fields.form == "rename" %}
+        <div class="row ctl">
+          <label class="row-label" for="crew-rename">{{ w("crew.name") }}</label>
+          <div class="row-value">
+            <form method="post" action="#settings" class="form line" novalidate>
+              <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="rename">
+              <div class="field w-id">
+                <input id="crew-rename" name="name" value="{{ fields.typed.name if mine else crew.name }}" maxlength="{{ name_max }}" required data-missing="{{ w('crews.name.missing') }}" aria-describedby="{{ 'crew-rename-error' if mine else 'crew-rename-hint' }}"{% if mine %} aria-invalid="true" autofocus{% endif %}>
+                {% if mine %}<span class="field-error" id="crew-rename-error" role="alert">{{ fields.name }}</span>{% else %}<p class="field-hint" id="crew-rename-hint">{{ w("crews.name.hint", max=name_max) }}</p>{% endif %}
+              </div>
+              <button class="btn">{{ w("crew.rename") }}</button>
+            </form>
+          </div>
+        </div>
+        {% set mine = fields.form == "most" %}
+        <div class="row ctl">
+          <label class="row-label" for="crew-most">{{ w("admin.crew.most") }}</label>
+          <div class="row-value">
+            <form method="post" action="#settings" class="form line" novalidate>
+              <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="most">
+              <div class="field w-short">
+                <input id="crew-most" name="most" type="number" step="1" min="{{ [crew.members_count, 1]|max }}" max="{{ most_max }}" value="{{ fields.typed.most if mine else crew.members_most }}" required inputmode="numeric" data-missing="{{ w('admin.crew.number.missing') }}" data-invalid="{{ w('admin.crew.most.hint', max=most_max, n=crew.members_count) }}" aria-describedby="{{ 'crew-most-error' if mine else 'crew-most-hint' }}"{% if mine %} aria-invalid="true" autofocus{% endif %}>
+                {% if mine %}<span class="field-error" id="crew-most-error" role="alert">{{ fields.most }}</span>{% else %}<p class="field-hint" id="crew-most-hint">{{ w("admin.crew.most.hint", max=most_max, n=crew.members_count) }}</p>{% endif %}
+              </div>
+              <button class="btn">{{ w("admin.crew.most.key") }}</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+    {# The emblem: the editor's preview beside the plates and the patterns to pick from (it follows each choice), the
+       page's main key under them saving it; without the game's pictures, the emblem as the pages draw it then. #}
+    <div id="emblem" class="card crew-emblem">
+      <h3>{{ w("crew.emblem") }}</h3>
+      {% if choices.crew_plate %}
+      <form method="post" action="#emblem" class="form emblem-form" data-card-editor="crew">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="emblem">
+        {% set e = crew.emblem %}{% include "_emblem_editor.html" %}
+        <div class="form-actions"><button class="btn primary">{{ w("crew.emblem.save") }}</button></div>
+      </form>
+      {% else %}
+      <div class="emblem-editor">{{ emblem_tile(crew.emblem, crew.name, 96) }}<p class="muted">{{ w("crew.emblem.none") }}</p></div>
+      {% endif %}
+    </div>
+
+    {# ---------------------------------------------------------------- crew points #}
+    {# An admin's change of the crew's points with its reason, side by side (below 0 takes; never past 0 in all), then
+       the ledger a page at a time, newest first, as the logs page theirs (Newer, the page, Older): when, whose, how many
+       (and the crew MAX points the game counted), from where, why. #}
+    <div id="points" class="card wide k-list">
+      <h3>{{ w("crew.points") }}</h3>
+      {% set mine = fields.form == "points" %}
+      <form method="post" action="#points" class="form row" novalidate>
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="points">
+        <div class="field w-num">
+          <label class="label" for="points-add">{{ w("admin.crew.add") }}</label>
+          <input id="points-add" name="add" type="number" step="1" min="-{{ adjust_most }}" max="{{ adjust_most }}" value="{{ fields.typed.add if mine }}" required inputmode="numeric" placeholder="50" data-missing="{{ w('admin.crew.number.missing') }}" data-invalid="{{ w('admin.crew.add.hint', most='{:,}'.format(adjust_most)) }}" aria-describedby="{{ 'points-add-error' if mine and fields.add else 'points-add-hint' }}"{% if mine and fields.add %} aria-invalid="true" autofocus{% endif %}>
+          {% if mine and fields.add %}<span class="field-error" id="points-add-error" role="alert">{{ fields.add }}</span>{% else %}<p class="field-hint" id="points-add-hint">{{ w("admin.crew.add.hint", most="{:,}".format(adjust_most)) }}</p>{% endif %}
+        </div>
+        <div class="field grow">
+          <label class="label" for="points-reason">{{ w("admin.crew.reason") }}<span class="count" data-count-for="points-reason">0 / {{ reason_max }}</span></label>
+          <input id="points-reason" name="reason" value="{{ fields.typed.reason if mine }}" maxlength="{{ reason_max }}" required data-missing="{{ w('admin.crew.reason.missing') }}" aria-describedby="{{ 'points-reason-error' if mine and fields.reason else 'points-reason-hint' }}"{% if mine and fields.reason %} aria-invalid="true" autofocus{% endif %}>
+          {% if mine and fields.reason %}<span class="field-error" id="points-reason-error" role="alert">{{ fields.reason }}</span>{% else %}<p class="field-hint" id="points-reason-hint">{{ w("admin.crew.reason.hint") }}</p>{% endif %}
+        </div>
+        <button class="btn">{{ w("admin.crew.add.key") }}</button>
+      </form>
+      {% if ledger.ledger %}
+      <table class="table ledger">
+        <thead><tr><th>{{ w("log.when") }}</th><th>{{ w("rankings.dj") }}</th><th class="num">{{ w("crew.member_points") }}</th><th>{{ w("admin.crew.from") }}</th><th>{{ w("admin.crew.reason") }}</th></tr></thead>
+        <tbody>
+        {% for r in ledger.ledger %}
+          <tr><td class="muted when">{{ r.at|when }}</td>
+            <td data-label="{{ w('rankings.dj') }}">{% if r.login_id %}<a href="/admin/players/{{ r.login_id }}">{{ r.dj_name }}</a>{% else %}-{% endif %}</td>
+            <td class="num" data-label="{{ w('crew.member_points') }}">{{ "{:+,}".format(r.points) }}{% if r.max_points %}<span class="max-points">{{ w("admin.crew.max", n="{:,}".format(r.max_points)) }}</span>{% endif %}</td>
+            <td data-label="{{ w('admin.crew.from') }}">{{ w("admin.crew.source." + r.source) }}</td>
+            <td data-label="{{ w('admin.crew.reason') }}">{{ r.note or "" }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% elif ledger.past %}<p class="muted">{{ w("requests.past") }} <a href="{{ links.last }}">{{ w("requests.last", n=ledger.last_page) }}</a></p>
+      {% else %}<p class="muted">{{ w("admin.crew.ledger.none") }}</p>{% endif %}
+      {% if ledger.newer or ledger.older %}
+      <nav class="pages">
+        {% if ledger.newer %}<a class="btn small" href="{{ links.newer }}">{{ w("log.plays.newer") }}</a>{% endif %}
+        <span class="muted small">{{ w("log.plays.page", n=ledger.page) }}</span>
+        {% if ledger.older %}<a class="btn small" href="{{ links.older }}">{{ w("log.plays.older") }}</a>{% endif %}
+      </nav>
+      {% endif %}
+    </div>
+
+    {# ---------------------------------------------------------------- what admins and its players changed #}
+    <div id="changes" class="card wide k-list">
+      <h3>{{ w("player.history") }}</h3>
+      {% if crew.history %}
+      <table class="table history">
+        <thead><tr><th>{{ w("log.when") }}</th><th>{{ w("log.who") }}</th><th>{{ w("log.what") }}</th></tr></thead>
+        <tbody>{% for h in crew.history %}<tr><td class="muted when" data-label="{{ w('log.when') }}">{{ h.at|when }}</td><td data-label="{{ w('log.who') }}">{{ h.who }}</td><td data-label="{{ w('log.what') }}">{{ h.said }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% else %}<p class="muted">{{ w("player.history.none") }}</p>{% endif %}
+    </div>
+
+    {# ---------------------------------------------------------------- disbanding #}
+    {# A row as the danger trays have them: what it acts on, what happens, and its key at the row's end. #}
+    <div id="disband" class="card wide k-danger">
+      <h3>{{ w("crew.disband") }}</h3>
+      <div class="rows">
+        <div class="row ctl">
+          <p class="row-label">{{ w("home.crew") }}</p>
+          <div class="row-value">
+            <form method="post" class="form line" data-ask="{{ w('crew.disband.ask', crew=crew.name) }}" data-ask-title="{{ w('crew.disband') }}" data-ask-detail="{{ w('crew.disband.detail') }}" data-ask-yes="{{ w('crew.disband') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="disband">
+              <p class="line-words">{{ w("crew.disband.detail") }}</p>
+              <button class="btn danger">{{ w("crew.disband.key", crew=crew.name) }}</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+{% include "_admin_close.html" %}
+<script src="/static/profile.js?v={{ version }}"></script>
+{% endblock %}

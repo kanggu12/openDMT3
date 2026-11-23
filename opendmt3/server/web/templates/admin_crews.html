@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_emblem.html" import emblem_tile %}
+{% block title %}{{ w("admin.crews") }} · {{ w("admin.title") }} · {% endblock %}
+{% block main %}
+{% set tab = "crews" %}{% include "_admin_open.html" %}
+  {# The head: how many crews there are, how many players are in them (a banned member too: they keep their place), and
+     the crew points every crew earned this week. #}
+  <div class="card head k-status">
+    <div class="k-screen">
+      <div class="headline">
+        <div class="hf"><span class="value">{{ "{:,}".format(head.crews) }}</span><span class="label">{{ w("admin.crews.head.crews") }}</span></div>
+        <div class="hf"><span class="value">{{ "{:,}".format(head.members) }}</span><span class="label">{{ w("admin.crews.head.members") }}</span></div>
+        <div class="hf"><span class="value">{{ "{:,}".format(head.week) }}</span><span class="label">{{ w("admin.crews.head.week") }}</span></div>
+      </div>
+    </div>
+  </div>
+  {# Every crew by its points, the most first, each a way to its page; Find narrows them by name. A list for looking:
+     every change to a crew is on its own page. With no crew yet the head's figures say so (no list of one line). #}
+  {% if total %}
+  <div class="card k-list" id="crews">
+    <h3>{{ w("admin.crews.list") }}</h3>
+    <form class="search" method="get" action="/admin/crews#crews" role="search">
+      <span class="field-slot marked"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg><input type="search" name="q" value="{{ query }}" placeholder="{{ w('admin.crews.find') }}" aria-label="{{ w('admin.crews.find') }}" autocomplete="off"></span>
+      <button class="btn">{{ w("songs.find") }}</button>
+    </form>
+    {% if rows %}
+    <table class="table crews-list">
+      <thead><tr><th>{{ w("rankings.crew") }}</th><th>{{ w("crew.leader") }}</th><th class="num">{{ w("crew.members") }}</th><th class="num">{{ w("crew.points") }}</th><th class="num">{{ w("crew.week") }}</th><th>{{ w("crew.made") }}</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr><td><span class="crew-cell">{{ emblem_tile(r.emblem, r.name, 28) }}<span><a href="/admin/crews/{{ r.crew }}">{{ r.name }}</a></span></span></td>
+          <td data-label="{{ w('crew.leader') }}">{% if r.leader %}<a href="/admin/players/{{ r.leader.login_id }}">{{ r.leader.dj_name }}</a> <code>{{ r.leader.login_id }}</code>{% else %}-{% endif %}</td>
+          <td class="num" data-label="{{ w('crew.members') }}">{{ r.members }} / {{ r.members_most }}</td>
+          <td class="num" data-label="{{ w('crew.points') }}">{{ "{:,}".format(r.points) }}</td>
+          <td class="num" data-label="{{ w('crew.week') }}">{{ "{:,}".format(r.week) }}</td>
+          <td class="muted when" data-label="{{ w('crew.made') }}">{{ r.created_at|when }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">{{ w("admin.crews.nomatch") }}</p>{% endif %}
+  </div>
+  {% endif %}
+{% include "_admin_close.html" %}
+{% endblock %}

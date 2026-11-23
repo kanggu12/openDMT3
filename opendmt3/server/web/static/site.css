@@ -794,8 +794,11 @@ details > summary:focus-visible { outline: 2px solid var(--cyan); outline-offset
 .is-sent :is(input, select, textarea) { color: var(--faint); pointer-events: none; }
 /* A key beside a field (Open beside a path, Rename beside a name): one height with it. */
 .inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
-/* Older and newer pages of a long list, under it. */
+/* Older and newer pages of a long list, under it. The page's number in a slot of its own between the two keys, its words
+   in its middle: the keys stand where they stood as the number grows ("Page 9", "Page 10"), and stand apart by the
+   slot, not by however wide its words are (a gap of their width was off the spacing's scale). */
 .pages { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 14px; }
+.pages > span { min-width: 64px; text-align: center; }
 /* A line that says something about the page (what may want a look, a page's own state): on a glass strip, a lit lamp
    in the colour it means before its words (amber: look; lime: done; pink: refused), never a stripe down its side. */
 .alert { display: flex; align-items: baseline; gap: 10px; background: var(--plate); box-shadow: var(--raise); padding: 11px 14px;
@@ -1309,6 +1312,8 @@ body.lang-ko .ask .tab { font: 600 13px/1 var(--text-face); letter-spacing: 0; }
   /* A ranking's row on a phone: the DJ's name without the icon; a level's gem, number and a shorter meter, without the
      share (the wide table's experience is left out too). */
   .board .row-icon, .level-share { display: none; }
+  /* A crew in a board's row the same way: its name without its emblem's tile (the plates over the board show them). */
+  .board .crew-cell .emblem { display: none; }
   .level-cell .meter.level { width: 40px; }
   /* Each song's podium on a phone: a block a song, its places as lines under it, each a name and its score on one
      line beside the place's name (no icon). */

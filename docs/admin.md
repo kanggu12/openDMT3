@@ -86,6 +86,36 @@ back while it is disabled.
 API: `GET /api/v1/players` (with `?sort=` and `?order=`, and each player's `days`, `plays` and `last_play`),
 `GET /api/v1/players.csv`.
 
+## Crews
+
+How many crews there are, how many players are in them and the crew points every crew earned this week, then every
+crew by its points: its emblem and name, its leader (with their ID), its members of the most, its points in all and
+this week, and when it was made. Find narrows the list by a crew's name. A player's page says the crew they are in,
+with their role.
+
+A crew's page (`/admin/crews/<number>`) has its figures as its players' page shows them, then everything an admin does
+to it, whoever leads it:
+
+- **Members**: every member, a disabled one too (they keep their place, out of the players' sight), each with their ID
+  and when they joined; **Make leader** and **Remove** (their points stay with the crew), each asked first.
+- **Invites waiting**: whom the crew invited, who asked and until when; **Cancel** takes one back.
+- **Crew settings**: its name (up to 10 characters the game can show, no other crew's in any letter case) and how many
+  members it holds (1 to 100, never fewer than it has; 30 for a new crew); beside them its **Emblem**, from the game's
+  pictures: the preview beside the plates and the patterns to pick from.
+- **Crew points**: an admin's change, with its reason (one line, up to 120 characters): a whole number added, or taken
+  below 0, never leaving the crew below 0; then its ledger, newest first, ten rows a page (**Newer** and **Older**, as
+  the logs have them): when, whose, how many (and the crew MAX points the game counted), from the game's own count, the
+  server's count by the game's table, or an admin, and why.
+- **Changes**: every change made to the crew, by its players and the admins.
+- **Disband the crew**, asked first: its members leave, its invites and crew points go; its changes stay in the log.
+
+API: `GET /api/v1/crews` (each leader's `login_id` for an admin's token), `GET /api/v1/crews/{crew}` (an admin's token
+also gets every member's `login_id`, the invites, `history` and the ledger's newest page), and a call for each
+control: `POST /api/v1/crews/{crew}/leader`, `DELETE /api/v1/crews/{crew}/members/{player}`, `POST
+/api/v1/crews/{crew}/name`, `POST /api/v1/crews/{crew}/members_most`, `POST /api/v1/crews/{crew}/emblem`, `DELETE
+/api/v1/crews/{crew}/invites/{player}`, `GET` (a page of the ledger: `?page=`, `?per=`) and `POST
+/api/v1/crews/{crew}/points`, `DELETE /api/v1/crews/{crew}`.
+
 ## Connected
 
 Who is on the server (how many now: the rail). Every cabinet seen, by its address or the name given here, and who plays

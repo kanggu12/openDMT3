@@ -213,8 +213,10 @@ def state(site, crew_id, viewer=None, everyone=False, now=None):
                if invite is not None else None}
     answer["you"] = you
     if sent is not None:
-        answer["invites"] = [{"player": r["account_id"], "dj_name": r["dj_name"], "by_name": r["by_name"],
-                              "at": r["at"], "until": r["at"] + crw.INVITE_SECONDS} for r in sent]
+        # An admin also gets each invited player's ID (a way to their page); IDs are the admins' alone.
+        answer["invites"] = [dict({"player": r["account_id"], "dj_name": r["dj_name"], "by_name": r["by_name"],
+                                   "at": r["at"], "until": r["at"] + crw.INVITE_SECONDS},
+                                  **({"login_id": r["login_id"]} if everyone else {})) for r in sent]
     if everyone:
         answer.update(history=history, ledger=ledger)
     # Each invited DJ's card icon, as each member's (the leader's sheet lists the invites under the members).

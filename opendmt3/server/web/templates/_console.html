@@ -5,8 +5,9 @@
    sheet, as on the players' site. The same classes as the players' bar (.bar, .brand, .menu, .where, .menu-key, .tools),
    so site.js and the site's checks know both. Under the band, for a signed-in admin, the rail: the server's state. #}
 {% from "_mark.html" import mark %}
-{# The pages by their address under /admin/, each with its name (the Cabinets page shows the launchers too: Connected). #}
-{% set pages = [("status", "admin.status"), ("players", "admin.players"), ("cabinets", "admin.connected"), ("song_list", "admin.song_list"), ("backups", "admin.backups"), ("log", "admin.log"), ("server", "admin.server")] %}
+{# The pages by their address under /admin/, each with its name (the Cabinets page shows the launchers too: Connected);
+   the players' crews after the players. #}
+{% set pages = [("status", "admin.status"), ("players", "admin.players"), ("crews", "admin.crews"), ("cabinets", "admin.connected"), ("song_list", "admin.song_list"), ("backups", "admin.backups"), ("log", "admin.log"), ("server", "admin.server")] %}
 {# The page showing, from its address: /admin/players/NOVA is the Players page's, /admin/log/plays the Logs'. #}
 {% set current = path.split("/")[2].split(".")[0] if path.startswith("/admin/") else "" %}
 <header class="bar console{{ ' door-bar' if door }}">

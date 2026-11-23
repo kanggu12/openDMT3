@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_emblem.html" import emblem_tile %}
 {% block title %}{{ p.login_id }} · {{ w("admin.players") }} · {{ w("admin.title") }} · {% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}">{% endblock %}
 {% block main %}
@@ -25,6 +26,8 @@
         {# The card in the five groups of four a card is read in, all but its end hidden (an admin never sees more), and
            since when it is the account's. #}
         <div><dt>{{ w("player.card") }}</dt><dd><span class="card-end">••••<i>–</i>••••<i>–</i>••••<i>–</i>••••<i>–</i>{{ p.card_end }}</span><span class="since">{{ w("me.card_number.since", when=p.card_since|when) if p.card_since else w("me.card_number.made") }}</span></dd></div>
+        {# The crew they are in: its emblem and name (a way to the crew's admin page), their role under it. #}
+        {% if p.crew %}<div><dt>{{ w("home.crew") }}</dt><dd><a class="crew-cell" href="/admin/crews/{{ p.crew.crew }}">{{ emblem_tile(p.crew.emblem, p.crew.name, 24) }}<span>{{ p.crew.name }}</span></a><span class="since">{{ w("crew.role." + p.crew.role) }}</span></dd></div>{% endif %}
       </dl>
       <p class="muted small">{{ w("player.next_login") }} · {% if not p.disabled %}<a href="{{ players }}/dj/{{ p.player }}">{{ w("player.dj_page") }}</a>{% else %}{{ w("player.dj_page.hidden") }}{% endif %} · <a href="/admin/log/plays?player={{ p.player }}">{{ w("player.plays_log") }}</a></p>
     </div>

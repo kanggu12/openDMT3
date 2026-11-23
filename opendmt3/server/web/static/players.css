@@ -145,8 +145,8 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
 
 /* The members: each by their points for the crew; the icon, the name with its tags over a line of their level and when
    they joined, on the row's middle as the place and the points are; the leader's keys at the row's end. The leader's
-   table is not a board (its rows become blocks on a phone, the keys under the member), so its place and points take
-   the board's figures here. */
+   table is not a board (its rows become blocks on a phone, the keys under the member), so its points take the board's
+   figures here. */
 .members .member { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .member-text { display: grid; gap: 3px; min-width: 0; }
 .member-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; overflow-wrap: anywhere; }
@@ -154,14 +154,28 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
 .member-sub { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 13px; line-height: 1.45;
               color: var(--ash); font-variant-numeric: tabular-nums; }
 .table.members td { padding-top: 12px; padding-bottom: 12px; }
-.table.managed .place { width: 44px; font: 800 15px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--ash); }
 .table.managed .score { font: 800 15px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--chalk); }
 .table.managed .actions { white-space: nowrap; }
 
-/* The crew's settings beside the invites, in half the page: the rows' names in a narrower column (they are one word),
-   so a name's field and its key stand on one line. The emblem's row names it at its top, beside the preview. */
-.crew-settings .rows { --row-label: 112px; }
-.rows > .row.top { align-items: start; }
+/* The admin's ledger of a crew's points: the crew MAX points the game counted, on a line of their own under the
+   points, in the facts' quiet ink. */
+.ledger .max-points { display: block; font-size: 12px; color: var(--ash); }
+/* An invited DJ's name on one line (eight letters at most), the columns of times beside it. */
+.table.invites td:first-child { white-space: nowrap; }
+/* A crew's settings in half the page (the admin's beside the emblem, the leader's over the tray): the rows' names in a
+   narrower column (they are one word), so a name's field and its key stand on one line. */
+.crew-settings:not(.wide) .rows { --row-label: 112px; }
+.emblem-part > h4 { margin-bottom: 12px; }
+/* The leader's emblem beside the crew's name and the danger tray under it: its card spans their two rows, so the two
+   columns end on one line; its plates open with two lines of them in sight (more scroll in their well), so the card
+   keeps its height whatever pictures the game has. The tray's row name in the settings' column, so the left column's
+   values start on one edge. */
+.crew-page > .crew-emblem { grid-row: span 2; }
+.crew-page > .crew-emblem .choices-crew { max-height: 148px; }
+.crew-page > .crew-disband .rows { --row-label: 112px; }
+/* Their cards keep no margin of their own under them: the grid's gap alone parts the name from the tray, as a column's
+   cards are parted, and the tray and the emblem end on the grid's one line. */
+.crew-page > :is(.crew-settings, .crew-emblem, .crew-disband) { margin-bottom: 0; }
 
 /* A crew or a DJ as a row of a short list (the invites waiting on CREW, the DJs a leader found): the emblem or the icon,
    the name over a line about it, then the keys or why there are none, at the row's right end. */
@@ -176,15 +190,44 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
 .crew-row-keys { flex: none; display: flex; align-items: center; gap: 8px; }
 .crew-row-keys > form { margin: 0; }
 .crew-row-why { font-size: 13px; color: var(--ash); }
-.crew-rows.crew-found { margin-top: 14px; }
 /* The first crews on CREW: each emblem and name on its row's middle, as the place and the points are. */
 .top-crews li { align-items: center; }
-.crew-none { margin: 14px 0 0; }
-.crew-invite .sub-part > h4 { margin-bottom: 4px; }
 
-/* The emblem's editor: the preview at the crew head's size, then the pickers of the game's square pictures, each pattern
-   over the plate chosen now (profile.js). */
-.emblem-preview { display: flex; margin-bottom: 6px; }
+/* The leader's sheet of members, where the crew asks DJs in as member lists do: its band holds the list's name and, at
+   its right end, the search for DJs to invite (the site's search: the magnifier in the field, the key beside it) at a
+   table row's height, so the band keeps the list band's height; a full crew's band says so there instead. */
+.card.k-list > .band-head:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 16px; margin: -22px calc(-1 * var(--pad-x)) 16px; padding: 6px var(--pad-x); background: var(--k-band);
+  box-shadow: inset 0 -1px 0 var(--deck-top); }
+.band-head > h3 { margin: 0; }
+.band-find { --ctl: var(--ctl-sm); margin: 0; max-width: none; }
+/* The field narrows to fit a phone's band down to room for a DJ name's eight letters, then the search takes a line of
+   its own under the name. */
+.band-find .field-slot { flex: 0 1 216px; min-width: 120px; }
+.band-note { margin: 0; font-size: 13px; color: var(--ash); }
+/* The DJs found, a strip under the band two to a line (a hairline over every row but the first line's), a seam under
+   it before the members. */
+.find-strip { margin: -6px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--seam); }
+.find-strip .crew-found { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+.find-strip .crew-found .crew-row { border-bottom: 0; border-top: 1px solid var(--seam); }
+.find-strip .crew-found .crew-row:nth-child(-n+2) { border-top: 0; }
+.find-strip .crew-none { margin: 6px 0 10px; }
+/* The invites waiting, the sheet's last rows, dimmed: the DJ in the DJ column, until when the invite waits across the
+   middle, Cancel at the row's end where the members' keys are. */
+.table.members tr.invited .member { opacity: 0.55; }
+.invite-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.invite-line > form { margin: 0; }
+.invite-state { font-size: 13px; color: var(--ash); }
+
+/* The emblem's editor laid across: the preview at the crew head's size beside the pickers of the game's square pictures
+   (each pattern over the plate chosen now: profile.js), the two pickers one over the other from the preview's top; the
+   form's key under the two at the form's own step. Without the game's pictures, the emblem as the pages draw it then
+   beside the words that say so, on their middle. */
+.emblem-editor { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 24px; align-items: start; }
+.emblem-editor:not(:has(.emblem-pickers)) { align-items: center; }
+.emblem-editor > p { margin: 0; }
+.emblem-preview { display: flex; }
+.emblem-pickers { display: grid; min-width: 0; }
 .choices.choices-crew { grid-template-columns: repeat(auto-fill, 64px); justify-content: start; }
 .choices-crew .choice img { width: 64px; max-width: 64px; height: 64px; }
 .choices-crew-pattern .choice { width: 64px; height: 64px; background-size: 100% 100%; border-radius: 3px; }
@@ -197,8 +240,12 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
 }
 @media (max-width: 760px) {
   .area-section { scroll-margin-top: calc(var(--bar-h, 56px) + 16px); }
-  /* A crew's head on a phone: the emblem's tile over the figures, which are two a row then (the site's .stats). */
+  /* A crew's head on a phone: the emblem's tile over the figures, which are two a row then (the site's .stats), its
+     leader's name a row of its own (eight wide letters are wider than half of it). */
   .crew-top { grid-template-columns: minmax(0, 1fr); row-gap: 18px; }
+  .crew-stats .stat.lead { grid-column: 1 / -1; }
+  /* A crew's name in the head's chrome a step smaller than a DJ's: ten wide letters whole on the narrowest phone. */
+  .hero h1.crew-word, body.lang-ko .hero h1.word.crew-word { font-size: 28px; }
   /* A short list's row on a phone: the keys on a line of their own under the words, from the words' own edge (the
      emblem's or the icon's width and the gap), so the words keep the row's width. */
   .crew-row { flex-wrap: wrap; row-gap: 8px; }
@@ -206,9 +253,19 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
   .crew-row-keys { flex-basis: 100%; }
   .crew-row:has(> .emblem) .crew-row-keys { padding-left: 44px; }
   .crew-row:has(> .row-icon) .crew-row-keys { padding-left: 64px; }
-  /* The leader's members as blocks: the place goes (the order says it), the points are a labelled line, and the
-     leader's own row has no empty line where the keys would be. */
-  .table.managed td.place, .table.managed td.actions:empty { display: none; }
+  /* The leader's members as blocks: each named by its member, the points a labelled line, and the leader's own row
+     with no empty line where the keys would be. */
+  .table.managed td.actions:empty { display: none; }
+  /* The admin's members and ledger as blocks the same way: no line for a reason an earned row has not. */
+  .table.admin-members td.actions:empty, .table.ledger td:empty { display: none; }
+  /* The emblem's editor on a phone: the pickers under the preview, so an open one has the card's width for its
+     pictures (four a row, not two); the leader's emblem one card of the column, the tray after it at the foot; the
+     DJs found one to a line. */
+  .emblem-editor:has(.emblem-pickers) { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
+  .crew-page > .crew-emblem { grid-row: auto; }
+  .crew-page > :is(.crew-settings, .crew-emblem, .crew-disband) { margin-bottom: 18px; }
+  .find-strip .crew-found { grid-template-columns: minmax(0, 1fr); }
+  .find-strip .crew-found .crew-row:nth-child(2) { border-top: 1px solid var(--seam); }
   .profile-head, .player-head { grid-template-columns: minmax(0, 1fr); }
   .avatar.big { width: 96px; height: 96px; }
   .cp-icon { width: 104px; height: 64px; }

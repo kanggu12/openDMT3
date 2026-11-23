@@ -439,6 +439,7 @@ players' address). The pages, each in full with what it keeps on disk in [admin.
 | :--- | :--- |
 | **Status** | What to look at, who is here and the numbers, the machine's resources, what takes the disk, when players play, the song list's card, the notice, maintenance |
 | **Players** | Makes an account, with a message to send the player; a new password, the DJ name, admin rights, disable, reset plays, delete; reset every play; every account as CSV |
+| **Crews** | Every crew by its points, found by name; a crew's members, invites, settings (name, members limit) beside its emblem, crew points with an admin's change and their ledger a page at a time, changes, and disbanding it |
 | **Connected** | Every cabinet seen (named here) and who plays on it now, and every launcher heard since the server started |
 | **Song list** | Found on the server PC, another folder, upload a song list |
 | **Backups** | Make, upload, download, restore, delete |

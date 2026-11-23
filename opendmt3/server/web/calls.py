@@ -99,7 +99,8 @@ PLAYER_FIELDS = {"login_id": "string", "dj_name": "string", "player": "integer",
                  "last_login": "integer|null", "card_end": "string", "dj_card": "object", "exp_plays": "integer",
                  "exp_extra": "integer", "max_points": "integer", "unlimited_points": "boolean",
                  "points_shown": "integer", "levels": "integer", "picture": "integer", "summary": "object",
-                 "recent": "array", "history": "array", "card_since": "integer|null", "old_cards": "array"}
+                 "recent": "array", "history": "array", "card_since": "integer|null", "old_cards": "array",
+                 "crew": "object|null"}
 # One crew, as GET /api/v1/crews/{crew} and each change to it answer: its leader and an admin also get the invites it
 # sent, an admin its members' IDs, its change log lines and its newest point rows.
 CREW_FIELDS = {"crew": "integer", "name": "string", "emblem": "object", "created_at": "integer",
@@ -384,7 +385,8 @@ CALLS = [
          answer={"plays": "integer", "kept_as": "string"}),
     Call("GET", "/api/v1/players/{login_id}", "admin", PLAYERS,
          "One player as their admin page shows them: the account, the DJ card, the level, the MAX points, the ban, "
-         "the newest plays and changes.", params=(LOGIN_ID,), answer=PLAYER_FIELDS, errors=((404, "unknown_player"),)),
+         "the crew, the newest plays and changes.", params=(LOGIN_ID,), answer=PLAYER_FIELDS,
+         errors=((404, "unknown_player"),)),
     Call("POST", "/api/v1/players/{login_id}/max_points", "admin", PLAYERS,
          "The MAX points the game shows: a balance set, an amount added or taken, or unlimited on or off.",
          params=(LOGIN_ID, body("amount", "integer", "The balance, 0 to 999999."),

@@ -58,8 +58,9 @@ from opendmt3.server.services import requestlog
 from opendmt3.server.services import sources
 # The areas: each builds its own routes for a Site, and create_app joins them into one table.
 from opendmt3.server.web import admin, api, pages, player_pages
-# The players' crews (CREW and a crew's page): the players' site's alone, never the admin site's.
-from opendmt3.server.web import crew_pages
+# The players' crews (CREW and a crew's page): the players' site's alone, never the admin site's; the admin's crews
+# (CREWS and a crew of the admin's): the admin pages'.
+from opendmt3.server.web import crew_admin, crew_pages
 from opendmt3.server.web import launchers as launchers_mod
 # The lists made from everyone's plays, kept until the plays change.
 from opendmt3.server.web import cache
@@ -857,7 +858,8 @@ def _make_app(site, admin_site):
         # its top is the Status page.
         chosen = ([Route("/", lambda request: _redirect("/admin/status"))]
                   + [r for r in pages.routes(site) if r.path in ADMIN_SITE_PAGES] + admin.routes(site)
-                  + [r for r in player_pages.routes(site) if r.path in ADMIN_SITE_PAGES] + api.routes(site))
+                  + [r for r in player_pages.routes(site) if r.path in ADMIN_SITE_PAGES] + crew_admin.routes(site)
+                  + api.routes(site))
     elif split:
         # The players' site beside an admin site of its own: no admin page here; the first run is the admin site's when
         # it has one (the owner's account), and their addresses answer as elsewhere() says.
@@ -869,7 +871,7 @@ def _make_app(site, admin_site):
     else:
         # One port for everything, as before the admin site had its own.
         chosen = (pages.routes(site) + admin.routes(site) + player_pages.routes(site) + crew_pages.routes(site)
-                  + api.routes(site))
+                  + crew_admin.routes(site) + api.routes(site))
     areas = [route if not isinstance(route, Route) or asyncio.iscoroutinefunction(route.endpoint)
              else Route(route.path, charged(route.endpoint), methods=route.methods, name=route.name)
              for route in chosen]
