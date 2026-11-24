@@ -1399,6 +1399,28 @@ The same tables on a database server, behind the same calls (`db.open_database`,
 - **The drivers** are pg8000 and PyMySQL, pure Python (a round trip 0.7 and 0.3 ms, measured), imported only when a
   server is configured: SQLite's code never imports them.
 
+## Settings
+
+`server/settings.py` defines every setting of the server once (`register`): its key (`database.host`), type, default,
+environment variable, command-line flag, its key in the data folder's file, whether it is a secret, when a change
+takes effect (`start`: the next start; `now`: at once) and its words on the pages. The command line, the reading of
+the environment, the admin site's Server tab, the API and the docs' tables are made from that one list, so none has a
+setting the others lack; another part adds its own the same way (the external sign-in's providers, the cache).
+
+A value comes from the first that has one: the command line (a flag given on it), the environment (`OPENDMT3_...`;
+a secret also as `OPENDMT3_..._FILE`, a file holding it, which wins), the data folder's files (`settings.json` for
+values, `secrets.json` for secrets, both written whole and their owner's alone), the default. What the command line
+or the environment gives is the deployment's: `Settings.view()` shows it with the flag or variable that sets it and
+no field, and `Settings.change()` refuses it, the rest of that change with it. A secret is never read back out of
+the model: its view says whether it is set, never what it is. A start setting changed shows the value it runs with and
+the one waiting for the next start, side by side. `settings.database_config()` gives the database's `db.config.Config`
+from the address or the fields, the password apart winning over one in the address.
+
+`server/web/server_tab.py` makes the Server tab's settings part from the model, as the page and its API twin read it:
+every setting by group, the database as it runs (its address without its password, SQLite's file and its size), and
+the Test of a database server with the settings a change would keep (it signs in, answers, makes and drops a table
+under a name of its own; the server's words when it refuses, never the password).
+
 ## Performance
 
 The game server and the site share one process and one event loop, and the loop only reads and sends:

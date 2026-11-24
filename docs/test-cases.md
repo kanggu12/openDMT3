@@ -571,7 +571,7 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SERVER-85 | A banned card at the game's login | Refused with the failed login alone | `tests/server/test_players.py#test_a_banned_card_is_refused_with_the_failed_login_alone` | unit |
 | SERVER-86 | A decorated card with MAX points and a level set by an admin | The game's login answer carries its icon, plate, comment, the level's experience and the points | `tests/server/test_players.py#test_a_decorated_card_with_its_points_and_level_is_served` | unit |
 
-## TS-DB: the database's backends
+## TS-DB: the database's backends and the server's settings
 
 | ID | Scenario | Expected | Checked by | Stage |
 |:---|:---|:---|:---|:---:|
@@ -587,6 +587,12 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | DB-10 | A marked write tried again after its commit | Not done twice | `tests/server/test_db_servers.py#test_a_marked_write_is_never_done_twice` | db |
 | DB-11 | Statements of random literals | Each driver's placeholders, never a literal touched | `tests/server/test_db_layer.py#test_random_literals_never_change` | unit |
 | DB-12 | A database's address with a password | The password in none of its words: the page's, a log's, a refusal's | `tests/server/test_db_layer.py#test_the_password_is_never_in_any_of_its_words` | unit |
+| SET-01 | A setting given in several places | The command line, then the environment, then the data folder's files, then its default | `tests/server/test_settings.py#test_the_command_line_wins_over_the_environment_over_the_file_over_the_default` | unit |
+| SET-02 | A secret (the database's password, the metrics' token, the chat webhook) | Never on a page, in an answer or in the values' file; its own file its owner's alone | `tests/server/test_settings.py#test_a_secret_is_never_read_back_out` | unit |
+| SET-03 | A setting changed that takes effect at the next start | What runs and what comes both shown until the server starts again | `tests/server/test_settings.py#test_a_start_settings_change_waits_for_the_next_start` | unit |
+| SET-04 | A setting the command line or the environment gives | Shown with where it is set and no field; a change of it refused, the rest of that change with it | `tests/server/test_settings.py#test_what_the_deployment_gives_is_fixed_and_shown_with_where_it_is_set` | unit |
+| SET-05 | The Server tab's database | Shown as it runs, without its password; a change kept for the next start | `tests/server/test_server_tab.py#test_the_database_shows_as_it_runs_and_a_change_waits_for_the_next_start` | unit |
+| SET-06 | The Server tab's Test of a database server | Signs in, answers and makes a table on each server; a wrong password refused in the server's words, the password in none of them | `tests/server/test_server_tab.py#test_each_named_server_answers_and_a_wrong_password_is_refused` | db |
 
 ## TS-SITE: the site and the API
 
