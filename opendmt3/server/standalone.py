@@ -421,6 +421,30 @@ def server_args(data):
     return argv
 
 
+def copied_flags(data):
+    """The flags server_args() gives as settings.json holds them (the server reads them as the file's, so its Server
+    tab may change them there): the ports, a players' address and a webhook that setup kept, the admin listener's
+    address and port while Caddy does not stand in front of it. What this program works out itself (every address
+    for the game, the site behind the proxy, the admin listener behind Caddy, the players' address guessed from this
+    PC's network) stays the command line's."""
+    kept = settings(data)
+    flags = ["--port", "--web-port"]
+    if read_json(os.path.join(data, SETTINGS), {}).get("site_address"):
+        flags.append("--site-address")
+    if kept["webhook"]:
+        flags.append("--webhook")
+    if not behind_caddy(kept):
+        flags += ["--admin-port", "--admin-host"]
+    return flags
+
+
+def run_settings(data):
+    """The settings of a run as the server reads them (server/settings.py), with this program's copies of its file
+    read as the file's."""
+    from opendmt3.server import settings as settings_mod
+    return settings_mod.Settings(data, argv=server_args(data), environ=os.environ, copied=copied_flags(data))
+
+
 def log_to(data, console):
     """The run's log: a file in data/logs that starts a new one at LOG_BYTES (LOG_KEPT kept), and the console too when
     there is one to see it."""
@@ -576,7 +600,8 @@ def cmd_run(args):
             % typed()]
         # Its record marked ready once every listener listens: start and restart say it runs only then.
         task = asyncio.ensure_future(server_cli.serve(server_args_namespace(data), data, until=until_asked,
-                                                      notes=notes, runner=run_by, ready=lambda: mark_ready(data)))
+                                                      notes=notes, runner=run_by, ready=lambda: mark_ready(data),
+                                                      settings=run_settings(data)))
         if first and not args.background and not args.no_browser and first_account_needed(data):
             for _ in range(100):
                 # Asked from a thread: the site answers on this same loop, which must not wait on the question.

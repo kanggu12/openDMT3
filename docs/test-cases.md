@@ -593,6 +593,8 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SET-04 | A setting the command line or the environment gives | Shown with where it is set and no field; a change of it refused, the rest of that change with it | `tests/server/test_settings.py#test_what_the_deployment_gives_is_fixed_and_shown_with_where_it_is_set` | unit |
 | SET-05 | The Server tab's database | Shown as it runs, without its password; a change kept for the next start | `tests/server/test_server_tab.py#test_the_database_shows_as_it_runs_and_a_change_waits_for_the_next_start` | unit |
 | SET-06 | The Server tab's Test of a database server | Signs in, answers and makes a table on each server; a wrong password refused in the server's words, the password in none of them | `tests/server/test_server_tab.py#test_each_named_server_answers_and_a_wrong_password_is_refused` | db |
+| SET-07 | The server's start, a setting in `settings.json` and none on the command line or in the environment | Starts with the file's value; the command line and the environment still win; the server program's copies of its file read as the file's, so the page may change them | `tests/server/test_settings.py#test_the_servers_start_reads_the_file_where_the_command_line_and_the_environment_say_nothing`, `tests/server/test_settings.py#test_the_server_programs_copies_of_its_file_read_as_the_files` | unit |
+| SET-08 | `PATCH /api/v1/server/settings` and its Test | A change kept for the next start, a value refused (`400 refused`), one the deployment gives refused (`409 fixed`); a secret in no answer and no line of the change log | `tests/server/test_server_tab.py#test_a_change_is_kept_refused_or_fixed_and_a_secret_never_said` | unit |
 
 ## TS-SITE: the site and the API
 

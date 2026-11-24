@@ -111,6 +111,30 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual((found.kind, found.host, found.port, found.tls, found.password),
                          ("postgresql", "db.example", 5432, "verify", "pw"))
 
+    def test_the_servers_start_reads_the_file_where_the_command_line_and_the_environment_say_nothing(self):
+        # SET-07: the server's arguments filled from the settings (server/__main__.py main()).
+        from opendmt3.server import __main__ as server_cli
+        self.made().change({"game.port": 5100, "site.address": "http://192.0.2.9:4730/"})
+        args = server_cli.parser().parse_args(["--data", self.data])
+        st.apply(args, self.made(argv=["--data", self.data]))
+        self.assertEqual((args.port, args.site_address, args.web_port), (5100, "http://192.0.2.9:4730/", 4730))
+        args = server_cli.parser().parse_args(["--data", self.data, "--port", "5200"])
+        st.apply(args, self.made(argv=["--data", self.data, "--port", "5200"], environ={"OPENDMT3_WEB_PORT": "4800"}))
+        self.assertEqual((args.port, args.web_port), (5200, 4800))
+
+    def test_the_server_programs_copies_of_its_file_read_as_the_files(self):
+        # The server program (opendmt3-server) gives its kept ports on the command line: the page may change them.
+        from opendmt3.server import standalone
+        standalone.keep(self.data, game_port=5300, site_address="http://192.0.2.10:4730/")
+        made = standalone.run_settings(self.data)
+        port = made.value("game.port")
+        self.assertEqual((port.value, port.source, port.fixed_by), (5300, "file", None))
+        self.assertEqual(made.value("site.address").source, "file")
+        # What the program works out itself stays its own: every address for the game.
+        self.assertEqual(made.value("game.host").fixed_by, "--host")
+        made.change({"game.port": 5301})
+        self.assertIn("5301", " ".join(standalone.server_args(self.data)))
+
     def test_a_key_is_defined_once(self):
         with self.assertRaises(ValueError):
             st.register(st.Setting("game.port", "int"))

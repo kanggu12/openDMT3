@@ -509,15 +509,24 @@ class SQLiteDatabase:
         pass
 
 
+# Each server backend's driver, as a program without it is told (the packages and the image carry both).
+DRIVERS = {"postgresql": "pg8000", "mysql": "PyMySQL", "mariadb": "PyMySQL"}
+
+
 def dialect_for(kind):
-    """The servers.Dialect of a server backend (its driver imported then: SQLite's code never imports one)."""
-    if kind == "postgresql":
-        from opendmt3.server.db import postgresql
-        return postgresql.Dialect()
-    if kind in ("mysql", "mariadb"):
+    """The servers.Dialect of a server backend (its driver imported then: SQLite's code never imports one);
+    errors.Unsupported when this program has no driver for it."""
+    if kind not in DRIVERS:
+        raise ValueError("no server backend named %s" % kind)
+    try:
+        if kind == "postgresql":
+            from opendmt3.server.db import postgresql
+            return postgresql.Dialect()
         from opendmt3.server.db import mysql
         return mysql.Dialect(kind)
-    raise ValueError("no server backend named %s" % kind)
+    except ImportError as e:
+        raise errors.Unsupported("this openDMT3 has no driver for %s (%s: %s)" % (kind, DRIVERS[kind], e),
+                                 dialect=kind) from None
 
 
 def open_database(config, made_by=None, backup=None):

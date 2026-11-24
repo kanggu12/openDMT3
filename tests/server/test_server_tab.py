@@ -11,6 +11,8 @@ import unittest
 from opendmt3.server import settings as st
 from opendmt3.server.db import config as dbconfig
 from opendmt3.server.web import server_tab
+from tests.server.test_api import ApiBase
+from tests.server.test_web import WEB
 
 
 class FakeSite:
@@ -47,6 +49,52 @@ class ServerTabTest(unittest.TestCase):
         site = FakeSite(self.data)
         self.assertEqual(server_tab.test_database(site, {})["error"], "refused")
         self.assertEqual(server_tab.test_database(site, {"kind": "mysql", "colour": "blue"})["error"], "refused")
+
+
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class SettingsCallsTest(ApiBase):
+    """GET, PATCH /api/v1/server/settings and POST .../test as the page's twin: kept, refused or fixed as the model
+    says, a secret never in an answer or in the change log."""
+
+    def setUp(self):
+        super().setUp()
+        self.admin()
+        self.boss = self.token("BOSS")
+        # The run's settings: none given on the command line, one in the environment (the deployment's).
+        self.site.settings = st.Settings(self.tmp, argv=(), environ={"OPENDMT3_WEB_PORT": "4800"})
+
+    def test_a_change_is_kept_refused_or_fixed_and_a_secret_never_said(self):
+        # SET-08
+        r = self.call("PATCH", "/api/v1/server/settings", self.boss,
+                      json={"changes": {"database.pool": 12, "metrics.token": "Tok-Secret-9"}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["waiting"], ["database.pool", "metrics.token"])
+        self.assertTrue(r.json()["restart"])
+        found = self.call("GET", "/api/v1/server/settings", self.boss)
+        self.assertNotIn("Tok-Secret-9", found.text)
+        token = [v for v in found.json()["groups"]["metrics"] if v["key"] == "metrics.token"][0]
+        self.assertEqual(token["next_start"], {"set": True})
+        fixed = self.call("PATCH", "/api/v1/server/settings", self.boss, json={"changes": {"site.port": 4900}})
+        self.assertEqual((fixed.status_code, fixed.json()["error"]["code"]), (409, "fixed"))
+        self.assertIn("OPENDMT3_WEB_PORT", fixed.json()["error"]["message"])
+        refused = self.call("PATCH", "/api/v1/server/settings", self.boss, json={"changes": {"game.port": 99999}})
+        self.assertEqual((refused.status_code, refused.json()["error"]["code"]), (400, "refused"))
+        self.assertEqual(self.call("PATCH", "/api/v1/server/settings", self.boss, json={}).status_code, 400)
+        # The change log names the keys, never a value.
+        logged = " ".join(self.changes())
+        self.assertIn("changed the settings database.pool, metrics.token", logged)
+        self.assertNotIn("Tok-Secret-9", logged)
+        # Without an admin's token, nothing.
+        self.assertEqual(self.call("GET", "/api/v1/server/settings").status_code, 401)
+
+    def test_a_test_says_a_server_that_does_not_answer_in_words(self):
+        r = self.call("POST", "/api/v1/server/settings/test", self.boss,
+                      json={"database": {"kind": "mysql", "host": "127.0.0.1", "port": 9, "name": "n", "user": "u",
+                                         "password": "Pw-Secret-8"}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertFalse(r.json()["ok"])
+        self.assertIn(r.json()["error"], ("gone", "unsupported"))
+        self.assertNotIn("Pw-Secret-8", r.text)
 
 
 class ServerTestOnServersTest(unittest.TestCase):

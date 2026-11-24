@@ -32,6 +32,8 @@ from opendmt3 import __version__
 from opendmt3.server import banner, db
 # The lines a person meets first in the language the system is shown in (Korean, else English).
 from opendmt3.server.terminal_words import tr
+# Where each setting's value comes from (the command line, the environment, the data folder's file, the default).
+from opendmt3.server import settings as settings_mod
 from opendmt3.server.server import DEFAULT_PORT, GameServer
 from opendmt3.core import errors, language
 from opendmt3.server.services import accounts, activity, backups, catalog, notify, records, songlist, sources
@@ -207,7 +209,7 @@ def banner_rows(args, game_port):
     return banner.rows(args.site_address, here, game_port, admin=admin)
 
 
-async def serve(args, data, until=None, notes=(), runner=None, ready=None):
+async def serve(args, data, until=None, notes=(), runner=None, ready=None, settings=None):
     """The game server and the site on args' addresses, until they are cancelled (Ctrl+C), or until `until` (a
     coroutine function, when given) returns: the server's own command line for a PC of its own (standalone.py) stops
     it that way when asked to from another window. Either way the site finishes the requests it has, and the game
@@ -242,7 +244,8 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None):
         site = Site(data, game_server=game, game_port=game.port, game_folder=game_folder,
                     address=args.site_address, runner=runner, admin_address=admin,
                     admin_on_site_port=args.admin_on_site_port, admin_open=admin_open(args),
-                    site_port=args.web_port, admin_local_only=admin_local_only(args), admin_public=admin_public(args))
+                    site_port=args.web_port, admin_local_only=admin_local_only(args), admin_public=admin_public(args),
+                    settings=settings)
         config = web_config(uvicorn, create_app(site), args)
         web = uvicorn.Server(config)
         web_task = asyncio.ensure_future(web.serve())
@@ -382,10 +385,19 @@ def parser():
 
 def main(argv=None):
     p = parser()
-    args = p.parse_args(argv)
+    given = list(sys.argv[1:] if argv is None else argv)
+    args = p.parse_args(given)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     data = os.path.abspath(args.data)
+    # Every setting the start reads, as the settings say it (server/settings.py): the command line, the environment,
+    # then the data folder's settings.json, then the default; the Server tab shows the same and changes the file.
+    try:
+        run_settings = settings_mod.Settings(data, argv=given, environ=os.environ)
+        settings_mod.apply(args, run_settings)
+    except settings_mod.SettingsError as e:
+        print("refused: %s" % e, file=sys.stderr)
+        return 2
     if args.save and not args.catalog:
         p.error("--save goes with --catalog PATH")
     if args.save:
@@ -451,8 +463,7 @@ def main(argv=None):
 
     from opendmt3.server.web import runner as runners
     import shlex
-    # The command as it was given, which the tab shows as the way to start the server again.
-    given = list(sys.argv[1:] if argv is None else argv)
+    # The command as it was given (given, above), which the tab shows as the way to start the server again.
 
     def runner():
         # Who runs this server, as the Server tab asks it: Docker Compose in a container, else this command. Made
@@ -464,7 +475,8 @@ def main(argv=None):
     run_by = runner()
     while True:
         try:
-            asyncio.run(serve(args, data, until=None if sources.in_container() else until, runner=run_by))
+            asyncio.run(serve(args, data, until=None if sources.in_container() else until, runner=run_by,
+                              settings=run_settings))
         except KeyboardInterrupt:
             pass
         if asked["action"] != "restart":

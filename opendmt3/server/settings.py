@@ -38,9 +38,11 @@ SOURCES = ("command line", "environment", "file", "default")
 class SettingsError(ValueError):
     """A value a setting refuses, or a change the deployment fixes: in words, with the setting's key."""
 
-    def __init__(self, message, key=None):
+    def __init__(self, message, key=None, fixed=False):
         super().__init__(message)
         self.key = key
+        # True when the deployment gives the setting (the command line, the environment, or never the page's).
+        self.fixed = fixed
 
 
 class Setting:
@@ -236,11 +238,15 @@ class Settings:
     """The server's settings for one run: read from `argv` (the command line as given), `environ` and the data
     folder's files, as the module's words say."""
 
-    def __init__(self, data, argv=(), environ=None, registry=None):
+    def __init__(self, data, argv=(), environ=None, registry=None, copied=()):
         self.data = data
         self.argv = list(argv)
         self.environ = dict(os.environ if environ is None else environ)
         self.registry = REGISTRY if registry is None else registry
+        # The flags the program that started the server copied from settings.json as they are (the server's own
+        # program, opendmt3-server, gives its kept ports and addresses that way): read as the file's, so the page may
+        # change them there, never as the command line's.
+        self.copied = frozenset(copied)
         # What the files held when this run started: the start settings keep these until the next start.
         self._started = self._files()
 
@@ -286,7 +292,11 @@ class Settings:
         default: what a start setting runs with)."""
         setting = self.registry[key]
         given = self._given(setting)
-        if given is not None:
+        if given is not None and setting.flag in self.copied and files is None:
+            # A copy of the file's value the program that started the server gave on the command line: what runs,
+            # read as the file's (the page changes it there, and that program gives the new one at the next start).
+            return Value(setting, setting.read(given), "file")
+        if given is not None and setting.flag not in self.copied:
             return Value(setting, setting.read(given), "command line", fixed_by=setting.flag)
         found, name = self._from_env(setting)
         if found is not None and (found != "" or setting.secret):
@@ -334,9 +344,9 @@ class Settings:
                 raise SettingsError("there is no setting %s" % key, key)
             current = self.value(key)
             if not setting.editable:
-                raise SettingsError("%s is the deployment's to give, never the page's" % key, key)
+                raise SettingsError("%s is the deployment's to give, never the page's" % key, key, fixed=True)
             if current.fixed_by:
-                raise SettingsError("%s is set by %s: change it there" % (key, current.fixed_by), key)
+                raise SettingsError("%s is set by %s: change it there" % (key, current.fixed_by), key, fixed=True)
             read[key] = setting.read(value)
         values, secrets = self._files()
         for key, value in read.items():
@@ -401,3 +411,18 @@ def database_config(settings):
                            name=settings.get("database.name"), user=settings.get("database.user"), password=password,
                            tls=settings.get("database.tls") or "prefer", tls_ca=settings.get("database.tls_ca"),
                            pool=settings.get("database.pool") or dbconfig.POOL)
+
+
+# The settings the server's start reads (server/__main__.py), each beside the attribute of the command line's
+# arguments it fills: what the command line and the environment say as before, the data folder's file where they say
+# nothing, the default last.
+ARGUMENTS = (("game.host", "host"), ("game.port", "port"), ("site.host", "web_host"), ("site.port", "web_port"),
+             ("admin.port", "admin_port"), ("admin.host", "admin_host"), ("site.address", "site_address"),
+             ("site.webhook", "webhook"), ("site.proxy", "proxy"))
+
+
+def apply(args, settings):
+    """Fill the server's arguments from the settings (ARGUMENTS); returns args."""
+    for key, attribute in ARGUMENTS:
+        setattr(args, attribute, settings.get(key))
+    return args

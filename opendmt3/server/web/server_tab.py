@@ -91,8 +91,14 @@ def test_database(site, given, clock=time.monotonic):
     from opendmt3.server import db
     from opendmt3.server.db import servers
     started = clock()
-    database = servers.Database(config, db.dialect_for(config.kind))
     out = {"kind": config.kind, "address": config.shown()}
+    try:
+        dialect = db.dialect_for(config.kind)
+    except errors.Unsupported as e:
+        # A program without the backend's driver (a build that does not carry it).
+        out.update(ok=False, error="unsupported", reason=str(e), ms=0)
+        return out
+    database = servers.Database(config, dialect)
     try:
         with database.connect("game") as connection:
             dialect = database.dialect

@@ -523,6 +523,27 @@ To move a server to another PC, take its database with it: download a backup on 
 on the new one's and restore it ([Backups](#backups)). It holds the accounts with their cards, and the plays. Read the
 song list again on the new server; the players' pictures stay in the old data folder.
 
+## Settings
+
+Each of the server's settings has one value, taken from the first of these that gives one:
+
+1. the command line (`python -m opendmt3.server --port 4726`);
+2. the environment (`OPENDMT3_GAME_PORT=4726`: compose's `.env`, the Helm chart's values, a service manager's); a
+   secret also as a file its `..._FILE` variable names (`OPENDMT3_DB_PASSWORD_FILE=/run/secrets/db`), which wins over
+   the plain variable;
+3. the data folder's `settings.json`, and `secrets.json` for the secrets, both readable by their owner alone: what
+   `opendmt3-server setup` and `expose` keep, and what the admin's **Server** tab and `PATCH /api/v1/server/settings`
+   change;
+4. its default.
+
+A setting the command line or the environment gives is fixed there: the **Server** tab shows it with the flag or the
+variable that sets it and nothing to change, and the API refuses a change of it (`409 fixed`). A secret (a password, a
+token, the chat webhook's address) is never shown or answered back, only whether it is set, and never written to a log;
+the files hold it, never the database, so no backup has it. Most settings take effect when the server starts again:
+the tab shows the value it runs with and the one the next start takes, side by side, until then.
+
+`GET /api/v1/server/settings` gives every setting with where its value comes from ([api.md](api.md)).
+
 ## Backups
 
 The server backs its database up once a day into `data/backups/` and keeps a week of them. The admin pages'

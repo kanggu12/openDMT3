@@ -1416,6 +1416,12 @@ the model: its view says whether it is set, never what it is. A start setting ch
 the one waiting for the next start, side by side. `settings.database_config()` gives the database's `db.config.Config`
 from the address or the fields, the password apart winning over one in the address.
 
+The server's start reads its arguments through the model (`settings.apply`: the command line and the environment
+as before, `settings.json` where they say nothing), and hands the model to the site. The server's own program
+(`opendmt3-server`) gives its kept ports and addresses on the command line as copies of that same file
+(`standalone.copied_flags`): the model reads them as the file's, so the Server tab may change them there, while what
+the program works out itself (every address for the game, the site behind the proxy) stays the command line's.
+
 `server/web/server_tab.py` makes the Server tab's settings part from the model, as the page and its API twin read it:
 every setting by group, the database as it runs (its address without its password, SQLite's file and its size), and
 the Test of a database server with the settings a change would keep (it signs in, answers, makes and drops a table

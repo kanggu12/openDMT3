@@ -972,6 +972,11 @@ class RouteDocsTest(ApiBase):
             ("GET", "/api/v1/server", "/api/v1/server", {}),
             ("GET", "/api/v1/server/invite", "/api/v1/server/invite", {}),
             ("GET", "/api/v1/status/machine", "/api/v1/status/machine", {}),
+            ("GET", "/api/v1/server/settings", "/api/v1/server/settings", {}),
+            ("PATCH", "/api/v1/server/settings", "/api/v1/server/settings", {"json": {"changes": {"database.pool": 12}}}),
+            # A server that is not there (a closed port of this PC): tried, and its answer said as an answer.
+            ("POST", "/api/v1/server/settings/test", "/api/v1/server/settings/test",
+             {"json": {"database": {"kind": "postgresql", "host": "127.0.0.1", "port": 9, "name": "n", "user": "u"}}}),
             ("GET", "/api/v1/server/song_list", "/api/v1/server/song_list", {}),
             ("POST", "/api/v1/server/song_list", "/api/v1/server/song_list", {}),
             ("GET", "/api/v1/jobs", "/api/v1/jobs", {}),

@@ -1790,6 +1790,7 @@ class StatesTest(SiteBase):
             "made the API token nightly (write) for BOSS": "BOSS의 API 토큰을 만들었습니다: nightly (write)",
             "revoked the API token nightly of BOSS": "BOSS의 API 토큰을 폐기했습니다: nightly",
             "named cabinet 2 'Left one'": "기체 2의 이름을 바꿨습니다: 'Left one'",
+            "changed the settings database.pool, metrics.token": "설정을 바꿨습니다: database.pool, metrics.token",
             "backed up the database as a.sqlite": "데이터베이스를 백업했습니다: a.sqlite",
             "restored the database from a.sqlite": "데이터베이스를 복원했습니다: a.sqlite",
             "uploaded a backup as u.sqlite (4096 bytes)": "백업을 올렸습니다: u.sqlite(4096바이트)",

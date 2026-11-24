@@ -444,6 +444,27 @@ CALLS = [
                  "database_bytes": "integer", "last_backup": "integer|null", "maintenance": "boolean",
                  "look": "array", "song_list": "object", "hours": "object", "runner": "object",
                  "first_steps": "object"}),
+    Call("GET", "/api/v1/server/settings", "admin", ADMIN,
+         "The Server tab's settings: each by group with where its value comes from (a secret only as whether it is "
+         "set), the database as it runs (its address without its password), and whether a change waits for the next "
+         "start.",
+         answer={"groups": "object", "restart": "boolean", "database": "object"}),
+    Call("PATCH", "/api/v1/server/settings", "admin", ADMIN,
+         "Settings kept in the data folder's files, for the next start or at once as each says; refused whole when "
+         "one key is unknown, its value refused or the deployment gives it.",
+         params=(body("changes", "object", "{key: value}, the keys GET gives; null takes a value away (its default "
+                                           "again).", required=True),),
+         answer={"groups": "object", "restart": "boolean", "database": "object", "waiting": "array"},
+         errors=((400, "bad_request"), (400, "refused"), (409, "fixed"))),
+    Call("POST", "/api/v1/server/settings/test", "admin", ADMIN,
+         "A database server tried with the settings a change would keep and these over them: it signs in, answers, "
+         "holds openDMT3's database and lets the user make a table; the server's words when it refuses, never the "
+         "password.",
+         params=(body("database", "object", "Any of kind, host, port, name, user, password, tls and tls_ca; a "
+                                            "password not given is the one kept.", required=True),),
+         answer={"ok": "boolean", "kind?": "string", "address?": "string", "ms?": "integer", "version?": "string",
+                 "tls?": "boolean", "tables?": "boolean", "error?": "string", "reason?": "string"},
+         errors=((400, "bad_request"),)),
     Call("GET", "/api/v1/server/invite", "admin", ADMIN,
          "The Players tab's invite: the site's address for players, whether another PC reaches it, and its QR code "
          "as an SVG picture.",

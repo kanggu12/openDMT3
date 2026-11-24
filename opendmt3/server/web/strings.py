@@ -405,6 +405,7 @@ TEXT = {
     "log.changes": ("Changes", "변경 기록"),
     "log.changes.none": ("Nothing changed yet.", "아직 변경 기록이 없습니다."),
     "log.change.cabinet.named": ("named cabinet {0} {1}", "기체 {0}의 이름을 바꿨습니다: {1}"),
+    "log.change.settings": ("changed the settings {0}", "설정을 바꿨습니다: {0}"),
     "log.change.account.made": ("made the account {0}", "{0} 계정을 만들었습니다"),
     "log.change.account.password": ("set a new password (and card) for {0}", "{0}의 비밀번호와 카드를 새로 만들었습니다"),
     "log.change.account.named": ("named {0} {1}", "{0}의 DJ 이름을 바꿨습니다: {1}"),
@@ -1003,7 +1004,7 @@ CHANGES = ("log.change.cabinet.named", "log.change.account.made", "log.change.ac
            "log.change.reset.one", "log.change.reset.all", "log.change.token.made", "log.change.token.revoked",
            "log.change.backup.made", "log.change.backup.restored", "log.change.backup.uploaded", "log.change.songlist",
            "log.change.server.stopped", "log.change.server.restarted", "log.change.server.removed_data",
-           "log.change.server.removed")
+           "log.change.server.removed", "log.change.settings")
 
 
 def _shape(english):

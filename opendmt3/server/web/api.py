@@ -58,6 +58,9 @@ from opendmt3.server.web.common import _first_steps, _first_step_text, _hide_fir
 # The machine, when people play, the requests log, the players' last two weeks, stopping the server and the long jobs,
 # as the admin pages show and do them (insights.py).
 from opendmt3.server.web import insights
+# The Server tab's settings (server_tab.py) and the model's refusals (server/settings.py).
+from opendmt3.server import settings as settings_mod
+from opendmt3.server.web import server_tab
 
 # What the launcher's update feed holds (GET /updates/{name}), by name: the feed for a channel, a package, or a
 # package's signature. Letters, digits, dots, dashes, underscores and plus signs, a letter or digit first: no folder,
@@ -1174,6 +1177,47 @@ def routes(site):
             _hide_first_steps(site, row["who"])
         return JSONResponse(_first_steps_for(request))
 
+    async def api_settings(request):
+        """GET (and HEAD): the Server tab's settings (server_tab.model). PATCH {"changes": {key: value or null}}: kept
+        in the data folder's files for the next start (or at once, as each says), refused whole when one key is
+        unknown, its value refused, or the deployment gives it."""
+        body = await _json_object(request) if request.method == "PATCH" else None
+        return await threaded(_settings, request, body)
+
+    def _settings(request, body):
+        """api_settings on a worker thread, with a PATCH's body read."""
+        row, refused = _caller(request, admin=True)
+        if refused:
+            return refused
+        if request.method in ("GET", "HEAD"):
+            return JSONResponse(server_tab.model(site))
+        changes = body.get("changes") if isinstance(body, dict) else None
+        if not isinstance(changes, dict) or not changes:
+            return _error(400, "bad_request", "send JSON: {\"changes\": {\"key\": value}} (null takes a value away)")
+        try:
+            waiting = server_tab.change(site, changes)
+        except settings_mod.SettingsError as e:
+            return _error(409, "fixed", str(e)) if e.fixed else _error(400, "refused", str(e))
+        # The change log names the keys, never a value (a secret's included).
+        _log_change(site, row["who"], "changed the settings %s" % ", ".join(sorted(changes)))
+        return JSONResponse(dict(server_tab.model(site), waiting=waiting))
+
+    async def api_settings_test(request):
+        """POST {"database": {kind, host, port, name, user, password, tls, tls_ca}}: the database server tried with
+        the settings a change would keep and these over them (server_tab.test_database), on a thread of the long work's
+        (signing in may take seconds)."""
+        body = await _json_object(request)
+        return await long(_settings_test, request, body)
+
+    def _settings_test(request, body):
+        _, refused = _caller(request, admin=True)
+        if refused:
+            return refused
+        fields = body.get("database") if isinstance(body, dict) else None
+        if not isinstance(fields, dict):
+            return _error(400, "bad_request", "send JSON: {\"database\": {\"kind\", \"host\", ...}}")
+        return JSONResponse(server_tab.test_database(site, fields))
+
     def api_machine(request):
         """The Status tab's Resources card: the machine now and over the last day, and what takes its disk."""
         _, refused = _caller(request, admin=True)
@@ -1599,6 +1643,8 @@ def routes(site):
         Route("/api/v1/jobs", api_jobs),
         Route("/api/v1/jobs/{id}", api_job),
         Route("/api/v1/server/song_list", api_song_list, methods=["GET", "POST"]),
+        Route("/api/v1/server/settings", api_settings, methods=["GET", "PATCH"]),
+        Route("/api/v1/server/settings/test", api_settings_test, methods=["POST"]),
         Route("/api/v1/server/invite", api_invite),
         Route("/api/v1/server/folders", api_folders),
         Route("/api/v1/server/first_steps", api_first_steps, methods=["GET", "DELETE"]),

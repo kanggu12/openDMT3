@@ -171,8 +171,11 @@ class Site:
 
     def __init__(self, data_dir, game_server=None, game_port=4725, downloads=None, game_folder=None, address=None,
                  runner=None, admin_address=None, admin_on_site_port=True, admin_open=False, site_port=None,
-                 admin_local_only=False, admin_public=None):
+                 admin_local_only=False, admin_public=None, settings=None):
         self.data_dir = data_dir
+        # The run's settings (server/settings.py) for the Server tab: the server's start gives the ones it read; a Site
+        # made without them (a test's, a command's) reads them when the tab asks (server_tab.settings_of).
+        self.settings = settings
         # Where the admin pages are (ADMIN-SITE.md). admin_address: the admin site's address as this PC reaches it
         # (http://127.0.0.1:4731/, the server's --admin-port), None when it has none. admin_on_site_port: the site's own
         # port serves the admin pages too (--admin-on-site-port; True for a Site made without an admin site, as every
