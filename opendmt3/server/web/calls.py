@@ -71,8 +71,8 @@ class Call:
 BASE = "/api/v1/"
 # The guide's headings under Calls, in its order: each call's area is one of them.
 AREAS = ("The server, signing in and out", "Your account", "Records", "Crews", "Downloads", "The admin's players",
-         "The admin's cabinets, status, notice and logs", "The admin's backups")
-SERVER, ACCOUNT, RECORDS, CREWS, DOWNLOADS, PLAYERS, ADMIN, BACKUPS = AREAS
+         "The admin's sign-in", "The admin's cabinets, status, notice and logs", "The admin's backups")
+SERVER, ACCOUNT, RECORDS, CREWS, DOWNLOADS, PLAYERS, SIGN_IN, ADMIN, BACKUPS = AREAS
 
 # What an account is, as GET /api/v1/me gives it and many changes answer it.
 ACCOUNT_FIELDS = {"login_id": "string", "dj_name": "string", "card": "string", "card_since": "integer|null",
@@ -114,6 +114,14 @@ CREW_ERRORS = ((400, "bad_request"), (400, "refused"), (403, "not_leader"), (404
 LOG_FILTER = (query("player", "integer", "Only this account's plays (its number)."),
               query("days", "integer", "Only the last 1, 7 or 30 days.", enum=(1, 7, 30)),
               query("q", "string", "Only songs whose title has this word, or the song of this number."))
+
+# The Sign-in tab, one provider as it shows it, and an invitation.
+SIGN_IN_FIELDS = {"fixed_by": "string|null", "providers": "array"}
+PROVIDER_FIELDS = {"key": "string", "kind": "string|null", "name": "string", "enabled": "boolean", "state": "string",
+                   "problem": "string|null", "missing": "array", "fields": "array", "people": "integer",
+                   "last_sign_in": "integer|null", "addresses?": "object"}
+INVITATION_FIELDS = {"id": "string", "provider": "string|null", "player": "integer|null", "note": "string|null",
+                     "made_by": "string", "made_at": "integer", "expires_at": "integer", "used_at": "integer|null"}
 
 CALLS = [
     # ------------------------------------------------------------------------- the server, signing in and out
@@ -508,6 +516,75 @@ CALLS = [
          answer={"rows": "integer", "tables": "array", "backup": "string", "dry_run": "boolean"},
          errors=((400, "bad_request"), (400, "not_copied"), (409, "not_now"), (409, "holds_data"),
                  (502, "not_copied"))),
+    # The admin's sign-in: the Sign-in tab's twins (api_signin.py).
+    Call("GET", "/api/v1/server/sign_in", "admin", SIGN_IN,
+         "The Sign-in tab: the sign-in providers in their order, each with its settings (a secret only as whether it "
+         "is set) and where each comes from, its state, its people and the addresses it needs from this server.",
+         answer=SIGN_IN_FIELDS),
+    Call("PATCH", "/api/v1/server/sign_in", "admin", SIGN_IN,
+         "The providers in a new order: the sign-in pages' keys and the order the form tries the directories in.",
+         params=(body("order", "array", "Every provider's key, each once, in the new order.", required=True),),
+         answer=SIGN_IN_FIELDS, errors=((400, "bad_request"), (400, "refused"), (409, "fixed"))),
+    Call("POST", "/api/v1/server/sign_in/providers", "admin", SIGN_IN,
+         "A new sign-in provider at the end of the list, with its kind and the fields given.",
+         params=(body("key", "string", "Its key: a small letter, then small letters, digits and dashes (32 at most).",
+                      required=True),
+                 body("kind", "string", "oidc or ldap.", required=True, enum=("oidc", "ldap")),
+                 body("fields", "object", "{field: value}: any of the kind's fields.")),
+         answer=PROVIDER_FIELDS, status=201, errors=((400, "bad_request"), (400, "refused"), (409, "fixed"))),
+    Call("GET", "/api/v1/server/sign_in/providers/{key}", "admin", SIGN_IN,
+         "One sign-in provider, as the tab shows it.",
+         params=(path("key", "string", "The provider's key."),), answer=PROVIDER_FIELDS,
+         errors=((404, "unknown_provider"),)),
+    Call("PATCH", "/api/v1/server/sign_in/providers/{key}", "admin", SIGN_IN,
+         "A provider's fields kept; null takes one back to its default. Takes effect at once.",
+         params=(path("key", "string", "The provider's key."),
+                 body("fields", "object", "{field: value or null}.", required=True)),
+         answer=PROVIDER_FIELDS,
+         errors=((400, "bad_request"), (400, "refused"), (404, "unknown_provider"), (409, "fixed"))),
+    Call("DELETE", "/api/v1/server/sign_in/providers/{key}", "admin", SIGN_IN,
+         "A provider taken out of the list; the links of its people to their accounts stay.",
+         params=(path("key", "string", "The provider's key."),), answer={"removed": "string"},
+         errors=((404, "unknown_provider"), (409, "fixed"))),
+    Call("POST", "/api/v1/server/sign_in/providers/{key}/test", "admin", SIGN_IN,
+         "What the provider says of itself now: its discovery and keys, or the directory's address, TLS and service "
+         "account; or why it cannot be used.",
+         params=(path("key", "string", "The provider's key."),),
+         answer={"ok": "boolean", "ms?": "integer", "said?": "object", "error?": "string", "reason?": "string"},
+         errors=((404, "unknown_provider"),)),
+    Call("POST", "/api/v1/server/sign_in/providers/{key}/test_person", "admin", SIGN_IN,
+         "A directory person tried with their password, nothing made: what signing in would make of them.",
+         params=(path("key", "string", "The provider's key."),
+                 body("name", "string", "A name the directory signs in.", required=True),
+                 body("password", "string", "Their password.", required=True)),
+         answer={"ok": "boolean", "person?": "object", "error?": "string", "reason?": "string"},
+         errors=((400, "bad_request"), (400, "refused"), (404, "unknown_provider"))),
+    Call("POST", "/api/v1/server/sign_in/providers/{key}/find", "admin", SIGN_IN,
+         "The directory's people a name finds, to link one to an account.",
+         params=(path("key", "string", "The provider's key."),
+                 body("name", "string", "A name the directory signs in.", required=True)),
+         answer={"people": "array"},
+         errors=((400, "bad_request"), (400, "refused"), (404, "unknown_provider"), (503, "provider_unreachable"))),
+    Call("POST", "/api/v1/server/sign_in/providers/{key}/check", "admin", SIGN_IN,
+         "The provider's standing check, now: who is still in good standing there, blocked, let back in.",
+         params=(path("key", "string", "The provider's key."),),
+         answer={"ok": "integer", "blocked": "integer", "ended": "integer", "lifted": "integer", "skipped": "integer",
+                 "unreachable": "integer"},
+         errors=((404, "unknown_provider"),)),
+    Call("GET", "/api/v1/server/invitations", "admin", SIGN_IN,
+         "Every invitation, the newest first: open, used and past.", answer={"invitations": "array"}),
+    Call("POST", "/api/v1/server/invitations", "admin", SIGN_IN,
+         "A one-use invitation to sign in through a provider: for a new account (a week), or to link an existing one "
+         "(a day). Its link, which only this answer has, and the link's QR code.",
+         params=(body("provider", "string", "The provider it works with; none: any that serves the players' "
+                                                 "site."),
+                 body("login_id", "string", "The account it links; none: a new account."),
+                 body("note", "string", "Who it is for, up to 60 characters.")),
+         answer=dict(INVITATION_FIELDS, link="string", svg="string"), status=201,
+         errors=((400, "bad_request"), (400, "refused"), (404, "unknown_provider"), (404, "unknown_player"))),
+    Call("DELETE", "/api/v1/server/invitations/{id}", "admin", SIGN_IN, "An open invitation taken back.",
+         params=(path("id", "string", "The invitation's id."),), answer={"revoked": "string"},
+         errors=((404, "unknown_invitation"),)),
     Call("GET", "/api/v1/server/invite", "admin", ADMIN,
          "The Players tab's invite: the site's address for players, whether another PC reaches it, and its QR code "
          "as an SVG picture.",

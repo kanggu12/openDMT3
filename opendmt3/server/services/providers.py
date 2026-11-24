@@ -217,6 +217,16 @@ def change(data, key, values, environ=None):
         model.change(_fields(key, kind, values))
 
 
+def order(data, keys, environ=None):
+    """The providers in this order (the sign-in pages' keys and the form's directories): the same keys, each once.
+    SettingsError for another set of keys, or a list the deployment fixes."""
+    with _changing:
+        model, listed = _model(data, environ)
+        if sorted(keys) != sorted(listed) or len(set(keys)) != len(keys):
+            raise st.SettingsError("the order names each provider once: %s" % " ".join(listed), LIST.key)
+        model.change({LIST.key: " ".join(keys) or None})
+
+
 def remove(data, key, environ=None):
     """Take provider `key` out of the list, its fields kept nowhere (its links to accounts are the database's)."""
     with _changing:

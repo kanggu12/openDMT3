@@ -765,12 +765,12 @@ def _make_app(site, admin_site):
 
     # ---------------------------------------------------------------------------------- sign-in wall
 
-    # The Licenses page, robots.txt and the site's icon are for anyone, as the fonts and the sign-in page are. On the
-    # players' site of a server whose admin pages are elsewhere, their addresses too: elsewhere() answers them before
-    # any sign-in.
+    # The Licenses page, robots.txt, the site's icon and an admin's invitation are for anyone, as the fonts and the
+    # sign-in page are. On the players' site of a server whose admin pages are elsewhere, their addresses too:
+    # elsewhere() answers them before any sign-in.
     split = not admin_site and not site.admin_on_site_port
     open_paths = ("/signin", "/signout", "/owner", "/lang/", "/static/", "/fonts/", "/health", "/api/", "/updates/",
-                  "/licenses", "/robots.txt", "/favicon.ico") + (("/admin",) if split else ())
+                  "/licenses", "/robots.txt", "/favicon.ico", "/invite/") + (("/admin",) if split else ())
 
     class SignInWall:
         """Every page but the open ones sends a visitor without a sign-in to /signin, then back.

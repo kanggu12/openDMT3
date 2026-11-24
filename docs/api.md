@@ -210,6 +210,36 @@ caller's ID, as the same change on the site does.
 | `DELETE /api/v1/players/{login_id}/picture` | admin | | the player, without their picture | `404 unknown_player` | Admin, a player, remove the picture |
 | `POST /api/v1/players/{login_id}/card` | admin | | the player, moved to a new card as `POST /api/v1/me/card` moves one (their old card in `old_cards`) | `404 unknown_player` | Admin, a player, new card |
 
+### The admin's sign-in
+
+The Sign-in tab's calls: the server's sign-in providers (OpenID Connect providers and LDAP directories) and the
+admins' invitations. A provider is a set of settings (its kind and fields, `signin.<key>.<field>`, kept as every
+other setting is: a secret in `secrets.json` alone and never given back, only whether it is set; a field the
+environment gives is the deployment's, `409 fixed` here). A change takes effect at once. In every answer a provider is
+`{"key", "kind", "name", "enabled", "state", "problem", "missing", "fields", "people", "last_sign_in", "addresses"}`:
+`state` one of `ready`, `missing` (the fields in `missing` are still needed) and `problem` (its client could not be
+made: `problem` says why), `fields` each of its kind's fields as the Server tab's settings are given (`key`, `value`
+or `set`, `source`, `fixed_by`, `editable`), `people` how many people are linked through it, `last_sign_in` the last
+sign-in through it, and, for an OpenID Connect provider, `addresses`: `back`, where it sends the browser back (its
+client's redirect address), and `logout`, where it sends back-channel logouts. The change log names the fields, never
+a value.
+
+| Call | Who | Takes | Answers | Errors | The page |
+|---|---|---|---|---|---|
+| `GET /api/v1/server/sign_in` | admin | | `{"fixed_by", "providers"}`: the providers in their order, and the variable that fixes the list when the deployment gives it (null otherwise) | | Admin, sign-in |
+| `PATCH /api/v1/server/sign_in` | admin | `{"order"}`: every provider's key, each once | the tab as `GET` gives it, in the new order (the sign-in pages' keys, and the order the form tries the directories in) | `400 bad_request`, `400 refused` (not every key once), `409 fixed` | Admin, sign-in, order |
+| `POST /api/v1/server/sign_in/providers` | admin | `{"key", "kind", "fields"}`: a key of a small letter, then small letters, digits and dashes (32 at most), `kind` `oidc` or `ldap`, any of the kind's fields | `201` with the provider | `400 bad_request`, `400 refused` (a key taken or not one, a field of the other kind, a value refused), `409 fixed` (the deployment gives the list) | Admin, sign-in, add |
+| `GET /api/v1/server/sign_in/providers/{key}` | admin | | the provider | `404 unknown_provider` | Admin, sign-in |
+| `PATCH /api/v1/server/sign_in/providers/{key}` | admin | `{"fields"}`: `{field: value}`, `null` takes one back to its default | the provider | `400 bad_request`, `400 refused`, `404 unknown_provider`, `409 fixed` | Admin, sign-in, change |
+| `DELETE /api/v1/server/sign_in/providers/{key}` | admin | | `{"removed": key}`; the links of its people to their accounts stay (a provider put back under the same key has them) | `404 unknown_provider`, `409 fixed` | Admin, sign-in, remove |
+| `POST /api/v1/server/sign_in/providers/{key}/test` | admin | | `{"ok": true, "ms", "said"}`: what the provider says of itself now (an OpenID Connect provider: its issuer, algorithms, PKCE, back-channel logout, offline tokens and keys; a directory: the address that answered, TLS, the service account, what it is and how many people match under the base); or `{"ok": false, "error", "reason"}`, `error` one of `missing`, `problem`, `network`, `tls`, `answer`, `busy` and `paused` | `404 unknown_provider` | Admin, sign-in, Test |
+| `POST /api/v1/server/sign_in/providers/{key}/test_person` | admin | `{"name", "password"}` | `{"ok": true, "person"}`: what signing in would make of the directory's person, nothing made: `{"subject", "name", "dn", "groups", "allowed", "admin", "login_id", "dj_name", "linked_to"}` (the ID and DJ name a first sign-in would get, the account they are linked to or null); or `{"ok": false, "error", "reason"}`, `error` one of `wrong`, `disabled`, `outside`, `network`, `tls`, `answer`, `busy` and `paused`, `reason` the directory's own words | `400 bad_request`, `400 refused` (an OpenID Connect provider: its person is tried in the browser), `404 unknown_provider` | Admin, sign-in, Test a person |
+| `POST /api/v1/server/sign_in/providers/{key}/find` | admin | `{"name"}` | `{"people"}`: up to 10 of the directory's people the name finds, each as `test_person` gives one | `400 bad_request`, `400 refused` (an OpenID Connect provider's people are linked through an invitation), `404 unknown_provider`, `503 provider_unreachable` | Admin, player, link to a directory person |
+| `POST /api/v1/server/sign_in/providers/{key}/check` | admin | | `{"ok", "blocked", "ended", "lifted", "skipped", "unreachable"}`: the provider's standing check run now, how many of its people are in good standing, blocked here (their home provider's), whose way in ended (another provider's), let back in, not asked (no offline token kept) and not answered for | `404 unknown_provider` | Admin, sign-in, check now |
+| `GET /api/v1/server/invitations` | admin | | `{"invitations": [{"id", "provider", "player", "login_id", "note", "made_by", "made_at", "expires_at", "used_at"}]}`, the newest first: open, used and past; `player` and `login_id` the account one links (null: a new account) | | Admin, players, invitations |
+| `POST /api/v1/server/invitations` | admin | any of `{"provider", "login_id", "note"}`: the provider it works with (none: any that serves the players' site), the account it links (none: a new account), who it is for (up to 60 characters) | `201` with the invitation, its `link` (the players' site's `/invite/...`, which only this answer has) and `svg`, the link's QR code; it works once, a week for a new account and a day to link an existing one (whoever uses that link owns the account's way in) | `400 bad_request`, `400 refused` (a note too long), `404 unknown_provider`, `404 unknown_player` | Admin, players, invite one person |
+| `DELETE /api/v1/server/invitations/{id}` | admin | | `{"revoked": id}` | `404 unknown_invitation` (none open of that id) | Admin, players, invitations |
+
 ### The admin's cabinets, status, notice and logs
 
 | Call | Who | Takes | Answers | Errors | The page |

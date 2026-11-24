@@ -983,6 +983,28 @@ class RouteDocsTest(ApiBase):
             ("DELETE", "/api/v1/server/trust/{fingerprint}", "/api/v1/server/trust/" + "ab" * 32, {}),
             ("GET", "/api/v1/server/settings/copy", "/api/v1/server/settings/copy", {}),
             ("POST", "/api/v1/server/settings/copy", "/api/v1/server/settings/copy", {"json": {"replace": False}}),
+            # A directory at an address where nothing answers (a closed port of this PC): its test, a person tried and
+            # its check say so as answers; its look-up is made up (below).
+            ("POST", "/api/v1/server/sign_in/providers", "/api/v1/server/sign_in/providers",
+             {"json": {"key": "corp-ad", "kind": "ldap", "fields": {"urls": "ldaps://127.0.0.1:9",
+                                                                     "base": "dc=odt3,dc=test", "enabled": True}}}),
+            ("GET", "/api/v1/server/sign_in", "/api/v1/server/sign_in", {}),
+            ("PATCH", "/api/v1/server/sign_in", "/api/v1/server/sign_in", {"json": {"order": ["corp-ad"]}}),
+            ("GET", "/api/v1/server/sign_in/providers/{key}", "/api/v1/server/sign_in/providers/corp-ad", {}),
+            ("PATCH", "/api/v1/server/sign_in/providers/{key}", "/api/v1/server/sign_in/providers/corp-ad",
+             {"json": {"fields": {"name": "Corp AD"}}}),
+            ("POST", "/api/v1/server/sign_in/providers/{key}/test", "/api/v1/server/sign_in/providers/corp-ad/test",
+             {}),
+            ("POST", "/api/v1/server/sign_in/providers/{key}/test_person",
+             "/api/v1/server/sign_in/providers/corp-ad/test_person", {"json": {"name": "alice", "password": "x"}}),
+            ("POST", "/api/v1/server/sign_in/providers/{key}/find", "/api/v1/server/sign_in/providers/corp-ad/find",
+             {"json": {"name": "alice"}}),
+            ("POST", "/api/v1/server/sign_in/providers/{key}/check", "/api/v1/server/sign_in/providers/corp-ad/check",
+             {}),
+            ("POST", "/api/v1/server/invitations", "/api/v1/server/invitations", {"json": {"note": "for alice"}}),
+            ("GET", "/api/v1/server/invitations", "/api/v1/server/invitations", {}),
+            ("DELETE", "/api/v1/server/invitations/{id}", "/api/v1/server/invitations/{made_invitation}", {}),
+            ("DELETE", "/api/v1/server/sign_in/providers/{key}", "/api/v1/server/sign_in/providers/corp-ad", {}),
             ("GET", "/api/v1/server/song_list", "/api/v1/server/song_list", {}),
             ("POST", "/api/v1/server/song_list", "/api/v1/server/song_list", {}),
             ("GET", "/api/v1/jobs", "/api/v1/jobs", {}),
@@ -1041,16 +1063,23 @@ class RouteDocsTest(ApiBase):
         from opendmt3.server.db import config as dbconfig
         from opendmt3.server.web import server_tab
         target = os.path.join(self.tmp, "copy-target", "openDMT3.sqlite")
-        for patch in (mock.patch.object(sources, "read", lambda *a, **k: made_up),
-                      mock.patch.object(sources, "found", lambda where: []),
-                      mock.patch.object(server_tab, "next_config", lambda site: dbconfig.Config("sqlite", path=target)),
-                      # The trusted authorities' checks themselves are tests/server/test_trust.py's (they need the
-                      # cryptography package); here the calls' shapes, an authority's facts made up.
-                      mock.patch.object(trust, "add", lambda data, pem: [dict(made_up_authority)]),
-                      mock.patch.object(trust, "remove", lambda data, fingerprint, settings=None:
-                                        dict(made_up_authority)),
-                      mock.patch.object(server_tab, "next_database",
-                                        lambda site, settings=None: {"kind": "sqlite", "path": target, "bytes": 0})):
+        patches = [mock.patch.object(sources, "read", lambda *a, **k: made_up),
+                   mock.patch.object(sources, "found", lambda where: []),
+                   mock.patch.object(server_tab, "next_config", lambda site: dbconfig.Config("sqlite", path=target)),
+                   # The trusted authorities' checks themselves are tests/server/test_trust.py's (they need the
+                   # cryptography package); here the calls' shapes, an authority's facts made up.
+                   mock.patch.object(trust, "add", lambda data, pem: [dict(made_up_authority)]),
+                   mock.patch.object(trust, "remove", lambda data, fingerprint, settings=None: dict(made_up_authority)),
+                   mock.patch.object(server_tab, "next_database",
+                                     lambda site, settings=None: {"kind": "sqlite", "path": target, "bytes": 0})]
+        try:
+            # The directory's look-up made up: its other calls meet the closed port as they are.
+            from opendmt3.server.services import directory
+            patches.append(mock.patch.object(directory.Directory, "find", lambda self, name, most=10: []))
+        except ImportError:
+            # Without ldap3 the provider has no client, and its look-up finds nobody without asking.
+            pass
+        for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
         # Every call of the table has its request here: a new call without one fails here.
@@ -1083,6 +1112,8 @@ class RouteDocsTest(ApiBase):
                         made["made_upload"] = answer["uploaded"]
                     if (method, path) == ("POST", "/api/v1/server/song_list"):
                         made["made_job"] = answer["job"]
+                    if (method, path) == ("POST", "/api/v1/server/invitations"):
+                        made["made_invitation"] = answer["id"]
                 checked += 1
         # The instrument itself: every call was made and looked at.
         self.assertEqual(checked, len(table))

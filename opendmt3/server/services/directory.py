@@ -485,6 +485,16 @@ class Directory:
 
     # ------------------------------------------------------------------------------------------------ standing
 
+    def find(self, name, most=10):
+        """The people a name finds (an admin's look-up to link one to an account), up to `most`, as Person with their
+        groups read: found as the form finds them, bound as nobody. Unreachable when the directory cannot be asked."""
+        name = (name or "").strip()
+        if not name or len(name) > NAME_MOST or not name.isprintable():
+            return []
+        found = self._with(self._service, lambda c: self._search(c, self.settings.base, self._person_query(name),
+                                                                 self._attributes(), limit=most))
+        return [self._person(dn, raw) for dn, raw in found]
+
     def standing(self, stables):
         """What the directory says now of each stable ID given: {stable: Standing}. People are found BATCH at a time,
         and each required and admin group's members are read once (through nesting, for chain), so the check costs a

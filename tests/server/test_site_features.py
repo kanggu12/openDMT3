@@ -1818,7 +1818,7 @@ class StatesTest(SiteBase):
                 if name.endswith(".py"):
                     with open(os.path.join(folder, name), encoding="utf-8") as f:
                         calls += len(re.findall(r"(?<!def )\b_log_change\(|self\._log\(", f.read()))
-        self.assertEqual(calls, 52, "a line was added to (or taken from) the change log: give it its words in "
+        self.assertEqual(calls, 58, "a line was added to (or taken from) the change log: give it its words in "
                                     "strings.py (log.change.*) and its line in this test")
 
     def test_home_puts_the_way_to_play_beside_the_dj(self):

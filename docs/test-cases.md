@@ -736,6 +736,8 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SIGN-23 | The provider's back-channel logout | The provider's session ends every site sign-in made through it; a logout naming the person alone ends all of theirs; a bad token is refused | `tests/server/test_oidc_pages.py#test_a_back_channel_logout_ends_the_sign_ins_made_through_that_session` | unit |
 | SIGN-24 | A directory at the site's sign-in page and POST /api/v1/session | Its people sign in by their names there; held, outside the groups and a ban are said alike at both; a directory not answering is 503 with when to try again | `tests/server/test_outside.py#test_a_person_outside_the_groups_or_held_is_told_so` | unit |
 | SIGN-25 | Linking a provider to a signed-in account | Linked only while the browser is still signed in to the account that started it | `tests/server/test_oidc_pages.py#test_linking_works_only_for_the_account_still_signed_in` | unit |
+| SIGN-26 | The admin's sign-in calls | A provider added, changed, ordered and taken out through the settings' files; a secret never given back, kept in secrets.json alone, the change log naming fields only; what the deployment gives is 409 fixed | `tests/server/test_signin_api.py#test_a_provider_added_changed_ordered_and_taken_out` | unit |
+| SIGN-27 | An admin's invitation through the API | Its link and QR code once; the person's page opens with it; the list never has its secret; taken back, its page is gone | `tests/server/test_signin_api.py#test_an_invitation_made_opened_and_taken_back` | unit |
 
 ## TS-SITE: the site and the API
 

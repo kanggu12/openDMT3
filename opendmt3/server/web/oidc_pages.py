@@ -332,7 +332,28 @@ def routes(site):
             connection.close()
         return JSONResponse({}, headers=NO_STORE)
 
+    # ------------------------------------------------------------------------------------- an admin's invitation
+
+    def invite(request):
+        """GET /invite/{token}: an admin's invitation, opened by the person it is for: the providers it may be used
+        with (the one it names, or each that serves the players' site), a key each; its token goes along to the
+        provider's sign-in and back."""
+        w = strings.words(site.language(request))
+        token = request.path_params["token"]
+        connection = site.connect()
+        try:
+            found = inv.Invitations(connection).check(token)
+        finally:
+            connection.close()
+        if found is None:
+            return said(request, 404, w("invite.gone"), w("invite.title"))
+        ways = [p for p in outside.serving(site, "site") if p.kind == "oidc" and
+                found.provider_key in (None, p.key)]
+        return site.render(request, "signin_invite.html", user=None, token=token, providers=ways,
+                           linking=found.account_id is not None, note=found.note)
+
     return [
+        Route("/invite/{token}", invite),
         Route("/signin/oidc/{key}", begin),
         Route("/signin/oidc/{key}/back", back),
         Route("/signin/oidc/{key}/link", link, methods=["POST"]),

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ w("invite.title") }} · {% endblock %}
+{% set door = true %}
+{% block main %}
+{% include "_door.html" %}
+{# An admin's invitation, opened by the person it is for: what it does, then a key per provider it works with. #}
+<section class="card signin">
+  <h2>{{ w("invite.title") }}</h2>
+  {% if note %}<p class="sub">{{ note }}</p>{% endif %}
+  <p>{{ w("invite.link") if linking else w("invite.new") }}</p>
+  {% if providers %}
+  <div class="ways">
+    {% for p in providers %}<a class="btn primary" href="/signin/oidc/{{ p.key }}?invite={{ token|urlencode }}">{{ w("signin.with", provider=p.name) }}</a>{% endfor %}
+  </div>
+  {% else %}
+  <p class="form-error" role="alert">{{ w("invite.none") }}</p>
+  {% endif %}
+</section>
+{% endblock %}
