@@ -952,7 +952,7 @@ int vp_gather(VpGather *g, uint32_t player, int dt, long frame, int ticks, int *
  * address so far read as a pointer; none when it is 0; with @VT only when that object's first word, its table, is VT;
  * then OFF added), then :TYPE (i32 when none: i8 u8 i16 u16 i32 u32 x32 f32 f64). Numbers are hexadecimal, 0x
  * optional; items are split by ';'. Example: dt=80dad8>14>18:f64 (the current state's timer's elapsed ms). */
-#define WATCH_ITEMS 16
+#define WATCH_ITEMS 64
 #define WATCH_STEPS 8
 #define WATCH_NAME 24
 enum { WATCH_I32 = 0, WATCH_U32, WATCH_X32, WATCH_I8, WATCH_U8, WATCH_I16, WATCH_U16, WATCH_F32, WATCH_F64 };

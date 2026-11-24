@@ -94,7 +94,8 @@ void watch_attach(void)
     if (done)
         return;
     done = 1;
-    char path[MAX_PATH], items[1024];
+    /* Room for WATCH_ITEMS items of a few steps each. */
+    char path[MAX_PATH], items[4096];
     DWORD got = GetEnvironmentVariableA("OPENDMT3_WATCH", path, sizeof path);
     if (!got || got >= sizeof path)
         return;
