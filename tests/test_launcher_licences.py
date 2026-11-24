@@ -213,6 +213,16 @@ class LauncherLicencesTest(unittest.TestCase):
         email["Classifier"] = "License :: OSI Approved :: BSD License"
         self.assertEqual(notices.licence_of(email), "BSD License")
 
+    def test_older_metadata_that_names_no_licence_file_has_its_usual_files_read(self):
+        # ldap3's metadata names no License-File; its texts are COPYING.txt, COPYING.LESSER.txt and LICENSE.txt beside
+        # METADATA, which the notices take, as the server packages' build does.
+        site = os.path.join(self.tmp, "older")
+        package(site, "made-older", "4.0", "made_older", "License: LGPL v3\n",
+                {"COPYING.txt": "Made-up GPL text\n", "COPYING.LESSER.txt": "Made-up LGPL text\n",
+                 "README.txt": "not a licence\n"})
+        dist = importlib.metadata.Distribution.at(os.path.join(site, "made_older-4.0.dist-info"))
+        self.assertEqual(sorted(name for name, _ in notices.licence_files(dist)), ["COPYING.LESSER.txt", "COPYING.txt"])
+
     def test_every_kept_text_is_there_and_said_where_it_came_from(self):
         with open(os.path.join(notices.KEPT, "README.md"), encoding="utf-8") as f:
             readme = f.read()

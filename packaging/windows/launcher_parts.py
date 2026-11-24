@@ -9,6 +9,11 @@ which only made every installer and every update larger.
 #   PNG, and Pillow says those formats unsupported without them (its plugins import them in try/except);
 # - Python's modules for tests and documentation.
 EXCLUDES = ["unittest", "pydoc", "test", "lib2to3", "idlelib", "PIL._avif", "PIL._webp", "PIL._imagingcms"]
+# Signing in through outside providers (server/services/oidc.py, directory.py, seal.py): the server package's alone. The
+# launcher's own server offers no providers, so the launcher leaves the libraries out (and their licences with them);
+# cryptography stays, as its own server reads the trusted authorities' certificates with it (server/trust.py).
+SIGN_IN = ["opendmt3.server.services.oidc", "opendmt3.server.services.directory", "opendmt3.server.services.seal",
+           "jwt", "ldap3", "pyasn1"]
 
 # Tcl's character sets kept: the Windows code pages, any of which can be the system's (Tcl takes the system's own when
 # it starts), with ASCII and Latin-1. The others are other systems' text, which the window never converts.

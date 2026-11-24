@@ -11,11 +11,14 @@ RUN wineboot -i >/dev/null 2>&1; wineserver -w; \
 # Exact versions, so every build bundles the same code. The web libraries are the server's (packaging/docker): the
 # launcher runs the site for playing on this PC, and the Windows server package is built from this same Python; with
 # them cryptography, cffi and pycparser, which read the trusted authorities' certificates as the image's do, and the
-# database servers' drivers (pg8000 with what it needs, PyMySQL), which the server package takes in by name.
+# database servers' drivers (pg8000 with what it needs, PyMySQL), which the server package takes in by name. The
+# sign-in libraries (ldap3 and pyasn1, PyJWT) go into the server package alone: the launcher's spec leaves them
+# out (its own server has no outside providers).
 RUN wine 'C:\python\python.exe' -m pip install --no-warn-script-location --disable-pip-version-check \
         pyinstaller==6.16.0 pillow==11.3.0 velopack==1.2.161 \
         starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 \
         cryptography==50.0.2 cffi==2.1.1 pycparser==2.23 \
         pg8000==1.31.5 scramp==1.4.17 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3 \
+        ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1 \
         >/tmp/pip.log 2>&1 \
     || (cat /tmp/pip.log; exit 1); wineserver -w

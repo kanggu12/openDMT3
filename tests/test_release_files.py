@@ -290,6 +290,24 @@ class BundleTest(unittest.TestCase):
                 self.assertEqual(wheels[name], version, "%s on %s" % (name, key))
         self.assertEqual({name.lower(): version for name, version in re.findall(drivers, ci)}, found)
 
+    def test_the_sign_in_libraries_are_pinned_alike_everywhere(self):
+        # The server's image, the Windows build, CI and the packages for Linux and macOS take the same versions; the
+        # one difference is cryptography for Intel Macs, which has no wheel for them after 48.0.1.
+        names = ("ldap3", "pyasn1", "PyJWT", "cryptography", "cffi", "pycparser")
+        texts = {path: Path(ROOT, *path.split("/")).read_text(encoding="utf-8")
+                 for path in ("packaging/docker/Dockerfile", "packaging/windows/Dockerfile", ".github/workflows/ci.yml")}
+        image = dict(re.findall(r"\b(%s)==([0-9.]+)" % "|".join(names), texts["packaging/docker/Dockerfile"]))
+        self.assertEqual(sorted(image), sorted(names))
+        for path, text in texts.items():
+            for name, version in image.items():
+                self.assertIn("%s==%s" % (name, version), text, path)
+        for key, target in bundle.TARGETS.items():
+            wheels = {w.rsplit("/", 1)[1].split("-")[0].lower(): w.rsplit("/", 1)[1].split("-")[1]
+                      for w, _ in bundle.WHEELS + target.wheels}
+            for name, version in image.items():
+                want = "48.0.1" if (key, name) == ("macos-x64", "cryptography") else version
+                self.assertEqual(wheels[name.lower()], want, (key, name))
+
     def test_what_the_python_leaves_out(self):
         for gone in ("include/python3.12/Python.h", "share/terminfo/x/xterm", "lib/tcl9.0/init.tcl", "lib/libtcl9.0.so",
                      "lib/libpython3.12.so.1.0", "lib/libpython3.12.dylib", "bin/pip3", "bin/idle3.12",

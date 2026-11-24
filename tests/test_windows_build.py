@@ -100,6 +100,23 @@ class LeftOutTest(unittest.TestCase):
                      "_tcl_data/init.tcl", "_tcl_data/clock.tcl", "_tk_data/msgs/de.msg", "opendmt3/client/x.txt"):
             self.assertTrue(kept(dest), dest)
 
+    def test_the_sign_in_libraries_go_into_the_server_package_alone(self):
+        # The launcher's own server has no outside providers: its recipe leaves them out; the server package's takes
+        # the clients in by name, with ldap3 (GNU LGPL) as its own .py files. cryptography stays in both: the
+        # launcher's own server reads the trusted authorities' certificates with it.
+        parts = load("launcher_parts.py")
+        for module in ("jwt", "ldap3", "pyasn1", "opendmt3.server.services.oidc",
+                       "opendmt3.server.services.directory"):
+            self.assertIn(module, parts["SIGN_IN"])
+        self.assertNotIn("cryptography", parts["SIGN_IN"])
+        with open(os.path.join(WINDOWS, "openDMT3.spec"), encoding="utf-8") as f:
+            self.assertIn('PARTS["EXCLUDES"] + PARTS["SIGN_IN"]', f.read())
+        with open(os.path.join(WINDOWS, "server.spec"), encoding="utf-8") as f:
+            server = f.read()
+        self.assertNotIn('PARTS["SIGN_IN"]', server)
+        self.assertIn('"opendmt3.server.services.oidc", "opendmt3.server.services.directory"', server)
+        self.assertIn('module_collection_mode={"ldap3": "py"}', server)
+
     def test_pillow_codecs_never_used(self):
         excludes = load("launcher_parts.py")["EXCLUDES"]
         for module in ("PIL._avif", "PIL._webp", "PIL._imagingcms", "unittest"):

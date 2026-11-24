@@ -51,8 +51,8 @@ analysis = Analysis(
     # (server/trust.py): named, as the server package's spec names it.
     hiddenimports=["PIL._tkinter_finder", "opendmt3.server.web.app", "multipart", "cryptography.x509"]
     + collect_submodules("uvicorn"),
-    # Nothing the launcher never uses: smaller and faster to start.
-    excludes=PARTS["EXCLUDES"],
+    # Nothing the launcher never uses: smaller and faster to start (the sign-in providers' libraries among them).
+    excludes=PARTS["EXCLUDES"] + PARTS["SIGN_IN"],
     noarchive=False,
 )
 analysis.datas = [entry for entry in analysis.datas if PARTS["kept_data"](entry[0])]

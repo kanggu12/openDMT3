@@ -33,7 +33,9 @@ SAID = {"BSD-3-Clause": "BSD 3-Clause", "BSD License": "BSD", "MIT": "MIT", "MIT
         # scramp 1.4.17's, the pinned one (the last that installs on Python 3.10): MIT-0 by its long name.
         "MIT No Attribution": "MIT-0",
         # python-dateutil's: its code under both (its LICENSE says which part is whose).
-        "Dual License": "Apache License 2.0 and BSD 3-Clause"}
+        "Dual License": "Apache License 2.0 and BSD 3-Clause",
+        # The sign-in libraries': ldap3 says "LGPL v3" in its License field, pyasn1 its SPDX name.
+        "LGPL v3": "GNU LGPL 3", "BSD-2-Clause": "BSD 2-Clause"}
 
 
 def read(path):

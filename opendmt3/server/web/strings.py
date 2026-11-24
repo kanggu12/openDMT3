@@ -643,6 +643,8 @@ TEXT = {
     "licenses.use.mixer": ("The launcher's OpenAL Soft mixer for the game's sound, beside the card reader library",
                            "런처의 OpenAL Soft 믹서(게임 소리), 카드 리더 라이브러리 옆"),
     "licenses.use.system": ("The system the server's image runs on", "서버 이미지가 실행되는 시스템"),
+    "licenses.use.signin": ("Signing in through OpenID Connect and LDAP providers, on the server",
+                            "서버에서 OpenID Connect·LDAP 공급자를 통한 로그인"),
     "licenses.use.fonts": ("The fonts of this site and of the launcher", "이 사이트와 런처의 글꼴"),
     "licenses.lic.site": ("BSD 3-Clause; python-multipart: Apache License 2.0",
                           "BSD 3-Clause, python-multipart는 Apache License 2.0"),
@@ -650,6 +652,8 @@ TEXT = {
                           "License 2.0 or BSD 2-Clause (packaging)",
                           "MIT(AnyIO, h11), BSD 3-Clause(idna, MarkupSafe, Click), PSF(typing_extensions), Apache "
                           "License 2.0 또는 BSD 2-Clause(packaging)"),
+    "licenses.lic.signin": ("GNU LGPL 3 or later (ldap3), BSD 2-Clause (pyasn1), MIT (PyJWT)",
+                            "GNU LGPL 3 이상(ldap3), BSD 2-Clause(pyasn1), MIT(PyJWT)"),
     "licenses.lic.pictures": ("MIT-CMU, with the licenses of the image libraries in it",
                               "MIT-CMU(안에 든 이미지 라이브러리의 라이선스 포함)"),
     "licenses.use.databases": ("Connecting to a PostgreSQL, MySQL or MariaDB server",

@@ -20,6 +20,9 @@ LABEL org.opencontainers.image.source="https://github.com/kanggu12/openDMT3" \
 RUN pip install --no-cache-dir starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0 \
     cryptography==50.0.2 cffi==2.1.1 pycparser==2.23 \
     pg8000==1.31.5 scramp==1.4.17 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3
+# Signing in through outside providers (server/services/oidc.py, directory.py): LDAP and Active Directory with ldap3 and
+# pyasn1, the providers' tokens checked by PyJWT on the cryptography above.
+RUN pip install --no-cache-dir ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1
 # The official 7-Zip, which opens an archive holding the game (.zip, .7z, .rar, split ones; the distribution's p7zip
 # cannot open RAR5): the release OpenDMTQ's tools pin, for the image's own processor (the release image is made for
 # amd64 and arm64), each checked against the hash of the copy that was tested. Its licence stays in the image with it.
