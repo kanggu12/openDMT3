@@ -14,6 +14,12 @@ longest combo `maxc`). Judged, a line each:
              60, within one frame of each (1000/60 + 1000/R ms)
   song end   each song's music start to its state's end as long at R as at 60, within the same
   results    each song's counts by level and longest combo the same at its end
+  drawn      for a player whose drawn values are watched (columns PLAYER_dL_I: layer L's value I, beside PLAYER, its
+             frame), in each song each value at R on a frame its player stepped (its frame moved) bit for bit one it
+             drew at 60 at that frame, and on the frames between within the two steps' values (the native rate's
+             drawn values between its ticks; with them off, the last step's)
+  carried    for a player whose lists are watched (PLAYER_lK_b, PLAYER_lK_e: list K's first and end; PLAYER_lK_t: its
+             first one's class table), their sizes and kinds through each song, said (what holds between the ticks)
   presses    the judge's windows the same at both rates (over both runs' presses, each judged distance one level, on
              either side of the note), so every note pressed in both is at the same level or at the one its own judged
              distance gives (a press read sooner at R falls in another window only as its own time does), and each
@@ -104,6 +110,73 @@ def hud_periods(song):
             wraps.append(ms)
         last = v
     return [b - a for a, b in zip(wraps, wraps[1:])]
+
+
+def drawn_columns(watch):
+    """The drawn values watched: {player column: [its drawn value columns]} (PLAYER_dL_I beside PLAYER)."""
+    names = list(watch[0][2].keys()) if watch else []
+    out = {}
+    for name in names:
+        m = re.match(r"(\w+)_d\d+_\d+$", name)
+        if m and m.group(1) in names:
+            out.setdefault(m.group(1), []).append(name)
+    return out
+
+
+def compare_drawn(a, b, rate, i, say):
+    """A song's drawn values: at R on a stepped frame bit for bit one drawn at 60 at that frame, between steps within the
+    two steps' values."""
+    for player, columns in sorted(drawn_columns(a).items()):
+        for col in columns:
+            at60 = {}
+            for f, ms, r in a:
+                if r.get(player) not in (None, "") and r.get(col) not in (None, ""):
+                    at60.setdefault(r[player], set()).add(r[col])
+            steps = exact = between = inside = 0
+            last = None
+            pending = []
+            for f, ms, r in b:
+                n, v = r.get(player), r.get(col)
+                if n in (None, "") or v in (None, ""):
+                    last, pending = None, []
+                    continue
+                if last is None or n != last[0]:
+                    # A stepped frame: its value one drawn at 60 at that frame.
+                    steps += 1
+                    exact += v in at60.get(n, ())
+                    # The frames since the step before: within its value and this one's.
+                    if last is not None:
+                        lo, hi = sorted((float(last[1]), float(v)))
+                        for w in pending:
+                            between += 1
+                            inside += lo - 1e-4 * (abs(lo) + 1) <= w <= hi + 1e-4 * (abs(hi) + 1)
+                    last, pending = (n, v), []
+                else:
+                    pending.append(float(v))
+            if steps:
+                say(exact == steps and inside == between,
+                    "drawn: song %d's %s at %d: %d stepped frames, %d bit for bit at 60's; %d between, %d within their "
+                    "steps" % (i + 1, col, rate, steps, exact, between, inside))
+
+
+def carried(song, i, rate, say):
+    """A song's watched lists: their sizes and their first ones' class tables, said."""
+    names = list(song[0][2].keys()) if song else []
+    for name in sorted(names):
+        m = re.match(r"(\w+)_l(\d)_b$", name)
+        if not m:
+            continue
+        end, table = "%s_l%s_e" % (m.group(1), m.group(2)), "%s_l%s_t" % (m.group(1), m.group(2))
+        sizes, tables = set(), set()
+        for f, ms, r in song:
+            try:
+                sizes.add((int(r[end], 16) - int(r[name], 16)) // 4)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if r.get(table):
+                tables.add(r[table])
+        say(True, "carried: song %d at %d, %s's list %s: sizes %s, first ones' tables %s" %
+            (i + 1, rate, m.group(1), m.group(2), sorted(sizes) or "-", sorted(tables) or "-"))
 
 
 def median(xs):
@@ -214,6 +287,9 @@ def main():
                 continue
             say(abs(ma - mb) <= tol, "sequences: song %d's player %s runs %.1f ms at 60 (%d), %.1f ms at %d (%d)" %
                 (i + 1, col, ma, len(ra), mb, rate, len(rb)))
+        # The drawn values watched, and what the players carry.
+        compare_drawn(a, b, rate, i, say)
+        carried(b, i, rate, say)
         # The results at the song's end.
         ea, eb = a[-1][2], b[-1][2]
         same = all(ea.get(c) not in (None, "") and ea.get(c) == eb.get(c) for c in LEVELS + ("maxc",))

@@ -32,7 +32,7 @@ export OPENDMT3_E2E_NAME=${OPENDMT3_E2E_NAME:-odt3-native}
 mkdir -p "$OUT"
 # The watch's items: the state's class table, the song HUD's phase (a float the game steps each draw), four of the
 # song's visual players' frames (the score player's at +0x654, the song HUD's at +0x84, +0x88, +0x154; each player's
-# table checked), the judge's counts by level (0 to 6) and its longest combo.
+# table checked), the judge's counts by level (0 to 6) and its longest combo, then one player's drawn values and lists.
 M="80dad8>14"
 ITEMS="st=$M>0:x32;hud=198327b0:f32"
 ITEMS="$ITEMS;sp654=$M>5c@766474>654>b294@7a56b0"
@@ -40,6 +40,22 @@ for off in 84 88 154; do ITEMS="$ITEMS;ui$off=$M>5c@766474>650>$off@7682d4>b294@
 lv=0
 for off in 25c 260 264 268 26c 270 274; do ITEMS="$ITEMS;j$lv=$M>58@766474>$off"; lv=$((lv + 1)); done
 ITEMS="$ITEMS;maxc=$M>58@766474>230"
+# One HUD player's drawn values (its block at +0xc, the drawn ones at +0x3a00 there, 0x74 a layer): layers 0 to 3, their
+# values 0 and 1 (where), 22 and 25 (colour), and what it carries (its four lists' first and end, and the first one's
+# class table), for native.py's drawn and carried lines.
+P84="$M>5c@766474>650>84@7682d4"
+for layer in 0 1 2 3; do
+  for value in 0 1 22 25; do
+    ITEMS="$ITEMS;ui84_d${layer}_$value=$P84>$(printf %x $((0xc + 0x3a00 + layer * 0x74 + value * 4)))@7a56b0:f32"
+  done
+done
+k=0
+for list in b2fc b314 b32c b344; do
+  end=$(printf %x $((0x$list + 4)))
+  ITEMS="$ITEMS;ui84_l${k}_b=$P84>$list@7a56b0:x32;ui84_l${k}_e=$P84>$end@7a56b0:x32"
+  ITEMS="$ITEMS;ui84_l${k}_t=$P84>$list@7a56b0>0>0:x32"
+  k=$((k + 1))
+done
 code=0
 # One run: its name (its folder under OUT_DIR), then the layer's variables on top of holds.sh's.
 run() {
