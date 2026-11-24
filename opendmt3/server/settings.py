@@ -161,6 +161,11 @@ register(
             words=("TLS certificate authority", "TLS 인증 기관")),
     Setting("database.pool", "int", 10, env="OPENDMT3_DB_POOL", group="database", low=1, high=1000,
             words=("Connections", "연결")),
+    # How long a request waits for a free connection, and for a server to answer a new one, in seconds.
+    Setting("database.pool_wait", "int", 5, env="OPENDMT3_DB_POOL_WAIT", group="database", low=1, high=120,
+            words=("Wait for a connection", "연결 기다림")),
+    Setting("database.connect_timeout", "int", 10, env="OPENDMT3_DB_CONNECT_TIMEOUT", group="database", low=1,
+            high=120, words=("Wait for the server", "서버 기다림")),
     # The listeners: where each listens and on which port.
     Setting("game.host", "text", "127.0.0.1", flag="--host", group="listeners", words=("Game address", "게임 주소")),
     _port("game.port", 4725, "--port", "OPENDMT3_GAME_PORT", "game_port", ("Game port", "게임 포트")),
@@ -410,7 +415,9 @@ def database_config(settings):
     return dbconfig.Config(kind, host=settings.get("database.host"), port=settings.get("database.port"),
                            name=settings.get("database.name"), user=settings.get("database.user"), password=password,
                            tls=settings.get("database.tls") or "prefer", tls_ca=settings.get("database.tls_ca"),
-                           pool=settings.get("database.pool") or dbconfig.POOL)
+                           pool=settings.get("database.pool") or dbconfig.POOL,
+                           pool_wait=settings.get("database.pool_wait") or dbconfig.POOL_WAIT,
+                           connect_timeout=settings.get("database.connect_timeout") or dbconfig.CONNECT_TIMEOUT)
 
 
 # The settings the server's start reads (server/__main__.py), each beside the attribute of the command line's

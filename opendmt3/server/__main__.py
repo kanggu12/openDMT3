@@ -255,6 +255,8 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
                     admin_on_site_port=args.admin_on_site_port, admin_open=admin_open(args),
                     site_port=args.web_port, admin_local_only=admin_local_only(args), admin_public=admin_public(args),
                     settings=settings)
+        # The operations listener, for the Server tab's lamps and its metrics' last read (None: none this run).
+        site.ops = operations
         config = web_config(uvicorn, create_app(site), args)
         web = uvicorn.Server(config)
         web_task = asyncio.ensure_future(web.serve())

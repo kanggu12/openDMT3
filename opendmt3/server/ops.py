@@ -16,6 +16,7 @@ asks anything else gets its 4xx and the connection's end. The site's own /health
 import asyncio
 import hmac
 import logging
+import time
 
 from opendmt3.server import metrics
 
@@ -45,14 +46,19 @@ class Ops:
         self.token = token
         self.registry = registry
         self._server = None
-        # The scrapes answered, as /metrics last was read (the Server tab's "last read").
+        # When /metrics was last read: the loop's clock, and the wall's for the Server tab's "last read".
         self.last_scrape = None
+        self.last_scrape_at = None
 
     async def start(self):
         self._server = await asyncio.start_server(self._client, self.host, self.port, limit=HEAD_BYTES)
         # The port it listens on (the system's pick for port 0, a test's).
         self.port = self._server.sockets[0].getsockname()[1]
         return self
+
+    def listening(self):
+        """True while the port takes requests (between start() and close())."""
+        return self._server is not None and self._server.is_serving()
 
     async def close(self):
         if self._server is not None:
@@ -123,6 +129,7 @@ class Ops:
             # The rendering on a worker thread: a collector that reads (the process's memory) never holds the loop.
             body = await loop.run_in_executor(None, self.registry.render)
             self.last_scrape = loop.time()
+            self.last_scrape_at = time.time()
             return 200, [("Content-Type", metrics.CONTENT_TYPE)], body, head_only
         return 404, text, "nothing here: /health/live, /health/ready, /metrics\n", head_only
 

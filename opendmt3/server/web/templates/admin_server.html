@@ -2,7 +2,11 @@
 {% block title %}{{ w("admin.server") }} · {{ w("admin.title") }} · {% endblock %}
 {% block main %}
 {% set tab = "server" %}{% include "_admin_open.html" %}
-  {# The head: the server's version, since when it runs, who is connected now and what started it. #}
+  {% set p = settings %}
+  {# The head: the server's version, since when it runs, who is connected now and what started it; under them, only
+     when so, the line of what waits for the next start (with Restart: the server's row's own form, which asks first,
+     or the command that does it) and the line of a switch the last start did not make (the head's lines of what wants
+     a look, as the Status tab's). #}
   <div class="card head k-status">
     <div class="k-screen">
       <div class="headline">
@@ -11,140 +15,165 @@
         <div class="hf"><span class="value">{{ server.connected }}</span><span class="label">{{ w("status.connected") }}</span></div>
         <div class="hf"><span class="value words">{{ w("server.kind." + runner.kind) }}</span><span class="label">{{ w("server.runs") }}</span></div>
       </div>
+      {% if p.restart %}
+      <p class="alert look settings-look"><span>{{ p.restart }}</span>{% if runner.can("restart") %}<button class="btn small" form="server-restart"{% if runner.asked %} disabled{% endif %}>{{ w("server.restart") }}</button>{% elif runner.commands.get("restart") %}<code>{{ runner.commands["restart"] }}</code>{% endif %}</p>
+      {% endif %}
+      {% for item in p.look %}<p class="alert {{ item.tone }}">{{ item.text }}</p>{% endfor %}
     </div>
   </div>
-  {# The settings (server_tab.page, DESIGN 8). Only while something waits for the next start, the line that names it,
-     with the key that restarts the server (the server's row's own form, which asks first) or the command that does. #}
-  {% set p = settings %}
-  {% if p.restart %}
-  <div class="settings-restart">
-    <p>{{ p.restart }}</p>
-    {% if runner.can("restart") %}<button class="btn small" form="server-restart"{% if runner.asked %} disabled{% endif %}>{{ w("server.restart") }}</button>
-    {% elif runner.commands.get("restart") %}<code>{{ runner.commands["restart"] }}</code>{% endif %}
-  </div>
-  {% endif %}
-  {# Where the data lives: a row each, read as a sentence, its actions at the row's right; Change (and Copy) open
-     under their row, never in a dialog. A value the deployment sets says its variable and has no field. #}
-  <div class="card server-where">
-    <h3>{{ w("settings.where") }}</h3>
-    <div class="rows">
-      <div class="row acts" id="database">
-        <p class="row-label">{{ w("settings.database") }}</p>
-        <div class="row-value">
-          <p class="setting-line"><strong>{{ p.database.kind }}</strong> {{ p.database.rest }}</p>
-          {% for note in p.database.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
-          {% if p.test and p.edit != "database" %}<p class="setting-test {{ 'ok' if p.test.ok else 'bad' }}" role="status">{{ p.test.text }}</p>{% endif %}
-        </div>
-        {% if p.edit not in ("database", "copy") and not job %}
-        <div class="row-actions">
-          {% if p.database.can_test %}
-          <form method="post" action="/admin/server#database"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small" name="action" value="settings_test_kept">{{ w("settings.test") }}</button></form>
+  {# The settings (server_tab.page, DESIGN 8), facts first: two groups side by side, each row a lamp and a sentence
+     with the row's own keys; a group's Change opens only its few fields, in place (never a dialog), what is rarely
+     changed folded under More with its values said as facts; a value the deployment sets says its variable, no
+     field. #}
+  <div class="pair server-settings">
+    <div class="card server-where">
+      <h3>{{ w("settings.where") }}</h3>
+      <div class="rows">
+        <div class="row acts" id="database">
+          <p class="row-label">{{ w("settings.database") }}</p>
+          <div class="row-value">
+            <p class="fact">{% if p.database.answers is not none %}<i class="dot{{ ' on' if p.database.answers else ' bad' }}" aria-hidden="true"></i>{% endif %}<span><strong>{{ p.database.kind }}</strong> {{ p.database.rest }}</span></p>
+            <p class="row-note">{{ w("settings.backup.last", when=p.database.last_backup|when) if p.database.last_backup else w("settings.backup.none") }}</p>
+            {% for note in p.database.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+            {% if p.test and p.edit != "database" %}<p class="setting-test {{ 'ok' if p.test.ok else 'bad' }}" role="status">{{ p.test.text }}</p>{% endif %}
+          </div>
+          {% if not p.edit and not job %}
+          <div class="row-actions">
+            {% if p.database.can_test %}<form method="post" action="/admin/server#database"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small" name="action" value="settings_test_kept">{{ w("settings.test") }}</button></form>{% endif %}
+            {% if p.database.can_change %}<a class="btn small" href="/admin/server?edit=database#database">{{ w("settings.change") }}</a>{% endif %}
+            {% if p.database.can_copy %}<a class="btn small" href="/admin/server?edit=copy#database">{{ w("settings.copy") }}</a>{% endif %}
+          </div>
           {% endif %}
-          {% if p.database.can_change %}<a class="btn small" href="/admin/server?edit=database#database">{{ w("settings.change") }}</a>{% endif %}
-          {% if p.database.can_copy %}<a class="btn small" href="/admin/server?edit=copy#database">{{ w("settings.copy") }}</a>{% endif %}
+          {% if p.edit == "database" %}
+          {# Change: the kind as one control, then the server's fields (none for SQLite), then More, folded: TLS, its
+             authority, the connections and the waits, their values said in the fold's line. #}
+          <form method="post" action="/admin/server#database" class="form setting-sheet database-sheet">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            {% set kind = p.main[0] %}
+            {% if kind.fixed_by %}<p class="field-fixed">{{ kind.words }}: {{ w("settings.set_by", by=kind.fixed_by) }}</p>{% else %}
+            <div class="field" role="radiogroup" aria-labelledby="db-kind-label">
+              <span class="label" id="db-kind-label">{{ kind.words }}</span>
+              <span class="segments">{% for c in kind.choices %}<label class="choice"><input type="radio" name="database.kind" value="{{ c }}"{% if c == (kind.value or "sqlite") %} checked{% endif %}><span>{{ w("settings.kind." + c) }}</span></label>{% endfor %}</span>
+            </div>
+            {% endif %}
+            <div class="sheet-fields server-only">
+              {% for f in p.main[1:] %}{% include "_setting_field.html" %}{% endfor %}
+            </div>
+            <details class="sheet-more server-only">
+              <summary><span class="more-name">{{ w("settings.more") }}</span><span class="more-facts">{{ p.database_more }}</span></summary>
+              <div class="sheet-fields">
+                {% for f in p.more %}{% include "_setting_field.html" %}{% endfor %}
+              </div>
+            </details>
+            {% if p.test %}<p class="setting-test {{ 'ok' if p.test.ok else 'bad' }}" role="status">{{ p.test.text }}</p>{% endif %}
+            {% if error and field == "database" %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+            <div class="form-actions">
+              <button class="btn primary" name="action" value="settings_keep">{{ w("settings.keep") }}</button>
+              <button class="btn server-only" name="action" value="settings_test">{{ w("settings.test") }}</button>
+              <a class="btn quiet" href="/admin/server">{{ w("settings.cancel") }}</a>
+            </div>
+          </form>
+          {% endif %}
+          {% if p.edit == "copy" and p.copying and not job %}
+          {# Copy the data, before: from the database running now to the one the next start opens, what that one holds,
+             and each table's rows here and there now; Try the copy (Replace too when it holds openDMT3's data). #}
+          <form method="post" action="/admin/server#database" class="form setting-sheet copy-sheet">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <div class="copy-ends">
+              <p class="copy-end"><span class="end-name">{{ w("settings.copy.from") }}</span><span><strong>{{ p.copying.from[0] }}</strong> {{ p.copying.from[1] }}</span></p>
+              <p class="copy-end to"><span class="end-name">{{ w("settings.copy.to") }}</span><span><strong>{{ p.copying.to[0] }}</strong> {{ p.copying.to[1] }}</span></p>
+              <p class="{{ 'setting-test bad' if p.copying.error else 'row-note' }} copy-holds">{{ p.copying.error or p.copying.holds }}</p>
+            </div>
+            {% if p.copying.tables %}
+            <table class="table copy-counts">
+              <thead><tr><th>{{ w("settings.copy.table") }}</th><th class="num">{{ w("settings.copy.rows_from") }}</th><th class="num">{{ w("settings.copy.rows_there") }}</th></tr></thead>
+              <tbody>{% for t in p.copying.tables %}<tr><td><code>{{ t.name }}</code></td><td class="num">{{ "{:,}".format(t.here) }}</td><td class="num">{{ "{:,}".format(t.there) if t.there is not none else "-" }}</td></tr>{% endfor %}</tbody>
+            </table>
+            {% endif %}
+            <p class="row-note">{{ w("settings.copy.how") }}</p>
+            {% if p.copying.rows %}<label class="check"><input type="checkbox" name="replace" value="on"> {{ w("settings.copy.replace") }}</label>{% endif %}
+            <div class="form-actions">
+              <button class="btn primary" name="action" value="settings_copy"{% if p.copying.error %} disabled{% endif %}>{{ w("settings.copy.go") }}</button>
+              <a class="btn quiet" href="/admin/server">{{ w("settings.cancel") }}</a>
+            </div>
+          </form>
+          {% endif %}
+          {% if job %}<div class="setting-sheet">{% include "_job.html" %}</div>{% endif %}
+          {% if copied %}
+          {# The try done, after: each table's rows here and those the try put there (then rolled back). #}
+          <div class="setting-sheet">
+            <table class="table copy-counts">
+              <thead><tr><th>{{ w("settings.copy.table") }}</th><th class="num">{{ w("settings.copy.rows_from") }}</th><th class="num">{{ w("settings.copy.rows_to") }}</th></tr></thead>
+              <tbody>{% for t in copied.tables %}<tr><td><code>{{ t.name }}</code></td><td class="num">{{ "{:,}".format(t.source) }}</td><td class="num">{{ "{:,}".format(t.target) }}</td></tr>{% endfor %}</tbody>
+            </table>
+          </div>
+          {% endif %}
         </div>
-        {% endif %}
-        {% if p.edit == "database" %}
-        {# Change: Where (the kind, the server's address, its port, the database's name) beside Who (the user, the
-           password, TLS and its authority); a Test's line under them; Keep, Test, Cancel. #}
-        <form method="post" action="/admin/server#database" class="form setting-sheet">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <div class="sheet-groups">
-            {% for group in ("where", "who") %}
-            <fieldset class="sheet-group">
-              <legend>{{ w("settings." + group + "_group") }}</legend>
-              {% for f in p.fields if f.group == group %}
-              {% if f.fixed_by %}
-              <div class="field"><span class="label">{{ f.words }}</span><p class="field-fixed">{{ w("settings.set_by", by=f.fixed_by) }}</p></div>
-              {% elif f.choices %}
-              <div class="field" role="radiogroup" aria-labelledby="db-{{ f.name }}-label">
-                <span class="label" id="db-{{ f.name }}-label">{{ f.words }}</span>
-                <span class="segments">{% for c in f.choices %}<label class="choice"><input type="radio" name="{{ f.name }}" value="{{ c }}"{% if c == f.value %} checked{% endif %}><span>{{ w("settings.kind." + c) if f.name == "kind" else w("settings.tls_short." + c) }}</span></label>{% endfor %}</span>
-              </div>
-              {% elif f.secret %}
-              <div class="field">
-                <label class="label" for="db-password">{{ f.words }}</label>
-                <span class="field-slot keyed"><input id="db-password" name="password" type="password" autocomplete="new-password" aria-describedby="db-password-hint"><button type="button" class="slot-key" data-reveal="db-password" data-show="{{ w('me.password.show') }}" data-hide="{{ w('me.password.hide') }}" aria-pressed="false" aria-label="{{ w('me.password.show') }}: {{ f.words }}" hidden>{{ w("me.password.show") }}</button></span>
-                <p class="field-hint" id="db-password-hint">{{ w("settings.password.set") if f.set else w("settings.password.none") }}</p>
-              </div>
-              {% else %}
-              <div class="field{{ ' w-short' if f.name == 'port' }}">
-                <label class="label" for="db-{{ f.name }}">{{ f.words }}</label>
-                <input id="db-{{ f.name }}" type="text" name="{{ f.name }}" value="{{ f.value }}"{% if f.name == "port" %} inputmode="numeric" placeholder="{{ f.placeholder }}"{% endif %} autocomplete="off" spellcheck="false">
-              </div>
-              {% endif %}
-              {% endfor %}
-            </fieldset>
-            {% endfor %}
-          </div>
-          {% if p.test %}<p class="setting-test {{ 'ok' if p.test.ok else 'bad' }}" role="status">{{ p.test.text }}</p>{% endif %}
-          {% if error and field == "database" %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
-          <div class="form-actions">
-            <button class="btn primary" name="action" value="settings_keep">{{ w("settings.keep") }}</button>
-            <button class="btn" name="action" value="settings_test">{{ w("settings.test") }}</button>
-            <a class="btn quiet" href="/admin/server">{{ w("settings.cancel") }}</a>
-          </div>
-        </form>
-        {% endif %}
-        {% if p.edit == "copy" and p.copying and not job %}
-        {# Copy the data: from the database running now to the one the next start opens, what that one holds now,
-           then Copy (Replace too when it holds openDMT3's data); the job's card follows under the row. #}
-        <form method="post" action="/admin/server#database" class="form setting-sheet copy-sheet">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <div class="rows copy-ends">
-            <div class="row"><p class="row-label">{{ w("settings.copy.from") }}</p><p class="row-value setting-line"><strong>{{ p.copying.from[0] }}</strong> {{ p.copying.from[1] }}</p></div>
-            <div class="row"><p class="row-label">{{ w("settings.copy.to") }}</p><div class="row-value"><p class="setting-line"><strong>{{ p.copying.to[0] }}</strong> {{ p.copying.to[1] }}</p><p class="{{ 'setting-test bad' if p.copying.error else 'row-note' }}">{{ p.copying.error or p.copying.holds }}</p></div></div>
-          </div>
-          <p class="row-note">{{ w("settings.copy.how") }}</p>
-          {% if p.copying.rows %}<label class="check"><input type="checkbox" name="replace" value="on"> {{ w("settings.copy.replace") }}</label>{% endif %}
-          <div class="form-actions">
-            <button class="btn primary" name="action" value="settings_copy"{% if p.copying.error %} disabled{% endif %}>{{ w("settings.copy.go") }}</button>
-            <a class="btn quiet" href="/admin/server">{{ w("settings.cancel") }}</a>
-          </div>
-        </form>
-        {% endif %}
-        {% if job %}<div class="setting-sheet">{% include "_job.html" %}</div>{% endif %}
-        {% if copied %}
-        {# A copy done: each table's rows on both sides. #}
-        <div class="setting-sheet">
-          <table class="table copy-counts">
-            <thead><tr><th>{{ w("settings.copy.table") }}</th><th class="num">{{ w("settings.copy.rows_from") }}</th><th class="num">{{ w("settings.copy.rows_to") }}</th></tr></thead>
-            <tbody>{% for t in copied.tables %}<tr><td><code>{{ t.name }}</code></td><td class="num">{{ "{:,}".format(t.source) }}</td><td class="num">{{ "{:,}".format(t.target) }}</td></tr>{% endfor %}</tbody>
-          </table>
+        <div class="row">
+          <p class="row-label">{{ w("settings.files") }}</p>
+          <div class="row-value"><p class="fact"><span><code class="path">{{ data_dir }}</code></span></p><p class="row-note">{{ w("settings.files.what") }}</p></div>
         </div>
-        {% endif %}
-      </div>
-      <div class="row">
-        <p class="row-label">{{ w("settings.files") }}</p>
-        <div class="row-value"><p class="setting-line"><code class="path">{{ data_dir }}</code></p><p class="row-note">{{ w("settings.files.what") }}</p></div>
       </div>
     </div>
-  </div>
-  {# What it serves: each listener with where it listens and who reaches it, then the metrics on the operations one. #}
-  <div class="card server-serves">
-    <h3>{{ w("settings.serves") }}</h3>
-    <div class="rows">
-      {% for l in p.listeners %}
-      <div class="row">
-        <p class="row-label">{{ l.words }}</p>
-        <div class="row-value">
-          <p class="setting-line"><code>{{ l.where }}</code>{% if l.reach %}<span class="reach">{{ l.reach }}</span>{% endif %}</p>
-          {% for note in l.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+    {# What it serves: each listener, a lamp, where it listens and who reaches it; the metrics on the operations row.
+       Change the ports opens the four ports, the addresses folded under More. #}
+    <div class="card server-serves" id="serves">
+      <h3>{{ w("settings.serves") }}</h3>
+      {% if p.edit != "listeners" and not job %}<a class="btn small card-key" href="/admin/server?edit=listeners#serves">{{ w("settings.change_ports") }}</a>{% endif %}
+      {% if p.edit == "listeners" %}
+      <form method="post" action="/admin/server#serves" class="form setting-sheet listeners-sheet">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="sheet-fields ports">
+          {% for f in p.ports %}{% include "_setting_field.html" %}{% endfor %}
         </div>
-      </div>
-      {% endfor %}
-      <div class="row acts">
-        <p class="row-label">{{ w("settings.metrics") }}</p>
-        <div class="row-value">
-          <p class="setting-line">{% if p.metrics.on %}<code>{{ p.metrics.text }}</code>{% else %}{{ p.metrics.text }}{% endif %}</p>
-          {% if p.metrics.on %}<p class="row-note">{{ p.metrics.token }}</p>{% endif %}
-          {% for note in p.metrics.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+        <details class="sheet-more">
+          <summary><span class="more-name">{{ w("settings.more") }}</span><span class="more-facts">{{ p.listeners_more }}</span></summary>
+          <div class="sheet-fields">
+            {% for f in p.addresses %}{% include "_setting_field.html" %}{% endfor %}
+          </div>
+        </details>
+        {% if error and field == "listeners" %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+        <div class="form-actions">
+          <button class="btn primary" name="action" value="settings_listeners">{{ w("settings.keep") }}</button>
+          <a class="btn quiet" href="/admin/server">{{ w("settings.cancel") }}</a>
         </div>
-        {% if p.metrics.can_switch %}
-        <div class="row-actions">
-          <form method="post" action="/admin/server"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="metrics" value="{{ 'on' if p.metrics.next_on else 'off' }}"><button class="btn small" name="action" value="settings_metrics">{{ w("settings.turn_on") if p.metrics.next_on else w("settings.turn_off") }}</button></form>
+      </form>
+      {% endif %}
+      <div class="rows">
+        {% for l in p.listeners %}
+        <div class="row{{ ' acts' if l.key == 'ops' }}"{% if l.key == "ops" %} id="metrics"{% endif %}>
+          <p class="row-label">{{ l.words }}</p>
+          <div class="row-value">
+            <p class="fact">{% if l.lamp %}<i class="dot{{ ' on' if l.lamp == 'on' }}" aria-hidden="true"></i>{% endif %}<span><code>{{ l.where }}</code>{% if l.reach %} <span class="reach">{{ l.reach }}</span>{% endif %}</span></p>
+            {% for note in l.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+            {% if l.key == "ops" %}
+            {% set mt = p.metrics %}
+            <p class="fact metrics-fact">{% if mt.lamp %}<i class="dot{{ ' on' if mt.lamp == 'on' }}" aria-hidden="true"></i>{% endif %}<span><strong>{{ w("settings.metrics") }}</strong> {{ mt.text }}</span></p>
+            {% if mt.on %}<p class="row-note">{{ mt.token }} · {{ w("settings.metrics.read", when=mt.last_read|when) if mt.last_read else w("settings.metrics.not_read") }}</p>{% endif %}
+            {% for note in mt.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+            {% endif %}
+          </div>
+          {% if l.key == "ops" and p.edit != "metrics" and not job %}
+          <div class="row-actions">
+            {% if not p.metric_fields[0].fixed_by %}<form method="post" action="/admin/server#metrics"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="metrics" value="{{ 'on' if p.metrics.next_on else 'off' }}"><button class="btn small" name="action" value="settings_metrics">{{ w("settings.turn_on") if p.metrics.next_on else w("settings.turn_off") }}</button></form>{% endif %}
+            {% if not p.metric_fields[1].fixed_by %}<a class="btn small" href="/admin/server?edit=metrics#metrics">{{ w("settings.metrics.change_token") }}</a>{% endif %}
+          </div>
+          {% endif %}
+          {% if l.key == "ops" and p.edit == "metrics" %}
+          {% set f = p.metric_fields[1] %}
+          <form method="post" action="/admin/server#metrics" class="form setting-sheet metrics-sheet">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <div class="sheet-fields">{% include "_setting_field.html" %}</div>
+            {% if f.set %}<label class="check"><input type="checkbox" name="metrics.token.remove" value="on"> {{ w("settings.token.remove") }}</label>{% endif %}
+            {% if error and field == "metrics" %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+            <div class="form-actions">
+              <button class="btn primary" name="action" value="settings_token">{{ w("settings.keep") }}</button>
+              <a class="btn quiet" href="/admin/server">{{ w("settings.cancel") }}</a>
+            </div>
+          </form>
+          {% endif %}
         </div>
-        {% endif %}
+        {% endfor %}
       </div>
     </div>
   </div>

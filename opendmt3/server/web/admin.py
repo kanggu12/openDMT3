@@ -289,42 +289,62 @@ def routes(site):
             return _not_found(site, request)
         w = strings.words(site.language(request))
         error = None
-        # The settings part: which sheet is open (?edit=database, ?edit=copy), what a form held, a Test's answer, what
-        # a change did (notice: a toast) or why it did not (said on the sheet: field).
-        edit = request.query_params.get("edit") if request.query_params.get("edit") in ("database", "copy") else None
+        # The settings part: which sheet is open (?edit=: server_tab.SHEETS), what a form held, a Test's answer, what
+        # a change did (notice: a toast) or why it did not (said on its sheet: field).
+        edit = request.query_params.get("edit") if request.query_params.get("edit") in server_tab.SHEETS else None
         typed, tested, notice, field = None, None, None, None
+        database_keys = ["database." + n for n in server_tab.DATABASE_MAIN + server_tab.DATABASE_MORE]
+        listener_keys = [k for _, host, port in server_tab.LISTENERS for k in (port, host)]
         if form is not None:
             action = form.get("action", "")
+
+            def sent(keys):
+                # A sheet's fields as it sent them (a field the deployment sets has none); a secret left empty keeps
+                # the one there, and is never typed back into the page.
+                found = {key: form.get(key) for key in keys if key in form}
+                return {key: value for key, value in found.items()
+                        if not (value == "" and settings_mod.REGISTRY[key].secret)}
+
+            def keep(changes, sheet):
+                nonlocal notice, field, error, edit
+                try:
+                    server_tab.change(site, changes)
+                    _log_change(site, user["login_id"], "changed the settings %s" % ", ".join(sorted(changes)))
+                    notice, edit = w("settings.kept"), None
+                    return True
+                except settings_mod.SettingsError as e:
+                    error, field, edit = str(e), sheet, sheet
+                    return False
             if not hmac.compare_digest(form.get("csrf", ""), site.csrf(request)):
                 error = w("form.expired")
             elif action == "settings_test_kept":
                 # The row's Test: the database the next start opens, as the settings keep it.
                 tested = server_tab.test_database(site, {})
             elif action in ("settings_keep", "settings_test"):
-                # The Change sheet's fields as it sent them (a field the deployment sets has none); a password left
-                # empty keeps the one there, and is never typed back into the page.
-                typed = {name: form.get(name) for name in server_tab.WHERE_FIELDS + server_tab.WHO_FIELDS
-                         if name in form}
-                given = {name: value for name, value in typed.items() if not (name == "password" and value == "")}
-                typed.pop("password", None)
+                given = sent(database_keys)
+                typed = {key: value for key, value in given.items() if not settings_mod.REGISTRY[key].secret}
                 edit = "database"
                 if action == "settings_test":
-                    tested = server_tab.test_database(site, {k: v for k, v in given.items() if v != ""})
+                    tested = server_tab.test_database(site, {key.split(".", 1)[1]: value
+                                                             for key, value in given.items() if value != ""})
+                elif keep({key: (value if value != "" else None) for key, value in given.items()}, "database"):
+                    typed = None
+            elif action == "settings_listeners":
+                typed = sent(listener_keys)
+                if keep({key: (value if value != "" else None) for key, value in sent(listener_keys).items()},
+                        "listeners"):
+                    typed = None
+            elif action == "settings_token":
+                if form.get("metrics.token.remove") == "on":
+                    keep({"metrics.token": None}, "metrics")
                 else:
-                    try:
-                        changes = {"database." + name: (value if value != "" else None) for name, value in given.items()}
-                        server_tab.change(site, changes)
-                        _log_change(site, user["login_id"], "changed the settings %s" % ", ".join(sorted(changes)))
-                        notice, typed, edit = w("settings.kept"), None, None
-                    except settings_mod.SettingsError as e:
-                        error, field = str(e), "database"
+                    token = sent(["metrics.token"])
+                    if token:
+                        keep(token, "metrics")
             elif action == "settings_metrics":
-                try:
-                    server_tab.change(site, {"metrics.enabled": form.get("metrics") == "on"})
-                    _log_change(site, user["login_id"], "changed the settings metrics.enabled")
-                    notice = w("settings.kept")
-                except settings_mod.SettingsError as e:
-                    error = str(e)
+                keep({"metrics.enabled": form.get("metrics") == "on"}, "metrics")
+                if field is None:
+                    edit = None
             elif action in ("stop", "restart", "remove", "remove_data"):
                 # Asked of the one that started the server; the page says what happens next before it does.
                 if insights.ask_runner(site, user["login_id"], "remove" if action == "remove_data" else action,

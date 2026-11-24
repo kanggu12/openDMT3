@@ -4,6 +4,7 @@ OPENDMT3_TEST_POSTGRESQL, OPENDMT3_TEST_MYSQL and OPENDMT3_TEST_MARIADB name; sk
 
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -120,26 +121,65 @@ class ServerTabPageTest(ApiBase):
     def post(self, data):
         return self.client.post("/admin/server", data=dict(data, csrf=self.form_token(self.client, "/admin/server")))
 
-    def test_sqlite_by_default_reads_as_its_file_with_change_and_the_listeners(self):
+    def fields(self, page):
+        """The fields a page shows (a hidden one is none: the form's token, a key's own value)."""
+        return re.findall(r'<input (?![^>]*type="hidden")[^>]*name="([^"]+)"', page)
+
+    def database(self, **given):
+        """The database sheet's form as a browser sends it, every field by its setting's key."""
+        sent = {"database.kind": "sqlite", "database.host": "", "database.port": "", "database.name": "",
+                "database.user": "", "database.password": "", "database.tls": "prefer", "database.tls_ca": "",
+                "database.pool": "10", "database.pool_wait": "5", "database.connect_timeout": "10"}
+        sent.update({"database." + key: value for key, value in given.items()})
+        return sent
+
+    def test_sqlite_by_default_reads_as_facts_with_lamps_and_no_field(self):
         # SET-09
         page = self.page()
         self.assertIn("<strong>SQLite</strong> in the file %s" % os.path.join(os.path.abspath(self.tmp),
                                                                               "openDMT3.sqlite"), page)
+        # The file answers: its lamp lit; no backup yet, said as a fact.
+        self.assertRegex(page, r'<i class="dot on" aria-hidden="true"></i><span><strong>SQLite</strong>')
+        self.assertIn("No backup yet", page)
         self.assertIn('href="/admin/server?edit=database#database">Change</a>', page)
-        # No Test for a file, no Copy while the next start opens the same database, no restart line.
+        # No Test for a file, no Copy while the next start opens the same database, no line of what waits.
         self.assertNotIn('value="settings_test_kept"', page)
         self.assertNotIn("Copy the data", page)
-        self.assertNotIn("settings-restart", page)
+        self.assertNotIn("settings-look", page)
         for words in ("Game", "Site and API", "Admin pages", "Operations"):
             self.assertIn('<p class="row-label">%s</p>' % words, page)
-        self.assertIn("<code>127.0.0.1:4725</code>", page)
+        self.assertIn("<code>127.0.0.1:4725</code> <span class=\"reach\">", page)
         self.assertIn("<code>127.0.0.1:4729</code>", page)
+        self.assertIn("<strong>Metrics</strong> Off", page)
         self.assertIn('value="settings_metrics">Turn on</button>', page)
+        self.assertIn('href="/admin/server?edit=listeners#serves">Change the ports</a>', page)
+        # At first sight, no field at all: only what the admin asks to change opens one.
+        self.assertEqual(self.fields(page), [])
         # Korean, the same rows.
         self.client.get("/lang/ko")
         page = self.page()
         self.assertIn("데이터가 있는 곳", page)
         self.assertIn("<strong>SQLite</strong> 파일 ", page)
+
+    def test_each_change_opens_only_its_few_fields_the_rest_folded_with_its_values_said(self):
+        # SET-17
+        sheet = self.page("/admin/server?edit=database")
+        # The kind, then the server's five; More folded, its line saying TLS, the connections and the waits.
+        self.assertEqual(self.fields(sheet)[:6], ["database.kind"] * 4 + ["database.host", "database.port"])
+        self.assertEqual(self.fields(sheet)[6:9], ["database.name", "database.user", "database.password"])
+        self.assertRegex(sheet, r'<details class="sheet-more server-only">\s*<summary>')
+        self.assertIn("TLS when the server offers it, the system&#39;s authorities, 10 connections, 5 s to wait for "
+                      "one, 10 s for the server", sheet)
+        # The other groups' fields stay closed.
+        self.assertNotIn('name="game.port"', sheet)
+        self.assertNotIn('name="metrics.token"', sheet)
+        ports = self.page("/admin/server?edit=listeners")
+        self.assertEqual(self.fields(ports)[:4], ["game.port", "site.port", "admin.port", "ops.port"])
+        self.assertIn("Addresses: Game 127.0.0.1", ports)
+        self.assertNotIn('name="database.host"', ports)
+        token = self.page("/admin/server?edit=metrics")
+        self.assertEqual(self.fields(token), ["metrics.token"])
+        self.assertIn("None: read without one", token)
 
     def test_a_database_the_environment_sets_shows_its_variables_and_no_change(self):
         # SET-10
@@ -154,25 +194,26 @@ class ServerTabPageTest(ApiBase):
         self.assertNotIn("?edit=database", page)
         self.assertNotIn("Pw-Env-5", page)
         # The sheet asked for anyway: none, and a post of its fields changes nothing.
-        self.assertNotIn("setting-sheet", self.page("/admin/server?edit=database"))
-        page = self.post({"action": "settings_keep", "kind": "mysql", "host": "other"}).text
+        self.assertNotIn("database-sheet", self.page("/admin/server?edit=database"))
+        page = self.post(self.database(kind="mysql", host="other")).text if False else self.post(
+            dict(self.database(kind="mysql", host="other"), action="settings_keep")).text
         self.assertIn("OPENDMT3_DB_KIND", page)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "settings.json")))
 
     def test_a_kept_change_waits_for_the_next_start_in_one_line_with_copy(self):
         # SET-11
         sheet = self.page("/admin/server?edit=database")
-        self.assertIn('name="kind" value="postgresql"', sheet)
-        r = self.post({"action": "settings_keep", "kind": "postgresql", "host": "db.example", "port": "",
-                       "name": "opendmt3", "user": "opendmt3", "password": "Pw-Kept-6", "tls": "verify",
-                       "tls_ca": ""})
+        self.assertIn('name="database.kind" value="postgresql"', sheet)
+        r = self.post(dict(self.database(kind="postgresql", host="db.example", name="opendmt3", user="opendmt3",
+                                         password="Pw-Kept-6", tls="verify"), action="settings_keep"))
         self.assertEqual(r.status_code, 200)
         page = r.text
         self.assertIn("Kept for the next start.", page)
-        self.assertIn("Changes to the database take effect when the server starts again.", page)
+        self.assertRegex(page, r'<p class="alert look settings-look"><span>Changes to the database take effect when '
+                               r'the server starts again.</span>')
         self.assertIn("At the next start: PostgreSQL at db.example:5432, database opendmt3, user opendmt3, TLS on,"
                       " its certificate checked", page)
-        # It still runs on its file until then; Test tries the kept server, Copy moves the data to it.
+        # It still runs on its file until then; Test tries the kept server, Copy tries the move to it.
         self.assertIn("<strong>SQLite</strong> in the file", page)
         self.assertIn('value="settings_test_kept"', page)
         self.assertIn('href="/admin/server?edit=copy#database">Copy the data</a>', page)
@@ -180,13 +221,13 @@ class ServerTabPageTest(ApiBase):
         self.assertNotIn("Pw-Kept-6", " ".join(self.changes()))
         # The sheet again: the kept values in it, the password said to be set, never shown.
         sheet = self.page("/admin/server?edit=database")
-        self.assertIn('name="host" value="db.example"', sheet)
+        self.assertIn('name="database.host" value="db.example"', sheet)
         self.assertIn('value="verify" checked', sheet)
         self.assertIn("Set: left empty, it stays", sheet)
         self.assertNotIn("Pw-Kept-6", sheet)
         # Kept with the password left empty: it stays.
-        self.post({"action": "settings_keep", "kind": "postgresql", "host": "db.example", "port": "5433",
-                   "name": "opendmt3", "user": "opendmt3", "password": "", "tls": "on", "tls_ca": ""})
+        self.post(dict(self.database(kind="postgresql", host="db.example", port="5433", name="opendmt3",
+                                     user="opendmt3", tls="on"), action="settings_keep"))
         with open(os.path.join(self.tmp, "secrets.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["database.password"], "Pw-Kept-6")
         # The metrics turned on wait the same way, and the line names both.
@@ -195,15 +236,35 @@ class ServerTabPageTest(ApiBase):
         self.assertIn("At the next start: on", page)
         self.assertIn('value="settings_metrics">Turn off</button>', page)
 
+    def test_the_ports_and_the_token_are_kept_from_their_own_sheets(self):
+        # SET-18
+        page = self.post({"action": "settings_listeners", "game.port": "4825", "site.port": "4730",
+                          "admin.port": "4731", "ops.port": "4829", "game.host": "127.0.0.1", "site.host": "",
+                          "admin.host": "127.0.0.1", "ops.host": "127.0.0.1"}).text
+        self.assertIn("Kept for the next start.", page)
+        self.assertIn("At the next start: port 4825", page)
+        refused = self.post({"action": "settings_listeners", "game.port": "99999"}).text
+        self.assertIn('class="form-error" role="alert">', refused)
+        self.assertIn("listeners-sheet", refused)
+        self.post({"action": "settings_token", "metrics.token": "Tok-Made-Up-4"})
+        with open(os.path.join(self.tmp, "secrets.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["metrics.token"], "Tok-Made-Up-4")
+        token = self.page("/admin/server?edit=metrics")
+        self.assertNotIn("Tok-Made-Up-4", token)
+        self.assertIn('name="metrics.token.remove"', token)
+        self.post({"action": "settings_token", "metrics.token": "", "metrics.token.remove": "on"})
+        with open(os.path.join(self.tmp, "secrets.json"), encoding="utf-8") as f:
+            self.assertNotIn("metrics.token", json.load(f))
+
     def test_a_failed_test_says_why_on_the_sheet_and_keeps_what_was_typed_but_the_password(self):
         # SET-12
-        page = self.post({"action": "settings_test", "kind": "mysql", "host": "127.0.0.1", "port": "9",
-                          "name": "opendmt3", "user": "opendmt3", "password": "Pw-Typed-7", "tls": "off",
-                          "tls_ca": ""}).text
-        self.assertIn("setting-sheet", page)
+        page = self.post(dict(self.database(kind="mysql", host="127.0.0.1", port="9", name="opendmt3",
+                                            user="opendmt3", password="Pw-Typed-7", tls="off"),
+                              action="settings_test")).text
+        self.assertIn("database-sheet", page)
         self.assertRegex(page, r'class="setting-test bad" role="status">(MySQL did not answer: |Not usable here: )')
-        self.assertIn('name="host" value="127.0.0.1"', page)
-        self.assertIn('name="port" value="9"', page)
+        self.assertIn('name="database.host" value="127.0.0.1"', page)
+        self.assertIn('name="database.port" value="9"', page)
         self.assertIn('value="mysql" checked', page)
         self.assertNotIn("Pw-Typed-7", page)
         # Nothing kept by a Test.
@@ -211,14 +272,13 @@ class ServerTabPageTest(ApiBase):
 
     def test_a_server_without_its_address_is_refused_on_the_sheet_and_nothing_is_kept(self):
         # SET-13
-        page = self.post({"action": "settings_keep", "kind": "postgresql", "host": "", "port": "", "name": "n",
-                          "user": "u", "password": "", "tls": "prefer", "tls_ca": ""}).text
+        page = self.post(dict(self.database(kind="postgresql", name="n", user="u"), action="settings_keep")).text
         self.assertIn('class="form-error" role="alert">a postgresql database needs its host', page)
-        self.assertIn("setting-sheet", page)
+        self.assertIn("database-sheet", page)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "settings.json")))
         # A form without the page's token: nothing kept, and the page says why.
-        r = self.client.post("/admin/server", data={"action": "settings_keep", "kind": "postgresql", "host": "h",
-                                                    "name": "n", "user": "u", "csrf": "x"})
+        r = self.client.post("/admin/server", data=dict(self.database(kind="postgresql", host="h", name="n", user="u"),
+                                                        action="settings_keep", csrf="x"))
         self.assertIn(strings.words("en")("form.expired"), r.text)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "settings.json")))
 

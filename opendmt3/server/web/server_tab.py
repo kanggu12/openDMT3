@@ -69,9 +69,9 @@ def _pending(settings, given):
             field = key.split(".", 1)[1]
             current[field] = value.pending[1] if value.pending is not None else value.value
     for field, value in given.items():
-        if field not in ("kind", "host", "port", "name", "user", "password", "tls", "tls_ca"):
-            raise settings_mod.SettingsError("a database's Test takes kind, host, port, name, user, password, tls and"
-                                             " tls_ca; %s is none of them" % field, "database." + field)
+        if field not in DATABASE_MAIN + DATABASE_MORE:
+            raise settings_mod.SettingsError("a database's Test takes %s; %s is none of them"
+                                             % (", ".join(DATABASE_MAIN + DATABASE_MORE), field), "database." + field)
         current[field] = value
     kind = current.get("kind") or "sqlite"
     if kind == "sqlite":
@@ -79,7 +79,7 @@ def _pending(settings, given):
     return dbconfig.Config(kind, host=current.get("host"), port=current.get("port"), name=current.get("name"),
                            user=current.get("user"), password=current.get("password"),
                            tls=current.get("tls") or "prefer", tls_ca=current.get("tls_ca"), pool_wait=5,
-                           connect_timeout=10)
+                           connect_timeout=current.get("connect_timeout") or 10)
 
 
 def test_database(site, given, clock=time.monotonic):
@@ -139,15 +139,18 @@ def _encrypted(connection):
     return any(isinstance(getattr(raw, name, None), ssl.SSLSocket) for name in ("_sock", "_usock"))
 
 
-# The database's fields on the Change sheet, in its two groups (Where, Who), as the settings name them.
-WHERE_FIELDS = ("kind", "host", "port", "name")
-WHO_FIELDS = ("user", "password", "tls", "tls_ca")
+# Each sheet's fields, as the settings name them: what it opens with, and what waits folded under its More (values
+# rarely changed, their current ones said in the fold's line).
+DATABASE_MAIN = ("kind", "host", "port", "name", "user", "password")
+DATABASE_MORE = ("tls", "tls_ca", "pool", "pool_wait", "connect_timeout")
 # The listeners in the order the page lists them: the setting of each one's address and of its port.
 LISTENERS = (("game", "game.host", "game.port"), ("site", "site.host", "site.port"),
              ("admin", "admin.host", "admin.port"), ("ops", "ops.host", "ops.port"))
 # The setting groups a restart takes, as the page's line names them (the site group's are the setup's and expose's).
 PARTS = (("database", "settings.part.database"), ("listeners", "settings.part.listeners"),
          ("metrics", "settings.part.metrics"), ("site", "settings.part.site"))
+# The sheets a page may have open (?edit=): one at a time, under the row or the group it changes.
+SHEETS = ("database", "copy", "listeners", "metrics")
 
 
 def next_database(site, settings=None):
@@ -183,22 +186,38 @@ def next_config(site):
 
 
 def copy_view(site, w):
-    """The Copy sheet: the database running now and the one the next start opens, each as its row says it, and what
-    the target holds of openDMT3's now (read without changing it; its words when it does not answer)."""
+    """The Copy sheet, before and after: the database running now and the one the next start opens, each as its row
+    says it, what the target holds of openDMT3's now (read without changing it; its words when it does not answer),
+    and each table's rows here and there now."""
+    import sqlite3
     from opendmt3.server.db import copy as dbcopy
     settings = settings_of(site)
     coming = next_database(site, settings)
     if coming is None or "error" in coming:
         return None
     running = database_state(site, settings)
-    view = {"from": _sentence(w, running), "to": _sentence(w, coming), "rows": None, "error": None}
+    view = {"from": _sentence(w, running), "to": _sentence(w, coming), "rows": None, "error": None, "tables": []}
+    here = {}
+    if running["kind"] == "sqlite" and os.path.isfile(running["path"]):
+        # Each table's rows in the file now (read only; the copy for good is the switching start's).
+        connection = sqlite3.connect("file:%s?mode=ro" % running["path"], uri=True)
+        try:
+            from opendmt3.server import db
+            for table in dbcopy._tables(db.VERSION):
+                here[table.name] = connection.execute("SELECT COUNT(*) FROM %s" % table.name).fetchone()[0]
+        finally:
+            connection.close()
+    there = {}
     try:
         held = dbcopy.holds(next_config(site))
+        there = held["tables"]
         view["rows"] = held["rows"]
         view["holds"] = (w("settings.copy.holds", rows="{:,}".format(held["rows"]), version=held["version"])
                          if held["rows"] else w("settings.copy.empty"))
     except (errors.Error, OSError) as e:
         view["error"] = w("settings.copy.unreachable", reason=str(e))
+    view["tables"] = [{"name": name, "here": rows, "there": there.get(name)} for name, rows in here.items()]
+    view["here"] = sum(here.values())
     return view
 
 
@@ -271,11 +290,55 @@ def _tested(w, found):
     return {"ok": False, "text": w("settings.tested." + error, kind=kind, reason=found.get("reason", ""))}
 
 
+def _field(w, values, key, typed=None):
+    """One field of a sheet: its words, its value as the next start takes it (a secret's only whether it is set), its
+    choices, and the variable or flag that sets it when the deployment does (no field then)."""
+    v = values[key]
+    name = key.split(".", 1)[1]
+    secret = v["kind"] == "secret"
+    if secret:
+        current, is_set = None, (v["next_start"] if "next_start" in v else {"set": v.get("set")})["set"]
+    else:
+        current, is_set = (v["next_start"] if "next_start" in v else v.get("value")), None
+        if typed is not None and key in typed:
+            current = typed[key]
+    return {"name": name, "key": key, "words": w("settings.field." + key.replace(".", "_")),
+            "value": "" if current is None else current, "choices": v.get("choices"), "kind": v["kind"],
+            "secret": secret, "set": is_set, "fixed_by": v.get("fixed_by")}
+
+
+def _answers(site, running):
+    """The database's lamp: True when the database this run opened answers now (SQLite's file read), None where the
+    page cannot tell without a server's round trip."""
+    if running["kind"] != "sqlite":
+        return None
+    import sqlite3
+    try:
+        connection = sqlite3.connect("file:%s?mode=ro" % running["path"], uri=True, timeout=1)
+        try:
+            connection.execute("SELECT 1").fetchone()
+        finally:
+            connection.close()
+        return True
+    except sqlite3.Error:
+        return False
+
+
+def _last_backup(site):
+    """When the newest backup was made (seconds), or None for a folder with none."""
+    from opendmt3.server.services import backups
+    found = backups.all_backups(site.data_dir)
+    return found[0]["at"] if found else None
+
+
 def page(site, w, typed=None, tested=None, edit=None):
-    """What the Server tab's settings part shows (admin_server.html), in the reader's words `w`: the database's row
-    (its sentence, where the deployment sets it, what the next start opens, its actions), the Change sheet's fields
-    (typed: what the form held, never a password), a Test's line (tested: test_database's answer), the listeners
-    and the metrics, and the line saying what waits for the next start."""
+    """What the Server tab's settings part shows (admin_server.html), in the reader's words `w`, composed as facts
+    first: each row a lamp and a sentence (the database: its kind, where, its size and last backup; each listener:
+    where it listens and who reaches it; the metrics: on or off, where, last read), each group's Change opening its
+    few fields in place (`edit`: the sheet open), values rarely changed folded under More with theirs said as facts,
+    a Test's line (tested), the Copy sheet's before and after, and the head's lines of what waits for the next start
+    and of a switch that did not happen."""
+    from opendmt3.server import switch
     settings = settings_of(site)
     m = model(site)
     values = {v["key"]: v for group in m["groups"].values() for v in group}
@@ -284,56 +347,56 @@ def page(site, w, typed=None, tested=None, edit=None):
     # The deployment's variables or flags that set the database: the whole of it when its address or its kind is
     # theirs (no Change then), else the fields they set show their name on the sheet.
     fixed = []
-    for key in ("database.url", "database.kind", "database.host", "database.port", "database.name", "database.user",
-                "database.password", "database.tls", "database.tls_ca", "database.pool"):
+    for key in ("database.url",) + tuple("database." + n for n in DATABASE_MAIN + DATABASE_MORE):
         by = values[key].get("fixed_by")
         if by and by not in fixed:
             fixed.append(by)
     locked = bool(values["database.url"].get("fixed_by") or values["database.kind"].get("fixed_by"))
     kind, rest = _sentence(w, running)
-    notes = []
+    notes, look = [], []
     if fixed:
         notes.append(w("settings.set_by", by=_together(w, fixed)))
     if coming is not None:
         coming_kind, coming_rest = _sentence(w, coming)
         notes.append(w("settings.next_start", what="%s %s" % (coming_kind, coming_rest)))
         # The last start's final copy that failed (switch.py): why, while the switch still waits.
-        from opendmt3.server import switch
         missed = switch.failed(site.data_dir)
         if missed:
-            notes.append(w("settings.switch_failed", to=missed.get("to", ""), why=missed.get("why", "")))
+            look.append({"tone": "bad", "text": w("settings.switch_failed", to=missed.get("to", ""),
+                                                  why=missed.get("why", ""))})
     server_next = (coming or running).get("kind", "sqlite") != "sqlite"
-    database = {"kind": kind, "rest": rest, "notes": notes, "locked": locked,
+    database = {"kind": kind, "rest": rest, "notes": notes, "locked": locked, "answers": _answers(site, running),
+                "last_backup": _last_backup(site),
                 # Test: a server's (the one the next start opens); Change: the page's unless the deployment's;
                 # Copy: while the next start opens another database than this one (the time to move the data).
                 "can_test": server_next and (coming is None or "error" not in coming),
                 "can_change": not locked,
                 "can_copy": coming is not None and "error" not in coming}
-    fields = []
-    for group, names in (("where", WHERE_FIELDS), ("who", WHO_FIELDS)):
-        for name in names:
-            v = values["database." + name]
-            secret = v["kind"] == "secret"
-            if secret:
-                current = None
-                is_set = (v["next_start"] if "next_start" in v else {"set": v.get("set")})["set"]
-            else:
-                current = v["next_start"] if "next_start" in v else v.get("value")
-                is_set = None
-                if typed is not None and name in typed:
-                    current = typed[name]
-            fields.append({"group": group, "name": name, "words": w("settings.field." + name),
-                           "value": "" if current is None else current, "choices": v.get("choices"),
-                           "secret": secret, "set": is_set, "fixed_by": v.get("fixed_by")})
+    main = [_field(w, values, "database." + n, typed) for n in DATABASE_MAIN]
+    more = [_field(w, values, "database." + n, typed) for n in DATABASE_MORE]
     # An empty port is the kind's own: the placeholder says which (PostgreSQL's while the kind is still SQLite).
-    kind_now = next((f["value"] for f in fields if f["name"] == "kind"), "") or "sqlite"
-    for f in fields:
-        if f["name"] == "port":
-            f["placeholder"] = str(dbconfig.PORTS.get(kind_now, dbconfig.PORTS["postgresql"]))
-    listeners = []
+    kind_now = main[0]["value"] or "sqlite"
+    main[2]["placeholder"] = str(dbconfig.PORTS.get(kind_now, dbconfig.PORTS["postgresql"]))
+    tls, ca = more[0]["value"] or "prefer", more[1]["value"]
+    database_more = w("settings.more.database", tls=w("settings.tls." + tls),
+                      ca=w("settings.more.ca", path=ca) if ca else w("settings.more.no_ca"),
+                      pool=more[2]["value"], wait=more[3]["value"], answer=more[4]["value"])
+    # The listeners: where each listens, who reaches it, its lamp (known for the game's port, the site's and the
+    # admin's, which answer this page, and the operations port when the run has its listener).
+    ops = getattr(site, "ops", False)
+    game = getattr(site, "game_server", None)
+    listeners, hosts = [], []
     for key, host_key, port_key in LISTENERS:
         host = values[host_key].get("value") or values["game.host"].get("value")
         port = values[port_key].get("value")
+        if not port:
+            lamp = "off"
+        elif key == "game":
+            lamp = ("on" if game.listening() else "off") if game is not None and hasattr(game, "listening") else None
+        elif key == "ops":
+            lamp = None if ops is False else ("on" if ops is not None and ops.listening() else "off")
+        else:
+            lamp = "on"
         waiting = []
         for k in (host_key, port_key):
             if "next_start" in values[k]:
@@ -341,33 +404,48 @@ def page(site, w, typed=None, tested=None, edit=None):
                                           values[k]["next_start"] if values[k]["next_start"] not in (None, "")
                                           else "-"))
         by = [values[k]["fixed_by"] for k in (host_key, port_key) if values[k].get("fixed_by")]
-        listeners.append({"key": key, "words": w("settings.listen." + key),
+        listeners.append({"key": key, "words": w("settings.listen." + key), "lamp": lamp,
                           "where": "%s:%s" % (host, port) if port else w("settings.listen.off"),
                           "reach": _reach(w, host) if port else "",
                           "notes": ([w("settings.set_by", by=_together(w, by))] if by else [])
                           + ([w("settings.next_start", what=", ".join(waiting))] if waiting else [])})
+        hosts.append("%s %s" % (w("settings.listen." + key), host))
+    ports = [_field(w, values, port_key, typed) for _, _, port_key in LISTENERS]
+    addresses = [_field(w, values, host_key, typed) for _, host_key, _ in LISTENERS]
+    # The metrics, on the operations row: on or off, where, read with a token or not, last read.
     on = bool(values["metrics.enabled"].get("value"))
-    ops = values["ops.port"].get("value")
-    address = "http://%s:%s/metrics" % (values["ops.host"].get("value"), ops)
-    notes = []
+    port = values["ops.port"].get("value")
+    address = "http://%s:%s/metrics" % (values["ops.host"].get("value"), port)
+    metric_notes = []
     if values["metrics.enabled"].get("fixed_by"):
-        notes.append(w("settings.set_by", by=values["metrics.enabled"]["fixed_by"]))
+        metric_notes.append(w("settings.set_by", by=values["metrics.enabled"]["fixed_by"]))
     if "next_start" in values["metrics.enabled"]:
-        notes.append(w("settings.next_start", what=w("settings.metrics.on_short") if
-                       values["metrics.enabled"]["next_start"] else w("settings.metrics.off")))
-    metrics = {"on": on, "text": (w("settings.metrics.on", address=address) if ops else w("settings.metrics.no_port"))
+        metric_notes.append(w("settings.next_start", what=w("settings.metrics.on_short") if
+                              values["metrics.enabled"]["next_start"] else w("settings.metrics.off")))
+    read = getattr(ops, "last_scrape_at", None) if ops else None
+    metrics = {"on": on, "lamp": "on" if on and ops else ("off" if not on else None),
+               # The key turns the metrics to the other of what the next start takes.
+               "next_on": not (values["metrics.enabled"]["next_start"] if "next_start" in values["metrics.enabled"]
+                               else on),
+               "text": (w("settings.metrics.on", address=address) if port else w("settings.metrics.no_port"))
                if on else w("settings.metrics.off"),
                "token": w("settings.metrics.token_set") if values["metrics.token"].get("set") else
                w("settings.metrics.token_none"),
-               "notes": notes, "can_switch": not values["metrics.enabled"].get("fixed_by"),
-               "next_on": not (values["metrics.enabled"]["next_start"] if "next_start" in values["metrics.enabled"]
-                               else on)}
+               "last_read": read, "notes": metric_notes,
+               "can_change": not (values["metrics.enabled"].get("fixed_by") and values["metrics.token"].get("fixed_by"))}
+    metric_fields = [_field(w, values, "metrics.enabled", typed), _field(w, values, "metrics.token", typed)]
     parts = [w(words) for group, words in PARTS if any("next_start" in v for v in m["groups"].get(group, []))]
     restart = None
     if parts:
-        what = _together(w, parts)
-        restart = w("settings.restart_line", what=what)
+        restart = w("settings.restart_line", what=_together(w, parts))
         restart = restart[:1].upper() + restart[1:]
-    return {"database": database, "fields": fields, "test": _tested(w, tested) if tested is not None else None,
-            "edit": edit if (edit != "database" or not locked) else None, "listeners": listeners,
-            "metrics": metrics, "restart": restart, "copying": copy_view(site, w) if edit == "copy" else None}
+    if edit == "database" and locked:
+        edit = None
+    return {"database": database, "main": main, "more": more, "database_more": database_more,
+            "test": _tested(w, tested) if tested is not None else None, "edit": edit if edit in SHEETS else None,
+            "listeners": listeners, "ports": ports, "addresses": addresses,
+            "listeners_more": w("settings.more.listeners", hosts=", ".join(hosts)), "metrics": metrics,
+            "metric_fields": metric_fields, "restart": restart, "look": look,
+            "copying": copy_view(site, w) if edit == "copy" else None,
+            # Kept for the API's and the older tests' readers: the database's sheet as one list.
+            "fields": main + more}
