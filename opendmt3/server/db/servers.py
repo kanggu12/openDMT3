@@ -1,0 +1,290 @@
+"""A server backend (PostgreSQL, MySQL, MariaDB) behind the same surface the server's code uses of sqlite3.
+
+`Database` is one configured server with its pools; `connect()` lends a `Connection` whose `execute()` takes the
+server's statements as they are written for SQLite (`?` placeholders, qmark.py) and answers a `Cursor` with sqlite3's
+own surface: `fetchone()`, `fetchall()`, `fetchmany()`, iteration, `rowcount`, `lastrowid` (MySQL's; PostgreSQL's
+inserts ask for their id with `insert_id()`), `description`. Rows are rows.Row: by name and by position, as
+sqlite3.Row.
+
+What a backend does its own way is its `Dialect` (postgresql.py, mysql.py): how it connects and sets up each
+connection, its write lock, its errors' kinds, the SQL that differs.
+
+A `Connection` keeps no transaction open by itself: each statement is its own (autocommit, as the server's SQLite
+connections are), and a transaction is what `begin()` or `begin_write()` opens and `commit()` or `rollback()` ends
+(db.immediate and db.write do both). A connection whose server was lost is put back broken and a new one is borrowed
+at its next statement, so a connection held for good (the game server's) heals between transactions; within one, the
+loss ends the transaction and is raised (errors.Gone), and the work is tried again whole by whoever began it.
+"""
+
+from opendmt3.server.db import errors, pool as pools, qmark, rows
+
+# What a connection is borrowed for, and the session each one gets (Dialect.session): the site's requests have a
+# time limit on every statement, the game server's never (its writes go through, however long a restore holds them).
+PURPOSES = ("site", "game")
+
+
+class Dialect:
+    """What one kind of server does its own way. Subclasses: postgresql.Dialect, mysql.Dialect."""
+
+    # The backend's name (config.KINDS), and the placeholders' form its driver takes (qmark.convert's dialect).
+    name = None
+    placeholders = None
+
+    def open(self, config, purpose):
+        """A driver connection to the server of `config`, signed in, its session set for `purpose`."""
+        raise NotImplementedError
+
+    def ping(self, raw):
+        """Raise when `raw` no longer answers."""
+        raise NotImplementedError
+
+    def close(self, raw):
+        raw.close()
+
+    def error(self, exc):
+        """The errors.Error (a kind of it) that the driver's exception `exc` is, or None when it is none of the
+        database's (a programming error of ours)."""
+        raise NotImplementedError
+
+    def write_lock(self):
+        """The statement that takes the database-wide write lock inside a transaction (db.immediate)."""
+        raise NotImplementedError
+
+    def lastrowid(self, raw_cursor):
+        """The id of the row an INSERT just made, where the driver tells it (MySQL); None elsewhere."""
+        return None
+
+    # The SQL that differs (each a fragment the services' statements put in their text).
+
+    def greatest(self, *terms):
+        return "GREATEST(%s)" % ", ".join(terms)
+
+    def least(self, *terms):
+        return "LEAST(%s)" % ", ".join(terms)
+
+    def idiv(self, a, b):
+        """Whole-number division as SQLite's `/` of two integers: rounds toward zero."""
+        raise NotImplementedError
+
+
+class Cursor:
+    """A statement's answer with sqlite3.Cursor's surface."""
+
+    __slots__ = ("_raw", "_make", "description", "rowcount", "lastrowid")
+
+    def __init__(self, raw, dialect):
+        self._raw = raw
+        self.description = raw.description
+        # The rows' class, by the answer's column names; None for a statement that answers no rows.
+        self._make = rows.kind(tuple(column[0] for column in raw.description)) if raw.description else None
+        # As sqlite3: the rows an INSERT, UPDATE or DELETE touched (MySQL's found rows: mysql.py), -1 for a query.
+        self.rowcount = raw.rowcount if raw.description is None else -1
+        self.lastrowid = dialect.lastrowid(raw)
+
+    def fetchone(self):
+        found = self._raw.fetchone() if self._make is not None else None
+        return None if found is None else self._make(found)
+
+    def fetchall(self):
+        if self._make is None:
+            return []
+        make = self._make
+        return [make(r) for r in self._raw.fetchall()]
+
+    def fetchmany(self, size=1):
+        if self._make is None:
+            return []
+        make = self._make
+        return [make(r) for r in self._raw.fetchmany(size)]
+
+    def __iter__(self):
+        if self._make is None:
+            return iter(())
+        make = self._make
+        return (make(r) for r in iter(self._raw.fetchone, None))
+
+    def close(self):
+        self._raw.close()
+
+
+class Connection:
+    """One borrowed connection to a server backend, with sqlite3.Connection's surface the server's code uses.
+
+    lent: the site's request connection (db.Lent's way): close() leaves it open for the request's next part, and
+    release() gives it back once the answer is sent. Otherwise close() gives it back."""
+
+    def __init__(self, database, purpose, lent=False):
+        self.database = database
+        self.dialect = database.dialect
+        self.purpose = purpose
+        self.lent = lent
+        # The driver's connection, borrowed now and again after a loss (_raw_now).
+        self._raw = None
+        self._transaction = False
+        self._closed = False
+        self._raw_now()
+
+    # ------------------------------------------------------------------------------------------- statements
+
+    @property
+    def in_transaction(self):
+        return self._transaction
+
+    def execute(self, sql, parameters=()):
+        """Run one statement written for SQLite (`?` placeholders); a Cursor of its answer."""
+        values = tuple(parameters) if parameters else ()
+        text, count = qmark.convert(sql, self.dialect.name, bool(values))
+        if count != len(values):
+            # As sqlite3's ProgrammingError: the statement and its values do not match (our own mistake).
+            raise ValueError("the statement has %d placeholders and %d values were given" % (count, len(values)))
+        raw = self._raw_now()
+        cursor = raw.cursor()
+        try:
+            if values:
+                cursor.execute(text, values)
+            else:
+                cursor.execute(text)
+        except Exception as e:  # noqa: BLE001  (each driver's own errors: said as the database's kinds)
+            raise self._failed(e) from e
+        return Cursor(cursor, self.dialect)
+
+    def executemany(self, sql, seq_of_parameters):
+        """One statement for each set of values (PyMySQL joins an INSERT's into multi-row INSERTs)."""
+        seq = [tuple(p) for p in seq_of_parameters]
+        if not seq:
+            return None
+        text, count = qmark.convert(sql, self.dialect.name, True)
+        raw = self._raw_now()
+        cursor = raw.cursor()
+        try:
+            cursor.executemany(text, seq)
+        except Exception as e:  # noqa: BLE001
+            raise self._failed(e) from e
+        return Cursor(cursor, self.dialect)
+
+    def insert_id(self, sql, parameters=()):
+        """Run an INSERT (written for SQLite) and give the id of the row it made: RETURNING id on PostgreSQL,
+        the driver's lastrowid on MySQL and MariaDB (sqlite3's lastrowid's place)."""
+        if self.dialect.name == "postgresql":
+            row = self.execute(sql + " RETURNING id", parameters).fetchone()
+            return row[0] if row is not None else None
+        return self.execute(sql, parameters).lastrowid
+
+    # ----------------------------------------------------------------------------------------- transactions
+
+    def begin(self):
+        """Open a transaction (a read's one moment, or writes kept together)."""
+        self.execute("BEGIN")
+        self._transaction = True
+
+    def begin_write(self):
+        """Open a write transaction holding the database-wide write lock (db.immediate): one at a time across every
+        process sharing the database, as SQLite's file lock gives it."""
+        self.execute("BEGIN")
+        self._transaction = True
+        try:
+            self.execute(self.dialect.write_lock())
+        except BaseException:
+            self.rollback()
+            raise
+
+    def commit(self):
+        try:
+            self.execute("COMMIT")
+        finally:
+            self._transaction = False
+
+    def rollback(self):
+        """End the transaction keeping none of it (nothing to do when the server already ended it, or was lost)."""
+        if not self._transaction:
+            return
+        self._transaction = False
+        if self._raw is None:
+            return
+        try:
+            self.execute("ROLLBACK")
+        except errors.Error:
+            # The connection went with its transaction: given back broken (_failed did), the next statement borrows
+            # another.
+            pass
+
+    # -------------------------------------------------------------------------------------------- the end
+
+    def close(self):
+        """A lent connection stays (the request's next part uses it); any other is given back."""
+        if not self.lent:
+            self.release()
+
+    def release(self):
+        """Give the connection back to its pool, any transaction still open rolled back first."""
+        if self._closed:
+            return
+        self._closed = True
+        if self._transaction:
+            self.rollback()
+        raw, self._raw = self._raw, None
+        if raw is not None:
+            self.database.pool(self.purpose).put(raw)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+
+    # ----------------------------------------------------------------------------------------- the driver's
+
+    def _raw_now(self):
+        """The driver's connection, borrowed again when the last one was lost."""
+        if self._closed:
+            raise errors.Gone("this connection was given back")
+        if self._raw is None:
+            self._raw = self.database.pool(self.purpose).get()
+        return self._raw
+
+    def _failed(self, exc):
+        """The database's error for the driver's `exc`; a lost connection is given back broken (and its transaction
+        is over), so the next statement borrows a new one."""
+        error = self.dialect.error(exc)
+        if error is None:
+            return exc
+        if isinstance(error, errors.Gone):
+            raw, self._raw = self._raw, None
+            self._transaction = False
+            if raw is not None:
+                self.database.pool(self.purpose).put(raw, broken=True)
+        return error
+
+
+class Database:
+    """One configured server: its dialect and a pool for each purpose (PURPOSES)."""
+
+    def __init__(self, config, dialect, game_pool=4):
+        self.config = config
+        self.dialect = dialect
+        self.kind = config.kind
+        self._pools = {}
+        # The site's pool takes the configured size; the game server's its database thread, its readers and one spare.
+        self._sizes = {"site": config.pool, "game": game_pool}
+
+    def pool(self, purpose):
+        found = self._pools.get(purpose)
+        if found is None:
+            if purpose not in PURPOSES:
+                raise ValueError("a connection is for one of %s" % ", ".join(PURPOSES))
+            found = self._pools.setdefault(purpose, pools.Pool(
+                lambda: self.dialect.open(self.config, purpose), self.dialect.ping, self.dialect.close,
+                size=self._sizes[purpose], wait=self.config.pool_wait, name="%s database" % self.config.kind))
+        return found
+
+    def connect(self, purpose="site", lent=False):
+        """A connection borrowed for `purpose`; lent: a request's (see Connection)."""
+        return Connection(self, purpose, lent=lent)
+
+    def counts(self):
+        """{purpose: (lent, waiting)} for the metrics and the Server page."""
+        return {p: pool.counts() for p, pool in self._pools.items()}
+
+    def close(self):
+        for pool in self._pools.values():
+            pool.close()

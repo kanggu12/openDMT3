@@ -1,4 +1,4 @@
-"""TS-DB-05: a database from an older openDMT3 is brought up to this version on open, with a copy of it kept first
+"""SERVER-06: a database from an older openDMT3 is brought up to this version on open, with a copy of it kept first
 and every account and play still there; a database from a newer openDMT3 is refused, untouched."""
 
 import os

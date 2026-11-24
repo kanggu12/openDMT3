@@ -1,0 +1,316 @@
+"""TS-DB: the database layer's own parts, without a server: the placeholders turned for each driver without touching a
+literal, rows read as sqlite3.Row's, the database's address and its password kept out of every word, the pool's
+bounds, the steps' form, the servers' tables made from SQLite's, and write()'s tries."""
+
+import random
+import sqlite3
+import string
+import threading
+import unittest
+
+from opendmt3.server import db
+from opendmt3.server.db import baseline, config, errors, pool as pools, qmark, rows
+
+
+class PlaceholdersTest(unittest.TestCase):
+    def test_question_marks_turn_into_each_drivers_form_and_a_literal_keeps_its_own(self):
+        sql = "SELECT 'a?b', \"c?\", x FROM t WHERE y = ? AND z LIKE '%?%' -- a ? here\n AND w = ?"
+        pg, n = qmark.convert(sql, "postgresql")
+        self.assertEqual(n, 2)
+        self.assertEqual(pg, "SELECT 'a?b', \"c?\", x FROM t WHERE y = $1 AND z LIKE '%?%' -- a ? here\n AND w = $2")
+        my, n = qmark.convert(sql, "mysql")
+        self.assertEqual(n, 2)
+        # PyMySQL puts the values in with Python's %: every % doubled, inside the quotes too.
+        self.assertEqual(my, "SELECT 'a?b', \"c?\", x FROM t WHERE y = %s AND z LIKE '%%?%%' -- a ? here\n AND w = %s")
+        self.assertEqual(my % ("V1", "V2"), sql.replace("y = ?", "y = V1").replace("w = ?", "w = V2"))
+
+    def test_a_statement_without_values_keeps_its_percent_signs_for_pymysql(self):
+        self.assertEqual(qmark.convert("SELECT a % 7 FROM t", "mysql", with_values=False), ("SELECT a % 7 FROM t", 0))
+        self.assertEqual(qmark.convert("SELECT a % ? FROM t", "mysql")[0], "SELECT a %% %s FROM t")
+
+    def test_doubled_quotes_and_mysqls_backslash_stay_inside_their_string(self):
+        sql = "SELECT 'it''s ?' , ? "
+        self.assertEqual(qmark.convert(sql, "postgresql"), ("SELECT 'it''s ?' , $1 ", 1))
+        # On MySQL a backslash takes the next character into the string, a quote too.
+        self.assertEqual(qmark.convert("SELECT 'a\\'?' , ?", "mysql"), ("SELECT 'a\\'?' , %s", 1))
+
+    def test_sqlites_index_hints_go_from_the_servers_text_and_stay_in_a_literal(self):
+        sql = "SELECT 'INDEXED BY x' FROM plays AS q INDEXED BY plays_by_chart JOIN a NOT INDEXED WHERE q.id = ?"
+        self.assertEqual(qmark.convert(sql, "postgresql")[0],
+                         "SELECT 'INDEXED BY x' FROM plays AS q JOIN a WHERE q.id = $1")
+        self.assertEqual(qmark.convert(sql, "sqlite")[0], sql)
+
+    def test_a_form_the_reader_cannot_be_sure_of_is_refused(self):
+        for sql in ("SELECT 'open", "SELECT E'\\x'", "SELECT $$a$$", "SELECT /* open"):
+            with self.subTest(sql=sql), self.assertRaises(qmark.Unreadable):
+                qmark.convert(sql, "postgresql")
+
+    def test_random_literals_never_change(self):
+        # Statements of random pieces: quotes with ?, % and doubled quotes inside, and placeholders between.
+        rng = random.Random(4725)
+        alphabet = "ab?%' \\"
+        for _ in range(300):
+            literals, parts = [], []
+            for _ in range(rng.randint(1, 5)):
+                body = "".join(rng.choice(alphabet.replace("\\", "")) for _ in range(rng.randint(0, 8)))
+                literal = "'%s'" % body.replace("'", "''")
+                literals.append(literal)
+                parts.append(literal)
+                parts.append(rng.choice([" = ? ", " , ", " || ? || "]))
+            sql = "SELECT " + "".join(parts)
+            for dialect in ("postgresql", "mysql"):
+                text, count = qmark.convert(sql, dialect)
+                self.assertEqual(count, sql.count("?") - sum(l.count("?") for l in literals))
+                if dialect == "postgresql":
+                    for literal in literals:
+                        self.assertIn(literal, text)
+                else:
+                    filled = text % tuple("V" for _ in range(count))
+                    for literal in literals:
+                        self.assertIn(literal, filled)
+
+
+class RowsTest(unittest.TestCase):
+    def test_a_row_reads_as_sqlite3_row_does(self):
+        kind = rows.kind(("id", "dj_name", "score"))
+        row = kind((7, "DJ", 900000))
+        self.assertEqual((row[0], row["dj_name"], row["SCORE"], row[1:]), (7, "DJ", 900000, ("DJ", 900000)))
+        self.assertEqual(row.keys(), ["id", "dj_name", "score"])
+        self.assertEqual(dict(row), {"id": 7, "dj_name": "DJ", "score": 900000})
+        identity, name, score = row
+        self.assertEqual((identity, name, score, len(row)), (7, "DJ", 900000, 3))
+        with self.assertRaises(IndexError):
+            row["nothing"]
+        # The same names, the same class: one made for each answer's shape, never one a row.
+        self.assertIs(type(kind((1, "x", 2))), rows.kind(("id", "dj_name", "score")))
+
+    def test_the_first_column_of_a_name_wins_as_in_sqlite3(self):
+        row = rows.kind(("id", "id"))((1, 2))
+        self.assertEqual((row["id"], row[1]), (1, 2))
+        sqlite_row = self._sqlite_row()
+        self.assertEqual(sqlite_row["id"], 1)
+
+    @staticmethod
+    def _sqlite_row():
+        connection = sqlite3.connect(":memory:")
+        connection.row_factory = sqlite3.Row
+        return connection.execute("SELECT 1 AS id, 2 AS id").fetchone()
+
+
+class AddressTest(unittest.TestCase):
+    def test_every_form_of_address_reads(self):
+        self.assertEqual(config.parse("sqlite:///data/openDMT3.sqlite").path, "data/openDMT3.sqlite")
+        self.assertEqual(config.parse("sqlite:////srv/x.sqlite").path, "/srv/x.sqlite")
+        found = config.parse("postgresql://user%40x:p%3Aw@db.example:6432/name?tls=verify&tls_ca=/ca.pem&pool=4")
+        self.assertEqual((found.kind, found.user, found.password, found.host, found.port, found.name, found.tls,
+                          found.tls_ca, found.pool), ("postgresql", "user@x", "p:w", "db.example", 6432, "name",
+                                                      "verify", "/ca.pem", 4))
+        self.assertEqual(config.parse("postgres://u@h/n?sslmode=require").tls, "on")
+        self.assertEqual((config.parse("mysql://u@h/n").port, config.parse("mariadb://u@[::1]/n").host), (3306, "::1"))
+
+    def test_an_address_this_program_cannot_read_is_refused_in_words(self):
+        for url in ("redis://h/n", "postgresql://u@h/n?color=blue", "mysql://u@h", "postgresql://@h/n",
+                    "sqlite:data.sqlite", "postgresql://u@h/n?tls=always", "mysql://u@h/n?pool=0"):
+            with self.subTest(url=url), self.assertRaises(config.ConfigError):
+                config.parse(url)
+
+    def test_the_password_is_never_in_any_of_its_words(self):
+        rng = random.Random(4730)
+        for _ in range(200):
+            secret = "".join(rng.choice(string.ascii_letters + string.digits + "@:/?#%") for _ in range(12))
+            found = config.parse("postgresql://opendmt3:%s@db.example/opendmt3" % _quoted(secret))
+            self.assertEqual(found.password, secret)
+            for words in (found.shown(), repr(found), str(found)):
+                self.assertNotIn(secret, words)
+            self.assertIn("(password set)", found.shown())
+        # A refusal of a broken address never repeats its password either.
+        with self.assertRaises(config.ConfigError) as caught:
+            config.parse("postgres2://user:VerySecret@h/n")
+        self.assertNotIn("VerySecret", str(caught.exception))
+
+    def test_the_password_given_apart_wins_over_the_addresss(self):
+        self.assertEqual(config.parse("mysql://u:in-url@h/n", password="from-a-file").password, "from-a-file")
+
+    def test_one_database_is_known_as_itself_whatever_its_address_says(self):
+        a = config.parse("mysql://u@DB.example/n")
+        self.assertTrue(a.same_place(config.parse("mariadb://other@db.example:3306/n")))
+        self.assertFalse(a.same_place(config.parse("postgresql://u@db.example:3306/n")))
+
+
+def _quoted(text):
+    import urllib.parse
+    return urllib.parse.quote(text, safe="")
+
+
+class ErrorsTest(unittest.TestCase):
+    def test_sqlites_own_errors_read_as_the_kinds(self):
+        self.assertIs(errors.kind_of(sqlite3.OperationalError("database is locked")), errors.Busy)
+        self.assertIs(errors.kind_of(sqlite3.IntegrityError("UNIQUE constraint failed: a.b")), errors.Duplicate)
+        self.assertTrue(errors.retryable(sqlite3.OperationalError("database is locked")))
+        self.assertFalse(errors.retryable(sqlite3.OperationalError("no such table: x")))
+        self.assertIsNone(errors.kind_of(ValueError("x")))
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+class PoolTest(unittest.TestCase):
+    def make(self, size=2, wait=0.05, **kwargs):
+        self.opened, self.closed, self.pinged = [], [], []
+        self.ping_fails = set()
+
+        def opener():
+            conn = object()
+            self.opened.append(conn)
+            return conn
+
+        def pinger(conn):
+            self.pinged.append(conn)
+            if conn in self.ping_fails:
+                raise OSError("gone")
+        return pools.Pool(opener, pinger, self.closed.append, size=size, wait=wait, **kwargs)
+
+    def test_at_most_size_are_open_and_a_borrower_past_them_is_told_busy(self):
+        pool = self.make(size=2)
+        a, b = pool.get(), pool.get()
+        with self.assertRaises(errors.Busy):
+            pool.get()
+        pool.put(a)
+        # The one given back is lent again, no new one opened.
+        self.assertIs(pool.get(), a)
+        self.assertEqual(len(self.opened), 2)
+        self.assertEqual(pool.counts(), (2, 0))
+        pool.put(b, broken=True)
+        self.assertEqual(self.closed, [b])
+
+    def test_a_waiting_borrower_gets_the_one_given_back(self):
+        pool = self.make(size=1, wait=5.0)
+        first = pool.get()
+        got = []
+        waiter = threading.Thread(target=lambda: got.append(pool.get()))
+        waiter.start()
+        pool.put(first)
+        waiter.join(5)
+        self.assertEqual(got, [first])
+
+    def test_a_connection_idle_long_is_checked_and_an_old_one_replaced(self):
+        clock = FakeClock()
+        pool = self.make(size=2, idle_check=30, lifetime=100, clock=clock)
+        a = pool.get()
+        pool.put(a)
+        clock.now = 10
+        self.assertIs(pool.get(), a)
+        self.assertEqual(self.pinged, [])
+        pool.put(a)
+        clock.now = 50
+        self.ping_fails.add(a)
+        b = pool.get()
+        self.assertIsNot(b, a)
+        self.assertEqual((self.pinged, self.closed), ([a], [a]))
+        pool.put(b)
+        clock.now = 200
+        c = pool.get()
+        self.assertIsNot(c, b)
+        self.assertIn(b, self.closed)
+
+    def test_close_closes_the_waiting_ones_and_each_lent_one_as_it_comes_back(self):
+        pool = self.make(size=2)
+        a, b = pool.get(), pool.get()
+        pool.put(a)
+        pool.close()
+        self.assertEqual(self.closed, [a])
+        pool.put(b)
+        self.assertEqual(self.closed, [a, b])
+        with self.assertRaises(errors.Gone):
+            pool.get()
+
+
+class StepsTest(unittest.TestCase):
+    def test_each_step_after_the_first_server_version_names_every_backend(self):
+        # DB-01: a step a server database will run is written for every backend.
+        self.assertLessEqual(db.SERVER_FIRST, db.VERSION)
+        for number, step in enumerate(db.STEPS, 1):
+            with self.subTest(step=number):
+                if number <= db.SERVER_FIRST:
+                    self.assertIsInstance(step, list)
+                else:
+                    self.assertIsInstance(step, dict)
+                    self.assertEqual(sorted(set(db.DIALECTS) - set(step)), [])
+                    self.assertEqual(sorted(set(step) - set(db.DIALECTS) - {"mariadb"}), [])
+
+    def test_a_step_reads_in_each_backends_words(self):
+        step = {"sqlite": ["A"], "postgresql": ["B"], "mysql": ["C"]}
+        self.assertEqual([db.statements(step, d) for d in ("sqlite", "postgresql", "mysql", "mariadb")],
+                         [["A"], ["B"], ["C"], ["C"]])
+        with self.assertRaises(ValueError):
+            db.statements(["A"], "postgresql")
+
+
+class BaselineTest(unittest.TestCase):
+    def test_every_servers_tables_can_be_written_from_sqlites(self):
+        steps = [db.statements(s) for s in db.STEPS]
+        for dialect in ("postgresql", "mysql", "mariadb"):
+            with self.subTest(dialect=dialect):
+                made = baseline.ddl(dialect, steps, db.VERSION)
+                # The layer's tables first, then one CREATE TABLE for each of SQLite's.
+                self.assertTrue(made[0].startswith("CREATE TABLE opendmt3_meta"))
+                tables = [s for s in made if s.startswith("CREATE TABLE")]
+                self.assertEqual(len(tables), len(baseline.sqlite_names(steps, db.VERSION)) + 2)
+                self.assertEqual(made, baseline.ddl(dialect, steps, db.VERSION))
+                if dialect != "postgresql":
+                    self.assertTrue(all("ENGINE=InnoDB" in t for t in tables))
+
+    def test_a_partial_unique_index_and_a_text_key_without_a_length(self):
+        steps = [["CREATE TABLE crews (id INTEGER PRIMARY KEY, name TEXT)",
+                  "CREATE TABLE crew_members (account_id INTEGER PRIMARY KEY, crew_id INTEGER NOT NULL"
+                  " REFERENCES crews(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'member')",
+                  "CREATE UNIQUE INDEX crew_one_leader ON crew_members (crew_id) WHERE role = 'leader'"]]
+        pg = baseline.ddl("postgresql", steps, 1)
+        self.assertIn("CREATE UNIQUE INDEX crew_one_leader ON crew_members (crew_id) WHERE role = 'leader'", pg)
+        my = "\n".join(baseline.ddl("mysql", steps, 1))
+        self.assertIn("crew_one_leader_value BIGINT AS (CASE WHEN role = 'leader' THEN crew_id END) VIRTUAL INVISIBLE",
+                      my)
+        self.assertIn("CREATE UNIQUE INDEX crew_one_leader ON crew_members (crew_one_leader_value)", my)
+        with self.assertRaises(baseline.BaselineError):
+            baseline.ddl("mysql", [["CREATE TABLE odd (id INTEGER PRIMARY KEY, label TEXT UNIQUE)"]], 1)
+
+
+class WriteTest(unittest.TestCase):
+    def test_a_held_database_is_tried_again_and_any_other_error_raised_at_once(self):
+        connection = sqlite3.connect(":memory:", isolation_level=None)
+        tries = []
+
+        def work():
+            tries.append(1)
+            if len(tries) < 3:
+                raise sqlite3.OperationalError("database is locked")
+            return "done"
+        clock = FakeClock()
+
+        def sleep(seconds):
+            clock.now += seconds
+        self.assertEqual(db.write(connection, work, patience=10, clock=clock, sleep=sleep), "done")
+        self.assertEqual(len(tries), 3)
+        with self.assertRaises(sqlite3.OperationalError):
+            db.write(connection, lambda: (_ for _ in ()).throw(sqlite3.OperationalError("no such table")),
+                     clock=clock, sleep=sleep)
+        # Past its patience the failure itself goes on (a clock of its own: tries at 0, 0.25 ... 1.0 seconds).
+        clock.now = 0.0
+        always = []
+
+        def held():
+            always.append(1)
+            raise sqlite3.OperationalError("database is locked")
+        with self.assertRaises(sqlite3.OperationalError):
+            db.write(connection, held, patience=1.0, pause=0.25, clock=clock, sleep=sleep)
+        self.assertEqual(len(always), 5)
+        self.assertFalse(connection.in_transaction)
+
+
+if __name__ == "__main__":
+    unittest.main()

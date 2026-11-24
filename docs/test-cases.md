@@ -19,6 +19,7 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
   owners run them (`.github/workflows/installers.yml`)
 - `docker`: the server's distribution in containers of their own: `./dmt3 expose` on a copy of the tree
   (`tests/e2e/expose/run.sh`, also in CI's server job), the one-line install (`tests/e2e/install/run.sh`)
+- `db`: the database layer on PostgreSQL, MySQL and MariaDB, each in a container of its own, `tests/e2e/db/run.sh`
 - `hand`: by a person, on a Windows PC
 
 ## TS-SETUP: the client data, read only
@@ -569,6 +570,23 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SERVER-103 | The song list's parts at a terminal shown in Korean: a read with the jackets and the DJ cards missing, counts of every kind, a reason whose words need the error's values, a survey of a folder with no client data | Each part's line in Korean in the Status page's names, the whole before the part, each reason in Korean by its key (one that needs values as it was kept), the survey's problem in Korean; the English the API and ./dmt3 read as it was | `tests/server/test_catalog.py#test_each_part_in_korean_as_the_status_page_names_it` | unit |
 | SERVER-85 | A banned card at the game's login | Refused with the failed login alone | `tests/server/test_players.py#test_a_banned_card_is_refused_with_the_failed_login_alone` | unit |
 | SERVER-86 | A decorated card with MAX points and a level set by an admin | The game's login answer carries its icon, plate, comment, the level's experience and the points | `tests/server/test_players.py#test_a_decorated_card_with_its_points_and_level_is_served` | unit |
+
+## TS-DB: the database's backends
+
+| ID | Scenario | Expected | Checked by | Stage |
+|:---|:---|:---|:---|:---:|
+| DB-01 | A step a server database will run | Written for every backend; the steps before the first server version SQLite's alone | `tests/server/test_db_layer.py#test_each_step_after_the_first_server_version_names_every_backend` | unit |
+| DB-02 | A new PostgreSQL, MySQL or MariaDB database | Made with SQLite's tables: the same tables, columns in the same order, keys, foreign keys and indexes, read back and compared | `tests/server/test_db_servers.py#test_a_new_database_is_made_with_sqlites_tables` | db |
+| DB-03 | A newer server database, or one holding tables of openDMT3's names it did not record making | Refused, left as it was | `tests/server/test_db_servers.py#test_a_newer_database_is_refused_and_left_alone` | db |
+| DB-04 | A later step on a server database | Run in that server's words after a backup is asked for; on MySQL and MariaDB an upgrade cut short goes on from the next statement | `tests/server/test_db_servers.py#test_a_later_step_runs_in_each_servers_words` | db |
+| DB-05 | A value or a literal holding `?`, `%`, quotes or a backslash | Goes through as written on every backend | `tests/server/test_db_servers.py#test_values_and_literals_go_through_as_written` | db |
+| DB-06 | Two writes at once, two admins' rights taken at once | One after the other; one admin left | `tests/server/test_db_servers.py#test_one_writer_at_a_time` | db |
+| DB-07 | The server ends a connection (a restart, a failover) | The connection heals at its next statement; a write cut in the middle is tried again whole and done once | `tests/server/test_db_servers.py#test_a_lost_connection_heals_and_write_tries_the_work_again` | db |
+| DB-08 | TLS off, prefer and on | As the settings say; MySQL 8's own sign-in with or without it; on refused by a server without TLS | `tests/server/test_db_servers.py#test_tls_as_the_settings_say` | db |
+| DB-09 | Every connection of the pool in use | The next borrower told busy within its wait, never left waiting | `tests/server/test_db_servers.py#test_a_full_pool_answers_busy_within_its_wait` | db |
+| DB-10 | A marked write tried again after its commit | Not done twice | `tests/server/test_db_servers.py#test_a_marked_write_is_never_done_twice` | db |
+| DB-11 | Statements of random literals | Each driver's placeholders, never a literal touched | `tests/server/test_db_layer.py#test_random_literals_never_change` | unit |
+| DB-12 | A database's address with a password | The password in none of its words: the page's, a log's, a refusal's | `tests/server/test_db_layer.py#test_the_password_is_never_in_any_of_its_words` | unit |
 
 ## TS-SITE: the site and the API
 

@@ -1,8 +1,14 @@
-"""The server's database: one SQLite file, its tables created and upgraded in numbered steps.
+"""The server's database: one SQLite file by default, or a PostgreSQL, MySQL or MariaDB server, its tables created
+and upgraded in numbered steps.
 
 Each step is a list of SQL statements run in one transaction, and PRAGMA user_version records how many have
 run, so an older database is brought up to date on open and a newer one (from a later openDMT3) is refused.
 Before any step runs on an existing file, a copy of it is kept next to it.
+
+A server database starts at the version it is made at, its tables made from SQLite's (baseline.py), and the steps
+after it run in each server's own words (statements(); upgrade.py). The server's statements are written once, for
+SQLite (`?` placeholders); a server's connection takes them as they are (servers.py, qmark.py) and its rows read as
+sqlite3.Row's (rows.py). open_database() gives either kind behind the same calls: connect(), immediate(), write().
 """
 
 import contextlib
@@ -10,6 +16,9 @@ import os
 import sqlite3
 import threading
 import time
+
+# The kinds of a database's errors, every backend's (SQLite's own exceptions are read by errors.kind_of).
+from opendmt3.server.db import errors
 
 # Each entry upgrades the database by one version. Never edit a step once released; add a new one.
 STEPS = [
@@ -245,6 +254,26 @@ VERSION = len(STEPS)
 # seconds. Writes here take milliseconds; what holds the file longer is a restore copying a backup over it (a few
 # seconds for a large one) or another program (the command line's --restore). Python's own default is 5 seconds.
 BUSY_SECONDS = 15.0
+# The first version a server database (PostgreSQL, MySQL, MariaDB) can be made at: the steps up to it are SQLite's
+# alone (no server database is older), and each step after it lists its statements for every backend, as a dict
+# {"sqlite": [...], "postgresql": [...], "mysql": [...]} (a "mariadb" list where MariaDB differs from MySQL). When the
+# release that first takes server databases ships, this is fixed at its last step, never moved again.
+SERVER_FIRST = 11
+# The backends a step after SERVER_FIRST must name (MariaDB takes MySQL's unless it has its own).
+DIALECTS = ("sqlite", "postgresql", "mysql")
+
+
+def statements(step, dialect="sqlite"):
+    """One step's statements in `dialect`'s words (a step is a list for SQLite alone, or a dict of each backend's)."""
+    if isinstance(step, dict):
+        if dialect in step:
+            return step[dialect]
+        if dialect == "mariadb" and "mysql" in step:
+            return step["mysql"]
+        raise KeyError("this step has no statements for %s" % dialect)
+    if dialect == "sqlite":
+        return step
+    raise ValueError("a step up to version %d is SQLite's alone: no %s database is that old" % (SERVER_FIRST, dialect))
 
 
 class DatabaseError(Exception):
@@ -268,7 +297,7 @@ def schema(version):
     connection = sqlite3.connect(":memory:")
     try:
         for step in STEPS[:version]:
-            for statement in step:
+            for statement in statements(step):
                 connection.execute(statement)
         return schema_of(connection)
     finally:
@@ -301,14 +330,22 @@ def immediate(connection):
     if connection.in_transaction:
         yield
         return
-    connection.execute("BEGIN IMMEDIATE")
+    if isinstance(connection, sqlite3.Connection):
+        connection.execute("BEGIN IMMEDIATE")
+    else:
+        # A server's connection (servers.Connection): BEGIN and the database-wide write lock, waited for up to its
+        # lock_timeout (BUSY_SECONDS), then errors.Busy as SQLite's "database is locked".
+        connection.begin_write()
     try:
         yield
     except BaseException:
         # Nothing of it kept (SQLite may have ended it already: roll_back).
         roll_back(connection)
         raise
-    connection.execute("COMMIT")
+    if isinstance(connection, sqlite3.Connection):
+        connection.execute("COMMIT")
+    else:
+        connection.commit()
 
 
 def roll_back(connection):
@@ -316,8 +353,12 @@ def roll_back(connection):
     transaction itself on some failures (a full disk, an I/O error, no memory left: SQLITE_FULL, SQLITE_IOERR,
     SQLITE_NOMEM), and a ROLLBACK after that raised "cannot rollback - no transaction is active" in place of the
     failure itself, which the log and the caller then named (measured with a data folder on a full disk)."""
-    if connection.in_transaction:
+    if not connection.in_transaction:
+        return
+    if isinstance(connection, sqlite3.Connection):
         connection.execute("ROLLBACK")
+    else:
+        connection.rollback()
 
 
 def connect(path, factory=None):
@@ -376,7 +417,7 @@ def _upgrade(db, version):
                 # Another connection ran this step meanwhile.
                 db.execute("COMMIT")
                 continue
-            for statement in STEPS[number]:
+            for statement in statements(STEPS[number]):
                 db.execute(statement)
             # user_version cannot take a parameter; the number is ours, not input.
             db.execute("PRAGMA user_version=%d" % (number + 1))
@@ -425,3 +466,108 @@ def _prepare(db, path, existed):
                 _keep_copy(db, path, version)
             _upgrade(db, version)
     return db
+
+
+# ---------------------------------------------------------------------------------------- every backend's calls
+
+class SQLiteDialect:
+    """SQLite's own words for what the servers say otherwise (servers.Dialect's SQL methods)."""
+
+    name = "sqlite"
+
+    def greatest(self, *terms):
+        # SQLite's MAX of two or more values is the largest (it has no GREATEST).
+        return "MAX(%s)" % ", ".join(terms)
+
+    def least(self, *terms):
+        return "MIN(%s)" % ", ".join(terms)
+
+    def idiv(self, a, b):
+        # An integer divided by an integer is a whole number toward zero in SQLite already.
+        return "(%s) / (%s)" % (a, b)
+
+
+class SQLiteDatabase:
+    """The default database, one SQLite file, behind the calls a server's Database answers (servers.Database)."""
+
+    kind = "sqlite"
+    dialect = SQLiteDialect()
+
+    def __init__(self, path):
+        self.path = path
+
+    def connect(self, purpose="site", lent=False):
+        """A connection of its own (SQLite's are cheap), opened (made or upgraded) as connect() does; lent: a
+        request's, which close() leaves open until release()."""
+        return connect(self.path, factory=Lent if lent else None)
+
+    def counts(self):
+        # No pool: each connection is opened for its user.
+        return {}
+
+    def close(self):
+        pass
+
+
+def dialect_for(kind):
+    """The servers.Dialect of a server backend (its driver imported then: SQLite's code never imports one)."""
+    if kind == "postgresql":
+        from opendmt3.server.db import postgresql
+        return postgresql.Dialect()
+    if kind in ("mysql", "mariadb"):
+        from opendmt3.server.db import mysql
+        return mysql.Dialect(kind)
+    raise ValueError("no server backend named %s" % kind)
+
+
+def open_database(config, made_by=None, backup=None):
+    """The database `config` (config.Config) names, ready: SQLite's file opened and upgraded at its first connection,
+    as today; a server's made or brought up to this version now (upgrade.prepare; backup(version): the caller's copy
+    before a step runs). made_by: this openDMT3's version, kept with a server database it makes."""
+    if config.kind == "sqlite":
+        return SQLiteDatabase(config.path)
+    from opendmt3.server.db import servers, upgrade
+    database = servers.Database(config, dialect_for(config.kind))
+    try:
+        upgrade.prepare(database, STEPS, VERSION, statements, made_by or "openDMT3", backup=backup)
+    except BaseException:
+        database.close()
+        raise
+    return database
+
+
+class _AlreadyDone(Exception):
+    """write()'s own: the mark was there, the work done before."""
+
+
+def write(connection, work, patience=600.0, pause=0.2, mark=None, waiting=None, clock=time.monotonic,
+          sleep=time.sleep):
+    """work() inside one write transaction (immediate()), tried again while the database is held, a deadlock or a
+    serialization failure ends it, the server takes no writes for now, or the connection is lost (errors.RETRY),
+    for up to `patience` seconds; its result. Nothing of a failed try is kept; any other error is raised at once.
+
+    mark: a server database's guard against doing the work twice (a string of up to 64 characters, new for each
+    piece of work): kept in the same transaction, so a try after a commit whose answer was lost finds it and does
+    nothing (returns errors.Done). waiting(error): told each time a try is put off (the game server logs it once)."""
+    from opendmt3.server.db import baseline
+    started = clock()
+    while True:
+        try:
+            with immediate(connection):
+                if mark is not None and not isinstance(connection, sqlite3.Connection):
+                    try:
+                        connection.execute("INSERT INTO %s (mark, at) VALUES (?, ?)" % baseline.MARKS,
+                                           (mark, int(time.time())))
+                    except errors.Duplicate:
+                        # Done before: a commit whose answer did not come back. Out of the block, so the transaction
+                        # is rolled back (PostgreSQL ends one whose statement failed: it takes no COMMIT).
+                        raise _AlreadyDone() from None
+                return work()
+        except _AlreadyDone:
+            return errors.DONE
+        except Exception as e:  # noqa: BLE001  (each kind is read: the ones that pass are tried again)
+            if not errors.retryable(e) or clock() - started >= patience:
+                raise
+            if waiting is not None:
+                waiting(e)
+            sleep(pause)

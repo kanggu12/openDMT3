@@ -44,7 +44,7 @@ other way.
 | `server/` (its own modules) | The game server: the connection (handshake, cipher, keep-alive), every message's size, the handlers, and `__main__.py`, which runs it with the site |
 | `server/services/` | What the server does without knowing about messages or HTTP: accounts, records, activity, the song list (`catalog.py`, `cards.py`; any form it comes in, `sources.py`; saved into one file and taken in, `songlist.py`; its pictures in one form, `pictures.py`), backups, the chat webhook, a DJ's profile |
 | `server/web/` | The site, the admin pages and the API, as one ASGI app beside the game server |
-| `server/db/` | One SQLite file, its tables made and upgraded in numbered steps |
+| `server/db/` | The database: one SQLite file by default, or a PostgreSQL, MySQL or MariaDB server; its tables made and upgraded in numbered steps |
 | `client/` | The launcher's window and pages (`client/pages/`), and the same jobs without a window (`actions.py`) for the command line |
 | `client/installer.py` | The installer's dialogs around Velopack's setup |
 | `native/` (repository) | The game's `CRT_R1.dll`, built from C: the card reader and the in-game layer; and DSOAL and OpenAL Soft for the Sound page's mixer, built from their pinned sources (`native/openal`) |
@@ -1361,6 +1361,43 @@ mode, so readers never wait for a writer. A write waits up to 15 seconds for ano
 What reads then writes takes the write lock first (`db.immediate`: a new account after the check that its ID is free,
 a new token after the count of the account's tokens, the game server's every write), so two at once never break the
 database's own rules or count past a limit.
+
+### On a server: PostgreSQL, MySQL, MariaDB
+
+The same tables on a database server, behind the same calls (`db.open_database`, `connect`, `immediate`, `write`):
+
+- **The tables** come from SQLite's steps: `baseline.py` runs them on an empty SQLite database in memory, reads every
+  table back (its columns in order, keys, foreign keys, indexes) and writes each again in the server's words, so a
+  server's tables never differ from SQLite's (the tests read both back and compare). A server database starts at the
+  version it is made at; each step after it is written for every backend (`db.statements`, a test refuses one that is
+  not). `upgrade.py` makes or upgrades it under the schema's lock with the version read again under it: on PostgreSQL
+  in one transaction, on MySQL and MariaDB statement by statement with the step and the statement reached kept in
+  `opendmt3_meta`, so an upgrade cut short goes on from the next statement. A newer database, or one holding tables of
+  openDMT3's names that openDMT3 did not record making, is refused and left alone.
+- **The statements** stay written once, for SQLite, with `?` for each value: `qmark.py` reads each text piece by piece
+  and turns only the `?`s outside quotes and comments into the driver's form (`$1` for pg8000, `%s` for PyMySQL, every
+  `%` doubled for it), and takes SQLite's index hints out for the servers; the rows read as `sqlite3.Row`'s
+  (`rows.py`), and the values as SQLite's (a whole-number decimal as an int, a boolean as 1 or 0).
+- **One writer at a time**, as SQLite's file lock gives it: `db.immediate` takes a database-wide lock in the
+  transaction (PostgreSQL's advisory lock, a row lock on MySQL and MariaDB), so the read-then-write rules above hold
+  across every process sharing the database. Without it, two requests taking the last two admins' rights at once left
+  none on PostgreSQL and MySQL (measured).
+- **Errors** are said as their kinds for every backend (`errors.py`): busy (a lock's wait or a statement's time ran
+  out), a deadlock, a serialization failure, a lost connection, a read-only server, a duplicate value, a refusal of
+  this program itself. `db.write` tries the work again on the first five, a transaction each, nothing of a failed try
+  kept; a `mark` kept in the same transaction keeps a write tried again after its commit's answer was lost from being
+  done twice.
+- **Connections** come from a pool per process (`pool.py`): at most its size open, a borrower past them told busy
+  within its wait, one idle for long checked before it is lent, one older than half an hour replaced, one whose server
+  was lost thrown away (a connection held for good heals at its next statement). Each is set up once: PostgreSQL's
+  lock wait 15 s and the site's statements 30 s; MySQL's and MariaDB's strict mode (a value too long is refused, never
+  cut), `ONLY_FULL_GROUP_BY` (MariaDB refuses a bare column beside `MAX()` as MySQL does), `READ COMMITTED`, the same
+  waits, rowcount counting the rows found as SQLite's, and their recursion limits raised (MySQL's 1,000 stops the
+  first places' walk with an error, MariaDB's cut it without one: both measured).
+- **TLS** as the settings say: off, prefer (the default: TLS when the server has it), on, verify (the certificate and
+  its name checked). MySQL 8's own sign-in works with or without it (the packages carry `cryptography`).
+- **The drivers** are pg8000 and PyMySQL, pure Python (a round trip 0.7 and 0.3 ms, measured), imported only when a
+  server is configured: SQLite's code never imports them.
 
 ## Performance
 
