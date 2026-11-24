@@ -1793,8 +1793,8 @@ class StatesTest(SiteBase):
             "changed the settings database.pool, metrics.token": "설정을 바꿨습니다: database.pool, metrics.token",
             "backed up the database as a.sqlite": "데이터베이스를 백업했습니다: a.sqlite",
             "restored the database from a.sqlite": "데이터베이스를 복원했습니다: a.sqlite",
-            "copied the database to postgresql://opendmt3@db:5432/opendmt3":
-                "데이터베이스를 복사했습니다: postgresql://opendmt3@db:5432/opendmt3",
+            "tried the copy to postgresql://opendmt3@db:5432/opendmt3":
+                "복사를 시험했습니다: postgresql://opendmt3@db:5432/opendmt3",
             "uploaded a backup as u.sqlite (4096 bytes)": "백업을 올렸습니다: u.sqlite(4096바이트)",
             "stopped the server": "서버를 껐습니다",
             "imported the song list from /games/t3: 177 songs, nothing missing":

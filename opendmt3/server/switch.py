@@ -1,0 +1,137 @@
+"""The start that changes the database (DESIGN 6): the final copy, made by the start itself before anything is served,
+so no play is lost to a switch.
+
+The data folder keeps which database the last run served from (`database.json`: its kind and its address without a
+password). A start whose settings name another one, while the last run served from the data folder's SQLite file,
+first copies that file into the new database (db/copy.py, through a backup of it: nothing writes to it now, as
+nothing is served yet), checks each table's rows on both sides, and only then opens the new one. When the final copy
+fails, the start opens the SQLite file as before and keeps why (`database-switch.json`), which the Server tab says;
+the next start tries again.
+
+A target that holds openDMT3's data already is replaced only when the owner said so, ticking Replace in the Server
+tab's Copy (a dry run of this same copy: `database-replace.json` names the target it was ticked for).
+"""
+
+import json
+import logging
+import os
+import time
+
+from opendmt3.server import settings as settings_mod
+from opendmt3.server.db import config as dbconfig
+
+# The files in the data folder: the database the last run served from, why the last switch failed, and the target
+# a Replace was ticked for.
+IN_USE, FAILED, REPLACE = "database.json", "database-switch.json", "database-replace.json"
+
+log = logging.getLogger("opendmt3.server")
+
+
+class SwitchError(Exception):
+    """A switch the start cannot make (from a server database to another one, or back to SQLite), in words: the
+    server does not start on a database whose data it could not bring along."""
+
+
+def _path(data, name):
+    return os.path.join(data, name)
+
+
+def _read(data, name):
+    try:
+        with open(_path(data, name), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _write(data, name, value):
+    """A small file of the data folder, its owner's alone, written whole then moved into place."""
+    path = _path(data, name)
+    part = path + ".part"
+    with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        json.dump(value, f)
+    os.replace(part, path)
+
+
+def _remove(data, name):
+    try:
+        os.remove(_path(data, name))
+    except FileNotFoundError:
+        pass
+
+
+def sqlite_file(data):
+    return os.path.join(os.path.abspath(data), "openDMT3.sqlite")
+
+
+def in_use(data):
+    """The database the last run served from, {"kind", "address"}, or None for a data folder that has none (a new
+    one). A folder from before this file: its SQLite file, when it has one."""
+    found = _read(data, IN_USE)
+    if found is not None:
+        return found
+    if os.path.isfile(sqlite_file(data)):
+        return {"kind": "sqlite", "address": sqlite_file(data)}
+    return None
+
+
+def _address(config):
+    return config.path if config.kind == "sqlite" else config.shown()
+
+
+def record(data, config):
+    """This run serves from `config`: the next start compares its settings with it."""
+    _write(data, IN_USE, {"kind": config.kind, "address": _address(config)})
+
+
+def failed(data):
+    """Why the last start did not switch, {"to", "why", "at"}, or None."""
+    return _read(data, FAILED)
+
+
+def allow_replace(data, config):
+    """The owner ticked Replace for this target (the Server tab's Copy): the switch may replace what it holds."""
+    _write(data, REPLACE, {"to": _address(config)})
+
+
+def _replace_allowed(data, config):
+    found = _read(data, REPLACE)
+    return bool(found) and found.get("to") == _address(config)
+
+
+def at_start(data, settings, copy=None):
+    """The database this start opens (a db.config.Config), after the final copy when its settings change the
+    database; the start's words about it (a line for the log and the banner, or None). SwitchError for a switch
+    that cannot be made here."""
+    wanted = settings_mod.database_config(settings)
+    last = in_use(data)
+    if last is None or (last["kind"] == wanted.kind and last["address"] == _address(wanted)):
+        return wanted, None
+    if last["kind"] != "sqlite":
+        raise SwitchError("the last run served from %s and the settings now name %s: a start copies only the data "
+                          "folder's SQLite file to a new database; set the database back, or move the data with the "
+                          "database's own tools" % (last["address"], _address(wanted)))
+    old = dbconfig.Config("sqlite", path=last["address"])
+    if copy is None:
+        from opendmt3.server.db import copy as dbcopy
+        copy = dbcopy.copy
+    from opendmt3.server.services import backups
+    started = time.monotonic()
+    try:
+        # Through the backup format, as the Server tab's dry run: a backup of the file (kept in the Backups list), then
+        # its rows into the new database, counted on both sides.
+        name = backups.make(old.path, data)
+        result = copy(backups.path_of(data, name), wanted, replace=_replace_allowed(data, wanted))
+    except Exception as e:  # noqa: BLE001 - any failure leaves the start on the file it served from
+        why = str(e) or type(e).__name__
+        _write(data, FAILED, {"to": _address(wanted), "why": why, "at": int(time.time())})
+        log.warning("the database was not switched to %s: %s; the server runs on %s", _address(wanted), why,
+                    old.path)
+        return old, "Not switched to %s: %s. Running on %s." % (_address(wanted), why, old.path)
+    _remove(data, FAILED)
+    _remove(data, REPLACE)
+    record(data, wanted)
+    said = "Switched to %s: %d rows copied in %.1f s (backup %s)." % (_address(wanted), result["rows"],
+                                                                     time.monotonic() - started, name)
+    log.info("%s", said)
+    return wanted, said

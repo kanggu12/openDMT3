@@ -472,12 +472,12 @@ CALLS = [
          answer={"from": "object", "to": "object", "holds": "object|null", "reason?": "string"},
          errors=((409, "not_now"),)),
     Call("POST", "/api/v1/server/settings/copy", "admin", ADMIN,
-         "The data copied to the database the next start opens, through the backup format (a backup of it is made and "
-         "kept first): every table's rows, the target made at this version when empty; one holding openDMT3's data "
-         "only with replace. A job, followed to its end (?wait=0: its id at once).",
-         params=(body("replace", "boolean", "Replace the data the target holds (false: refused when it holds any)."),
-                 WAIT),
-         answer={"rows": "integer", "tables": "array", "backup": "string"},
+         "The dry run of the copy the start that switches the database makes: a backup of the database (kept), every "
+         "table's rows put into the database the next start opens and counted on both sides, then none of them kept "
+         "(the target made at this version when empty). A job, followed to its end (?wait=0: its id at once).",
+         params=(body("replace", "boolean", "Let the switch replace the data the target holds (false: the dry run and "
+                                            "the switch refuse a target that holds any)."), WAIT),
+         answer={"rows": "integer", "tables": "array", "backup": "string", "dry_run": "boolean"},
          errors=((400, "bad_request"), (400, "not_copied"), (409, "not_now"), (409, "holds_data"),
                  (502, "not_copied"))),
     Call("GET", "/api/v1/server/invite", "admin", ADMIN,

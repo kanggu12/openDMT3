@@ -256,7 +256,7 @@ class CopySheetTest(ServerTabPageTest.__bases__[0]):
             self.sign_in(client, "BOSS")
             sheet = client.get("/admin/server?edit=copy").text
             self.assertIn("It holds no openDMT3 data yet: the copy makes its tables.", sheet)
-            self.assertIn('value="settings_copy">Copy</button>', sheet)
+            self.assertIn('value="settings_copy">Try the copy</button>', sheet)
             self.assertNotIn('name="replace"', sheet)
             token = sheet.split('name="csrf" value="', 1)[1].split('"', 1)[0]
             r = client.post("/admin/server", data={"csrf": token, "action": "settings_copy"}, follow_redirects=False)
@@ -270,16 +270,16 @@ class CopySheetTest(ServerTabPageTest.__bases__[0]):
                 time.sleep(0.05)
             self.assertEqual(job["state"], "done", job)
             page = client.get(r.headers["location"]).text
-            self.assertIn("Copied %s rows to" % "{:,}".format(job["result"]["rows"]), page)
+            self.assertIn("The copy works: %s rows go to" % "{:,}".format(job["result"]["rows"]), page)
             self.assertIn('<table class="table copy-counts">', page)
             self.assertIn("<code>accounts</code>", page)
             # The copy's backup is in the Backups list; the change log says where it went.
             self.assertIn(job["result"]["backup"], os.listdir(os.path.join(self.tmp, "backups")))
-            self.assertTrue(any("copied the database to" in line for line in self.changes()))
-            # Asked again: the target holds the data now, and Replace is offered.
+            self.assertTrue(any("tried the copy to" in line for line in self.changes()))
+            # A dry run: the target took none of it, and the sheet says so again.
             sheet = client.get("/admin/server?edit=copy").text
-            self.assertIn("It holds openDMT3&#39;s data of version", sheet)
-            self.assertIn('name="replace"', sheet)
+            self.assertIn("It holds no openDMT3 data yet", sheet)
+            self.assertNotIn('name="replace"', sheet)
 
     def test_a_target_that_does_not_answer_or_none_at_all(self):
         # SET-15
@@ -290,6 +290,17 @@ class CopySheetTest(ServerTabPageTest.__bases__[0]):
         sheet = self.client.get("/admin/server?edit=copy").text
         self.assertIn("It does not answer:", sheet)
         self.assertIn('value="settings_copy" disabled', sheet)
+
+    def test_a_start_that_did_not_switch_says_why_on_the_database_row(self):
+        # SET-16
+        from opendmt3.server import switch
+        self.keep_a_server()
+        switch._write(self.tmp, switch.FAILED, {"to": "postgresql://opendmt3@127.0.0.1:9/opendmt3",
+                                                "why": "the target holds openDMT3's data already (12 rows)", "at": 1})
+        page = self.client.get("/admin/server").text
+        self.assertIn("The last start did not switch to postgresql://opendmt3@127.0.0.1:9/opendmt3: the target holds "
+                      "openDMT3&#39;s data already (12 rows)", page)
+        self.assertIn("<strong>SQLite</strong>", page)
 
 
 class ServerTestOnServersTest(unittest.TestCase):

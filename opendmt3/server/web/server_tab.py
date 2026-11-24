@@ -29,7 +29,8 @@ def settings_of(site):
 def database_state(site, settings=None):
     """The database as it runs: its kind, its address shown (no password), and for SQLite its file and its size."""
     settings = settings or settings_of(site)
-    config = settings_mod.database_config(settings)
+    # What the run opened (switch.py: the file still, when the start's final copy failed), else what the settings say.
+    config = getattr(settings, "opened", None) or settings_mod.database_config(settings)
     out = {"kind": config.kind, "address": config.shown()}
     if config.kind == "sqlite":
         path = config.path
@@ -195,7 +196,7 @@ def copy_view(site, w):
         held = dbcopy.holds(next_config(site))
         view["rows"] = held["rows"]
         view["holds"] = (w("settings.copy.holds", rows="{:,}".format(held["rows"]), version=held["version"])
-                         if held["version"] else w("settings.copy.empty"))
+                         if held["rows"] else w("settings.copy.empty"))
     except (errors.Error, OSError) as e:
         view["error"] = w("settings.copy.unreachable", reason=str(e))
     return view
@@ -296,6 +297,11 @@ def page(site, w, typed=None, tested=None, edit=None):
     if coming is not None:
         coming_kind, coming_rest = _sentence(w, coming)
         notes.append(w("settings.next_start", what="%s %s" % (coming_kind, coming_rest)))
+        # The last start's final copy that failed (switch.py): why, while the switch still waits.
+        from opendmt3.server import switch
+        missed = switch.failed(site.data_dir)
+        if missed:
+            notes.append(w("settings.switch_failed", to=missed.get("to", ""), why=missed.get("why", "")))
     server_next = (coming or running).get("kind", "sqlite") != "sqlite"
     database = {"kind": kind, "rest": rest, "notes": notes, "locked": locked,
                 # Test: a server's (the one the next start opens); Change: the page's unless the deployment's;

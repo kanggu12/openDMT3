@@ -32,8 +32,8 @@ from opendmt3 import __version__
 from opendmt3.server import banner, db
 # The lines a person meets first in the language the system is shown in (Korean, else English).
 from opendmt3.server.terminal_words import tr
-# The operations listener and the metrics it serves (DESIGN 9).
-from opendmt3.server import metrics, ops
+# The operations listener and the metrics it serves (DESIGN 9); the start that changes the database (DESIGN 6).
+from opendmt3.server import metrics, ops, switch
 # Where each setting's value comes from (the command line, the environment, the data folder's file, the default).
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.server import DEFAULT_PORT, GameServer
@@ -222,7 +222,13 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
     that answers alone is no server that runs, since a listener after it may still fail to listen and end it."""
     # The folder the Download page hands the installer out from, there to put the file in.
     os.makedirs(os.path.join(data, "downloads"), exist_ok=True)
-    connection = db.connect(os.path.join(data, "openDMT3.sqlite"))
+    # The database this start opens: a start whose settings change it first makes the final copy of the SQLite file
+    # into the new one, before anything is served (switch.py), or stays on the file and says why.
+    opened, switched = open_database_for(data, settings)
+    if switched:
+        notes = list(notes) + [switched]
+    connection = db.connect(opened.path)
+    switch.record(data, opened)
     game = await GameServer(args.host, args.port, accounts=accounts.Accounts(connection),
                             records=records.Records(connection), activity=activity.Activity(connection),
                             webhook=notify.Webhook(args.webhook, data) if args.webhook else None,
@@ -311,6 +317,27 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         metrics.REGISTRY.forget(measure)
         await game.close()
         connection.close()
+
+
+def open_database_for(data, settings):
+    """(the db.config.Config this start opens, the start's words about a switch or None). Without the run's settings
+    (a test's serve()), the data folder's SQLite file."""
+    from opendmt3.server.db import config as dbconfig
+    if settings is None:
+        return dbconfig.Config("sqlite", path=switch.sqlite_file(data)), None
+    wanted = settings_mod.database_config(settings)
+    if wanted.kind != "sqlite" and not SERVER_DATABASES:
+        # Until the services' statements are ported to the server backends (0.6.0), a start opens SQLite alone: a
+        # switch is not begun, so no copy is made that nothing would then serve from.
+        raise switch.SwitchError("this build serves from its SQLite file alone; %s is opened by 0.6.0" % wanted.kind)
+    opened, said = switch.at_start(data, settings)
+    # What the run opened, for the Server tab (it differs from the settings when the switch did not happen).
+    settings.opened = opened
+    return opened, said
+
+
+# Whether a start may open a server database: True once every service's statements run there (0.6.0).
+SERVER_DATABASES = False
 
 
 def ready_check(path, game):
@@ -558,6 +585,10 @@ def main(argv=None):
                               settings=run_settings))
         except KeyboardInterrupt:
             pass
+        except switch.SwitchError as e:
+            # A switch of the database this start cannot make: said in one line, nothing served.
+            print("refused: %s" % e, file=sys.stderr)
+            return 2
         if asked["action"] != "restart":
             break
         logging.getLogger("opendmt3.server").info("starting again: asked on the admin page")

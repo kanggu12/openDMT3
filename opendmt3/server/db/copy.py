@@ -7,7 +7,8 @@ into the target, every table's rows, the target made at the same version first w
 The backup is only read. The target's rows go in one write transaction, each table after the tables it refers to, in
 batches by primary key; a failure keeps none of them. A server's own counters move past the largest id copied
 (PostgreSQL's identities; MySQL and MariaDB move theirs by themselves). Then each table's rows are counted on both
-sides: a copy whose counts differ is a failure, said with the table. The steps are said to whoever follows the work
+sides inside the same transaction: a copy whose counts differ is a failure, said with the table, and kept nowhere. A
+dry run does all of it and keeps none of it: what the Server tab's Copy shows before the start that switches. The steps are said to whoever follows the work
 (services/progress.py): "prepare", then "rows" with done of total, then "check".
 """
 
@@ -89,9 +90,14 @@ def holds(config):
     return {"version": version, "rows": sum(tables.values()), "tables": tables}
 
 
-def copy(backup_path, config, replace=False, made_by="copy", batch=BATCH):
-    """The backup's rows into the target (see the module's words). {"rows": total, "tables": [{"name", "source",
-    "target"}]}."""
+class _DryRun(Exception):
+    """Raised inside a dry run's transaction once its rows are in and counted, so none of them is kept."""
+
+
+def copy(backup_path, config, replace=False, made_by="copy", batch=BATCH, dry_run=False):
+    """The backup's rows into the target (see the module's words). dry_run: the whole copy made and counted in its
+    transaction, then rolled back (the target keeps only the tables an empty one was given). {"rows": total, "tables":
+    [{"name", "source", "target"}], "dry_run"}."""
     source = sqlite3.connect("file:%s?mode=ro" % backup_path, uri=True)
     try:
         version = source.execute("PRAGMA user_version").fetchone()[0]
@@ -109,37 +115,45 @@ def copy(backup_path, config, replace=False, made_by="copy", batch=BATCH):
                                 "data in its place" % sum(held.values()), held=held)
             done = 0
             progress.step("rows", 0, total)
-            with db.immediate(target):
-                if replace:
-                    # Each table's rows out before those of the tables it refers to.
-                    for table in reversed(tables):
-                        target.execute("DELETE FROM %s" % table.name)
-                for table in tables:
-                    names = [c.name for c in table.columns]
-                    order = ", ".join(table.pk) if table.pk else "rowid"
-                    insert = "INSERT INTO %s (%s) VALUES (%s)" % (table.name, ", ".join(names),
-                                                                 ", ".join("?" * len(names)))
-                    rows = source.execute("SELECT %s FROM %s ORDER BY %s" % (", ".join(names), table.name, order))
-                    while True:
-                        chunk = rows.fetchmany(batch)
-                        if not chunk:
-                            break
-                        target.executemany(insert, [tuple(r) for r in chunk])
-                        done += len(chunk)
-                        progress.step("rows", done, total)
-                    if kind == "postgresql" and table.rowid_key:
-                        # The identity past the largest id copied: the next row the server makes takes a new one.
-                        target.execute("SELECT setval(pg_get_serial_sequence('%s', '%s'), COALESCE(MAX(%s), 0) + 1, "
-                                       "false) FROM %s" % (table.name, table.pk[0], table.pk[0], table.name))
-            progress.step("check")
             out = []
-            for table in tables:
-                there = _count(target, table.name)
-                out.append({"name": table.name, "source": counts[table.name], "target": there})
-                if there != counts[table.name]:
-                    raise CopyError("%s has %d rows in the target and %d in the backup" % (table.name, there,
-                                                                                          counts[table.name]))
-            return {"rows": total, "tables": out}
+            try:
+                with db.immediate(target):
+                    if replace:
+                        # Each table's rows out before those of the tables it refers to.
+                        for table in reversed(tables):
+                            target.execute("DELETE FROM %s" % table.name)
+                    for table in tables:
+                        names = [c.name for c in table.columns]
+                        order = ", ".join(table.pk) if table.pk else "rowid"
+                        insert = "INSERT INTO %s (%s) VALUES (%s)" % (table.name, ", ".join(names),
+                                                                     ", ".join("?" * len(names)))
+                        rows = source.execute("SELECT %s FROM %s ORDER BY %s" % (", ".join(names), table.name,
+                                                                                order))
+                        while True:
+                            chunk = rows.fetchmany(batch)
+                            if not chunk:
+                                break
+                            target.executemany(insert, [tuple(r) for r in chunk])
+                            done += len(chunk)
+                            progress.step("rows", done, total)
+                        if kind == "postgresql" and table.rowid_key:
+                            # The identity past the largest id copied: the next row the server makes takes a new one.
+                            target.execute("SELECT setval(pg_get_serial_sequence('%s', '%s'), COALESCE(MAX(%s), 0) + "
+                                           "1, false) FROM %s" % (table.name, table.pk[0], table.pk[0], table.name))
+                    # Counted inside the transaction: a copy whose counts differ is never kept.
+                    progress.step("check")
+                    for table in tables:
+                        there = _count(target, table.name)
+                        out.append({"name": table.name, "source": counts[table.name], "target": there})
+                        if there != counts[table.name]:
+                            raise CopyError("%s has %d rows in the target and %d in the backup" % (
+                                table.name, there, counts[table.name]))
+                    if dry_run:
+                        # The whole copy made and counted, then none of it kept.
+                        raise _DryRun()
+            except _DryRun:
+                pass
+            return {"rows": total, "tables": out, "dry_run": bool(dry_run)}
         finally:
             close()
     finally:

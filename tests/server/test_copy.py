@@ -88,6 +88,17 @@ class CopyBase:
         self.assertEqual(said[-2][1:], (result["rows"], result["rows"]))
         self.assertEqual(dbcopy.holds(config)["version"], db.VERSION)
 
+    def test_a_dry_run_counts_everything_and_keeps_none_of_it(self):
+        # COPY-05
+        config = self.target()
+        tried = dbcopy.copy(self.backup, config, dry_run=True)
+        self.assertTrue(tried["dry_run"])
+        self.assertGreater(tried["rows"], 0)
+        self.assertTrue(all(t["source"] == t["target"] for t in tried["tables"]))
+        self.assertEqual(dbcopy.holds(config)["rows"], 0)
+        # The real copy after it finds an empty target: no replace needed.
+        self.assertEqual(dbcopy.copy(self.backup, config)["rows"], tried["rows"])
+
     def test_a_target_holding_data_is_refused_unless_replaced(self):
         # COPY-02
         config = self.target()

@@ -95,6 +95,7 @@
             <div class="row"><p class="row-label">{{ w("settings.copy.from") }}</p><p class="row-value setting-line"><strong>{{ p.copying.from[0] }}</strong> {{ p.copying.from[1] }}</p></div>
             <div class="row"><p class="row-label">{{ w("settings.copy.to") }}</p><div class="row-value"><p class="setting-line"><strong>{{ p.copying.to[0] }}</strong> {{ p.copying.to[1] }}</p><p class="{{ 'setting-test bad' if p.copying.error else 'row-note' }}">{{ p.copying.error or p.copying.holds }}</p></div></div>
           </div>
+          <p class="row-note">{{ w("settings.copy.how") }}</p>
           {% if p.copying.rows %}<label class="check"><input type="checkbox" name="replace" value="on"> {{ w("settings.copy.replace") }}</label>{% endif %}
           <div class="form-actions">
             <button class="btn primary" name="action" value="settings_copy"{% if p.copying.error %} disabled{% endif %}>{{ w("settings.copy.go") }}</button>

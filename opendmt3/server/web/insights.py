@@ -413,10 +413,13 @@ def start_restore(site, who, name):
 
 
 def start_copy(site, who, replace=False):
-    """The Server tab's Copy the data as a job: a backup of the database (the backup format: an SQLite file of this
-    project's tables, kept in the Backups list), its rows put into the database the next start opens (db/copy.py),
-    the change log's line once it is done. ValueError at once when the next start opens the database running now (no
-    copy to make) or another copy runs. Returns the job; on the event loop."""
+    """The Server tab's Copy the data as a job: the dry run of the copy the start that switches makes (switch.py): a
+    backup of the database (the backup format: an SQLite file of this project's tables, kept in the Backups list),
+    its rows put into the database the next start opens and counted, then none of them kept (db/copy.py). replace:
+    the owner lets the switch replace what that database holds (kept for the start). The change log's line once it is
+    done. ValueError at once when the next start opens the database running now or another copy runs. Returns the
+    job; on the event loop."""
+    from opendmt3.server import switch
     from opendmt3.server.db import copy as dbcopy
     from opendmt3.server.web import server_tab
     target = server_tab.next_config(site)
@@ -429,12 +432,15 @@ def start_copy(site, who, replace=False):
     def work():
         progress.step("backup")
         name = bak.make(site.db_path, site.data_dir)
-        result = dbcopy.copy(bak.path_of(site.data_dir, name), target, replace=replace)
+        result = dbcopy.copy(bak.path_of(site.data_dir, name), target, replace=replace, dry_run=True)
+        if replace:
+            # The switch may replace what the target holds: the owner said so for this target.
+            switch.allow_replace(site.data_dir, target)
         return dict(result, backup=name)
 
     def finish(job):
         if job.state == "done":
-            _log_change(site, who, "copied the database to %s" % shown)
+            _log_change(site, who, "tried the copy to %s" % shown)
     return site.jobs.start("copy_database", who, work, details={"target": shown, "replace": bool(replace)},
                            finish=finish)
 

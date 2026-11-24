@@ -1434,9 +1434,16 @@ file of this project's tables, which the Backups list keeps) put into the databa
 is made at the same version when empty (`upgrade.prepare` on a server, SQLite's own steps on a file); one that holds
 openDMT3's data is refused unless replaced. Its rows go in one write transaction, each table after the tables it
 refers to, a thousand at a time by primary key, PostgreSQL's identities moved past the largest id copied; then each
-table is counted on both sides. It runs as a job (`insights.start_copy`), which the page and
-`POST /api/v1/server/settings/copy` follow; the next start then runs on the target, and the database copied from
-stays as it was.
+table is counted on both sides inside the same transaction. The Server tab's Copy is its dry run (the same copy,
+rolled back once counted), a job (`insights.start_copy`) the page and `POST /api/v1/server/settings/copy` follow.
+
+The copy for good is the start's (`server/switch.py`), so no play is lost to a switch: the data folder keeps which
+database the last run served from (`database.json`); a start whose settings name another one, while the last run
+served from the SQLite file, backs the file up and copies it into the new database before anything listens (nothing
+writes to the file then), and opens the new one only once the counts agree. A final copy that fails leaves the start
+on the file, with why in `database-switch.json` for the Server tab; a target that holds openDMT3's data is replaced
+only for the target the owner ticked Replace for (`database-replace.json`). A switch away from a server database is
+refused at the start, in words: its data is not the start's to move.
 
 ## Health and metrics
 

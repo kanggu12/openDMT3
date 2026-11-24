@@ -546,11 +546,13 @@ the tab shows the value it runs with and the one the next start takes, side by s
 
 To move the server's data from its SQLite file to a PostgreSQL, MySQL or MariaDB server, in the **Server** tab:
 **Change** the database (its kind, server, database, user and password), **Test** it, **Keep for the next start**,
-then **Copy the data**. The copy makes a backup of the database (kept in the Backups list), makes the server
-database's tables when it has none and puts every row in, then says each table's rows on both sides. A server
-database that holds openDMT3's data already is replaced only when **Replace what it holds** is ticked. Restart the
-server and it runs on the server database; the SQLite file stays as it was. `POST /api/v1/server/settings/copy` does
-the same ([api.md](api.md)).
+then **Copy the data**, **Try the copy**: a backup of the database (kept in the Backups list), every row put into the
+server database and counted on both sides, then none of it kept, so you see that it works and what it holds. Then
+restart the server. The start that switches makes the copy for good before it serves anything, so a play made after
+the try is copied too; then it runs on the server database, and the SQLite file stays as it was. When that copy
+fails (the server database does not answer, or holds openDMT3's data and **Replace what it holds at the switch** was
+not ticked), the server starts on the SQLite file and the **Server** tab says why; the next start tries again.
+`POST /api/v1/server/settings/copy` is the try's twin ([api.md](api.md)).
 
 ## Backups
 
