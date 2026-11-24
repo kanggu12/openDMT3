@@ -48,8 +48,12 @@ CARD_DIGITS = 20
 # The cards an account moved off kept for its admin's page (cards_retired, database step 12): the newest this many,
 # so a script with the right password moving the card over and over never grows the table.
 RETIRED_KEPT = 20
-# Why a card was retired: its player moved to a new one, a new password made a new one, or an admin moved the player.
-RETIRED_WHY = ("moved", "password", "admin")
+# Why a card was retired: its player moved to a new one, a new password made a new one, an admin moved the player, or
+# the sign-in provider the account lives by blocked it (services/identities.py).
+RETIRED_WHY = ("moved", "password", "admin", "blocked")
+# The stored password of an account an outside provider signs in, with no password of its own: no PBKDF2 text, so no
+# password the game, the site or the API sends ever matches it (_matches fails on its form).
+NO_PASSWORD = "!"
 
 
 class AccountError(Worded, ValueError):
@@ -241,6 +245,48 @@ class Accounts:
         # A new player in the lists of every player (the API's players with their cards).
         changed()
         return self.by_login(login_id)
+
+    def create_outside(self, login_id, dj_name, provider_key, is_admin=False, admin_from=None, held=False,
+                       who="system"):
+        """A new account for a person an outside provider signs in (services/signin.py): no password of its own
+        (NO_PASSWORD, which no check matches), a card, its home provider (whose standing it lives by) and, when the
+        provider's groups give its admin right, admin_from. `held`: made disabled until an admin lets the person in.
+        Inside the caller's write transaction when there is one (the link is made in the same one); AccountError
+        error.account.taken when the ID is taken meanwhile."""
+        check_id(login_id)
+        check_dj_name(dj_name)
+        with db.immediate(self.db):
+            if self.by_login(login_id):
+                raise AccountError("the ID %s is taken" % login_id, "error.account.taken", login_id=login_id)
+            now = int(time.time())
+            # Each name with its key beside it (fold), and the card dated from now, as create() makes an account.
+            self.db.execute(
+                "INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card, is_admin, disabled, held,"
+                " created_at, card_since, home_provider, admin_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (login_id, fold(login_id), NO_PASSWORD, dj_name, fold(dj_name), self._new_card(), int(bool(is_admin)),
+                 int(bool(held)), int(bool(held)), now, now, provider_key, admin_from))
+            self._log(who, ("made the account %s for a person of %s, held for an admin" if held else
+                            "made the account %s for a person of %s") % (login_id, provider_key), login_id)
+        changed()
+        return self.by_login(login_id)
+
+    def let_in(self, login_id, who="system"):
+        """An admin lets in a person their provider's first sign-in made held: the account enabled. True when it was
+        held."""
+        # By the ID's key, as every lookup of an account (fold).
+        cursor = self.db.execute("UPDATE accounts SET disabled = 0, held = 0 WHERE login_key = ? AND held = 1",
+                                 (fold(login_id),))
+        if cursor.rowcount != 1:
+            return False
+        self._log(who, "let %s in" % login_id, login_id)
+        changed()
+        return True
+
+    def new_card(self, login_id, who="system"):
+        """A new card for the account, so a card copied off a PC stops logging in (a block by its provider, as a new
+        password does it): the old one retired as a moved one is (move_card, why "blocked"), never dealt again and
+        its tries at a cabinet counted. Returns the old card's last four digits and the new one's."""
+        return self.move_card(login_id, why="blocked", who=who)
 
     def by_login(self, login_id):
         # By its key: an ID in any letter case is that account's, on every backend (fold).

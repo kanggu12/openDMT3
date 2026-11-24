@@ -280,8 +280,9 @@ STEPS = [
     # an invitation, the player, an admin), their standing at the last check, the offline refresh token
     # sealed (services/seal.py); the admins' one-use invitations (their secret as a hash); the launcher's
     # browser and code ways (a code by its hash); the provider sessions a back-channel logout ended. An account
-    # gains the provider whose standing it lives by, the one its admin right comes from, and the one that
-    # blocks it now. The servers' statements are what baseline.ddl() writes for the same tables.
+    # gains the provider whose standing it lives by, the one its admin right comes from, the one that blocks
+    # it now, and whether it waits for an admin to let it in (made by a provider that holds new people). The servers'
+    # statements are what baseline.ddl() writes for the same tables.
     {
         "sqlite": [
             """CREATE TABLE sign_in_identities (
@@ -345,6 +346,7 @@ STEPS = [
             "ALTER TABLE accounts ADD COLUMN home_provider TEXT",
             "ALTER TABLE accounts ADD COLUMN admin_from TEXT",
             "ALTER TABLE accounts ADD COLUMN blocked_by TEXT",
+            "ALTER TABLE accounts ADD COLUMN held INTEGER NOT NULL DEFAULT 0",
         ],
         "postgresql": [
             """CREATE TABLE sign_in_identities (
@@ -413,6 +415,7 @@ STEPS = [
             'ALTER TABLE accounts ADD COLUMN home_provider TEXT COLLATE "C"',
             'ALTER TABLE accounts ADD COLUMN admin_from TEXT COLLATE "C"',
             'ALTER TABLE accounts ADD COLUMN blocked_by TEXT COLLATE "C"',
+            "ALTER TABLE accounts ADD COLUMN held BIGINT NOT NULL DEFAULT 0",
         ],
         "mysql": [
             """CREATE TABLE sign_in_identities (
@@ -481,6 +484,7 @@ STEPS = [
             "ALTER TABLE accounts ADD COLUMN home_provider TEXT",
             "ALTER TABLE accounts ADD COLUMN admin_from TEXT",
             "ALTER TABLE accounts ADD COLUMN blocked_by TEXT",
+            "ALTER TABLE accounts ADD COLUMN held BIGINT NOT NULL DEFAULT 0",
         ],
         "mariadb": [
             """CREATE TABLE sign_in_identities (
@@ -549,6 +553,7 @@ STEPS = [
             "ALTER TABLE accounts ADD COLUMN home_provider TEXT",
             "ALTER TABLE accounts ADD COLUMN admin_from TEXT",
             "ALTER TABLE accounts ADD COLUMN blocked_by TEXT",
+            "ALTER TABLE accounts ADD COLUMN held BIGINT NOT NULL DEFAULT 0",
         ],
     },
 ]

@@ -410,6 +410,26 @@ TEXT = {
     "log.change.trusted": ("trusted the authority {0}", "인증 기관을 신뢰했습니다: {0}"),
     "log.change.untrusted": ("stopped trusting the authority {0}", "인증 기관을 더 이상 믿지 않습니다: {0}"),
     "log.change.account.made": ("made the account {0}", "{0} 계정을 만들었습니다"),
+    # Signing in through outside providers (services/accounts.py create_outside, let_in; identities.py). A block's new
+    # card is a move's line (log.change.account.card_moved), its old card retired why "blocked".
+    "log.change.signin.made_held": ("made the account {0} for a person of {1}, held for an admin",
+                                    "{1} 사용자를 위해 {0} 계정을 만들었습니다(관리자가 들여보낼 때까지 대기)"),
+    "log.change.signin.made": ("made the account {0} for a person of {1}", "{1} 사용자를 위해 {0} 계정을 만들었습니다"),
+    "log.change.signin.let_in": ("let {0} in", "{0} 계정을 들여보냈습니다"),
+    "log.change.signin.linked": ("linked a person of {0} to the account", "{0} 사용자를 계정에 연결했습니다"),
+    "log.change.signin.unlinked": ("unlinked a person of {0} from the account", "{0} 사용자와 계정의 연결을 끊었습니다"),
+    "log.change.signin.admin_on": ("gave admin rights to {0} (the provider's groups)",
+                                   "{0}에게 관리자 권한을 주었습니다(공급자의 그룹)"),
+    "log.change.signin.admin_off": ("took admin rights from {0} (the provider's groups)",
+                                    "{0}의 관리자 권한을 뺐습니다(공급자의 그룹)"),
+    "log.change.signin.blocked": ("blocked {0}: {1}", "{0} 계정을 막았습니다: {1}"),
+    "log.change.signin.lifted": ("lifted the block of {0}", "{0} 계정의 막힘을 풀었습니다"),
+    # Why a provider blocked an account (services/standing.py WHY), in the blocked line.
+    "log.change.part.not in the directory": ("not in the directory", "디렉터리에 없음"),
+    "log.change.part.disabled in the directory": ("disabled in the directory", "디렉터리에서 사용 중지됨"),
+    "log.change.part.in none of the groups this server takes": ("in none of the groups this server takes",
+                                                                "이 서버가 받는 그룹에 없음"),
+    "log.change.part.the provider refused the refresh": ("the provider refused the refresh", "공급자가 갱신을 거절함"),
     "log.change.account.password": ("set a new password (and card) for {0}", "{0}의 비밀번호와 카드를 새로 만들었습니다"),
     "log.change.account.named": ("named {0} {1}", "{0}의 DJ 이름을 바꿨습니다: {1}"),
     "log.change.account.card": ("changed the DJ card of {0} ({1})", "{0}의 DJ 카드를 바꿨습니다({1})"),
@@ -1479,7 +1499,13 @@ def words(language):
 # maintenance"), which the API gives as it is; the page words it in the reader's language when it shows it. Each line's
 # shape is its English entry above (log.change.*), with {0}, {1}... where its values stand, tried in this order (a
 # cabinet's naming before an account's, which it would also fit).
-CHANGES = ("log.change.cabinet.named", "log.change.account.made", "log.change.account.password",
+# The sign-in providers' lines first: theirs begin as the accounts' own do (made the account..., gave admin rights to...),
+# and a shorter shape tried first would take them whole.
+CHANGES = ("log.change.signin.made_held", "log.change.signin.made", "log.change.signin.let_in",
+           "log.change.signin.linked", "log.change.signin.unlinked",
+           "log.change.signin.admin_on", "log.change.signin.admin_off", "log.change.signin.blocked",
+           "log.change.signin.lifted",
+           "log.change.cabinet.named", "log.change.account.made", "log.change.account.password",
            "log.change.account.named", "log.change.account.card", "log.change.account.admin_on",
            "log.change.account.admin_off", "log.change.account.disabled", "log.change.account.enabled",
            "log.change.account.deleted", "log.change.notice.set", "log.change.notice.cleared",
@@ -1532,6 +1558,9 @@ def changed(language, what):
         if key == "log.change.account.card":
             # The card's parts changed, by their names on the Account page.
             values[1] = ", ".join(_part(True, name) for name in values[1].split(", "))
+        elif key == "log.change.signin.blocked":
+            # Why the provider blocked the account, in the server's own words.
+            values[1] = _part(True, values[1])
         elif key == "log.change.songlist":
             # Where it came from when that is an upload, and each part it missed.
             upload = _shape(TEXT["log.change.songlist.uploaded"][0]).match(values[0])

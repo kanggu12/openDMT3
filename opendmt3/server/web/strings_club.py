@@ -59,6 +59,8 @@ TEXT = {
     "player.old_cards.why.moved": ("Moved by the player", "플레이어가 옮김"),
     "player.old_cards.why.password": ("A new password", "새 비밀번호"),
     "player.old_cards.why.admin": ("Moved by an admin", "관리자가 옮김"),
+    # The sign-in provider the account lives by blocked it: its card retired with the block (services/identities.py).
+    "player.old_cards.why.blocked": ("Blocked by its sign-in provider", "로그인 공급자가 막음"),
     "player.old_cards.tried.n": ("{n} times, last {when} from {address}", "{n}번, 마지막 {when}, {address}"),
     "player.old_cards.tried.one": ("Once, {when} from {address}", "1번, {when}, {address}"),
     "player.old_cards.tried.none": ("Never", "없음"),

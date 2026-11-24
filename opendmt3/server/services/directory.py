@@ -377,11 +377,23 @@ class Directory:
         if not password or not name or len(name) > NAME_MOST or not name.isprintable():
             # Never an empty password (an unauthenticated bind), nor a name no directory has.
             raise DirectoryError("wrong", "an empty or impossible name or password")
-        found = self._with(self._service, lambda c: self._search(c, self.settings.base, self._person_query(name),
-                                                                 self._attributes(), limit=2))
+        return self._bind_one(self._person_query(name), password, "the name")
+
+    def authenticate_stable(self, stable, password):
+        """The person of this stable ID (a link's subject) with this password, found again where they are now (a DN
+        moves with renames and moves), as Person; DirectoryError and Unreachable as authenticate()'s."""
+        if not password or not stable:
+            raise DirectoryError("wrong", "an empty password or no person")
+        query = "(&%s%s)" % (self.settings.people, stable_filter(self.settings.stable, stable))
+        return self._bind_one(query, password, "the stable ID")
+
+    def _bind_one(self, query, password, what):
+        """The one entry `query` finds, bound as with the password: the sign-in's search, then its bind."""
+        found = self._with(self._service, lambda c: self._search(c, self.settings.base, query, self._attributes(),
+                                                                 limit=2))
         if len(found) != 1:
-            # Nobody, or two people answering to the name: the same answer as a wrong password.
-            raise DirectoryError("wrong", "%d people answer to the name" % len(found))
+            # Nobody, or two people answering to it: the same answer as a wrong password.
+            raise DirectoryError("wrong", "%d people answer to %s" % (len(found), what))
         dn, raw = found[0]
 
         def bind(connection):

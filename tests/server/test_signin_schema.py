@@ -31,14 +31,14 @@ class SignInStepTest(unittest.TestCase):
                          ("id", "account_id", "provider_key", "subject", "name", "name_key"))
         for table in TABLES:
             self.assertIn(table, tables)
-        self.assertEqual(tables["accounts"][-3:], ("home_provider", "admin_from", "blocked_by"))
+        self.assertEqual(tables["accounts"][-4:], ("home_provider", "admin_from", "blocked_by", "held"))
 
     def test_an_older_database_comes_up_with_its_accounts_as_they_were(self):
         older(self.path, STEP - 1)
         connection = db.connect(self.path)
         try:
-            row = connection.execute("SELECT login_id, home_provider, admin_from, blocked_by FROM accounts").fetchone()
-            self.assertEqual(tuple(row), ("NOVA", None, None, None))
+            row = connection.execute("SELECT login_id, home_provider, admin_from, blocked_by, held FROM accounts")
+            self.assertEqual(tuple(row.fetchone()), ("NOVA", None, None, None, 0))
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM sign_in_identities").fetchone()[0], 0)
         finally:
             connection.close()
@@ -71,8 +71,8 @@ class SignInStepTest(unittest.TestCase):
                 mine = [s for s in made if any((" %s (" % t) in s or (" ON %s " % t) in s for t in TABLES)]
                 written = db.statements(step, dialect)
                 self.assertEqual(written[:len(mine)], mine)
-                # Then the accounts' three columns, in the server's own words for a text.
-                self.assertEqual(len(written), len(mine) + 3)
+                # Then the accounts' four columns, in the server's own words.
+                self.assertEqual(len(written), len(mine) + 4)
                 self.assertTrue(all(s.startswith("ALTER TABLE accounts ADD COLUMN ") for s in written[len(mine):]))
 
 
