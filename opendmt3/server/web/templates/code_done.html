@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ w("code.title") }} · {% endblock %}
+{% block main %}
+{# What the person answered a launcher's code: said once. #}
+<section class="card signin">
+  <h2>{{ w("code.title") }}</h2>
+  <p class="done-line" role="status">{{ w("code.allowed", login_id=user.login_id) if allowed else w("code.denied") }}</p>
+</section>
+{% endblock %}

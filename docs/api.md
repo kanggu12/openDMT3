@@ -44,6 +44,20 @@ wrong passwords from elsewhere, and a banned account's right password is never c
 counts its own: the players' site's (its sign-in page, and the API on its port) apart from the admin site's (its
 sign-in page, and the API on the admin port), which holds back none of the visits only the server PC makes.
 
+**The launcher's browser and code ways.** A launcher signs in without typing a password into it in two more ways,
+each answered as a password's sign-in is. *The browser way* (RFC 8252): the launcher listens on its own PC's loopback
+address (`http://127.0.0.1:<port>/...` or `http://[::1]:<port>/...`), makes a PKCE verifier and its S256 challenge,
+and opens `/signin/launcher?redirect_uri=...&code_challenge=...&code_challenge_method=S256&state=...` in the browser;
+the person signs in on the site any way it has, says yes to signing the launcher in as that account, and the browser
+goes back to the loopback address with `code` and `state`; the launcher checks the state and sends `POST
+/api/v1/session {"code", "code_verifier", "redirect_uri"}` within a minute. *The code way* (RFC 8628's shape):
+`POST /api/v1/session/code` gives a `device_code` and a `user_code` (`BCDF-GHJK`) and the address to open (`address`,
+or `address_with_code`, which carries the code, for a QR code); the person opens it on any device, signs in, sees the
+launcher's address and version, and approves or denies it (or sends `POST /api/v1/session/code/approve`); meanwhile the
+launcher sends `POST /api/v1/session {"device_code"}` every `interval` seconds: `400 authorization_pending` until the
+person answers, `400 slow_down` when it asks sooner (wait 5 seconds more), `400 denied`, `400 expired` after
+`expires_in` seconds or once used, then the account and its token, once.
+
 **Sign-in providers.** A server may also sign people in through OpenID Connect providers (Keycloak, Authentik, Entra
 ID, ...) and LDAP directories (Active Directory, OpenLDAP, ...), its admins' Sign-in tab and its calls below. A
 directory that serves the launcher's door takes `POST /api/v1/session` too: the `login_id` is then the openDMT3 ID of
@@ -112,7 +126,9 @@ caller's ID, as the same change on the site does.
 | `GET /api/v1/status` | anyone | | `{"server": "openDMT3", "version", "game_port", "updates", "sign_in"}`; `updates` is whether `/updates/` hands out the launcher's update packages; `sign_in`, the ways a launcher may sign in: `{"password": true, "directory_names", "browser", "code", "providers": [{"key", "name", "kind"}]}`, `directory_names` whether the password form takes a directory's names (a directory serves the launcher), `providers` the sign-in providers that serve the launcher, in their order (below) | | (the launcher's server check) |
 | `GET /api/v1/openapi.json` | anyone | | the OpenAPI 3.1 document of every call under `/api/v1/` (below) | | (programs that read OpenAPI) |
 | `GET /updates/{name}` | anyone | | one file of the launcher's update feed in `data/updates/`: `releases.win.json`, a `.nupkg` or its `.sig` | `404` (as text) for any other name | (the launcher's updates) |
-| `POST /api/v1/session` | anyone | `{"login_id", "password"}`: an ID, or a name one of the server's directories signs in (below) | the account and a token (above) | `400 bad_request`, `401 wrong_sign_in`, `403 banned` (the right password of a banned account: the error has the ban's `reason` beside its `message`, which says it too: `this account is banned: <reason>`), `403 held` (the right directory password of a person whose account waits for an admin to let them in), `403 outside` (the right directory password of a person in none of the groups the server takes), `429 too_many_tries`, `503 provider_unreachable` (no directory that could sign the person in answered; `Retry-After`) | Sign in |
+| `POST /api/v1/session` | anyone | `{"login_id", "password"}`: an ID, or a name one of the server's directories signs in (below); or the launcher's browser way, `{"code", "code_verifier", "redirect_uri"}`; or its code way, `{"device_code"}` (below) | the account and a token (above) | `400 bad_request`, `400 authorization_pending`, `400 slow_down`, `400 denied`, `400 expired` (the code way, below), `401 wrong_sign_in`, `401 wrong_code` (a browser way's code used, past its minute, or not this verifier's and address's), `403 banned` (the right password of a banned account: the error has the ban's `reason` beside its `message`, which says it too: `this account is banned: <reason>`), `403 held` (the right directory password of a person whose account waits for an admin to let them in), `403 outside` (the right directory password of a person in none of the groups the server takes), `429 too_many_tries`, `503 provider_unreachable` (no directory that could sign the person in answered; `Retry-After`) | Sign in |
+| `POST /api/v1/session/code` | anyone | | the code way's code: `{"device_code", "user_code", "address", "address_with_code", "interval": 5, "expires_in": 600}` (below) | `429 too_many_tries` (10 codes from one address in 10 minutes) | (the launcher's Sign in with a code) |
+| `POST /api/v1/session/code/approve` | signed in | `{"user_code", "allow"}`, `allow` true (the default) or false | `{"approved", "launcher": {"address", "version", "made_at"}}`: the launcher that asked, signed in as your account or denied | `400 bad_request`, `404 unknown_code` (none waiting with it), `429 too_many_tries` (5 wrong codes from one address in 10 minutes) | A launcher's code |
 | `DELETE /api/v1/session` | signed in | | `{"signed_out": true}`: the token sent no longer works (a named token is revoked, a read-only one too); the account's other tokens and its sign-ins on the site go on | | Sign out |
 | `GET /api/v1/licenses` | anyone | `?lang=` | `{"own": {"name", "text"}, "parts": [{"part", "used_for", "license"}], "licenses": [{"name", "faces", "text"}]}`: openDMT3's own license (its text `null` when the server has no `LICENSE` beside the package), the parts the server and the launcher it hands out are made with, each with what it is used for and its license, and the fonts the site serves, each license with the faces it covers and its text in full | | Licenses |
 

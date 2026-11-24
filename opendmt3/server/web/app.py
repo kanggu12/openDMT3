@@ -61,7 +61,7 @@ from opendmt3.server.services import requestlog
 from opendmt3.server.services import signin as signin_mod
 from opendmt3.server.services import sources
 # The areas: each builds its own routes for a Site, and create_app joins them into one table.
-from opendmt3.server.web import admin, api, oidc_pages, pages, player_pages
+from opendmt3.server.web import admin, api, launcher_pages, oidc_pages, pages, player_pages
 # The players' crews (CREW and a crew's page): the players' site's alone, never the admin site's; the admin's crews
 # (CREWS and a crew of the admin's): the admin pages'.
 from opendmt3.server.web import crew_admin, crew_pages
@@ -239,6 +239,10 @@ class Site:
         # A directory person's wrong passwords through this server, at every door (services/signin.py Guesses): past a
         # few, their directory is not asked for that name, so guesses sent here never lock them out there.
         self.guesses = signin_mod.Guesses()
+        # The launcher's code way (services/codes.py): the codes each address asked for, and its wrong user codes,
+        # over the last ten minutes (CODE_ASKS and CODE_GUESSES at most).
+        self.code_asks = limits.Recent(CODE_WINDOW, lambda: ADDRESSES_KEPT)
+        self.code_guesses = limits.Recent(CODE_WINDOW, lambda: ADDRESSES_KEPT)
         # What seals the providers' refresh tokens and a sign-in on its way (services/seal.py), made at its first use.
         self._sealer = None
         # Each door's (the event loop, a semaphore on it) for its password work (gate, hashed()), by whether it is the
@@ -656,6 +660,11 @@ def _size_words(n):
     return "%.1f%sGB" % (n / 1024 ** 3, TOGETHER)
 
 
+# The launcher's code way: how long an address's codes asked and wrong user codes count (api.py's CODE_ASKS and
+# CODE_GUESSES the most of each).
+CODE_WINDOW = 600
+
+
 def _session_ended(site, provider_key, sid):
     """Whether a provider's back-channel logout ended its session `sid` (table sign_in_ended)."""
     connection = site.connect()
@@ -929,13 +938,14 @@ def _make_app(site, admin_site):
         # it has one (the owner's account), and their addresses answer as elsewhere() says.
         moved = site.admin_address is not None
         chosen = ([r for r in pages.routes(site) if not (moved and r.path == "/owner")] + oidc_pages.routes(site)
+                  + launcher_pages.routes(site)
                   + [r for r in player_pages.routes(site) if not r.path.startswith("/admin/")]
                   + crew_pages.routes(site) + api.routes(site)
                   + [Route(path, elsewhere, methods=EVERY_METHOD) for path in ELSEWHERE + (("/owner",) if moved else ())])
     else:
         # One port for everything, as before the admin site had its own.
-        chosen = (pages.routes(site) + oidc_pages.routes(site) + admin.routes(site) + player_pages.routes(site)
-                  + crew_pages.routes(site) + crew_admin.routes(site) + api.routes(site))
+        chosen = (pages.routes(site) + oidc_pages.routes(site) + launcher_pages.routes(site) + admin.routes(site)
+                  + player_pages.routes(site) + crew_pages.routes(site) + crew_admin.routes(site) + api.routes(site))
     areas = [route if not isinstance(route, Route) or asyncio.iscoroutinefunction(route.endpoint)
              else Route(route.path, charged(route.endpoint), methods=route.methods, name=route.name)
              for route in chosen]

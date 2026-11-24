@@ -739,6 +739,8 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SIGN-26 | The admin's sign-in calls | A provider added, changed, ordered and taken out through the settings' files; a secret never given back, kept in secrets.json alone, the change log naming fields only; what the deployment gives is 409 fixed | `tests/server/test_signin_api.py#test_a_provider_added_changed_ordered_and_taken_out` | unit |
 | SIGN-27 | An admin's invitation through the API | Its link and QR code once; the person's page opens with it; the list never has its secret; taken back, its page is gone | `tests/server/test_signin_api.py#test_an_invitation_made_opened_and_taken_back` | unit |
 | SIGN-28 | Ways in through the API | A directory person linked by signing in as them (a wrong password counted toward its guesses), once; their subject shown to admins only; unlinked, never an account's last way in; a held account let in once | `tests/server/test_signin_api.py#test_ways_in_linked_by_their_owner_and_by_an_admin` | unit |
+| SIGN-29 | The launcher's browser way | The site's page, signed in, sends a one-use code to the launcher's loopback address alone; it signs in once, for its own PKCE verifier and address, within a minute | `tests/server/test_codes.py#test_the_browser_way_signs_the_launcher_in_as_the_account_signed_in` | unit |
+| SIGN-30 | The launcher's code way | The launcher is told to wait and to slow down until the person approves on /code (seeing its address and version), then signed in once; denied and wrong codes said, wrong ones held back per address | `tests/server/test_codes.py#test_the_code_way_waits_for_the_person_then_signs_in_once` | unit |
 
 ## TS-SITE: the site and the API
 

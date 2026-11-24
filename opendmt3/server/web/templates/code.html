@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ w("code.title") }} · {% endblock %}
+{% block main %}
+{# A launcher's code: typed (or brought by its QR code), then the launcher that asks, then the person's answer. #}
+<section class="card signin">
+  <h2>{{ w("code.title") }}</h2>
+  {% if asking %}
+  <p>{{ w("code.asking", address=asking.address or "?", version=asking.version or "?", login_id=user.login_id) }}</p>
+  <form method="post" action="/code" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="user_code" value="{{ typed }}">
+    <div class="form-actions"><button class="btn" name="answer" value="deny">{{ w("code.deny") }}</button><button class="btn primary" name="answer" value="allow">{{ w("code.allow") }}</button></div>
+  </form>
+  {% else %}
+  <form method="post" action="/code" class="form" novalidate>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field w-id">
+      <label class="label" for="user-code">{{ w("code.label") }}</label>
+      <input id="user-code" class="lg" name="user_code" value="{{ typed }}" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" required autofocus{% if error %} aria-invalid="true" aria-describedby="user-code-error"{% endif %}>
+      {% if error %}<span class="field-error" id="user-code-error" role="alert">{{ error }}</span>{% endif %}
+    </div>
+    <div class="form-actions"><button class="btn primary">{{ w("code.next") }}</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

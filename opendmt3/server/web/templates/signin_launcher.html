@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ w("launcher.title") }} · {% endblock %}
+{% block main %}
+{# The launcher on this PC asks to be signed in as the account signed in here: one question, one answer. #}
+<section class="card signin">
+  <h2>{{ w("launcher.title") }}</h2>
+  <p>{{ w("launcher.ask", login_id=user.login_id, dj=user.dj_name) }}</p>
+  <form method="post" action="/signin/launcher" class="form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for name, value in asked.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="code_challenge_method" value="S256">
+    <div class="form-actions"><button class="btn primary">{{ w("launcher.yes") }}</button></div>
+  </form>
+</section>
+{% endblock %}

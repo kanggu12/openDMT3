@@ -29,6 +29,8 @@ from opendmt3.server.services import activity as act
 from opendmt3.server.services import backups as bak
 from opendmt3.server.services import cards
 from opendmt3.server.services import catalog as cat
+# The launcher's browser and code ways (POST /api/v1/session with a code, /api/v1/session/code).
+from opendmt3.server.services import codes
 from opendmt3.server.services import maintenance
 from opendmt3.server.services import notice
 from opendmt3.server.services import players as pl
@@ -55,6 +57,8 @@ from opendmt3.server.web.common import (LICENCE_FACES, _accounts_call, _allowed,
 from opendmt3.server.web.common import _address, _digits, _invite, _look_text, _import_outcome, _start_import
 # A new server's first steps on the Status tab, their words and their Hide.
 from opendmt3.server.web.common import _first_steps, _first_step_text, _hide_first_steps
+# The launcher's code way: the players' site's address its page is at.
+from opendmt3.server.web.common import _players_address
 # The machine, when people play, the requests log, the players' last two weeks, stopping the server and the long jobs,
 # as the admin pages show and do them (insights.py).
 from opendmt3.server.web import insights
@@ -182,6 +186,17 @@ def _words(request):
     """The words of an answer meant for people (a message to send, a line to look at, a font's faces): English, or
     Korean with ?lang=ko, as the site shows them in either language (strings.py)."""
     return strings.words("ko" if request.query_params.get("lang") == "ko" else "en")
+
+
+# What a launcher polling with a device code is told before the person decides (RFC 8628's codes and its own words).
+CODE_SAID = {"pending": ("authorization_pending", "the person has not answered yet: ask again after the interval"),
+             "slow_down": ("slow_down", "asked too soon: wait 5 seconds more between asks"),
+             "denied": ("denied", "the person denied this launcher"),
+             "expired": ("expired", "the code is past its time or used: ask for a new one")}
+
+
+# How many codes an address may ask for, and wrong user codes it may type, in ten minutes (app.py's).
+CODE_ASKS, CODE_GUESSES = 10, 5
 
 
 def _refused(refused):
@@ -363,6 +378,9 @@ def routes(site):
         body = await _json_object(request)
         if body is None:
             return _error(400, "bad_request", "send JSON: {\"login_id\": ..., \"password\": ...}")
+        if "code" in body or "device_code" in body:
+            # The launcher's browser or code way: a code the site's page made, in place of a password.
+            return await threaded(_by_code, request, body)
         # Text alone (BadField otherwise), before any password is checked: never counted as a wrong one.
         login_id, password = _text(body, "login_id").strip(), _text(body, "password")
         # Checked after the body is read and right before the password, which counts as wrong until it is checked:
@@ -387,6 +405,79 @@ def routes(site):
         _heard(request, row)
         # The account's card (a look at its plays) on a worker thread.
         return await threaded(lambda: JSONResponse(dict(_me(row), token=_new_token(row))))
+
+    def _by_code(request, body):
+        """POST /api/v1/session with a code (services/codes.py): the browser way's {"code", "code_verifier",
+        "redirect_uri"}, or the code way's {"device_code"}, answered as a password's sign-in is once it works."""
+        connection = site.connect()
+        try:
+            store = codes.Codes(connection)
+            if "device_code" in body:
+                said, account_id = store.poll(_text(body, "device_code"))
+                if said != "approved":
+                    code, message = CODE_SAID[said]
+                    return _error(400, code, message)
+            else:
+                account_id = store.redeem_browser(_text(body, "code"), _text(body, "code_verifier"),
+                                                  _text(body, "redirect_uri"))
+            row = connection.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone() if (
+                account_id is not None) else None
+        finally:
+            connection.close()
+        if row is None or row["disabled"]:
+            return _error(401, "wrong_code", "that code signs nobody in: used, past its time, or for another launcher")
+        _heard(request, row)
+        return JSONResponse(dict(_me(row), token=_new_token(row)))
+
+    async def api_session_code(request):
+        """POST: a code for the launcher's code way: its device code, the user code the person types at /code, the
+        addresses to show (and draw as a QR code), how often to ask, and for how long."""
+        return await threaded(_session_code, request)
+
+    def _session_code(request):
+        address = _address(request)
+        if site.code_asks.count(address) >= CODE_ASKS:
+            return _error(429, "too_many_tries", "too many codes asked from this address; wait a few minutes",
+                          headers={"Retry-After": "600"})
+        site.code_asks.add(address)
+        connection = site.connect()
+        try:
+            device, user = codes.Codes(connection).make_device(address, launchers.version_of(
+                request.headers.get("user-agent", "")))
+        finally:
+            connection.close()
+        page = _players_address(site, request)[0].rstrip("/") + "/code"
+        return JSONResponse({"device_code": device, "user_code": user, "address": page,
+                             "address_with_code": page + "?user_code=" + user, "interval": codes.INTERVAL,
+                             "expires_in": codes.DEVICE_SECONDS})
+
+    async def api_session_code_approve(request):
+        """POST {"user_code", "allow"}: the signed-in person's answer to a launcher's code."""
+        body = await _json_object(request)
+        return await threaded(_session_code_approve, request, body)
+
+    def _session_code_approve(request, body):
+        row, refused = _caller(request)
+        if refused:
+            return refused
+        if body is None:
+            return _error(400, "bad_request", "send JSON: {\"user_code\", \"allow\": true or false}")
+        typed, allow = _text(body, "user_code"), _flag(body, "allow", True)
+        address = _address(request)
+        if site.code_guesses.count(address) >= CODE_GUESSES:
+            return _error(429, "too_many_tries", "too many wrong codes from this address; wait a few minutes",
+                          headers={"Retry-After": "600"})
+        connection = site.connect()
+        try:
+            store = codes.Codes(connection)
+            asking = store.look(typed)
+            if asking is None or not store.decide(typed, row["id"] if allow else None):
+                site.code_guesses.add(address)
+                return _error(404, "unknown_code", "no launcher waits with that code")
+        finally:
+            connection.close()
+        return JSONResponse({"approved": allow, "launcher": {"address": asking.address, "version": asking.version,
+                                                            "made_at": asking.made_at}})
 
     def _sign_out(request):
         """The token sent stops working now (the launcher's Sign out); the account's other tokens, a launcher's on
@@ -1736,6 +1827,8 @@ def routes(site):
         Route("/api/v1/openapi.json", api_openapi),
         Route("/updates/{name}", update_file),
         Route("/api/v1/session", api_session, methods=["POST", "DELETE"]),
+        Route("/api/v1/session/code", api_session_code, methods=["POST"]),
+        Route("/api/v1/session/code/approve", api_session_code_approve, methods=["POST"]),
         Route("/api/v1/licenses", api_licenses),
         Route("/api/v1/backups", api_backups, methods=["GET", "POST"]),
         # Before a backup's own address: "upload" is no backup's name.

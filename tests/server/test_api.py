@@ -854,6 +854,14 @@ class RouteDocsTest(ApiBase):
             player_way = linking.link(held.by_login("PASS")["id"], "keycloak", "sub-pass").id
         finally:
             held.db.close()
+        # A launcher waiting with a code (POST /api/v1/session/code/approve answers it).
+        from opendmt3.server import db as db_mod
+        from opendmt3.server.services import codes
+        connection = db_mod.connect(self.site.db_path)
+        try:
+            waiting = codes.Codes(connection).make_device("198.51.100.9", "0.7.0")[1]
+        finally:
+            connection.close()
         # An OpenID Connect provider (made, never asked: its link answers the Account page's address).
         from opendmt3.server.services import providers
         providers.add(self.tmp, "keycloak", "oidc", {"issuer": "https://sso.example.test/realms/odt3",
@@ -905,6 +913,8 @@ class RouteDocsTest(ApiBase):
             ("GET", "/api/v1/status", "/api/v1/status", {}),
             ("GET", "/api/v1/openapi.json", "/api/v1/openapi.json", {}),
             ("POST", "/api/v1/session", "/api/v1/session", {"json": {"login_id": "NOVA", "password": "pass1234"}}),
+            ("POST", "/api/v1/session/code", "/api/v1/session/code", {}),
+            ("POST", "/api/v1/session/code/approve", "/api/v1/session/code/approve", {"json": {"user_code": waiting}}),
             ("GET", "/api/v1/licenses", "/api/v1/licenses", {}),
             ("GET", "/api/v1/me", "/api/v1/me", {}),
             ("POST", "/api/v1/me/dj_name", "/api/v1/me/dj_name", {"json": {"dj_name": "BOSS"}}),
