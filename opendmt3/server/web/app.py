@@ -61,7 +61,7 @@ from opendmt3.server.services import requestlog
 from opendmt3.server.services import signin as signin_mod
 from opendmt3.server.services import sources
 # The areas: each builds its own routes for a Site, and create_app joins them into one table.
-from opendmt3.server.web import admin, api, pages, player_pages
+from opendmt3.server.web import admin, api, oidc_pages, pages, player_pages
 # The players' crews (CREW and a crew's page): the players' site's alone, never the admin site's; the admin's crews
 # (CREWS and a crew of the admin's): the admin pages'.
 from opendmt3.server.web import crew_admin, crew_pages
@@ -239,6 +239,8 @@ class Site:
         # A directory person's wrong passwords through this server, at every door (services/signin.py Guesses): past a
         # few, their directory is not asked for that name, so guesses sent here never lock them out there.
         self.guesses = signin_mod.Guesses()
+        # What seals the providers' refresh tokens and a sign-in on its way (services/seal.py), made at its first use.
+        self._sealer = None
         # Each door's (the event loop, a semaphore on it) for its password work (gate, hashed()), by whether it is the
         # admin site's: made on the loop that first needs it.
         self._gates = {}
@@ -288,6 +290,14 @@ class Site:
         # (the event loop, its _Turns: who is being answered now, per caller and address) for Shares: made on the loop
         # that first needs it, as gate() is.
         self._turns = None
+
+    @property
+    def sealer(self):
+        """The sealer under this server's secret (services/seal.Sealer: AES-GCM by cryptography), made once."""
+        if self._sealer is None:
+            from opendmt3.server.services import seal
+            self._sealer = seal.Sealer(self.signer.secret)
+        return self._sealer
 
     def _cabinets_online(self):
         """How many cabinets are connected now (the machine's points count them)."""
@@ -406,6 +416,9 @@ class Site:
         # The account's round of sign-ins when the cookie was made (cookies from before rounds counted as 0): a
         # sign-out starts the next round, which ends this cookie wherever a copy of it is.
         if data.get("g", 0) != row["session_generation"]:
+            return None
+        if data.get("sid") and _session_ended(self, data.get("p"), data["sid"]):
+            # Made through a provider's session that its back-channel logout ended since.
             return None
         if kind == "admin" and not row["is_admin"]:
             # Its admin rights taken since: the admin site's sign-in ends with them.
@@ -641,6 +654,16 @@ def _size_words(n):
     if n < 1024 ** 3:
         return "%.1f%sMB" % (n / 1024 ** 2, TOGETHER)
     return "%.1f%sGB" % (n / 1024 ** 3, TOGETHER)
+
+
+def _session_ended(site, provider_key, sid):
+    """Whether a provider's back-channel logout ended its session `sid` (table sign_in_ended)."""
+    connection = site.connect()
+    try:
+        return connection.execute("SELECT 1 FROM sign_in_ended WHERE provider_key = ? AND sid = ?",
+                                  (provider_key, sid)).fetchone() is not None
+    finally:
+        connection.close()
 
 
 def _id_key(login_id):
@@ -897,21 +920,22 @@ def _make_app(site, admin_site):
         # The admin site: its door and pictures (ADMIN_SITE_PAGES), the admin pages, the page of one player, the API;
         # its top is the Status page.
         chosen = ([Route("/", lambda request: _redirect("/admin/status"))]
-                  + [r for r in pages.routes(site) if r.path in ADMIN_SITE_PAGES] + admin.routes(site)
+                  + [r for r in pages.routes(site) if r.path in ADMIN_SITE_PAGES] + oidc_pages.routes(site)
+                  + admin.routes(site)
                   + [r for r in player_pages.routes(site) if r.path in ADMIN_SITE_PAGES] + crew_admin.routes(site)
                   + api.routes(site))
     elif split:
         # The players' site beside an admin site of its own: no admin page here; the first run is the admin site's when
         # it has one (the owner's account), and their addresses answer as elsewhere() says.
         moved = site.admin_address is not None
-        chosen = ([r for r in pages.routes(site) if not (moved and r.path == "/owner")]
+        chosen = ([r for r in pages.routes(site) if not (moved and r.path == "/owner")] + oidc_pages.routes(site)
                   + [r for r in player_pages.routes(site) if not r.path.startswith("/admin/")]
                   + crew_pages.routes(site) + api.routes(site)
                   + [Route(path, elsewhere, methods=EVERY_METHOD) for path in ELSEWHERE + (("/owner",) if moved else ())])
     else:
         # One port for everything, as before the admin site had its own.
-        chosen = (pages.routes(site) + admin.routes(site) + player_pages.routes(site) + crew_pages.routes(site)
-                  + crew_admin.routes(site) + api.routes(site))
+        chosen = (pages.routes(site) + oidc_pages.routes(site) + admin.routes(site) + player_pages.routes(site)
+                  + crew_pages.routes(site) + crew_admin.routes(site) + api.routes(site))
     areas = [route if not isinstance(route, Route) or asyncio.iscoroutinefunction(route.endpoint)
              else Route(route.path, charged(route.endpoint), methods=route.methods, name=route.name)
              for route in chosen]

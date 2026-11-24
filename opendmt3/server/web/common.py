@@ -46,6 +46,8 @@ from opendmt3.server.services import records as rec
 from opendmt3.server.web.work import REQUEST, charged, long, threaded
 # The jobs an import runs as (jobs.Jobs), and the steps an upload goes through.
 from opendmt3.server.web import jobs, upload
+# What a sign-in cookie is tied to: the account's password, by a mark of it (set_sign_in).
+from opendmt3.server.web import session as sess
 
 # The site's cookies and how long a sign-in lasts, all here: the names share one name space in the browser, so a
 # new one is checked against the others in one place.
@@ -62,6 +64,10 @@ ADMIN_COOKIE = "opendmt3_admin"
 ADMIN_SIGNIN_COOKIE = "opendmt3_admin_signin"
 ADMIN_OWNER_COOKIE = "opendmt3_admin_owner"
 ADMIN_MADE_COOKIE = "opendmt3_admin_made"
+# A sign-in through an OpenID Connect provider on its way (its state, nonce and PKCE verifier, sealed), and a first
+# sign-in waiting for the person's ID and DJ name (outside.py): each site's own.
+OIDC_COOKIE, ADMIN_OIDC_COOKIE = "opendmt3_oidc", "opendmt3_admin_oidc"
+FIRST_COOKIE, ADMIN_FIRST_COOKIE = "opendmt3_first", "opendmt3_admin_first"
 SIGN_IN_DAYS = 30
 # The site's languages: English, its own, and Korean.
 LANGUAGES = ("en", "ko")
@@ -96,9 +102,10 @@ def browser_language(header):
 SIDE_KEY = "opendmt3.side"
 # Each site's cookies by what they keep: the sign-in, the sign-in form's token, the first run's form token, and the ID
 # the first run just made; with the kind a sign-in cookie of that site says it is (one site's never opens the other).
-Cookies = collections.namedtuple("Cookies", "session signin owner made kind")
-PLAYERS_COOKIES = Cookies(COOKIE, SIGNIN_COOKIE, OWNER_COOKIE, MADE_COOKIE, "web")
-ADMIN_COOKIES = Cookies(ADMIN_COOKIE, ADMIN_SIGNIN_COOKIE, ADMIN_OWNER_COOKIE, ADMIN_MADE_COOKIE, "admin")
+Cookies = collections.namedtuple("Cookies", "session signin owner made kind oidc first")
+PLAYERS_COOKIES = Cookies(COOKIE, SIGNIN_COOKIE, OWNER_COOKIE, MADE_COOKIE, "web", OIDC_COOKIE, FIRST_COOKIE)
+ADMIN_COOKIES = Cookies(ADMIN_COOKIE, ADMIN_SIGNIN_COOKIE, ADMIN_OWNER_COOKIE, ADMIN_MADE_COOKIE, "admin",
+                        ADMIN_OIDC_COOKIE, ADMIN_FIRST_COOKIE)
 # How the admin's Status page names the installer the downloads folder (Site.downloads) should hold when it has none:
 # the Download page offers the one there (downloads.installer_path), /download/windows hands it out.
 INSTALLER = downloads.PATTERN
@@ -209,6 +216,24 @@ def admin_side(request):
 def cookies(request):
     """The cookies' names of the site the request came to (PLAYERS_COOKIES or ADMIN_COOKIES)."""
     return ADMIN_COOKIES if admin_side(request) else PLAYERS_COOKIES
+
+
+def set_sign_in(site, request, response, row, provider=None, sid=None):
+    """Sign the browser in as `row` on the site the request came to: its sign-in cookie, tied to the account's password
+    and to its round of sign-ins (a sign-out ends it), of the site's own kind: the admin site's strict (only a request
+    that starts on the admin site carries it), the players' lax (a link from elsewhere to a page of theirs arrives
+    signed in). A sign-in through an OpenID Connect provider carries the provider's key and its session there (`p`,
+    `sid`), so the provider's back-channel logout of that session ends it (Site._account)."""
+    names = cookies(request)
+    value = {"kind": names.kind, "uid": row["id"], "pw": sess.password_mark(row["password"]),
+             "g": row["session_generation"]}
+    if provider is not None:
+        value["p"] = provider
+        if sid:
+            value["sid"] = sid
+    response.set_cookie(names.session, site.signer.sign(value), max_age=SIGN_IN_DAYS * 86400, httponly=True,
+                        samesite="strict" if admin_side(request) else "lax", secure=request.url.scheme == "https")
+    return response
 
 
 def _local_path(target, default="/"):

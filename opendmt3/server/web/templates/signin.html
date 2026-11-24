@@ -37,6 +37,12 @@
     {% if error and not field %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
     <div class="form-actions"><button class="btn primary">{{ w("signin.button") }}</button></div>
   </form>
+  {# The server's sign-in providers that serve this door, in their order: each its own way in, under the form. #}
+  {% if providers %}
+  <div class="ways">
+    {% for p in providers %}<a class="btn" href="/signin/oidc/{{ p.key }}?next={{ target|urlencode }}">{{ w("signin.with", provider=p.name) }}</a>{% endfor %}
+  </div>
+  {% endif %}
   {# Who gives a new password: on the admin site's door (admins only, the owner among them), another admin. #}
   <p class="lost">{{ w("signin.lost.admin") if console else w("signin.lost") }}</p>
   {% endif %}

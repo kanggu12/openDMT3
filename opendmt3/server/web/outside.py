@@ -90,3 +90,4 @@ def sign_in_view(site, door="launcher"):
     found = serving(site, door)
     return {"password": True, "directory_names": any(p.kind == "ldap" for p in found), "browser": True,
             "code": True, "providers": [{"key": p.key, "name": p.name, "kind": p.kind} for p in found]}
+

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ w("signin.title") }} · {% endblock %}
+{% set door = true %}
+{% block head %}<meta http-equiv="refresh" content="0; url={{ target }}">{% endblock %}
+{% block main %}
+{% include "_door.html" %}
+{# Signed in through a provider on the admin site: its strict cookie rides on a request that starts here, so this page
+   goes on from the admin site itself (at once, or by its key). #}
+<section class="card signin">
+  <h2>{{ w("signin.onward") }}</h2>
+  <div class="form-actions"><a class="btn primary" href="{{ target }}">{{ w("signin.onward.go") }}</a></div>
+</section>
+{% endblock %}

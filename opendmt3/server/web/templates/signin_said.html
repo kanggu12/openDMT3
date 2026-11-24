@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · {% endblock %}
+{% set door = true %}
+{% block main %}
+{% include "_door.html" %}
+{# A sign-in through a provider that did not go through: what came of it, in one line, and the way back to the form. #}
+<section class="card signin">
+  <h2>{{ title }}</h2>
+  <p class="form-error" role="alert">{{ text }}</p>
+  <div class="form-actions"><a class="btn primary" href="/signin">{{ w("signin.again") }}</a></div>
+</section>
+{% endblock %}

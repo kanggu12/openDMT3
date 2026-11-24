@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ w("signin.first.title") }} · {% endblock %}
+{% set door = true %}
+{% block main %}
+{% include "_door.html" %}
+{# A first sign-in through a provider: the ID and DJ name made from what it said, the person's to change, then the
+   account. The ID is the game's (1 to 8 letters and digits), the DJ name its card's. #}
+<section class="card signin">
+  <h2>{{ w("signin.first.title") }}</h2>
+  <p class="sub">{{ w("signin.first.text", provider=provider) }}</p>
+  <form method="post" action="/signin/first" class="form" novalidate>
+    <input type="hidden" name="t" value="{{ t }}">
+    <div class="field w-id">
+      <label class="label" for="first-id">{{ w("signin.id") }}</label>
+      <input id="first-id" class="lg" name="login_id" value="{{ login_id }}" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="8" required>
+    </div>
+    <div class="field w-id">
+      <label class="label" for="first-dj">{{ w("signin.first.dj") }}</label>
+      <input id="first-dj" class="lg" name="dj_name" value="{{ dj_name }}" maxlength="8" required>
+    </div>
+    {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+    <div class="form-actions"><button class="btn primary">{{ w("signin.first.button") }}</button></div>
+  </form>
+</section>
+{% endblock %}

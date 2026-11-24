@@ -49,8 +49,12 @@ OTHER_METHOD = "OTHER"
 # The longest address kept, in characters: an IPv6 address with its zone fits; behind --proxy the address is what the
 # proxy's forwarded header names, which may be anything.
 ADDRESS_MOST = 64
-# A one-use sign-in link (the launcher's, from this PC) carries its token in its path: kept as this prefix alone.
-SECRET_PATHS = ("/signin/once/",)
+# A one-use sign-in link (the launcher's, from this PC) and an admin's invitation carry their token in their path:
+# kept as this prefix alone.
+SECRET_PATHS = ("/signin/once/", "/invite/")
+# Paths whose queries carry a provider's codes and states, the launcher's loopback values or a user code: kept
+# without their query.
+QUIET_QUERIES = ("/signin/oidc/", "/signin/launcher", "/code")
 # The statuses a filter can ask for, by their first digit, and the words a program sends for them.
 KINDS = {"ok": "2", "moved": "3", "refused": "4", "failed": "5"}
 # The fields of a line, in the order a CSV file gives them.
@@ -62,6 +66,8 @@ def kept_path(path):
     for prefix in SECRET_PATHS:
         if path.startswith(prefix):
             return prefix + "..."
+    if "?" in path and path.startswith(QUIET_QUERIES):
+        path = path.split("?", 1)[0] + "?..."
     return path if len(path) <= PATH_MOST else path[:PATH_MOST - 3] + "..."
 
 

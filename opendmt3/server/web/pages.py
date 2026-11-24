@@ -15,7 +15,7 @@ import logging
 import os
 import secrets
 
-from starlette.responses import FileResponse, PlainTextResponse
+from starlette.responses import FileResponse, PlainTextResponse, RedirectResponse
 from starlette.routing import Route
 
 from opendmt3.server.services import accounts as acc
@@ -37,19 +37,20 @@ from opendmt3.server.web import control
 # The crews' answers the pages show (Home's crew, a DJ's crew, Rankings' CREWS): crew_views.py, the API's too.
 from opendmt3.server.web import crew_views
 # The sign-in providers that serve each door, and what they decide (outside.Refused).
-from opendmt3.server.web import outside
-from opendmt3.server.web import session as sess
+from opendmt3.server.web import oidc_pages, outside
 from opendmt3.server.web import strings
 # The cookies' names and the helpers the admin pages and the API use too (common.py).
-from opendmt3.server.web.common import (ACCOUNT_FIELDS, DB_ERRORS, LANG_COOKIE, LICENCE_FACES, SIGN_IN_DAYS,
+from opendmt3.server.web.common import (ACCOUNT_FIELDS, DB_ERRORS, LANG_COOKIE, LICENCE_FACES,
                                  _accounts_call, admin_side, cookies, _cabinets_for, _card, _check_password, _digits,
                                  _dj, _dj_places, _download, _installer, _licence_texts, _local, _local_path,
                                  _mode_asked, _mode_name, _modes, _month_name, _month_rankings, _new_records,
                                  _week_name, _week_rankings, _levels, _pattern_asked, _podiums,
                                  _not_found, _rankings, _recent, _redirect, _song, _song_number, _songs, _songs_found,
-                                 LICENCE_PARTS, _own_licence)
+                                 LICENCE_PARTS, _own_licence, set_sign_in)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# How old a sign-in cookie may be for the sign-out to read which provider it came through (its whole life).
+SIGN_OUT_AGE = 30 * 86400
 log = logging.getLogger("opendmt3.web")
 # Home's lists: the newest plays of each list, and the newest records.
 RECENT_SHOWN = 15
@@ -110,6 +111,9 @@ def routes(site):
                                # A directory serves this door: its people's names (alice@corp.example, CORP\\alice)
                                # and passwords are longer than an ID's and typed as they are.
                                directory=outside.directories(site, outside.door_of(request)),
+                               # The OpenID Connect providers that serve this door, in their order: a key each.
+                               providers=[p for p in outside.serving(site, outside.door_of(request))
+                                          if p.kind == "oidc"],
                                # Right after a player deleted their own account (the account page sends them here).
                                gone=request.query_params.get("gone") == "1" and not error)
         response.set_cookie(names.signin, token, max_age=3600, httponly=True, samesite="strict",
@@ -204,13 +208,7 @@ def routes(site):
         of sign-ins, which a sign-out ends). The site's own cookie (common.cookies), of its own kind: the admin site's
         strict (only a request that starts on the admin site carries it), the players' lax (a link from elsewhere to a
         page of theirs arrives signed in)."""
-        names = cookies(request)
-        response = _redirect(target)
-        cookie = site.signer.sign({"kind": names.kind, "uid": row["id"], "pw": sess.password_mark(row["password"]),
-                                   "g": row["session_generation"]})
-        response.set_cookie(names.session, cookie, max_age=SIGN_IN_DAYS * 86400, httponly=True,
-                            samesite="strict" if admin_side(request) else "lax", secure=request.url.scheme == "https")
-        return response
+        return set_sign_in(site, request, _redirect(target), row)
 
     def signin_once(request):
         """The link the launcher on this PC opens (Site.once): signs the player in and shows their page, or the
@@ -250,8 +248,11 @@ def routes(site):
         if not hmac.compare_digest(form.get("csrf", ""), site.csrf(request)):
             # Not from this site's own page (or from an old one): nothing changes.
             return _redirect("/")
+        # A sign-in made through a provider that signs out there too: on to its end-session address after this.
+        data = site.signer.unsign(request.cookies.get(cookies(request).session, ""), SIGN_OUT_AGE)
         await threaded(_end_sign_ins, request)
-        response = _redirect("/signin")
+        there = await long(oidc_pages.end_session_address, site, request, data) if data and data.get("p") else None
+        response = RedirectResponse(there, status_code=303) if there else _redirect("/signin")
         # This site's own cookie (the round that ended takes the other site's sign-ins of the account with it).
         response.delete_cookie(cookies(request).session)
         return response
