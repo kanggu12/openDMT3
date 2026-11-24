@@ -32,6 +32,8 @@ from opendmt3 import __version__
 from opendmt3.server import banner, db
 # The lines a person meets first in the language the system is shown in (Korean, else English).
 from opendmt3.server.terminal_words import tr
+# The operations listener and the metrics it serves (DESIGN 9).
+from opendmt3.server import metrics, ops
 # Where each setting's value comes from (the command line, the environment, the data folder's file, the default).
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.server import DEFAULT_PORT, GameServer
@@ -227,6 +229,7 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
                             data=data).start()
     # One backup a day, the week's kept (backups.py); checked hourly while the server runs.
     tasks = [asyncio.ensure_future(backups.keep_daily(os.path.join(data, "openDMT3.sqlite"), data))]
+    operations, measure = await start_ops(args, data, game, settings)
     web = None
     # The admin site's own server beside the site's (None without one), each a task of its own.
     servers = []
@@ -303,8 +306,74 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         if announcing is not None and not announcing.done():
             # Stopped before the site came up: nothing to say.
             announcing.cancel()
+        if operations is not None:
+            await operations.close()
+        metrics.REGISTRY.forget(measure)
         await game.close()
         connection.close()
+
+
+def ready_check(path, game):
+    """The readiness of this run (ops.Ops's ready): None when the database file answers at the schema's version and
+    the game's port listens, else why not, in words. Run on a worker thread: its own short read-only connection."""
+    import sqlite3
+    try:
+        probe = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=1)
+        try:
+            version = probe.execute("PRAGMA user_version").fetchone()[0]
+        finally:
+            probe.close()
+    except sqlite3.Error as e:
+        return "the database does not answer: %s" % e
+    if version != db.VERSION:
+        return "the database is at version %d, this server's is %d" % (version, db.VERSION)
+    if not game.listening():
+        return "the game's port does not listen"
+    return None
+
+
+def game_gauges(game):
+    """A collector of the game server's state now: its links, the addresses they come from (a cabinet each), and
+    the writes waiting for its database thread."""
+    links = metrics.REGISTRY.gauge("opendmt3_game_links", "The game's links open now.")
+    cabinets = metrics.REGISTRY.gauge("opendmt3_cabinets_linked", "The addresses with a game link open now.")
+    queue = metrics.REGISTRY.gauge("opendmt3_db_thread_queue", "The game's database work waiting for its thread.")
+
+    def collect():
+        live = game.live_counts()
+        links.set(live["links"])
+        cabinets.set(live["addresses"])
+        queue.set(live["waiting"])
+    return collect
+
+
+async def start_ops(args, data, game, settings):
+    """The operations listener of this run (ops.Ops, or None with --ops-port 0 or a port another program holds: said
+    once, and the server runs without it) and the game's collector, added to the registry."""
+    metrics.build_info(__version__, "all", "sqlite")
+    measure = metrics.REGISTRY.collect(game_gauges(game))
+    if not getattr(args, "ops_port", 0):
+        return None, measure
+    # A port this run's other listeners have (an owner's site or game moved onto it): they keep it, and the
+    # operations listener stays off, said once.
+    taken = {args.port, args.web_port, args.admin_port, getattr(args, "admin_host_port", None)} - {None, 0}
+    if args.ops_port in taken:
+        logging.getLogger("opendmt3.server").warning("the operations port %d is one of this server's own: no health "
+                                                     "checks or metrics there (--ops-port)", args.ops_port)
+        return None, measure
+    token = settings.get("metrics.token") if settings is not None else os.environ.get("OPENDMT3_METRICS_TOKEN")
+    listener = ops.Ops(args.ops_host, args.ops_port,
+                       ready=lambda: ready_check(os.path.join(data, "openDMT3.sqlite"), game),
+                       metrics_on=bool(args.metrics), token=token or None)
+    try:
+        await listener.start()
+    except OSError as e:
+        logging.getLogger("opendmt3.server").warning("the operations port %s:%d is not open (%s): no health checks or "
+                                                     "metrics there", args.ops_host, args.ops_port, e.strerror or e)
+        return None, measure
+    logging.getLogger("opendmt3.server").info("operations on http://%s:%d/ (metrics %s)", shown_host(args.ops_host),
+                                              listener.port, "on" if args.metrics else "off")
+    return listener, measure
 
 
 def parser():
@@ -344,6 +413,16 @@ def parser():
     p.add_argument("--admin-address", metavar="URL", default=os.environ.get("OPENDMT3_ADMIN_ADDRESS") or None,
                    help="the admin pages' public address behind the proxy (./dmt3 expose --admin-public: "
                         "https://NAME:PORT/; or OPENDMT3_ADMIN_ADDRESS): the links and redirects to them name it")
+    # The operations listener (ops.py, DESIGN 9): health for orchestrators, the metrics for monitoring.
+    p.add_argument("--ops-port", type=int, default=int(os.environ.get("OPENDMT3_OPS_PORT") or ops.PORT),
+                   help="the operations port: /health/live, /health/ready and /metrics (0: none; or OPENDMT3_OPS_PORT)")
+    p.add_argument("--ops-host", metavar="ADDRESS", default=os.environ.get("OPENDMT3_OPS_HOST") or "127.0.0.1",
+                   help="the address the operations port listens on: 127.0.0.1, this PC alone, or 0.0.0.0 for a "
+                        "monitoring system elsewhere (or OPENDMT3_OPS_HOST)")
+    p.add_argument("--metrics", action="store_true",
+                   default=(os.environ.get("OPENDMT3_METRICS") or "").strip().lower() in ON_WORDS,
+                   help="serve /metrics on the operations port, Prometheus's text format (or OPENDMT3_METRICS=1; a "
+                        "token asked for with OPENDMT3_METRICS_TOKEN)")
     p.add_argument("--webhook", metavar="URL", default=os.environ.get("OPENDMT3_WEBHOOK"),
                    help="a Discord or Slack webhook told when someone takes a chart's first place from another player "
                         "(or OPENDMT3_WEBHOOK)")

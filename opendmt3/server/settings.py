@@ -176,7 +176,7 @@ register(
     Setting("site.proxy", "text", None, flag="--proxy", file="proxy", group="site",
             words=("Reverse proxy", "리버스 프록시")),
     # The operations listener and the metrics on it (DESIGN 9).
-    _port("ops.port", 4732, "--ops-port", "OPENDMT3_OPS_PORT", "ops_port", ("Operations port", "운영 포트")),
+    _port("ops.port", 4729, "--ops-port", "OPENDMT3_OPS_PORT", "ops_port", ("Operations port", "운영 포트")),
     Setting("ops.host", "text", "127.0.0.1", flag="--ops-host", env="OPENDMT3_OPS_HOST", file="ops_host",
             group="listeners", words=("Operations address", "운영 주소")),
     Setting("metrics.enabled", "bool", False, flag="--metrics", env="OPENDMT3_METRICS", group="metrics",
@@ -418,7 +418,8 @@ def database_config(settings):
 # nothing, the default last.
 ARGUMENTS = (("game.host", "host"), ("game.port", "port"), ("site.host", "web_host"), ("site.port", "web_port"),
              ("admin.port", "admin_port"), ("admin.host", "admin_host"), ("site.address", "site_address"),
-             ("site.webhook", "webhook"), ("site.proxy", "proxy"))
+             ("site.webhook", "webhook"), ("site.proxy", "proxy"), ("ops.port", "ops_port"), ("ops.host", "ops_host"),
+             ("metrics.enabled", "metrics"))
 
 
 def apply(args, settings):

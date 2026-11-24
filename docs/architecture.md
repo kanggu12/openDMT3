@@ -41,7 +41,7 @@ other way.
 | `core/errors.py` | Every error a person reads, with its words in English and Korean |
 | `core/signing.py`, `core/preset.py`, `core/safety.py`, `core/saving.py` | The update packages' signature; the server a build is made for; the guard that keeps windows shut under the tests; the launcher's settings files written whole, on the disk before they take the old one's place |
 | `core/cli.py` | `python -m opendmt3 check, setup, restore` on the client data |
-| `server/` (its own modules) | The game server: the connection (handshake, cipher, keep-alive), every message's size, the handlers, and `__main__.py`, which runs it with the site |
+| `server/` (its own modules) | The game server: the connection (handshake, cipher, keep-alive), every message's size, the handlers, and `__main__.py`, which runs it with the site; the settings (`settings.py`), the operations listener (`ops.py`) and the metrics (`metrics.py`) |
 | `server/services/` | What the server does without knowing about messages or HTTP: accounts, records, activity, the song list (`catalog.py`, `cards.py`; any form it comes in, `sources.py`; saved into one file and taken in, `songlist.py`; its pictures in one form, `pictures.py`), backups, the chat webhook, a DJ's profile |
 | `server/web/` | The site, the admin pages and the API, as one ASGI app beside the game server |
 | `server/db/` | The database: one SQLite file by default, or a PostgreSQL, MySQL or MariaDB server; its tables made and upgraded in numbered steps |
@@ -1425,7 +1425,26 @@ the program works out itself (every address for the game, the site behind the pr
 `server/web/server_tab.py` makes the Server tab's settings part from the model, as the page and its API twin read it:
 every setting by group, the database as it runs (its address without its password, SQLite's file and its size), and
 the Test of a database server with the settings a change would keep (it signs in, answers, makes and drops a table
-under a name of its own; the server's words when it refuses, never the password).
+under a name of its own; the server's words when it refuses, never the password). The page itself is the
+`admin_server.html` part under the head: the line naming what waits for the next start with its Restart, the database's
+row as a sentence with Test, Change and Copy, its Change sheet under it (no dialog), the listeners and the metrics.
+
+## Health and metrics
+
+`server/ops.py` is the operations listener: an asyncio server of its own on the standard library (port 4729, this
+PC's loopback by default), so it answers with or without the site's libraries and never waits behind the site's
+threads. One request a connection, its head 8 KB at most and read within 5 s. `/health/live` answers while the loop
+does; `/health/ready` runs the run's check on a worker thread (`__main__.ready_check`: its own read-only connection
+to the database file at the schema's version, and the game's port listening), 2 s at most; `/metrics` renders the
+registry on a worker thread, behind a bearer token compared in constant time when one is set.
+
+`server/metrics.py` is the registry: counters, gauges and histograms with fixed label names, one lock for every change
+and the rendering, the text format 0.0.4 written by hand. What is read only when a scrape asks (the game's links and
+the addresses they come from, the game's database queue, the process's CPU and memory) is a collector the rendering
+calls first; a collector that fails leaves its gauges as they were. The site counts its requests in it (`Measured`,
+inside `Errors` so a failure counts as its 500) by the template of the route that took them, so a label's values stay
+a short list. The listener starts with the game server and is skipped, said once, on a port another of the run's
+listeners has.
 
 ## Performance
 

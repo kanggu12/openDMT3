@@ -308,6 +308,22 @@ class GameServer:
         return sorted(({"address": c.address, "online": c.online, "player": c.player,
                         "version": c.answer.version if c.answer else ""} for c in links), key=lambda c: c["address"])
 
+    def live_counts(self):
+        """The metrics' reading of the game now (from any thread): the links open, the addresses they come from, the
+        database work waiting for its thread (0 before start() and after close())."""
+        with self.lock:
+            links = len(self.connections)
+            addresses = len({c.address for c in self.connections})
+        pool = self._database
+        # The executor's own queue: what was asked of the database thread and not yet begun.
+        waiting = pool._work_queue.qsize() if pool is not None else 0
+        return {"links": links, "addresses": addresses, "waiting": waiting}
+
+    def listening(self):
+        """True while the game's port takes links (between start() and close())."""
+        server = self._server
+        return server is not None and server.is_serving()
+
     def received(self):
         """The messages kept for the admin's log (from any thread), oldest first: a copy."""
         with self.lock:

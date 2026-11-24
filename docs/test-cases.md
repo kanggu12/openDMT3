@@ -571,7 +571,7 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SERVER-85 | A banned card at the game's login | Refused with the failed login alone | `tests/server/test_players.py#test_a_banned_card_is_refused_with_the_failed_login_alone` | unit |
 | SERVER-86 | A decorated card with MAX points and a level set by an admin | The game's login answer carries its icon, plate, comment, the level's experience and the points | `tests/server/test_players.py#test_a_decorated_card_with_its_points_and_level_is_served` | unit |
 
-## TS-DB: the database's backends and the server's settings
+## TS-DB: the database's backends, the server's settings, its health and metrics
 
 | ID | Scenario | Expected | Checked by | Stage |
 |:---|:---|:---|:---|:---:|
@@ -600,6 +600,13 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SET-11 | The Server tab, a change kept on its sheet | The kept toast, the one line naming what waits for the next start, the row's next start in words, Test and Copy; the sheet again with the kept values and the password said to be set (an empty field keeps it); the metrics turned on named in the same line | `tests/server/test_server_tab.py#test_a_kept_change_waits_for_the_next_start_in_one_line_with_copy` | unit |
 | SET-12 | The Server tab, a Test that fails | Its line on the sheet in the server's words, what was typed kept in the fields but the password, nothing kept | `tests/server/test_server_tab.py#test_a_failed_test_says_why_on_the_sheet_and_keeps_what_was_typed_but_the_password` | unit |
 | SET-13 | The Server tab, a server database without its address, or a form without the page's token | Refused on the sheet in the configuration's words, or the page says the form expired; nothing kept | `tests/server/test_server_tab.py#test_a_server_without_its_address_is_refused_on_the_sheet_and_nothing_is_kept` | unit |
+| OPS-01 | The metrics' text: counters, a gauge, a histogram, a label's value with a quote, a backslash and a newline, a family with no sample | Read back by the format's rules (HELP and TYPE once before the samples, the escapes undone, buckets cumulative with `+Inf` equal to the count) | `tests/server/test_ops.py#test_the_text_reads_back_by_the_formats_rules` | unit |
+| OPS-02 | A counter not ending in `_total`, a family asked again as another kind, a label not its own, a counter going down, `le` on a histogram | Each refused in words; the same family asked twice is the one there | `tests/server/test_ops.py#test_a_family_keeps_its_shape_and_its_rules` | unit |
+| OPS-03 | `/health/live` and `/health/ready`, ready, not ready, a check that does not end in 2 s, one that fails | `200 live`; `200 ready`; `503` with the reason in each other case | `tests/server/test_ops.py#test_live_and_ready_answer_and_not_ready_says_why` | unit |
+| OPS-04 | `/metrics` off, on, then behind a token (none, a wrong one, the right one in either case) | `404` while off; `200` in the text format's type; `401` with `WWW-Authenticate: Bearer` without the right token, never saying it | `tests/server/test_ops.py#test_the_metrics_off_on_and_behind_a_token` | unit |
+| OPS-05 | A POST, a line that is no HTTP request, a head over 8 KB, `/`, a HEAD, a query | `405` with `Allow`, `400`, `431`, `404`, the head alone, the page as without the query | `tests/server/test_ops.py#test_what_is_no_request_of_its_gets_its_refusal` | unit |
+| OPS-06 | A run's readiness and gauges on a real game server and its database file | Not ready before the game listens, ready once it does, its links, its database queue and the build's labels in the scrape; a database at another version not ready, in words | `tests/server/test_ops.py#test_a_run_is_ready_once_its_game_listens_and_its_database_is_at_its_version` | unit |
+| OPS-07 | The site's requests: the sign-in page, an address no route has, a player's page | Each counted under its route's template (`other` for none), method and status class, and timed; never a player's number in a label | `tests/server/test_ops.py#test_each_request_counts_under_its_routes_template` | unit |
 
 ## TS-SITE: the site and the API
 

@@ -626,6 +626,33 @@ is kept on the new one, so the invite and its QR code, the start banner, `status
 `GET /api/v1/server/invite` all say where the site is now. An address through a proxy (`https://...`) stays as it
 was given.
 
+The operations port, 4729, is for what watches the server: its health checks and its metrics. It listens on the
+server PC alone (`--ops-host 127.0.0.1`), no firewall rule is made for it and no compose file publishes it.
+
+## Health and metrics
+
+The operations port answers three addresses, with no sign-in for the first two:
+
+| Address | Answer |
+| :--- | :--- |
+| `/health/live` | `200` while the server runs. The database is not asked, so a database that is away never makes an orchestrator restart the server and drop its cabinets |
+| `/health/ready` | `200` when the database answers at the server's version and the game's port listens; else `503` with the reason in one line |
+| `/metrics` | With `--metrics` (`OPENDMT3_METRICS=1`, or **Turn on** in the admin's **Server** tab, from the next start): the server's metrics in Prometheus's text format. With `OPENDMT3_METRICS_TOKEN` set, only with `Authorization: Bearer <token>`. Without `--metrics`: `404` |
+
+The metrics are named `opendmt3_...`, in seconds and bytes: the build (`opendmt3_build_info`, with the version and the
+database's kind), the game's links and the addresses they come from now, the game's database work waiting, the
+site's requests by route, method and status class with their times, and the process's CPU, memory and start time.
+A route is its template (`/dj/{player:int}`), never a player's number or an address.
+
+```bash
+curl http://127.0.0.1:4729/health/ready
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:4729/metrics
+```
+
+`--ops-port 0` turns the port off. When another program holds it, or the site or the game was moved onto it, the
+server starts without it and says so once. The site's own `/health` on its port stays as it was (Docker's health
+check and `./dmt3` ask it).
+
 ## Over the internet
 
 [Playing from outside your home](internet.md) has the name, the router's forwards and HTTPS: `./dmt3 expose NAME`
@@ -732,6 +759,8 @@ openDMT3 makes these files readable by their owner only (on Linux and macOS).
 | `--web-host ADDRESS` | The site's address to listen on, when not `--host`'s: `127.0.0.1` behind a proxy on the server PC |
 | `--port N`, `--web-port N` | The game's port (4725, `OPENDMT3_GAME_PORT`) and the site's (4730, `OPENDMT3_WEB_PORT`; 0 for no site) |
 | `--admin-port N`, `--admin-host ADDRESS` | The admin pages' port (4731, `OPENDMT3_ADMIN_PORT`; 0 for none) and the address they listen on (`127.0.0.1`, this PC alone, `OPENDMT3_ADMIN_HOST`; `0.0.0.0` for the network too) |
+| `--ops-port N`, `--ops-host ADDRESS` | The operations port, for health checks and the metrics (4729, `OPENDMT3_OPS_PORT`; 0 for none), and its address (`127.0.0.1`, this PC alone, `OPENDMT3_OPS_HOST`) ([Health and metrics](#health-and-metrics)) |
+| `--metrics` | The metrics at `/metrics` on the operations port (`OPENDMT3_METRICS=1`; a token asked for with `OPENDMT3_METRICS_TOKEN`) |
 | `--admin-on-site-port` | The admin pages on the site's port too, at `/admin/` (one port for both, as behind one Ingress; `OPENDMT3_ADMIN_ON_SITE_PORT`) |
 | `--admin-host-bind ADDRESS`, `--admin-host-port N` | In a container, the server PC's side of the admin port, which compose passes (`OPENDMT3_ADMIN_HOST_BIND` from `ADMIN_BIND`, `OPENDMT3_ADMIN_HOST_PORT` from `ADMIN_PORT`): a loopback address keeps the admin pages to this PC (and their door never holds back its visits), any other opens them to the network; the links and redirects to them name that port. Outside a container the listener's own address and port say it |
 | `--admin-address URL` | The admin pages' public address behind the proxy, which `./dmt3 expose --admin-public` passes (`OPENDMT3_ADMIN_ADDRESS`, `https://NAME:PORT/`): the links and redirects to them name it as it is |

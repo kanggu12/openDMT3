@@ -133,7 +133,7 @@ class ServerTabPageTest(ApiBase):
         for words in ("Game", "Site and API", "Admin pages", "Operations"):
             self.assertIn('<p class="row-label">%s</p>' % words, page)
         self.assertIn("<code>127.0.0.1:4725</code>", page)
-        self.assertIn("<code>127.0.0.1:4732</code>", page)
+        self.assertIn("<code>127.0.0.1:4729</code>", page)
         self.assertIn('value="settings_metrics">Turn on</button>', page)
         # Korean, the same rows.
         self.client.get("/lang/ko")

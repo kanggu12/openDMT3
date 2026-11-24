@@ -45,6 +45,8 @@ from starlette.staticfiles import StaticFiles
 
 from opendmt3 import __version__
 from opendmt3.server import db
+# The process's metrics (DESIGN 9): the site counts and times its requests in them (Measured).
+from opendmt3.server import metrics
 from opendmt3.server.services import accounts as acc
 from opendmt3.server.services import activity as act
 # A DJ card's way through its level, for the gauge the pages draw (the template filter share).
@@ -927,7 +929,8 @@ def _make_app(site, admin_site):
     return Starlette(routes=routes, exception_handlers={404: missing, 405: wrong_method, BadField: bad_field},
                      middleware=[
                          Middleware(Side, admin_site=admin_site), Middleware(Compress), Middleware(NoStore),
-                         Middleware(Errors), Middleware(Logged, site=site), Middleware(Work), Middleware(Shares, site=site),
+                         Middleware(Errors), Middleware(Measured, service="admin" if admin_site else "site", routes=routes),
+                         Middleware(Logged, site=site), Middleware(Work), Middleware(Shares, site=site),
                          Middleware(SignInWall)])
 
 
@@ -950,6 +953,66 @@ def _writer():
 UNLOGGED = ("/admin/jobs/",)
 # The key under which Work leaves the signed-in account's ID in the request's scope for Logged.
 WHO_KEY = "opendmt3.who"
+
+
+# The site's requests for the metrics (DESIGN 9): counted and timed by service, route's template, method and status
+# class; the route a template, never a path (a player's number is no label's value).
+HTTP_REQUESTS = metrics.REGISTRY.counter("opendmt3_http_requests_total", "The site's requests answered.",
+                                         ("service", "route", "method", "status"))
+HTTP_SECONDS = metrics.REGISTRY.histogram("opendmt3_http_request_duration_seconds", "How long the site's answers took.",
+                                          ("service", "route"))
+# The methods a label names; any other is "other".
+METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+
+
+class Measured:
+    """Each request in the metrics: its route's template (the route that took it, the mount for the files, "other"
+    when none did), its method, its status class and how long its answer took. Inside Errors, so a failure counts as
+    the 500 it is answered with."""
+
+    def __init__(self, app, service, routes):
+        self.app = app
+        self.service = service
+        # The template of each route's endpoint (the first path when one endpoint serves two), and the mounts' paths.
+        self.paths = {}
+        self.mounts = []
+        for route in routes:
+            endpoint = getattr(route, "endpoint", None)
+            if endpoint is not None:
+                self.paths.setdefault(endpoint, route.path)
+            elif getattr(route, "path", None):
+                self.mounts.append(route.path)
+
+    def route(self, scope):
+        found = self.paths.get(scope.get("endpoint"))
+        if found:
+            return found
+        path = scope.get("path", "")
+        for mount in self.mounts:
+            if path == mount or path.startswith(mount.rstrip("/") + "/"):
+                return mount
+        return "other"
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = time.monotonic()
+        status = [500]
+
+        async def watched(message):
+            if message["type"] == "http.response.start":
+                status[0] = message["status"]
+            await send(message)
+
+        try:
+            await self.app(scope, receive, watched)
+        finally:
+            route = self.route(scope)
+            method = scope.get("method", "GET")
+            HTTP_REQUESTS.inc(service=self.service, route=route, method=method if method in METHODS else "other",
+                              status="%dxx" % (status[0] // 100))
+            HTTP_SECONDS.observe(time.monotonic() - started, service=self.service, route=route)
 
 
 class Logged:
