@@ -6,6 +6,32 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+### Added
+
+- Crews, as the Platinum Crew service had them: **CREW** on the players' site, between **SONGS** and **DOWNLOAD**. A
+  player makes a crew (its name up to 10 characters the game can show) and leads it; the leader finds DJs by name and
+  invites them, or asks one in from their page, and a player joins on an invite (it waits seven days; declining one
+  keeps that crew from asking again for seven days). A crew holds 30 members unless an admin sets 1 to 100. Its page
+  has its emblem, from the game's own pictures in your client data, its crew points in all and this week, its places
+  and its members by their points; its leader hands it over, removes a member, renames it, picks its emblem and
+  disbands it, and a member leaves it. Home says your crew or the invites waiting, and a DJ's page their crew.
+- Crew points: a member's session that kept a stage earns their crew its mode's bonus by the game's own table, once a
+  card login; a member's points stay with the crew when they leave. **Rankings** gains **Crews**, every crew by its
+  points in all or this week's.
+- The admin pages' **Crews**: every crew by its points, and each crew's page with its members (a banned one too), its
+  name, members' limit and emblem, the invites waiting, its crew points with an admin's change of them (with a reason)
+  and their ledger, its changes, and disbanding it. A player's page says their crew.
+- **Rankings** gains **This week** beside a mode's total (from Monday, on the server's clock), **Level** (every DJ by
+  level, then the experience in it) and **By song** (each song's first three on a pattern, found as on **Songs**).
+- The member card shows the way to the next level, and **My account** the experience left. **My account**'s
+  **Security** shows the card number in its five groups of four, all but its end hidden until **Show**, and moves the
+  account to a new card with the password: the old card stops logging in at once, the launcher takes the new one at
+  its next PLAY, and the records, the DJ card, the MAX points and the crew stay. An admin moves a player to a new card
+  on their page, which lists the cards they moved off and a cabinet's tries of each.
+- A song list keeps the crews' emblems and crew point table when your client data has them (its version 2); a server
+  before this release refuses such a song list in its own words, as one from a newer openDMT3.
+- Each of these is in the API too ([api.md](docs/api.md#crews)).
+
 ## [0.4.2] - 2026-11-26
 
 The launcher's and both sites' pages composed, with a card for each kind of content; a server package for each
