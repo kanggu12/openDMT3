@@ -328,8 +328,9 @@ def invite(site, request, made_by, provider=None, login_id=None, note=None):
                                                         note=note)
     finally:
         connection.close()
-    # On the players' site, at the address the players' message carries.
-    link = "%s/invite/%s" % (_players_address(site, request)[0].rstrip("/"), token)
+    # On the players' site, at the address the players' message carries (a command's: the one it was given).
+    base = _players_address(site, request)[0] if request is not None else (site.address or "")
+    link = "%s/invite/%s" % (base.rstrip("/"), token)
     return dict(invitation_view(made, link), svg=qr.svg(link))
 
 

@@ -1,0 +1,96 @@
+"""Tests for the sign-in command line (python -m opendmt3.server sign-in ..., server/signin_cli.py): the Sign-in tab's
+twin on the data folder, with the same model and refusals as the admin site and the API.
+"""
+
+import contextlib
+import io
+import os
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from tests.server.test_web import WEB
+
+try:
+    from tests.server.test_signin import FakeDirectory, configured
+    LIBS = True
+except ImportError:
+    LIBS = False
+
+
+@unittest.skipUnless(WEB, "needs the web libraries (the command uses the site's model)")
+class SignInCommandTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def run_command(self, *argv, stdin=""):
+        """The command's exit status, what it printed and what it said was refused."""
+        from opendmt3.server import __main__ as server_main
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch("sys.stdin", io.StringIO(stdin)):
+            code = server_main.main(["sign-in", "--data", self.tmp] + list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_providers_kept_shown_and_exported_without_a_secrets_value(self):
+        # SIGN-31
+        code, out, _ = self.run_command("add", "corp-ad", "ldap", "urls=ldaps://dc1.odt3.test", "base=dc=odt3,dc=test",
+                                        "enabled=true", "bind_password=Made-Up-Secret-2")
+        self.assertEqual((code, out.strip()), (0, "added corp-ad"))
+        code, out, _ = self.run_command("providers")
+        self.assertIn("corp-ad", out)
+        code, out, _ = self.run_command("show", "corp-ad")
+        self.assertIn("signin.corp-ad.bind_password", out)
+        code, out, _ = self.run_command("export")
+        self.assertIn("OPENDMT3_SIGNIN_PROVIDERS=corp-ad", out)
+        self.assertIn("OPENDMT3_SIGNIN_CORP_AD_URLS=ldaps://dc1.odt3.test", out)
+        self.assertIn("# OPENDMT3_SIGNIN_CORP_AD_BIND_PASSWORD (or OPENDMT3_SIGNIN_CORP_AD_BIND_PASSWORD_FILE)", out)
+        for command in (("providers",), ("show", "corp-ad"), ("export",), ("--json", "show", "corp-ad")):
+            self.assertNotIn("Made-Up-Secret-2", self.run_command(*command)[1])
+        # FIELD= takes a field back to its default; what the rules refuse is said, exit status 2.
+        self.assertEqual(self.run_command("set", "corp-ad", "name=Corp AD")[0], 0)
+        self.assertEqual(self.run_command("set", "corp-ad", "name=")[0], 0)
+        code, _, err = self.run_command("set", "corp-ad", "issuer=https://sso.example.test")
+        self.assertEqual((code, err.strip()), (2, "refused: issuer is a field of oidc providers"))
+        self.assertEqual(self.run_command("add", "corp-ad", "oidc")[0], 2)
+        self.assertEqual(self.run_command("order", "nobody")[0], 2)
+        self.assertEqual(self.run_command("remove", "corp-ad"), (0, "removed corp-ad\n", ""))
+
+    def test_invitations_and_a_players_ways_in(self):
+        code, out, _ = self.run_command("invite", "--note", "for alice", "--address", "http://192.0.2.10:4730")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("http://192.0.2.10:4730/invite/"), out)
+        code, out, _ = self.run_command("invitations")
+        invitation = out.split()[0]
+        self.assertEqual(self.run_command("revoke", invitation)[0], 0)
+        self.assertEqual(self.run_command("revoke", invitation)[0], 2)
+        from opendmt3.server import db
+        from opendmt3.server.services import accounts
+        connection = db.connect(os.path.join(self.tmp, "openDMT3.sqlite"))
+        try:
+            accounts.Accounts(connection).create_outside("ALICE", "Alice", "corp-ad", held=True)
+        finally:
+            connection.close()
+        self.assertEqual(self.run_command("let-in", "alice")[0], 0)
+        self.assertEqual(self.run_command("let-in", "alice")[0], 2)
+        self.assertEqual(self.run_command("home", "ALICE", "corp-ad")[0], 2)
+        code, out, _ = self.run_command("home", "ALICE", "none")
+        self.assertEqual((code, out.splitlines()[0]), (0, "ALICE: password none, home provider none"))
+        self.assertEqual(self.run_command("identities", "NOBODY")[0], 2)
+
+    @unittest.skipUnless(LIBS, "needs ldap3, PyJWT and cryptography")
+    def test_a_directory_person_tried_with_the_password_from_stdin(self):
+        fake = FakeDirectory({"alice": ("Dir-Pass-1", "a1" * 16, False)})
+        with mock.patch("opendmt3.server.web.outside.configured",
+                        lambda site: [configured("corp-ad", "ldap", fake, id_from=None, dj_from=None)]):
+            code, out, _ = self.run_command("test-person", "corp-ad", "alice", stdin="Dir-Pass-1\n")
+            self.assertEqual(code, 0, out)
+            self.assertIn("would be ALICE", out)
+            code, out, _ = self.run_command("test-person", "corp-ad", "alice", stdin="Wrong-1\n")
+            self.assertEqual((code, out.strip()), (1, "alice: wrong (52e wrong password)"))
+
+
+if __name__ == "__main__":
+    unittest.main()

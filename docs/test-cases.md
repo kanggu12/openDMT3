@@ -741,6 +741,7 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SIGN-28 | Ways in through the API | A directory person linked by signing in as them (a wrong password counted toward its guesses), once; their subject shown to admins only; unlinked, never an account's last way in; a held account let in once | `tests/server/test_signin_api.py#test_ways_in_linked_by_their_owner_and_by_an_admin` | unit |
 | SIGN-29 | The launcher's browser way | The site's page, signed in, sends a one-use code to the launcher's loopback address alone; it signs in once, for its own PKCE verifier and address, within a minute | `tests/server/test_codes.py#test_the_browser_way_signs_the_launcher_in_as_the_account_signed_in` | unit |
 | SIGN-30 | The launcher's code way | The launcher is told to wait and to slow down until the person approves on /code (seeing its address and version), then signed in once; denied and wrong codes said, wrong ones held back per address | `tests/server/test_codes.py#test_the_code_way_waits_for_the_person_then_signs_in_once` | unit |
+| SIGN-31 | The sign-in command line | Providers kept, shown and exported as environment variables with no secret's value; what the rules refuse said with exit status 2; invitations and a player's ways in; a directory person tried with the password from stdin | `tests/server/test_signin_cli.py#test_providers_kept_shown_and_exported_without_a_secrets_value` | unit |
 
 ## TS-SITE: the site and the API
 

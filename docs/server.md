@@ -602,6 +602,49 @@ server makes what it needs:
 A first start cut short (the server stopped, the database lost for a moment) finishes at the next start, from where
 it was; nothing is made twice. The **Server** tab's checks say each of these before a move, in the same words.
 
+## Signing in through other services
+
+Beside its own accounts, a server signs people in through **OpenID Connect providers** (Keycloak, Authentik, Entra
+ID, Zitadel and the like) and **LDAP directories** (Active Directory, Samba AD, OpenLDAP, 389 DS, FreeIPA): the
+admin's **Sign-in** tab, `/api/v1/server/sign_in` ([api.md](api.md)) and `python -m opendmt3.server sign-in`. Each
+provider has a key (`keycloak`, `corp-ad`), a kind, the doors it serves (the players' site, the admin site, the
+launcher) and how it lets new people in: not at all (only accounts linked to it), by an admin's invitation, at their
+first sign-in, or at their first sign-in and then held until an admin lets them in. The server's own accounts stay as
+they are, the owner's first account always among them.
+
+A person of a provider is tied to an account by the provider and the person's own ID there (an OpenID Connect
+`sub`, a directory's `objectGUID` or `entryUUID`), never by a name or an e-mail address. A new person gets an ID made
+from their name there (8 letters and digits) and a DJ name, which their first sign-in's page lets them keep or change.
+An account a provider made lives by that provider: a person removed or disabled there, or out of every group the
+server takes, is blocked here (a disable with the provider's name on it, never an admin's ban: their sign-ins and
+tokens end and their card is replaced) within one standing check, and let back in by the next one once the provider
+has them again. A provider's admin groups can give the admin pages too.
+
+**An OpenID Connect provider** needs a client for this server: its redirect address is
+`https://<the site's address>/signin/oidc/<key>/back` (and the admin site's, when it serves the admin door), its
+back-channel logout address `.../signin/oidc/<key>/logout`; the Sign-in tab shows both. Its fields are the issuer
+(as the provider names itself), the client ID and secret (none for a public client: PKCE alone), the scopes, the claim
+the groups come in, required groups and admin groups. With `standing` `offline` (the default), the server keeps each
+person's offline refresh token, sealed with a key made from its own secret, and renews it at each check: Keycloak's
+people need the `offline_access` role for it.
+
+**A directory** needs its addresses (`ldaps://dc1.corp.example`, several tried in order), TLS (`ldaps`, `starttls`,
+or `none` where the directory takes passwords as they are), a CA file when its certificate is the company's own, a
+service account and its password, and the base its people are under. The form at each door it serves then takes its
+people's names there (`alice`, `alice@corp.example`, `CORP\alice`) and their directory password. The directory is
+asked at most 3 times in 30 minutes for one person's wrong passwords, below Active Directory's lockout, so guesses
+sent to this server never lock anyone out of their company account.
+
+The environment can give providers too (the Helm chart's values, compose's `.env`): `OPENDMT3_SIGNIN_PROVIDERS` names
+them in their order, and each field is `OPENDMT3_SIGNIN_<KEY>_<FIELD>` (the key in capitals, dashes as underscores:
+`OPENDMT3_SIGNIN_CORP_AD_URLS`), a secret also as `..._FILE`. What the environment gives is fixed on the tab, as every
+setting is. `sign-in export` prints a data folder's providers in this form, a secret's variable named but never its
+value.
+
+The launcher signs in through any of them in the browser (it opens the site's page and gets its card back through
+this PC's loopback address) or with a code it shows (opened on a phone, by its QR code); the old launchers' ID and
+password work for a directory's people.
+
 ## Backups
 
 The server backs its database up once a day into `data/backups/` and keeps a week of them. The admin pages'
@@ -871,6 +914,7 @@ openDMT3 makes these files readable by their owner only (on Linux and macOS).
 | `--proxy ADDRESS` | The reverse proxy in front of the site and the admin pages, by the address its connections come from (several with commas): its forwarded headers are believed from there alone |
 | `--webhook URL` | The chat webhook for new first places |
 | `--setup-only` | Does `--catalog` and `--add-player`, then exits without serving |
+| `sign-in COMMAND ...` | The sign-in providers and the players' ways in, as the **Sign-in** tab has them: `providers`, `show`, `add`, `set`, `order`, `remove`, `test`, `test-person`, `find`, `check`, `export`, `invite`, `invitations`, `revoke`, `identities`, `link`, `unlink`, `let-in`, `home`, `admin-from` (`sign-in --help`) |
 | `--verbose` | Logs every message of the game with its first bytes |
 
 When something does not work, see [Troubleshooting](troubleshooting.md).

@@ -7,6 +7,7 @@
   python -m opendmt3.server --catalog PATH --save FILE   (save the song list from PATH into FILE, and exit)
   python -m opendmt3.server ... --game FOLDER   (the client data the admin's Song list tab finds and imports again)
   python -m opendmt3.server ... --site-address URL   (the site's address for players, in the message to send one)
+  python -m opendmt3.server sign-in ...          (the sign-in providers and the players' ways in: sign-in --help)
 
 PATH is the client data's folder (or a folder above it), an archive holding the client data (only the files the
 server needs are taken out), or a song list the launcher saved. An archive's password comes from
@@ -802,6 +803,10 @@ def parser():
 def main(argv=None):
     p = parser()
     given = list(sys.argv[1:] if argv is None else argv)
+    if given[:1] == ["sign-in"]:
+        # The Sign-in tab's twin on the command line (signin_cli.py): the providers and the players' ways in.
+        from opendmt3.server import signin_cli
+        return signin_cli.main(given[1:])
     args = p.parse_args(given)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
