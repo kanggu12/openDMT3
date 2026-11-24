@@ -81,11 +81,11 @@ class ChartTest(unittest.TestCase):
             args += ["--set", value]
         helm(*args)
 
-    def test_the_defaults_make_one_server_its_volume_and_three_services(self):
+    def test_the_defaults_make_one_server_its_volume_and_four_services(self):
         text = render()
-        # The game's, the site's and the admin pages' Services.
+        # The game's, the site's, the admin pages' and the operations port's Services.
         self.assertEqual(sorted(kinds(text)), ["Deployment", "PersistentVolumeClaim", "Pod", "Service", "Service",
-                                               "Service"])
+                                               "Service", "Service"])
         # One server, the old pod gone before the new one starts: SQLite on one volume.
         self.assertIn("replicas: 1", text)
         self.assertIn("type: Recreate", text)
@@ -97,16 +97,41 @@ class ChartTest(unittest.TestCase):
         self.assertIn("type: LoadBalancer", text)
         self.assertIn("externalTrafficPolicy: Local", text)
         self.assertIn("type: ClusterIP", text)
-        # The probes ask /health; no first account, no Ingress, no Secret without being asked.
-        self.assertIn("path: /health", text)
+        # The probes ask the operations port (live never the database, ready the database and the game); the start's
+        # the site's /health; no first account, no Ingress, no Secret without being asked.
+        self.assertIn("path: /health/live", text)
+        self.assertIn("path: /health/ready", text)
+        self.assertIn("path: /health\n", text)
+        self.assertNotIn("OPENDMT3_METRICS", text)
         self.assertNotIn("first-account", text)
         # The volume stays when the chart is uninstalled.
         self.assertIn("helm.sh/resource-policy: keep", text)
 
+    def test_the_metrics_turn_on_with_their_token_and_their_service_monitor(self):
+        # OPS-08
+        text = render("metrics.enabled=true", "metrics.token=Tok-Made-Up-2", "metrics.serviceMonitor.enabled=true",
+                      "metrics.serviceMonitor.labels.release=prom")
+        self.assertIn("ServiceMonitor", kinds(text))
+        self.assertIn("Secret", kinds(text))
+        self.assertIn('name: OPENDMT3_METRICS\n              value: "1"', text)
+        # The token reaches the server from the Secret, never as a value in the pod's spec.
+        self.assertEqual(text.count("Tok-Made-Up-2"), 1)
+        self.assertIn("name: dmt3-opendmt3-metrics\n                  key: token", text)
+        monitor = text[text.index("kind: ServiceMonitor"):]
+        self.assertIn("release: prom", monitor)
+        self.assertIn("app.kubernetes.io/component: ops", monitor)
+        self.assertIn("type: Bearer", monitor)
+        # The owner's own Secret instead: no Secret of the chart's, the same name in both places.
+        text = render("metrics.enabled=true", "metrics.existingSecret=mine", "metrics.serviceMonitor.enabled=true")
+        self.assertNotIn("kind: Secret", text)
+        self.assertEqual(text.count("name: mine"), 2)
+        # A ServiceMonitor asked for with the metrics off: none (there would be nothing to read).
+        self.assertNotIn("ServiceMonitor", kinds(render("metrics.serviceMonitor.enabled=true")))
+
     def test_every_part_on_adds_the_account_the_ingress_and_the_arguments(self):
         text = render(*EVERYTHING)
         self.assertEqual(sorted(kinds(text)), ["Deployment", "Ingress", "PersistentVolumeClaim", "Pod", "Secret",
-                                               "Service", "Service", "Service"])
+                                               "Service", "Service", "Service", "Service"])
         self.assertIn("name: first-account", text)
         # The password reaches the init container from the Secret, never in its command.
         self.assertIn("secretKeyRef:", text)

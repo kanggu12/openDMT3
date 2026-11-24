@@ -46,6 +46,15 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- .Values.admin.existingSecret | default (printf "%s-admin" (include "opendmt3.fullname" .)) -}}
 {{- end -}}
 
+{{/* The Secret holding the metrics' token: the owner's own, or the chart's (none: no token asked for). */}}
+{{- define "opendmt3.metricsSecret" -}}
+{{- if .Values.metrics.existingSecret -}}
+{{ .Values.metrics.existingSecret }}
+{{- else if .Values.metrics.token -}}
+{{ printf "%s-metrics" (include "opendmt3.fullname" .) }}
+{{- end -}}
+{{- end -}}
+
 {{/* The volume's claim: the owner's own, or the chart's. */}}
 {{- define "opendmt3.claim" -}}
 {{- .Values.persistence.existingClaim | default (printf "%s-data" (include "opendmt3.fullname" .)) -}}

@@ -225,25 +225,28 @@ class Registry:
 REGISTRY = Registry()
 
 
+# The process's start, as process_start_time_seconds says it (this module is imported at the server's start).
+STARTED = time.time()
+START = REGISTRY.gauge("process_start_time_seconds", "When the process started, in seconds since the epoch.")
+CPU = REGISTRY.counter("process_cpu_seconds_total", "The process's CPU time, user and system, in seconds.")
+MEMORY = REGISTRY.gauge("process_resident_memory_bytes", "The process's resident memory, in bytes (Linux's alone).")
+
+
 def _process():
-    """process_*: the CPU time, the resident memory (Linux's /proc; elsewhere none) and the start time."""
-    REGISTRY.gauge("process_start_time_seconds", "When the process started, in seconds since the epoch.").set(STARTED)
+    """process_*: the start time, the CPU time and the resident memory (Linux's /proc; elsewhere no sample)."""
+    START.set(STARTED)
     # The CPU's seconds as a counter: set from the process's own clock (it only grows).
-    cpu = REGISTRY.counter("process_cpu_seconds_total", "The process's CPU time, user and system, in seconds.")
     with REGISTRY.lock:
-        cpu.samples[()] = time.process_time()
+        CPU.samples[()] = time.process_time()
     try:
         with open("/proc/self/statm") as f:
             pages = int(f.read().split()[1])
-        REGISTRY.gauge("process_resident_memory_bytes", "The process's resident memory, in bytes.").set(
-            pages * os.sysconf("SC_PAGE_SIZE"))
+        MEMORY.set(pages * os.sysconf("SC_PAGE_SIZE"))
     except (OSError, ValueError, IndexError, AttributeError):
-        # Not Linux: the family stays out rather than a made-up number.
+        # Not Linux: no sample rather than a made-up number.
         pass
 
 
-# The process's start, as process_start_time_seconds says it (this module is imported at the server's start).
-STARTED = time.time()
 REGISTRY.collect(_process)
 
 

@@ -73,3 +73,21 @@ spec:
       protocol: TCP
       port: {{ .Values.admin.service.port }}
       targetPort: admin
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "opendmt3.fullname" . }}-ops
+  labels:
+    {{- include "opendmt3.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ops
+spec:
+  # The health checks and the metrics, inside the cluster only: Prometheus scrapes them here, never the Ingress.
+  type: ClusterIP
+  selector:
+    {{- include "opendmt3.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: ops
+      protocol: TCP
+      port: {{ .Values.ops.service.port }}
+      targetPort: ops

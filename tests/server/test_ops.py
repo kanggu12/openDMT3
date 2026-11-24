@@ -281,6 +281,45 @@ def free_port():
         return s.getsockname()[1]
 
 
+class DashboardTest(unittest.TestCase):
+
+    def test_the_dashboard_reads_only_families_the_server_has(self):
+        # OPS-09
+        import json
+        # Every module that adds families, imported as the server's start imports them.
+        from opendmt3.server import __main__ as main
+        from opendmt3.server.services import spool
+        main.game_gauges(None)
+        self.assertIn(spool.ENTRIES.name, metrics.REGISTRY.families)
+        metrics.build_info("0", "all", "sqlite")
+        if WEB:
+            from opendmt3.server.web import app
+            self.assertIn(app.HTTP_REQUESTS.name, metrics.REGISTRY.families)
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with open(os.path.join(root, "deploy", "grafana", "opendmt3.json"), encoding="utf-8") as f:
+            board = json.load(f)
+        names = set()
+        for panel in board["panels"]:
+            for target in panel["targets"]:
+                names |= set(re.findall(r"\b((?:opendmt3|process)_[a-z_]+)", target["expr"]))
+        self.assertTrue(names)
+        have = set(metrics.REGISTRY.families)
+        for name in sorted(names):
+            family = re.sub(r"_(bucket|sum|count)$", "", name)
+            if not WEB and family.startswith("opendmt3_http_"):
+                continue
+            self.assertIn(family, have, "the dashboard reads %s, which the server does not have" % name)
+        # The panels do not overlap on the dashboard's grid of 24 columns.
+        cells = set()
+        for panel in board["panels"]:
+            g = panel["gridPos"]
+            self.assertLessEqual(g["x"] + g["w"], 24, panel["title"])
+            for x in range(g["x"], g["x"] + g["w"]):
+                for y in range(g["y"], g["y"] + g["h"]):
+                    self.assertNotIn((x, y), cells, panel["title"])
+                    cells.add((x, y))
+
+
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class SiteRequestsTest(WebBase):
 

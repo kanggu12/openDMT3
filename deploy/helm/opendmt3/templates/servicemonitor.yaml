@@ -1,0 +1,29 @@
+{{- /* The Prometheus Operator's scrape of /metrics on the ops Service, with the token when one is set. */}}
+{{- if and .Values.metrics.enabled .Values.metrics.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "opendmt3.fullname" . }}
+  labels:
+    {{- include "opendmt3.labels" . | nindent 4 }}
+    {{- with .Values.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "opendmt3.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: ops
+  endpoints:
+    - port: ops
+      path: /metrics
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.metrics.serviceMonitor.scrapeTimeout }}
+      {{- with (include "opendmt3.metricsSecret" .) }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ . }}
+          key: token
+      {{- end }}
+{{- end }}

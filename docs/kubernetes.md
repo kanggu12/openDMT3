@@ -15,9 +15,14 @@ the game's port and the site in one pod and the data on one volume. The other wa
 - **The site's Service.** Port 4730 inside the cluster, for an Ingress or `kubectl port-forward`.
 - **The admin pages' Service.** Port 4731, always inside the cluster only (ClusterIP), for `kubectl port-forward`
   ([The admin pages](#the-admin-pages)).
+- **The operations port's Service.** Port 4729, inside the cluster only (ClusterIP): the health checks and, when
+  they are on, the metrics ([Metrics](#metrics)).
 - **An Ingress**, when asked for: the site at a host name, over HTTPS.
 
-The pod runs as the image's own user (4725), with a read-only root file system, and answers `/health` for its probes.
+The pod runs as the image's own user (4725), with a read-only root file system. Its probes ask the operations port:
+`/health/live` for liveness (the database is never asked, so a database that is away never restarts the pod and
+drops its cabinets) and `/health/ready` for readiness (the database at the server's version, the game's port
+listening); its first start's probe asks the site's `/health`.
 
 ## Install
 
@@ -141,7 +146,26 @@ The chart's [values.yaml](https://github.com/kanggu12/openDMT3/blob/main/deploy/
 - `persistence.size` (2 GiB by default), `persistence.storageClass`, `persistence.existingClaim` (a volume of yours),
   `persistence.enabled=false` (data that lasts as long as the pod, for a test).
 - `image.repository` and `image.tag`, for a copy in a registry of your own.
+- `metrics.*`, below.
 - `resources`, `nodeSelector`, `tolerations`, `affinity`, `podAnnotations`, `podLabels`.
+
+## Metrics
+
+`metrics.enabled=true` turns on the server's metrics, in Prometheus's text format at `/metrics` on the operations
+Service (`dmt3-opendmt3-ops:4729`). With the Prometheus Operator, `metrics.serviceMonitor.enabled=true` makes the
+ServiceMonitor that scrapes it (`metrics.serviceMonitor.labels` for the labels your Prometheus selects by, `interval`
+and `scrapeTimeout`). A token asked for: `metrics.existingSecret` names a Secret of yours with it under the key
+`token`, or `metrics.token` gives it and the chart keeps it in a Secret; the server and the ServiceMonitor read it from
+there.
+
+```bash
+helm upgrade --install dmt3 deploy/helm/opendmt3 -n opendmt3 --set metrics.enabled=true \
+  --set metrics.serviceMonitor.enabled=true --set metrics.serviceMonitor.labels.release=kube-prometheus-stack
+```
+
+`deploy/grafana/opendmt3.json` is a Grafana dashboard of them (import it and pick the Prometheus data source):
+cabinets and game links, the game's database queue, the site's requests and their 95th percentile by route, the
+answers by status, the spool, memory and CPU.
 
 ## Backups
 

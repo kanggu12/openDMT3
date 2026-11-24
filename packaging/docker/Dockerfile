@@ -45,8 +45,9 @@ USER opendmt3
 # command for any other folder instead of showing a folder browser). MALLOC_ARENA_MAX: the C library's memory in two
 # pools for all of the server's threads (the site's workers, the game server's database thread), not one a thread:
 # with one a thread the server held 155 MB after 20 visitors at once (43 MB before it had threads), memory each
-# thread's pool keeps once it is freed.
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENDMT3_IN_CONTAINER=1 MALLOC_ARENA_MAX=2
+# thread's pool keeps once it is freed. OPENDMT3_OPS_HOST: the operations port (4729: health checks, the metrics) on
+# the container's every address, so a probe or a scrape from beside it reaches it; compose publishes it nowhere.
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENDMT3_IN_CONTAINER=1 MALLOC_ARENA_MAX=2 OPENDMT3_OPS_HOST=0.0.0.0
 VOLUME /data
 # 4725: the game connects here. 4730: the site and the launcher's API.
 EXPOSE 4725 4730

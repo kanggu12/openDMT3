@@ -73,6 +73,27 @@ site:
     nodePort: ""
     annotations: {}
 
+# The operations port (4729): /health/live and /health/ready, which the pod's probes ask, and /metrics. Its Service
+# is inside the cluster only (ClusterIP), never the Ingress's.
+ops:
+  service:
+    port: 4729
+
+# The server's metrics at /metrics on the operations port, Prometheus's text format (docs/server.md).
+metrics:
+  enabled: false
+  # A token asked for (Authorization: Bearer): a Secret of yours with it under the key "token", or the token itself
+  # below (the chart's Secret then holds it). Both empty: no token asked for inside the cluster.
+  existingSecret: ""
+  token: ""
+  # A ServiceMonitor for the Prometheus Operator (monitoring.coreos.com/v1), with the token when one is set.
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    # Labels your Prometheus selects ServiceMonitors by (release: kube-prometheus-stack, say).
+    labels: {}
+
 ingress:
   # The site over HTTPS at a host name, through the cluster's Ingress controller.
   enabled: false

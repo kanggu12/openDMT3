@@ -649,6 +649,10 @@ curl http://127.0.0.1:4729/health/ready
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:4729/metrics
 ```
 
+`deploy/grafana/opendmt3.json` is a Grafana dashboard of them. In Docker the operations port is on the container's
+every address and published nowhere: a Prometheus beside it on compose's network reads `server:4729`. On Kubernetes
+the chart's probes ask it ([kubernetes.md](kubernetes.md#metrics)).
+
 `--ops-port 0` turns the port off. When another program holds it, or the site or the game was moved onto it, the
 server starts without it and says so once. The site's own `/health` on its port stays as it was (Docker's health
 check and `./dmt3` ask it).
