@@ -107,6 +107,25 @@ class ProcessTest(unittest.TestCase):
         self.assertEqual([t for t, _ in result["errors"]], ["tests.parallel_samples.Samples.test_errs"])
         self.assertIn("a line a test printed", done.stderr)
 
+    def test_a_class_skipped_by_its_decorator_counts_as_run_and_one_skipped_in_setupclass_fails_the_count(self):
+        # Every test found must be run (main's count): a class skipped whole by its decorator reports each test
+        # skipped and run, so a run of it passes; a class skipping in its setUpClass leaves its tests unrun, and the
+        # run fails saying so (the tests that need a server skip by decorator: tests/server/test_db_servers.py).
+        def run_of(name):
+            found = {"tests.parallel_samples.%s" % name: ["tests.parallel_samples.%s.%s" % (name, t)
+                                                          for t in ("test_one", "test_two")]}
+            with mock.patch.object(parallel, "classes", return_value=(found, [])), \
+                    mock.patch.object(parallel, "_keep"), mock.patch.object(parallel, "keep_times"), \
+                    mock.patch("builtins.print") as printed:
+                code = parallel.main(["--jobs", "2"])
+            return code, "\n".join(" ".join(str(a) for a in call.args) for call in printed.call_args_list)
+        code, text = run_of("SkippedWhole")
+        self.assertEqual(code, 0, text)
+        self.assertIn("OK (skipped=2)", text)
+        code, text = run_of("SkippedInSetUpClass")
+        self.assertEqual(code, 1, text)
+        self.assertIn("2 tests found, 0 run", text)
+
     def test_a_failing_piece_says_what_its_tests_printed_and_a_passing_one_does_not(self):
         printing = "tests.parallel_samples.Samples.test_writes_and_reads_without_harm"
         pieces = [("a failing piece", [printing, "tests.parallel_samples.Samples.test_fails"], 1.0),

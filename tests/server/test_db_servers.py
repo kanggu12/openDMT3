@@ -6,7 +6,7 @@ rules, TLS as the settings say, the pool's bound.
 
 Each test class runs on every server named in the environment: OPENDMT3_TEST_POSTGRESQL, OPENDMT3_TEST_MYSQL,
 OPENDMT3_TEST_MARIADB, each an address whose user may make and drop databases (tests/e2e/db/run.sh starts the three
-in containers and gives them). A server not named is skipped, with why.
+in containers and gives them). A server not named is skipped, with why: each test of its class (on_server).
 """
 
 import os
@@ -80,9 +80,8 @@ class Cases:
 
     @classmethod
     def setUpClass(cls):
-        if not os.environ.get(ENV[cls.kind]):
-            raise unittest.SkipTest("%s is not set: no %s server to test on (tests/e2e/db/run.sh)" % (ENV[cls.kind],
-                                                                                                      cls.kind))
+        # Only when the class's server is named: without one the class is skipped by its decorator (on_server), which
+        # skips each of its tests in turn, so the runner counts them as found, run and skipped.
         cls.scratch = Scratch(cls.kind)
         cls.config = cls.scratch.new()
         cls.database = db.open_database(cls.config, made_by="test")
@@ -439,10 +438,19 @@ class Cases:
             database.close()
 
 
+def on_server(kind):
+    """A class's skip while no server of `kind` is named in the environment: each of its tests skipped with why (a
+    skip inside setUpClass would leave them unrun, and tests/parallel.py counts every test found as run)."""
+    return unittest.skipUnless(os.environ.get(ENV[kind]), "%s is not set: no %s server to test on (tests/e2e/db/run.sh)"
+                               % (ENV[kind], kind))
+
+
+@on_server("postgresql")
 class PostgreSQLTest(Cases, unittest.TestCase):
     kind = "postgresql"
 
 
+@on_server("mysql")
 class MySQLTest(Cases, unittest.TestCase):
     kind = "mysql"
 
@@ -450,6 +458,7 @@ class MySQLTest(Cases, unittest.TestCase):
         _cut_short(self)
 
 
+@on_server("mariadb")
 class MariaDBTest(Cases, unittest.TestCase):
     kind = "mariadb"
 
