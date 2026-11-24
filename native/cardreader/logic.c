@@ -2386,6 +2386,19 @@ int tick_clock_frame(TickClock *c, int64_t due, int64_t period, int64_t frequenc
     return (int)n;
 }
 
+float tick_clock_share(const TickClock *c, int64_t due, int64_t frequency)
+{
+    if (frequency <= 0 || c->taken <= 0)
+        return 0.0f;
+    /* The last tick taken is tick taken - 1, due at start + (taken - 1) frequency / 60 (whole numbers, as the ticks). */
+    int64_t last = c->start + (c->taken - 1) * frequency / GAME_FPS;
+    double share = (double)(due - last) * GAME_FPS / (double)frequency;
+    /* Before it (a frame a little early) as on it; never a whole step or more (that is the next tick's). */
+    if (share <= 0.0)
+        return 0.0f;
+    return share < 0.999 ? (float)share : 0.999f;
+}
+
 float native_hud_divisor(int rate)
 {
     /* The game's own at 60 (and with no rate). */
@@ -2413,7 +2426,7 @@ void vp_gather_start(VpGather *g)
     memset(g, 0, sizeof *g);
 }
 
-int vp_gather(VpGather *g, uint32_t player, int dt, long frame, int ticks, int *first_dt)
+int vp_gather(VpGather *g, uint32_t player, int dt, long frame, int ticks, int *first_dt, int *steady)
 {
     /* The player's slot: its own, else a free one, else the one updated longest ago among those probed. */
     unsigned at = (unsigned)((player >> 4) * 2654435761u) % VP_GATHER_ROOM;
@@ -2430,6 +2443,7 @@ int vp_gather(VpGather *g, uint32_t player, int dt, long frame, int ticks, int *
             e->player = player;
             e->kept = 0;
             e->frame = frame - 1;
+            e->ran = -1;
             break;
         }
         if (!oldest || s->frame < oldest->frame)
@@ -2441,13 +2455,19 @@ int vp_gather(VpGather *g, uint32_t player, int dt, long frame, int ticks, int *
         e->player = player;
         e->kept = 0;
         e->frame = frame - 1;
+        e->ran = -1;
         g->forgot++;
     }
-    /* Not updated in the frame before (nor earlier in this one): what was kept is of a time it was let be. */
-    if (e->frame != frame && e->frame != frame - 1)
+    /* Not updated in the frame before (nor earlier in this one): what was kept is of a time it was let be, and its
+     * values may be of an older step than its time (it is steady again once it has run). */
+    if (e->frame != frame && e->frame != frame - 1) {
         e->kept = 0;
+        e->ran = -1;
+    }
     e->kept += dt;
     e->frame = frame;
+    if (steady)
+        *steady = e->ran >= 0;
     if (ticks <= 0) {
         /* No 60 Hz tick in this frame: the ms kept for the next that has one. */
         *first_dt = 0;
@@ -2456,7 +2476,71 @@ int vp_gather(VpGather *g, uint32_t player, int dt, long frame, int ticks, int *
     /* A tick: every ms kept to the first run, nothing to any more (several ticks only below 60 a second). */
     *first_dt = e->kept;
     e->kept = 0;
+    e->ran = frame;
     return ticks;
+}
+
+long vp_gather_ran(const VpGather *g, uint32_t player)
+{
+    /* The player's slot, probed as vp_gather finds it. */
+    unsigned at = (unsigned)((player >> 4) * 2654435761u) % VP_GATHER_ROOM;
+    for (int i = 0; i < VP_GATHER_PROBES; i++) {
+        const VpKept *s = &g->slot[(at + (unsigned)i) % VP_GATHER_ROOM];
+        if (s->player == player)
+            return s->ran;
+        if (!s->player)
+            break;
+    }
+    return -1;
+}
+
+/* A word or a float of the game's memory at a 32-bit address (vp_between: the visual players' own fields). */
+static const int32_t *vp_words(uint32_t at)
+{
+    return (const int32_t *)(uintptr_t)at;
+}
+
+void vp_between(uint32_t visual, uint32_t block, float f)
+{
+    /* Nothing to move: no visual, or on a step (the drawn values the game's own). */
+    if (!visual || !block || !(f > 0.0f) || !(f < 1.0f))
+        return;
+    int layers = vp_words(visual + 0x18)[0];
+    if (layers <= 0 || layers > VP_LAYERS)
+        return;
+    /* The frame the last step was for and the next step's; whether value 25 is the player's own. */
+    int32_t frame = vp_words(block + 0xb284)[0], next = vp_words(block + 0xb288)[0];
+    int own25 = *(const uint8_t *)(uintptr_t)(block + 0xb290) != 0;
+    for (int l = 0; l < layers; l++) {
+        const int32_t *layer = vp_words(visual + 0x20 + (uint32_t)l * 0x7e0);
+        int32_t keys = layer[0x1d9];
+        uint32_t list = (uint32_t)layer[0x1da];
+        int32_t k = vp_words(block + 0xb000 + 4u * (uint32_t)l)[0];
+        /* No keys, done (-1), or a key past the list: as it is. */
+        if (keys <= 0 || !list || k < 0 || k >= keys)
+            continue;
+        const int32_t *key = vp_words(list + (uint32_t)k * 0x7c);
+        /* Not started yet (the game draws it only once its frame comes). */
+        if (frame - key[0] < 0)
+            continue;
+        /* The step the next one takes: the next key's when it moves on to it there (the game's own test: the next
+         * key's frame is the next step's and not this key's own), but the layer's last key ends it with this one's. */
+        const int32_t *use = key;
+        if (next != key[0] && k + 1 < keys && key[0x1f] == next && k + 1 < keys - 1)
+            use = key + 0x1f;
+        /* A key that sets the values holds them until its next step. */
+        if (*(const int16_t *)((const uint8_t *)use + 4) == 0)
+            continue;
+        const float *acc = (const float *)(uintptr_t)(block + (uint32_t)l * 0x74);
+        float *out = (float *)(uintptr_t)(block + 0x3a00 + (uint32_t)l * 0x74);
+        const float *steps = (const float *)(use + 2);
+        for (int i = 0; i <= 25; i++) {
+            /* The image and the two values never stepped as they are; value 25 too when the player's own. */
+            if ((i >= 18 && i <= 20) || (i == 25 && own25))
+                continue;
+            out[i] = acc[i] + steps[i] * f;
+        }
+    }
 }
 
 /* --------------------------------------------------------------------------------------- measuring: the watch */

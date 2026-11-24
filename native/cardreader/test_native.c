@@ -448,39 +448,39 @@ static void test_native_rate(void)
     /* At 60 (a tick every frame): each update runs at once with its own ms, as the game's. */
     int same = 1;
     for (long f = 0; f < 10; f++) {
-        runs = vp_gather(&g, 0x10000, 16 + (int)(f & 1), f, 1, &first);
+        runs = vp_gather(&g, 0x10000, 16 + (int)(f & 1), f, 1, &first, NULL);
         same &= runs == 1 && first == 16 + (int)(f & 1);
     }
     check(same, "native: with a tick every frame a player runs every frame with its own ms");
     /* At 120 (a tick every other frame): the frame with none keeps its ms, the next runs once with both. */
     vp_gather_start(&g);
-    runs = vp_gather(&g, 0x20000, 8, 100, 0, &first);
+    runs = vp_gather(&g, 0x20000, 8, 100, 0, &first, NULL);
     int kept_ok = runs == 0 && first == 0;
-    runs = vp_gather(&g, 0x20000, 9, 101, 1, &first);
+    runs = vp_gather(&g, 0x20000, 9, 101, 1, &first, NULL);
     kept_ok &= runs == 1 && first == 17;
-    runs = vp_gather(&g, 0x20000, 8, 102, 0, &first);
+    runs = vp_gather(&g, 0x20000, 8, 102, 0, &first, NULL);
     kept_ok &= runs == 0;
-    runs = vp_gather(&g, 0x20000, 8, 103, 1, &first);
+    runs = vp_gather(&g, 0x20000, 8, 103, 1, &first, NULL);
     kept_ok &= runs == 1 && first == 16;
     check(kept_ok, "native: on a frame with no tick the ms are kept, the next tick's run gets them all");
     /* A player let be for a frame: what it kept before is not carried over. */
-    runs = vp_gather(&g, 0x20000, 8, 104, 0, &first);
-    runs = vp_gather(&g, 0x20000, 9, 107, 1, &first);
+    runs = vp_gather(&g, 0x20000, 8, 104, 0, &first, NULL);
+    runs = vp_gather(&g, 0x20000, 9, 107, 1, &first, NULL);
     check(runs == 1 && first == 9, "native: a player not updated in the frame before starts again with nothing kept");
     /* Two players kept apart; one updated twice in a frame runs twice on a tick (as it steps twice at 60). */
     vp_gather_start(&g);
-    vp_gather(&g, 0x30000, 8, 200, 0, &first);
-    vp_gather(&g, 0x30010, 5, 200, 0, &first);
-    int a = vp_gather(&g, 0x30000, 9, 201, 1, &first), fa = first;
-    int b = vp_gather(&g, 0x30010, 9, 201, 1, &first), fb = first;
-    int c = vp_gather(&g, 0x30000, 9, 201, 1, &first), fc = first;
+    vp_gather(&g, 0x30000, 8, 200, 0, &first, NULL);
+    vp_gather(&g, 0x30010, 5, 200, 0, &first, NULL);
+    int a = vp_gather(&g, 0x30000, 9, 201, 1, &first, NULL), fa = first;
+    int b = vp_gather(&g, 0x30010, 9, 201, 1, &first, NULL), fb = first;
+    int c = vp_gather(&g, 0x30000, 9, 201, 1, &first, NULL), fc = first;
     check(a == 1 && fa == 17 && b == 1 && fb == 14 && c == 1 && fc == 9,
           "native: players kept apart, a second update in a tick frame runs again with its own ms");
     /* Far more players than room: each is still kept or started again, the forgotten ones counted. */
     vp_gather_start(&g);
     int full_ok = 1;
     for (uint32_t i = 0; i < VP_GATHER_ROOM * 2; i++) {
-        runs = vp_gather(&g, 0x01000000u + i * 0x10u, 7, 300, 1, &first);
+        runs = vp_gather(&g, 0x01000000u + i * 0x10u, 7, 300, 1, &first, NULL);
         full_ok &= runs == 1 && first == 7;
     }
     check(full_ok && g.forgot > 0, "native: a full table forgets the oldest and goes on");
@@ -516,6 +516,181 @@ static void test_native_rate(void)
     for (int i = 0; i < 100; i++)
         same_lock &= music_lock_step(&old, 7.5 + i * 0.1, f / 60) == music_lock_step_at(&at60, 7.5 + i * 0.1, f / 60, 60);
     check(same_lock, "native: the music lock at 60 is the lock as before");
+}
+
+/* A visual player's block and its visual laid out as the game's (logic.h vp_between), for the tests: one layer moving
+ * by steps over three keys (frames 0, 10 and 20, the last ending it), one held by a key that sets its values. */
+static uint8_t g_vis[0x20 + 2 * 0x7e0];
+static uint8_t g_player[0xb360];
+static int32_t g_keys0[3 * 31], g_keys1[2 * 31];
+#define VB(off) ((uint32_t)(uintptr_t)(g_player + VP_BLOCK_AT) + (off))
+
+static void between_setup(void)
+{
+    memset(g_vis, 0, sizeof g_vis);
+    memset(g_player, 0, sizeof g_player);
+    memset(g_keys0, 0, sizeof g_keys0);
+    memset(g_keys1, 0, sizeof g_keys1);
+    *(int32_t *)(g_vis + 0x18) = 2;
+    int32_t *l0 = (int32_t *)(g_vis + 0x20), *l1 = (int32_t *)(g_vis + 0x20 + 0x7e0);
+    l0[0x1d9] = 3;
+    l0[0x1da] = (int32_t)(uintptr_t)g_keys0;
+    l1[0x1d9] = 2;
+    l1[0x1da] = (int32_t)(uintptr_t)g_keys1;
+    /* Layer 0's keys: steps i + 1 from frame 0, -(i + 1) / 2 from frame 10, the end at 20 (each a moving key). */
+    for (int k = 0; k < 3; k++) {
+        int32_t *key = g_keys0 + 31 * k;
+        key[0] = 10 * k;
+        *(int16_t *)((uint8_t *)key + 4) = 1;
+        for (int i = 0; i < 29; i++)
+            ((float *)(key + 2))[i] = k == 0 ? (float)(i + 1) : k == 1 ? -(float)(i + 1) / 2.0f : 0.0f;
+    }
+    /* Layer 1: a key that sets its values at frame 0, the next at 5. */
+    g_keys1[0] = 0;
+    g_keys1[31] = 5;
+    for (int i = 0; i < 29; i++)
+        ((float *)(g_keys1 + 2))[i] = 100.0f + (float)i;
+    /* Both layers on their first key; their values stepped and drawn alike, as right after a step. */
+    for (int l = 0; l < 2; l++)
+        for (int i = 0; i < 29; i++) {
+            float v = 10.0f * (float)l + 0.25f * (float)i;
+            *(float *)(uintptr_t)VB((uint32_t)l * 0x74 + 4u * (uint32_t)i) = v;
+            *(float *)(uintptr_t)VB(0x3a00 + (uint32_t)l * 0x74 + 4u * (uint32_t)i) = v;
+        }
+}
+
+/* The game's own step of the test's layer 0 (as 0x419640 makes it for its values): the next frame's step, moving on to
+ * the next key at its frame (the last key ending the layer with the step it is on), its steps added, drawn alike. */
+static void between_game_step(void)
+{
+    int32_t *frame = (int32_t *)(uintptr_t)VB(0xb284), *next = (int32_t *)(uintptr_t)VB(0xb288);
+    int32_t *k = (int32_t *)(uintptr_t)VB(0xb000);
+    *frame = *next;
+    if (*k >= 0) {
+        int32_t *key = g_keys0 + 31 * *k;
+        if (*frame - key[0] >= 0) {
+            if (*frame != key[0] && key[0x1f] == *frame) {
+                *k = *k + 1;
+                if (*k < 3 - 1)
+                    key += 31;
+                else
+                    *k = -1;
+            }
+            float *acc = (float *)(uintptr_t)VB(0), *out = (float *)(uintptr_t)VB(0x3a00);
+            for (int i = 0; i < 29; i++) {
+                if (!(i >= 18 && i <= 20) && i <= 25)
+                    acc[i] += ((float *)(key + 2))[i];
+                out[i] = acc[i];
+            }
+        }
+    }
+    *next = *frame + 1;
+}
+
+static void test_native_between(void)
+{
+    /* The share of a 60th past the last tick: half way at 120 between its ticks, 0 on them or before them. */
+    const int64_t hz = 10000000;
+    TickClock c;
+    int64_t p120 = hz / 120;
+    tick_clock_start(&c, 1000);
+    tick_clock_frame(&c, 1000 + p120, p120, hz);
+    float half = tick_clock_share(&c, 1000 + p120, hz);
+    tick_clock_frame(&c, 1000 + 2 * p120, p120, hz);
+    float on = tick_clock_share(&c, 1000 + 2 * p120, hz), before = tick_clock_share(&c, 1000 + 2 * p120 - 50, hz);
+    check(fabs(half - 0.5f) < 1e-3 && on < 1e-3 && before == 0.0f,
+          "between: the share of a 60th past the last tick, half at 120 between its ticks, 0 on and before them");
+    int shares_ok = 1;
+    int64_t p144 = hz / 144;
+    tick_clock_start(&c, 0);
+    for (int k = 1; k < 1440; k++) {
+        int t = tick_clock_frame(&c, k * p144, p144, hz);
+        float sh = tick_clock_share(&c, k * p144, hz);
+        shares_ok &= sh >= 0.0f && sh < 1.0f && (t == 0 || sh < 0.5f);
+    }
+    check(shares_ok, "between: at 144 every share from 0 to below 1, under half on a tick frame (its nearest)");
+    /* Half way along a moving key: each stepped value half its next step on, the rest as it was. */
+    between_setup();
+    *(int32_t *)(uintptr_t)VB(0xb284) = 3;
+    *(int32_t *)(uintptr_t)VB(0xb288) = 4;
+    vp_between((uint32_t)(uintptr_t)g_vis, VB(0), 0.5f);
+    const float *acc0 = (const float *)(uintptr_t)VB(0), *out0 = (const float *)(uintptr_t)VB(0x3a00);
+    const float *out1 = (const float *)(uintptr_t)VB(0x3a00 + 0x74), *acc1 = (const float *)(uintptr_t)VB(0x74);
+    int moved = 1, held = 1;
+    for (int i = 0; i < 29; i++) {
+        int stepped = !(i >= 18 && i <= 20) && i <= 25;
+        moved &= stepped ? out0[i] == acc0[i] + (float)(i + 1) * 0.5f : out0[i] == acc0[i];
+        held &= out1[i] == acc1[i];
+    }
+    check(moved, "between: half way, each stepped value half its step on; the image and the others as they were");
+    check(held, "between: a layer on a key that sets its values holds them");
+    /* No share: nothing moves (on a tick, the game's own values drawn). */
+    between_setup();
+    *(int32_t *)(uintptr_t)VB(0xb284) = 3;
+    *(int32_t *)(uintptr_t)VB(0xb288) = 4;
+    vp_between((uint32_t)(uintptr_t)g_vis, VB(0), 0.0f);
+    check(!memcmp((const void *)(uintptr_t)VB(0), (const void *)(uintptr_t)VB(0x3a00), 29 * 4),
+          "between: with no share the drawn values are the stepped ones, bit for bit");
+    /* Value 25 the player's own: left as it is. */
+    between_setup();
+    *(uint8_t *)(uintptr_t)VB(0xb290) = 1;
+    *(int32_t *)(uintptr_t)VB(0xb288) = 1;
+    vp_between((uint32_t)(uintptr_t)g_vis, VB(0), 0.5f);
+    check(out0[25] == acc0[25] && out0[24] != acc0[24], "between: value 25 left as it is when it is the player's own");
+    /* The next step moving on to the next key: its steps then. */
+    between_setup();
+    *(int32_t *)(uintptr_t)VB(0xb284) = 9;
+    *(int32_t *)(uintptr_t)VB(0xb288) = 10;
+    vp_between((uint32_t)(uintptr_t)g_vis, VB(0), 0.5f);
+    check(out0[0] == acc0[0] - 0.25f && out0[3] == acc0[3] - 1.0f,
+          "between: before the next key's frame, its steps half on (the step the next frame takes)");
+    /* Not started, or done: as it was. */
+    between_setup();
+    *(int32_t *)(uintptr_t)VB(0xb284) = -2;
+    *(int32_t *)(uintptr_t)VB(0xb288) = -1;
+    vp_between((uint32_t)(uintptr_t)g_vis, VB(0), 0.5f);
+    int still = out0[0] == acc0[0];
+    between_setup();
+    *(int32_t *)(uintptr_t)VB(0xb000) = -1;
+    vp_between((uint32_t)(uintptr_t)g_vis, VB(0), 0.5f);
+    check(still && out0[0] == acc0[0], "between: a layer not started, or done, as it was");
+    /* A whole run at 120 against the game's own steps at 60: on each tick the drawn values exactly the step's, between
+     * them half way to the next step, across the key that moves on and the one that ends the layer. */
+    between_setup();
+    float at60[30][29];
+    for (int n = 0; n < 30; n++) {
+        between_game_step();
+        memcpy(at60[n], (const void *)(uintptr_t)VB(0x3a00), sizeof at60[n]);
+    }
+    between_setup();
+    int exact = 1, halfway = 1;
+    for (int n = 0; n < 30; n++) {
+        between_game_step();
+        exact &= !memcmp(at60[n], (const void *)(uintptr_t)VB(0x3a00), sizeof at60[n]);
+        vp_between((uint32_t)(uintptr_t)g_vis, VB(0), 0.5f);
+        if (n + 1 < 30)
+            for (int i = 0; i < 26; i++) {
+                if (i >= 18 && i <= 20)
+                    continue;
+                float a = at60[n][i], b = at60[n + 1][i], m = out0[i];
+                halfway &= fabsf(m - (a + b) / 2.0f) <= 1e-4f * (fabsf(a) + fabsf(b) + 1.0f);
+            }
+        /* The game's own next step starts from its stepped values (the drawn ones are only drawn). */
+        memcpy((void *)(uintptr_t)VB(0x3a00), at60[n], sizeof at60[n]);
+    }
+    check(exact, "between: a run at 120 draws each tick's values bit for bit as the game's own steps at 60");
+    check(halfway, "between: between the ticks half way to the next step, across a new key and the layer's end");
+    /* The kept table says when a player last ran, and whether it is steady (updated every frame since). */
+    static VpGather g;
+    vp_gather_start(&g);
+    int first, steady = -1;
+    vp_gather(&g, 0x50000, 8, 10, 1, &first, &steady);
+    int was = steady;
+    vp_gather(&g, 0x50000, 8, 11, 0, &first, &steady);
+    int then = steady;
+    vp_gather(&g, 0x50000, 8, 14, 0, &first, &steady);
+    check(was == 0 && then == 1 && steady == 0 && vp_gather_ran(&g, 0x50000) == -1 && vp_gather_ran(&g, 0x60000) == -1,
+          "between: steady once it has run and been updated every frame since; not after a gap, nor a player unknown");
 }
 
 static void test_watch(void)
@@ -3946,6 +4121,7 @@ int main(void)
     test_post();
     test_pacer();
     test_native_rate();
+    test_native_between();
     test_watch();
     test_music_lock();
     test_jit();

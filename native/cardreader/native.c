@@ -18,11 +18,31 @@
  * every R/60 frames, each in the frame nearest it; after a late frame, the ones it missed), and the HUD's step by the
  * time each frame is shown after the one before (native_hud_step); outside a song state each frame has one, so a
  * visual player there runs every frame with its own ms, and the HUD steps as the game's own.
+ *
+ * Between the ticks a visual player's drawn values move on (logic.c vp_between): on a frame with no tick, a player its
+ * owner updates that ran at the last tick draws its stepped values (positions, sizes, turns, colours) as far towards
+ * its next step as the frame is past that tick, so they move each refresh; at each tick the game's own step draws them
+ * exactly as at 60. Its images, its keys and its frame numbers stay on the ticks. A player drawn inside another (the
+ * other's render targets) is moved with it; the other things a player carries (its other three lists) hold between
+ * the ticks. OPENDMT3_BETWEEN=off leaves the drawn values on the ticks (measuring only).
  */
 #include "ingame.h"
 
 #include <stdio.h>
 #include <string.h>
+
+/* The visual players' layout (logic.c vp_between), as the build measured has it: the step's first bytes (its block's
+ * +0xb28c, the layers done, in them) and the render target's test of its player at +0x2c; a render target's list in
+ * the player (begin and end at +0xb344 and +0xb348) and the players' class table. */
+#define VP_STEP 0x00419640
+static const BYTE VP_STEP_BYTES[16] = {0x8b, 0x44, 0x24, 0x08, 0x8b, 0x90, 0x8c, 0xb2,
+                                       0x00, 0x00, 0x8b, 0x4c, 0x24, 0x04, 0x83, 0xec};
+#define RT_TEST 0x00417aff
+static const BYTE RT_TEST_BYTES[4] = {0x83, 0x78, 0x2c, 0x00};
+#define VP_TABLE 0x007a56b0
+#define VP_TARGETS_FROM 0xb344
+#define VP_TARGETS_TO 0xb348
+#define VP_TARGETS_MOST 64
 
 /* The game's manager and its state, as the build measured has them: the getter's bytes (push ebp; mov ebp, esp; mov
  * eax, [0x80dad8]; pop ebp; ret), the manager's pointer, its current state at +0x14 (that state's class table
@@ -63,24 +83,70 @@ static TickClock g_clock;
 static int64_t g_last_due;
 static volatile int g_ticks = 1;
 static float g_hud_div = 60.0f;
+/* The next frame's share of a 60th of a second past the last tick (0: on a tick, or none to draw between), and
+ * whether the players' drawn values move between the ticks (OPENDMT3_BETWEEN=off: measuring, they stay). */
+static float g_share;
+static int g_between = 1;
 /* The visual players' kept time (game thread only). */
 static VpGather g_gather;
 /* The players' update as it was (thiscall, as a fastcall with an unused EDX). */
 typedef void(__fastcall *VpUpdate)(void *player, void *edx, int dt);
 static VpUpdate g_vp_real;
-/* The players run and kept over the counter's lines (for the log). */
-static long g_runs, g_kept;
+/* The players run and kept over the counter's lines, and those whose drawn values moved between the ticks (for the
+ * log). */
+static long g_runs, g_kept, g_moved;
+
+/* A player's drawn values between the ticks, and those of the players drawn inside it (its render targets', each a
+ * visual player of the same table that ran at the same tick, one level down). */
+static void between(uint32_t player, long ran, int depth)
+{
+    uint32_t visual = *(const uint32_t *)(ULONG_PTR)(player + 8);
+    vp_between(visual, player + VP_BLOCK_AT, g_share);
+    g_moved++;
+    if (depth > 0)
+        return;
+    uint32_t from = *(const uint32_t *)(ULONG_PTR)(player + VP_TARGETS_FROM);
+    uint32_t to = *(const uint32_t *)(ULONG_PTR)(player + VP_TARGETS_TO);
+    if (!from || to < from || (to - from) / 4 > VP_TARGETS_MOST)
+        return;
+    for (uint32_t at = from; at < to; at += 4) {
+        uint32_t target = *(const uint32_t *)(ULONG_PTR)at;
+        uint32_t inner = target ? *(const uint32_t *)(ULONG_PTR)(target + 0x2c) : 0;
+        /* A visual player of the same table, stepped at the same tick as this one (its owner's update ran it). */
+        if (inner && *(const uint32_t *)(ULONG_PTR)inner == VP_TABLE && vp_gather_ran(&g_gather, inner) == ran)
+            between(inner, ran, depth + 1);
+    }
+}
+
+/* How deep the real updates running now are: a player updated from inside another's (one it draws, or carries) runs
+ * once a call, as its owner's run is already one a tick. */
+static int g_inside;
 
 /* Ours in the players' table: the update runs as many times as the frame has 60 Hz ticks (0 or 1 above 60 a second),
- * the first time with every ms kept since it last ran. */
+ * the first time with every ms kept since it last ran; on a frame with none, a steady player's drawn values move on. */
 static void __fastcall our_vp_update(void *player, void *edx, int dt)
 {
-    int first;
-    int runs = vp_gather(&g_gather, (uint32_t)(ULONG_PTR)player, dt, ingame_frame(), g_ticks, &first);
-    if (!runs)
+    int first, steady;
+    uint32_t p = (uint32_t)(ULONG_PTR)player;
+    if (g_inside) {
+        /* Inside another player's run: once, with its owner's ms (counted as run, for its drawn values between). */
+        vp_gather(&g_gather, p, dt, ingame_frame(), 1, &first, NULL);
+        g_inside++;
+        g_vp_real(player, edx, dt);
+        g_inside--;
+        g_runs++;
+        return;
+    }
+    int runs = vp_gather(&g_gather, p, dt, ingame_frame(), g_ticks, &first, &steady);
+    if (!runs) {
         g_kept++;
+        if (steady && g_share > 0.0f)
+            between(p, vp_gather_ran(&g_gather, p), 0);
+    }
     for (int i = 0; i < runs; i++) {
+        g_inside++;
         g_vp_real(player, edx, i == 0 ? first : 0);
+        g_inside--;
         g_runs++;
     }
 }
@@ -119,6 +185,9 @@ static int turn_all(void)
         left = "the song HUD's phase step";
     else if (!bytes_are(FIXED_AT, FIXED_BYTES, sizeof FIXED_BYTES))
         left = "the state timer's wait";
+    else if (!bytes_are(VP_STEP, VP_STEP_BYTES, sizeof VP_STEP_BYTES) ||
+             !bytes_are(RT_TEST, RT_TEST_BYTES, sizeof RT_TEST_BYTES))
+        left = "the visual players' layout";
     if (left) {
         ingame_log("native: %s is not where it was measured: every state at 60, nothing turned", left);
         return 0;
@@ -133,8 +202,9 @@ static int turn_all(void)
         return 0;
     }
     ingame_log("native: turned the visual players' update (table 0x%08lx), the song HUD's phase step (0x%08lx) and "
-               "the state timer's wait (0x%08lx), each as measured", (unsigned long)VP_SLOT,
-               (unsigned long)HUD_DIV_AT, (unsigned long)FIXED_JE);
+               "the state timer's wait (0x%08lx), each as measured; the players' drawn values %s", (unsigned long)VP_SLOT,
+               (unsigned long)HUD_DIV_AT, (unsigned long)FIXED_JE,
+               g_between ? "move between the ticks" : "stay on the ticks (OPENDMT3_BETWEEN=off, measuring)");
     return 1;
 }
 
@@ -146,6 +216,8 @@ void native_attach(int refresh_hz, int own_clock, int motion)
     if (rate && !g_checked) {
         /* The turns once a process, the first time a rate is asked for; a build not measured is never turned. */
         g_checked = 1;
+        char v[8];
+        g_between = !(GetEnvironmentVariableA("OPENDMT3_BETWEEN", v, sizeof v) > 0 && !lstrcmpiA(v, "off"));
         g_turned = turn_all();
     }
     int was = g_rate;
@@ -203,6 +275,7 @@ void native_next(int64_t due, int64_t period, int64_t frequency)
         /* Off, or a state at 60: a tick every frame and the HUD's own step, as the game's. */
         g_ticks = 1;
         g_hud_div = native_hud_divisor(GAME_FPS);
+        g_share = 0.0f;
         g_last_due = due;
         g_song_began = 0;
         return;
@@ -215,6 +288,8 @@ void native_next(int64_t due, int64_t period, int64_t frequency)
     /* The next frame's ticks by its time, and the HUD's step by the time it is shown after this one. */
     g_ticks = tick_clock_frame(&g_clock, due, period, frequency);
     g_hud_div = native_hud_step(g_rate, due - g_last_due, period, frequency);
+    /* With no tick, how far past the last one it is shown (the players' drawn values that far towards their next step). */
+    g_share = g_ticks || !g_between ? 0.0f : tick_clock_share(&g_clock, due, frequency);
     g_last_due = due;
 }
 
@@ -224,8 +299,8 @@ void native_summary(void)
      * its tick and the line would say nothing. */
     static long forgot_said;
     if (g_rate && (g_kept || g_gather.forgot != forgot_said))
-        ingame_log("native: visual players run %ld times, kept %ld times (no tick); %ld forgotten for room", g_runs,
-                   g_kept, g_gather.forgot);
+        ingame_log("native: visual players run %ld times, kept %ld times (no tick), their drawn values moved between the "
+                   "ticks %ld times; %ld forgotten for room", g_runs, g_kept, g_moved, g_gather.forgot);
     forgot_said = g_gather.forgot;
-    g_runs = g_kept = 0;
+    g_runs = g_kept = g_moved = 0;
 }

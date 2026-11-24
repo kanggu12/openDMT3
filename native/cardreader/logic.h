@@ -914,6 +914,9 @@ typedef struct {
 } TickClock;
 void tick_clock_start(TickClock *c, int64_t at);
 int tick_clock_frame(TickClock *c, int64_t due, int64_t period, int64_t frequency);
+/* The share of a 60th of a second a frame shown at `due` is past the stretch's last tick taken (0 to below 1; 0 with
+ * no counter): how far the values a visual player steps at 60 have moved towards their next step (vp_between). */
+float tick_clock_share(const TickClock *c, int64_t due, int64_t frequency);
 /* The divisor of the song HUD's phase step (the game's 1/60 a draw, wrapped past 1: 61 draws, 61/60 s) at `rate`: 60
  * at 60 (the game's own), else 61 rate / 60 - 1/2, so the phase wraps after round(61 rate / 60) draws, 61/60 s within
  * half a frame, moving each frame. */
@@ -934,6 +937,7 @@ typedef struct {
     uint32_t player;       /* the player's address (0: free) */
     int32_t kept;          /* the ms passed to it since it last ran */
     long frame;            /* the frame it was last updated in */
+    long ran;              /* the frame its real update last ran in (-1: not since it was let be) */
 } VpKept;
 typedef struct {
     VpKept slot[VP_GATHER_ROOM];
@@ -941,8 +945,28 @@ typedef struct {
 } VpGather;
 void vp_gather_start(VpGather *g);
 /* A player's update with `dt` ms in frame `frame` with `ticks` 60 Hz ticks: how many times the real update runs now (0:
- * none, the ms kept), the first with *first_dt (every ms kept), any more with 0. */
-int vp_gather(VpGather *g, uint32_t player, int dt, long frame, int ticks, int *first_dt);
+ * none, the ms kept), the first with *first_dt (every ms kept), any more with 0. *steady (when given): the player has
+ * run and been updated in every frame since, so its values are those of its last step (vp_between may move them). */
+int vp_gather(VpGather *g, uint32_t player, int dt, long frame, int ticks, int *first_dt, int *steady);
+/* The frame a player's real update last ran in (-1: never, or not since it was let be, or not in the table). */
+long vp_gather_ran(const VpGather *g, uint32_t player);
+
+/* A visual player's drawn values between its 60 Hz steps (1b), on AMLib's CVisualPlayer as the build measured lays it
+ * out. The player's block B (the player + 0xc) holds, for each layer L of its visual (at most VP_LAYERS), the values it
+ * steps a frame at a time (B + L * 0x74, 29 floats: what each step adds to) and the ones drawn (B + 0x3a00 + L * 0x74,
+ * copied from them at each step), the layer's key (word B + 0xb000 + 4 L; -1 once the layer is done), the frame the
+ * last step was for (B + 0xb284), the next one's (B + 0xb288), and whether value 25 is the player's own (byte
+ * B + 0xb290). The visual V holds its layers' count (word V + 0x18) and each layer at V + 0x20 + L * 0x7e0 (its keys'
+ * count at word 0x1d9, their address at word 0x1da). A key (0x7c bytes) starts at its frame (word 0), sets the values
+ * when the short at its byte 4 is 0, else adds its steps each frame (the float at word 2 + i to value i, for i 0 to 17
+ * and 21 to 25). With the share f of a 60th of a second since the last step (0 < f < 1), each started, not done layer
+ * moving by steps draws its values that far towards the next step: the step it is on, or the next key's when the next
+ * step moves on to it (the layer's last key ends it with the step it is on); a key that sets holds them. The image (value
+ * 18), the values never stepped, value 25 when the player's own, and the stepped values themselves are left as they
+ * are: the next step draws exactly what the game's own does. Addresses are 32-bit, as the game's. */
+#define VP_LAYERS 128
+#define VP_BLOCK_AT 0xc
+void vp_between(uint32_t visual, uint32_t block, float f);
 
 /* --------------------------------------------------------------------------------------- measuring: the watch */
 

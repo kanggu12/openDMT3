@@ -847,7 +847,8 @@ by the game's own fields, the music's position), which `tests/e2e/windows/gpu/li
 `OPENDMT3_WATCH=FILE` with `OPENDMT3_WATCH_ITEMS=NAME=BASE>OFF[@TABLE]...[:TYPE];...` writes a row a frame of the values
 found from each fixed address through pointers into that file (`watch.c`: a pointer of 0, or an object whose table is
 not the one asked, leaves the value empty; memory not committed is never read), which `tests/e2e/windows/gpu/native.py`
-reads. `OPENDMT3_POINTER_LOG`
+reads. `OPENDMT3_BETWEEN=off` leaves the visual players' drawn values on the native rate's ticks (the stage before
+they moved between them). `OPENDMT3_POINTER_LOG`
 logs each new point of the pointer in the client with the game pixel the game reads there, and
 `OPENDMT3_MEMORY_WATCH` the 32-bit process's address space every ten seconds (free, its largest free block, reserved,
 committed, walked from a thread of its own) and the device's texture memory left as Direct3D counts it.
@@ -1039,7 +1040,15 @@ every state stays at 60), with a line in the log either way:
   after its first, and a frame takes those due by half its period after it, so on time each goes to the frame nearest
   it (every 2, 3 and 4 frames at 120, 180 and 240 Hz, every 2 or 3 at 144, never two in a frame), and a frame after
   one that came late takes the ticks it missed (more than six, a stall or a hold, count again from it, as the game at
-  60 loses that time). Outside the song states every frame has its tick.
+  60 loses that time). Outside the song states every frame has its tick. Between the ticks the players' drawn values
+  move on (`logic.c` `vp_between`): on a frame with no tick, a player its owner updates, and that ran at the last
+  tick, draws each value its key steps (positions, sizes, turns, colours) as far towards its next step as the frame
+  is shown past that tick (`tick_clock_share`): the step it is on, or the next key's when the next tick moves on to
+  it. Its images, its keys, its frame numbers and the values it holds stay on the ticks, and at each tick the game's
+  own step draws exactly what it draws at 60 (the stepped values themselves are never written). A player drawn
+  inside another (one of its render targets) moves with it; a player updated from inside another's update runs once
+  a call, as that one's run is already one a tick; the other things a player carries (its three other lists) hold
+  between the ticks.
 - **The song HUD's phase** (a 1/60 step each draw, wrapped past 1: a cycle of 61 draws): its divisor's address in the
   instruction is turned to openDMT3's, 61·R/60 - 1/2 in a song for a frame on time, so it wraps after round(61·R/60)
   draws, 61/60 s within half a frame, moving each frame (`logic.c` `native_hud_divisor`); a frame shown later than its
