@@ -1446,6 +1446,19 @@ inside `Errors` so a failure counts as its 500) by the template of the route tha
 a short list. The listener starts with the game server and is skipped, said once, on a port another of the run's
 listeners has.
 
+## The game's spool
+
+`server/services/spool.py` keeps the results a cabinet sent while the database could not take them, so a database
+server that is away in the middle of a song loses none. It is one SQLite file per game server
+(`data/spool/game.sqlite`, its owner's alone, in a folder of its own), each entry committed with a full sync before
+`put()` returns, so a restart or a crash keeps it; at most 100,000 entries wait (`Full` past that, counted, so the
+disk never fills). `replay(apply)` writes them oldest first through the same work a result written at once does, and
+stops at the first that meets the database away again, so no result is written before an earlier one. Each try of an
+entry hands the work the entry's key as its write's mark (`db.write(mark=)`): a replay after a crash between the
+result's commit and the entry's removal finds the mark and writes nothing twice. A result the checks refuse is kept
+aside with the reason and never tried again. On SQLite the mark rests on the `opendmt3_marks` table in the file; a
+file without it takes none, since an SQLite commit's answer is never lost on its way back.
+
 ## Performance
 
 The game server and the site share one process and one event loop, and the loop only reads and sends:

@@ -1,0 +1,179 @@
+"""SPOOL: the game's spool on SQLite (DESIGN 12): what it holds survives a restart, in its owner's file alone; it holds
+a bounded number; a replay writes each result once and in order, through the layer's mark even after a crash between
+the result's commit and the entry's removal; the checks' refusals kept aside; results put while a replay runs."""
+
+import os
+import shutil
+import sqlite3
+import tempfile
+import threading
+import unittest
+
+from opendmt3.server import db
+from opendmt3.server.db import baseline, errors
+from opendmt3.server.services import spool as sp
+
+
+class SpoolTest(unittest.TestCase):
+
+    def setUp(self):
+        self.data = tempfile.mkdtemp()
+        self.path = sp.path_for(self.data)
+        # The database the replay writes to: a table of results, and the layer's marks (the step that brings them to
+        # SQLite comes with 0.6.0's step 14: made here by hand).
+        self.main = sqlite3.connect(os.path.join(self.data, "main.sqlite"), isolation_level=None,
+                                    check_same_thread=False)
+        self.main.execute("CREATE TABLE results (id INTEGER PRIMARY KEY, player INTEGER, score INTEGER)")
+        self.main.execute("CREATE TABLE %s (mark TEXT NOT NULL PRIMARY KEY, at INTEGER NOT NULL)" % baseline.MARKS)
+        self.main_lock = threading.Lock()
+
+    def tearDown(self):
+        self.main.close()
+        shutil.rmtree(self.data)
+
+    def write(self, kind, body, key, at):
+        """The work a result written at once does: one row, under the entry's key as its write's mark."""
+        with self.main_lock:
+            return db.write(self.main, lambda: self.main.execute(
+                "INSERT INTO results (player, score) VALUES (?, ?)", (body["player"], body["score"])), mark=key)
+
+    def rows(self):
+        return self.main.execute("SELECT player, score FROM results ORDER BY id").fetchall()
+
+    def test_what_it_holds_survives_a_restart_in_its_owners_file(self):
+        # SPOOL-01
+        spool = sp.Spool(self.path)
+        for score in (100, 200, 300):
+            spool.put("result", {"player": 1, "score": score})
+        spool.close()
+        if os.name != "nt":
+            self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(os.path.dirname(self.path)).st_mode & 0o777, 0o700)
+        again = sp.Spool(self.path)
+        self.assertEqual([e["body"]["score"] for e in again.waiting()], [100, 200, 300])
+        self.assertEqual(again.counts(), {"waiting": 3, "refused": 0})
+        self.assertEqual(again.replay(self.write), {"done": 3, "refused": 0, "left": 0})
+        self.assertEqual(self.rows(), [(1, 100), (1, 200), (1, 300)])
+        again.close()
+
+    def test_it_holds_a_bounded_number(self):
+        # SPOOL-02
+        spool = sp.Spool(self.path, most=2)
+        full = sp.FULL.value()
+        spool.put("result", {"player": 1, "score": 1})
+        spool.put("result", {"player": 1, "score": 2})
+        with self.assertRaises(sp.Full):
+            spool.put("result", {"player": 1, "score": 3})
+        self.assertEqual(sp.FULL.value(), full + 1)
+        with self.assertRaises(ValueError):
+            spool.put("result", {"player": 1, "words": "x" * sp.BODY_BYTES})
+        spool.replay(self.write)
+        # Room again once replayed.
+        spool.put("result", {"player": 1, "score": 3})
+        spool.close()
+
+    def test_a_crash_after_the_commit_writes_the_result_once(self):
+        # SPOOL-03
+        spool = sp.Spool(self.path)
+        spool.put("result", {"player": 7, "score": 900})
+
+        def committed_then_lost(kind, body, key, at):
+            # The result's commit made, then the answer lost on its way back (a crash before the entry goes).
+            self.write(kind, body, key, at)
+            raise errors.Gone("the connection was lost")
+        self.assertEqual(spool.replay(committed_then_lost), {"done": 0, "refused": 0, "left": 1})
+        self.assertEqual(spool.waiting()[0]["tries"], 1)
+        # The next replay's try finds the mark: nothing written twice, the entry goes.
+        self.assertEqual(spool.replay(self.write), {"done": 1, "refused": 0, "left": 0})
+        self.assertEqual(self.rows(), [(7, 900)])
+        spool.close()
+
+    def test_a_replay_stops_where_the_database_is_away_and_keeps_the_order(self):
+        # SPOOL-04
+        spool = sp.Spool(self.path)
+        for score in (1, 2, 3):
+            spool.put("result", {"player": 1, "score": score})
+        tries = []
+
+        def away_at_two(kind, body, key, at):
+            tries.append(body["score"])
+            if body["score"] == 2:
+                raise sqlite3.OperationalError("database is locked")
+            return self.write(kind, body, key, at)
+        self.assertEqual(spool.replay(away_at_two), {"done": 1, "refused": 0, "left": 2})
+        # The third never tried before the second.
+        self.assertEqual(tries, [1, 2])
+        self.assertEqual(spool.replay(self.write), {"done": 2, "refused": 0, "left": 0})
+        self.assertEqual([r[1] for r in self.rows()], [1, 2, 3])
+        spool.close()
+
+    def test_a_result_the_checks_refuse_is_kept_aside_and_never_tried_again(self):
+        # SPOOL-05
+        spool = sp.Spool(self.path)
+        for score in (1, -5, 3):
+            spool.put("result", {"player": 1, "score": score})
+
+        def checked(kind, body, key, at):
+            if body["score"] < 0:
+                raise ValueError("a score is never below 0")
+            return self.write(kind, body, key, at)
+        self.assertEqual(spool.replay(checked), {"done": 2, "refused": 1, "left": 0})
+        refused = spool.refused()
+        self.assertEqual([(e["body"]["score"], e["why"]) for e in refused], [(-5, "ValueError: a score is never below 0")])
+        self.assertEqual(spool.replay(checked), {"done": 0, "refused": 0, "left": 0})
+        self.assertEqual(spool.counts(), {"waiting": 0, "refused": 1})
+        spool.close()
+
+    def test_results_put_while_a_replay_runs_are_each_written_once(self):
+        # SPOOL-06
+        spool = sp.Spool(self.path)
+        for score in range(50):
+            spool.put("result", {"player": 0, "score": score})
+        stop = threading.Event()
+
+        def replaying():
+            while not stop.is_set():
+                spool.replay(self.write)
+
+        def putting(player):
+            for score in range(100):
+                spool.put("result", {"player": player, "score": score})
+        replayer = threading.Thread(target=replaying)
+        replayer.start()
+        putters = [threading.Thread(target=putting, args=(p,)) for p in (1, 2, 3, 4)]
+        for t in putters:
+            t.start()
+        for t in putters:
+            t.join()
+        stop.set()
+        replayer.join()
+        spool.replay(self.write)
+        rows = self.rows()
+        self.assertEqual(len(rows), 450)
+        self.assertEqual(len(set(rows)), 450)
+        # Each player's results in the order they were put.
+        for player in (1, 2, 3, 4):
+            self.assertEqual([s for p, s in rows if p == player], list(range(100)))
+        spool.close()
+
+    def test_a_file_of_another_format_is_refused(self):
+        os.makedirs(os.path.dirname(self.path))
+        other = sqlite3.connect(self.path)
+        other.execute("PRAGMA user_version=9")
+        other.close()
+        with self.assertRaises(sp.SpoolError):
+            sp.Spool(self.path)
+
+    def test_a_mark_on_an_sqlite_file_without_the_table_is_no_guard(self):
+        # The layer's mark on SQLite rests on the table: a file before the step that brings it takes none (a commit's
+        # answer is never lost there; only the spool's replay needs one).
+        bare = sqlite3.connect(os.path.join(self.data, "bare.sqlite"), isolation_level=None)
+        bare.execute("CREATE TABLE t (n INTEGER)")
+        for _ in range(2):
+            db.write(bare, lambda: bare.execute("INSERT INTO t VALUES (1)"), mark="same-key")
+        self.assertEqual(bare.execute("SELECT COUNT(*) FROM t").fetchone()[0], 2)
+        bare.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

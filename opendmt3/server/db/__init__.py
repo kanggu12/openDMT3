@@ -549,6 +549,17 @@ class _AlreadyDone(Exception):
     """write()'s own: the mark was there, the work done before."""
 
 
+def _keeps_marks(connection):
+    """Whether a write's mark is kept on this connection's database: always on a server's (its baseline makes the
+    table); on SQLite when its file has the table (from the step that adds it; a file before it takes no mark, as an
+    SQLite commit's answer is never lost on its way back: only a replay of the game's spool needs one there)."""
+    if not isinstance(connection, sqlite3.Connection):
+        return True
+    from opendmt3.server.db import baseline
+    return connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                              (baseline.MARKS,)).fetchone() is not None
+
+
 def write(connection, work, patience=600.0, pause=0.2, mark=None, waiting=None, clock=time.monotonic,
           sleep=time.sleep):
     """work() inside one write transaction (immediate()), tried again while the database is held, a deadlock or a
@@ -563,11 +574,11 @@ def write(connection, work, patience=600.0, pause=0.2, mark=None, waiting=None, 
     while True:
         try:
             with immediate(connection):
-                if mark is not None and not isinstance(connection, sqlite3.Connection):
+                if mark is not None and _keeps_marks(connection):
                     try:
                         connection.execute("INSERT INTO %s (mark, at) VALUES (?, ?)" % baseline.MARKS,
                                            (mark, int(time.time())))
-                    except errors.Duplicate:
+                    except (errors.Duplicate, sqlite3.IntegrityError):
                         # Done before: a commit whose answer did not come back. Out of the block, so the transaction
                         # is rolled back (PostgreSQL ends one whose statement failed: it takes no COMMIT).
                         raise _AlreadyDone() from None
