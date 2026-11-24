@@ -567,9 +567,16 @@ def _said(connection):
 
 
 def _unreachable(host, error):
-    """ldap3's failure to reach a directory as Unreachable: "tls" when the certificate or the TLS handshake failed,
-    "network" otherwise."""
+    """ldap3's failure to reach a directory as Unreachable: "network" when it did not answer in time (a TLS handshake
+    that times out included: the directory is not there for this purpose), "tls" when its certificate or the TLS
+    handshake failed, "network" otherwise."""
     text = " ".join(str(error).split())[:300]
-    tls = isinstance(error, ldap_errors.LDAPStartTLSError) or any(
-        word in text.lower() for word in ("ssl", "certificate", "tls", "doesn't match"))
-    return Unreachable("%s: %s" % (host, text), reason="tls" if tls else "network")
+    lower = text.lower()
+    if "timed out" in lower or "timeout" in lower:
+        kind = "network"
+    elif isinstance(error, ldap_errors.LDAPStartTLSError) or any(
+            word in lower for word in ("ssl", "certificate", "tls", "doesn't match")):
+        kind = "tls"
+    else:
+        kind = "network"
+    return Unreachable("%s: %s" % (host, text), reason=kind)

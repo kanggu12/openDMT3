@@ -187,11 +187,11 @@ class Provider:
             # An internal provider's authority, beside the system's (never instead of checking).
             context.load_verify_locations(cadata=settings.ca)
         self._opener = urllib.request.build_opener(_NoRedirects, urllib.request.HTTPSHandler(context=context))
-        # The discovery document and the keys with when each was read (monotonic seconds), under one lock: one worker
-        # reads them while the others wait for what it found.
+        # The discovery document and the keys with when each was read (monotonic seconds), each under a lock of its
+        # own: one worker reads them while the others wait for what it found.
         self._doc, self._doc_at = None, 0.0
         self._keys, self._keys_at = None, 0.0
-        self._lock = threading.Lock()
+        self._lock, self._keys_lock = threading.Lock(), threading.Lock()
 
     # ------------------------------------------------------------------------------------------------ calls
 
@@ -320,21 +320,21 @@ class Provider:
     def _jwks(self, again=False):
         """The provider's signing keys (JWKs for signatures: no `use`, or `use` "sig"), read again after an hour, or
         when `again` and the last read is more than KEYS_AGAIN old (a key the provider rolled in since)."""
-        with self._lock:
+        doc = self.discovery()
+        # One read at a time: a crowd's first sign-ins wait for the one read and take what it found.
+        with self._keys_lock:
             age = time.monotonic() - self._keys_at
             if self._keys is not None and (age < KEYS_AGAIN or (not again and age < KEPT)):
                 return self._keys
-        doc = self.discovery()
-        status, answer, _ = self._call(doc["jwks_uri"])
-        keys = answer.get("keys") if answer is not None else None
-        if status != 200 or not isinstance(keys, list):
-            raise Unreachable("the provider's keys could not be read (%d)" % status, reason="answer")
-        # Encryption keys (Keycloak publishes an RSA-OAEP one beside its signing key) never check a signature.
-        signing = [k for k in keys if isinstance(k, dict) and k.get("use", "sig") == "sig"
-                   and ("key_ops" not in k or "verify" in (k.get("key_ops") or ()))]
-        with self._lock:
+            status, answer, _ = self._call(doc["jwks_uri"])
+            keys = answer.get("keys") if answer is not None else None
+            if status != 200 or not isinstance(keys, list):
+                raise Unreachable("the provider's keys could not be read (%d)" % status, reason="answer")
+            # Encryption keys (Keycloak publishes an RSA-OAEP one beside its signing key) never check a signature.
+            signing = [k for k in keys if isinstance(k, dict) and k.get("use", "sig") == "sig"
+                       and ("key_ops" not in k or "verify" in (k.get("key_ops") or ()))]
             self._keys, self._keys_at = signing, time.monotonic()
-        return signing
+            return signing
 
     def _key(self, header):
         """The key a token's header asks for, as a cryptography key, with the algorithm to check it by. The algorithm
