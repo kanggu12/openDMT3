@@ -1809,10 +1809,10 @@ def routes(site):
         Route("/api/v1/players/{login_id}/picture", api_player_picture, methods=["DELETE"]),
         Route("/api/v1/players/{login_id}/card", api_player_card, methods=["POST"]),
         Route("/api/v1/players/{login_id}", api_player, methods=["GET", "DELETE"]),
-    ] + api_crews.routes(site, _caller) + _signin_routes(site, _caller)
+    ] + api_crews.routes(site, _caller) + _signin_routes(site, _caller, _player_named)
 
 
-def _signin_routes(site, caller):
+def _signin_routes(site, caller, player_named):
     """The sign-in providers' calls (api_signin.py), imported here: that module reads this one's helpers."""
     from opendmt3.server.web import api_signin
-    return api_signin.routes(site, caller)
+    return api_signin.routes(site, caller, player_named)

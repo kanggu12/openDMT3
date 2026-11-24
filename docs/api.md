@@ -133,6 +133,9 @@ caller's ID, as the same change on the site does.
 | `POST /api/v1/me/picture` | signed in | the picture itself as the body: PNG, JPEG, WebP or GIF, up to 2 MB and 4096 × 4096 pixels | the account with `picture`, how many pictures it has had (its address `/pictures/{player}.png?v={picture}` changes with each); the server keeps a square of 256 pixels cut from the middle, made again from its pixels alone. The site's own: the game shows the DJ icon | `400 refused` (not a picture), `413 too_large` | My account, Profile, picture |
 | `DELETE /api/v1/me/picture` | signed in | | the account with `picture` 0 | | My account, Profile, remove the picture |
 | `DELETE /api/v1/me/sign_ins` | signed in | | `{"signed_out": true}`: every sign-in on the site ends; the launcher's tokens and the token calling go on | | My account, Security, sign out everywhere else |
+| `GET /api/v1/me/identities` | signed in | | your ways in: `{"password", "home_provider", "identities", "providers"}`, `password` whether your account has a password of its own, `home_provider` the provider whose standing your account lives by (null: none), `identities` each provider linked to it (`{"id", "provider", "provider_name", "kind", "name", "linked_at", "linked_by", "last_sign_in", "standing", "standing_note"}`, `standing` one of `ok`, `ended` and `unreachable`), `providers` those you may link (`{"key", "name", "kind"}`) | | My account, ways in |
+| `POST /api/v1/me/identities` | signed in | `{"provider", "name", "password"}`: a directory, with your name and password there | your ways in, the directory's person linked; for an OpenID Connect provider (`{"provider"}` alone), your ways in and `address`, the Account page where its Link signs you in there in the browser (the link ties that provider's person to the account signed in on that browser) | `400 bad_request`, `400 refused` (a provider that cannot be used now), `401 wrong_sign_in` (the directory does not sign that name and password in: counted toward its guesses), `404 unknown_provider`, `409 linked` (that person is linked to an account already) | My account, ways in, link |
+| `DELETE /api/v1/me/identities/{id}` | signed in | | your ways in, that one gone | `404 unknown_identity`, `409 last_way_in` (your account has no password of its own and no other way in) | My account, ways in, unlink |
 | `DELETE /api/v1/me` | signed in | `{"password"}` | `{"deleted": login_id}`: the account goes with its plays, DJ card and picture, and its card stops logging in | `400 bad_request`, `400 refused` (the server's only enabled admin), `403 wrong_password`, `429 too_many_tries` | My account, Security, delete the account |
 
 ### Records
@@ -196,6 +199,12 @@ caller's ID, as the same change on the site does.
 | `DELETE /api/v1/players/{login_id}/admin` | admin | | `{"login_id", "is_admin": false}` | `400 refused` (the only enabled admin keeps the rights), `404 unknown_player` | Admin, take admin rights |
 | `POST /api/v1/players/{login_id}/disable` | admin | | `{"login_id", "disabled": true}`: the account cannot log in at the cabinet or sign in, and leaves the rankings | `400 refused` (the only enabled admin stays enabled), `404 unknown_player` | Admin, disable |
 | `POST /api/v1/players/{login_id}/enable` | admin | | `{"login_id", "disabled": false}`: a ban is a disable with a reason, so this lifts a ban too | `404 unknown_player` | Admin, enable |
+| `GET /api/v1/players/{login_id}/identities` | admin | | the player's ways in as `GET /api/v1/me/identities` gives them, each with its `subject` and `dn` (a directory's) too, and `admin_from` (the provider whose admin groups give the right, null: the admin pages'), `blocked_by` (the provider blocking the account, or null) and `held` (waiting to be let in) | `404 unknown_player` | Admin, player, ways in |
+| `POST /api/v1/players/{login_id}/identities` | admin | `{"provider", "subject"}`: a directory and a person's stable ID there (`POST /api/v1/server/sign_in/providers/{key}/find` gives it) | the player's ways in, that person linked once the directory says they are there | `400 bad_request`, `400 refused` (an OpenID Connect provider: its people are linked through an invitation; nobody of that ID), `404 unknown_player`, `404 unknown_provider`, `409 linked`, `503 provider_unreachable` | Admin, player, link to a directory person |
+| `DELETE /api/v1/players/{login_id}/identities/{id}` | admin | | the player's ways in, that one gone | `404 unknown_player`, `404 unknown_identity`, `409 last_way_in` | Admin, player, unlink |
+| `POST /api/v1/players/{login_id}/let_in` | admin | | the player, let in: an account a provider's first sign-in made to wait for an admin | `404 unknown_player`, `409 not_held` | Admin, player, let in |
+| `POST /api/v1/players/{login_id}/home_provider` | admin | `{"provider"}`: a key, or null | the player: the provider whose standing the account lives by (its block disables the account, and lifts by itself), or none | `400 bad_request`, `404 unknown_player`, `404 unknown_provider` | Admin, player, home provider |
+| `POST /api/v1/players/{login_id}/admin_from` | admin | `{"provider"}`: a key, or null | the player: where the admin right comes from, a provider's admin groups (read again at each sign-in through it and each standing check) or null (the admin pages'; giving or taking the right there sets null too) | `400 bad_request`, `404 unknown_player`, `404 unknown_provider` | Admin, player, admin right |
 | `DELETE /api/v1/players/{login_id}` | admin | | `{"deleted": login_id}`; the account's plays go with it | `400 refused` (your own account), `404 unknown_player` | Admin, delete |
 | `DELETE /api/v1/players/{login_id}/plays` | admin | | `{"login_id", "plays", "kept_as"}`: the player's plays go (`plays`, how many), after a backup of the database (`kept_as`, a backup of the kind `reset`); the account, its DJ card and its settings stay | `404 unknown_player` | Admin, players, reset plays |
 | `DELETE /api/v1/plays` | admin | | `{"plays", "kept_as"}`: every player's plays go, after a backup of the database, as for one player | | Admin, players, reset every play |
@@ -383,8 +392,15 @@ null outside one):
  "recent": [{"song": 1, "title": "...", "pattern": 1, "score": 1300, "mode": 0, "mode_name": "STAR", "dj": "DJ NOVA",
              "player": 2, "level": 7, "at": 1762560600}],
  "history": [{"at": 1762560700, "who": "BOSS", "what": "set the level of NOVA to 11"}],
- "crew": {"crew": 3, "name": "MADE UP", "emblem": {"plate": 4, "pattern": 17, "pictures": true}, "role": "member"}}
+ "crew": {"crew": 3, "name": "MADE UP", "emblem": {"plate": 4, "pattern": 17, "pictures": true}, "role": "member"},
+ "home_provider": null, "admin_from": null, "blocked_by": null, "held": false}
 ```
+
+`home_provider`, `admin_from` and `blocked_by` are sign-in providers' keys (null: none): the one whose standing the
+account lives by, the one whose admin groups give its admin right, the one blocking it now (a provider's block is a
+disable with its name on it, which lifts by itself once the provider has the person again; an admin's ban is never
+lifted by a provider). `held`: a provider's first sign-in made the account, which waits for an admin to let it in.
+
 
 A crew, as `GET /api/v1/crews/{crew}` and each change to it answer (`emblem`: the plate and the pattern drawn over
 it that the game would show, and whether the server has their pictures; `places`: its place in the crews' rankings in

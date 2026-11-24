@@ -843,6 +843,21 @@ class RouteDocsTest(ApiBase):
         boss = self.make("BOSS", dj="BOSS", admin=True)
         nova = self.make()
         self.make("PASS", dj="PASS")
+        # An account a provider made to wait for an admin (POST .../let_in), and the ways in a test links and unlinks.
+        held = self.site.accounts()
+        try:
+            held.create_outside("HELD", "HELD", "keycloak", held=True)
+            from opendmt3.server.services import identities
+            linking = identities.Identities(held.db)
+            linking.link(held.by_login("HELD")["id"], "keycloak", "sub-held")
+            way = linking.link(held.by_login("BOSS")["id"], "keycloak", "sub-boss").id
+            player_way = linking.link(held.by_login("PASS")["id"], "keycloak", "sub-pass").id
+        finally:
+            held.db.close()
+        # An OpenID Connect provider (made, never asked: its link answers the Account page's address).
+        from opendmt3.server.services import providers
+        providers.add(self.tmp, "keycloak", "oidc", {"issuer": "https://sso.example.test/realms/odt3",
+                                                     "client_id": "opendmt3", "enabled": True, "site": True})
         # An account that deletes itself (DELETE /api/v1/me), and a made-up picture to upload.
         self.make("GONE", dj="GONE")
         from tests.server.test_players import made_up_picture
@@ -967,6 +982,18 @@ class RouteDocsTest(ApiBase):
             ("DELETE", "/api/v1/players/{login_id}/picture", "/api/v1/players/NEW1/picture", {}),
             ("POST", "/api/v1/players/{login_id}/card", "/api/v1/players/NEW1/card", {}),
             ("DELETE", "/api/v1/players/{login_id}/plays", "/api/v1/players/NEW1/plays", {}),
+            ("GET", "/api/v1/me/identities", "/api/v1/me/identities", {}),
+            # An OpenID Connect provider's link is the Account page's (its address answered).
+            ("POST", "/api/v1/me/identities", "/api/v1/me/identities", {"json": {"provider": "keycloak"}}),
+            ("DELETE", "/api/v1/me/identities/{id}", "/api/v1/me/identities/%d" % way, {}),
+            ("DELETE", "/api/v1/players/{login_id}/identities/{id}", "/api/v1/players/PASS/identities/%d" % player_way,
+             {}),
+            ("GET", "/api/v1/players/{login_id}/identities", "/api/v1/players/NEW1/identities", {}),
+            ("POST", "/api/v1/players/{login_id}/home_provider", "/api/v1/players/NEW1/home_provider",
+             {"json": {"provider": None}}),
+            ("POST", "/api/v1/players/{login_id}/admin_from", "/api/v1/players/NEW1/admin_from",
+             {"json": {"provider": None}}),
+            ("POST", "/api/v1/players/{login_id}/let_in", "/api/v1/players/HELD/let_in", {}),
             ("DELETE", "/api/v1/players/{login_id}", "/api/v1/players/NEW1", {}),
             ("POST", "/api/v1/cabinets/{id}/name", "/api/v1/cabinets/%d/name" % cabinet, {"json": {"name": "Left"}}),
             ("GET", "/api/v1/server", "/api/v1/server", {}),
@@ -989,7 +1016,7 @@ class RouteDocsTest(ApiBase):
              {"json": {"key": "corp-ad", "kind": "ldap", "fields": {"urls": "ldaps://127.0.0.1:9",
                                                                      "base": "dc=odt3,dc=test", "enabled": True}}}),
             ("GET", "/api/v1/server/sign_in", "/api/v1/server/sign_in", {}),
-            ("PATCH", "/api/v1/server/sign_in", "/api/v1/server/sign_in", {"json": {"order": ["corp-ad"]}}),
+            ("PATCH", "/api/v1/server/sign_in", "/api/v1/server/sign_in", {"json": {"order": ["corp-ad", "keycloak"]}}),
             ("GET", "/api/v1/server/sign_in/providers/{key}", "/api/v1/server/sign_in/providers/corp-ad", {}),
             ("PATCH", "/api/v1/server/sign_in/providers/{key}", "/api/v1/server/sign_in/providers/corp-ad",
              {"json": {"fields": {"name": "Corp AD"}}}),
@@ -1001,6 +1028,9 @@ class RouteDocsTest(ApiBase):
              {"json": {"name": "alice"}}),
             ("POST", "/api/v1/server/sign_in/providers/{key}/check", "/api/v1/server/sign_in/providers/corp-ad/check",
              {}),
+            # A directory person linked by the ID the look-up gives (the directory's answer made up below).
+            ("POST", "/api/v1/players/{login_id}/identities", "/api/v1/players/PASS/identities",
+             {"json": {"provider": "corp-ad", "subject": "c3" * 16}}),
             ("POST", "/api/v1/server/invitations", "/api/v1/server/invitations", {"json": {"note": "for alice"}}),
             ("GET", "/api/v1/server/invitations", "/api/v1/server/invitations", {}),
             ("DELETE", "/api/v1/server/invitations/{id}", "/api/v1/server/invitations/{made_invitation}", {}),
@@ -1076,6 +1106,8 @@ class RouteDocsTest(ApiBase):
             # The directory's look-up made up: its other calls meet the closed port as they are.
             from opendmt3.server.services import directory
             patches.append(mock.patch.object(directory.Directory, "find", lambda self, name, most=10: []))
+            patches.append(mock.patch.object(directory.Directory, "standing", lambda self, stables: {
+                s: directory.Standing("ok", False, "CN=Pass,DC=odt3,DC=test", "pass") for s in stables}))
         except ImportError:
             # Without ldap3 the provider has no client, and its look-up finds nobody without asking.
             pass

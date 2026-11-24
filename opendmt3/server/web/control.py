@@ -64,7 +64,11 @@ def state(site, login_id):
             "points_shown": pl.points_shown(row), "levels": len(tables.get("levels") or []),
             "picture": row["picture"], "summary": dict(summary), "recent": recent, "history": history,
             # The crew it is in (its number, name, emblem and the account's role), None outside one.
-            "crew": crew_views.mine(site, row["id"])["crew"]}
+            "crew": crew_views.mine(site, row["id"])["crew"],
+            # Signing in through providers: the one whose standing the account lives by, the one its admin right
+            # comes from (none: the admin pages'), the one blocking it now, and whether it waits to be let in.
+            "home_provider": row["home_provider"], "admin_from": row["admin_from"], "blocked_by": row["blocked_by"],
+            "held": bool(row["held"])}
 
 
 def change(site, who, login_id, action, values):

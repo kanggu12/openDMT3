@@ -177,6 +177,116 @@ def check(site, key):
     return dict(ran._asdict())
 
 
+# ------------------------------------------------------------------------------------------- ways in
+
+class Linked(ValueError):
+    """A link the rules refuse (services/identities.IdentityError), with its API code."""
+
+    def __init__(self, error, code):
+        super().__init__(str(error))
+        self.error, self.code = error, code
+
+
+def ways_in(site, row, admin=False):
+    """An account's ways in, for its owner (GET /api/v1/me/identities) and, with `admin`, for the admins: its own
+    password (set or not), each identity, its home provider; the admins also see where its admin right comes from,
+    the provider blocking it, whether it waits to be let in, and each identity's subject. `providers`: those its
+    owner may link (they serve the players' site)."""
+    from opendmt3.server.services import accounts as acc
+    names = {p.key: p for p in outside.configured(site)}
+    connection = site.connect()
+    try:
+        found = ids.Identities(connection).of_account(row["id"])
+    finally:
+        connection.close()
+    out = {"password": row["password"] != acc.NO_PASSWORD, "home_provider": row["home_provider"],
+           "identities": [], "providers": [{"key": p.key, "name": p.name, "kind": p.kind}
+                                           for p in outside.serving(site, "site")]}
+    for i in found:
+        known = names.get(i.provider_key)
+        one = {"id": i.id, "provider": i.provider_key, "provider_name": known.name if known else i.provider_key,
+               "kind": known.kind if known else None, "name": i.name, "linked_at": i.linked_at,
+               "linked_by": i.linked_by, "last_sign_in": i.last_sign_in, "standing": i.standing,
+               "standing_note": i.standing_note}
+        if admin:
+            one.update(subject=i.subject, dn=i.dn)
+        out["identities"].append(one)
+    if admin:
+        out.update(admin_from=row["admin_from"], blocked_by=row["blocked_by"], held=bool(row["held"]))
+    return out
+
+
+def link_directory(site, row, key, name, password):
+    """The account's owner links a directory person by signing in as them (their name and password there): the link,
+    as ways_in gives it. Refused for an OpenID Connect provider (its link starts on the Account page, in the browser),
+    Linked for a person linked already or a wrong sign-in (counted toward the directory's guesses)."""
+    from opendmt3.server.services import directory
+    configured = _configured(site, key)
+    if configured.kind != "ldap":
+        raise Refused("an OpenID Connect provider is linked on the Account page, in the browser")
+    if configured.client is None or not configured.enabled:
+        raise Refused("%s cannot be used now" % configured.name)
+    if not site.guesses.allowed(key, name):
+        raise Linked("wrong", "wrong_sign_in")
+    try:
+        person = configured.client.authenticate(name, password)
+    except directory.DirectoryError as e:
+        if e.reason == "wrong":
+            site.guesses.wrong(key, name)
+        raise Linked("that name and password do not sign anyone in there", "wrong_sign_in") from None
+    who = signin.who_from_directory(configured, person)
+    connection = site.connect()
+    try:
+        try:
+            made = ids.Identities(connection).link(row["id"], key, who.subject, name=who.name, dn=who.dn,
+                                                   linked_by=row["login_id"])
+        except ids.IdentityError as e:
+            raise Linked(e, "linked") from None
+    finally:
+        connection.close()
+    return made.id
+
+
+def link_subject(site, login_id, key, subject, who):
+    """An admin links a directory person to an account by their stable ID (from find()), once the directory says
+    they are there. NotFound, Refused (an OpenID Connect provider, or nobody of that ID), Linked."""
+    row = site.accounts().by_login((login_id or "").strip().upper())
+    if row is None:
+        raise NotFound("no player %s on this server" % login_id)
+    configured = _configured(site, key)
+    if configured.kind != "ldap":
+        raise Refused("an OpenID Connect provider's people are linked through an invitation")
+    if configured.client is None:
+        raise Refused("%s cannot be used now" % configured.name)
+    seen = configured.client.standing([subject]).get(subject)
+    if seen is None or seen.state == "gone":
+        raise Refused("%s has nobody of that ID" % configured.name)
+    connection = site.connect()
+    try:
+        try:
+            ids.Identities(connection).link(row["id"], key, subject, name=seen.id_from, dn=seen.dn, linked_by=who)
+        except ids.IdentityError as e:
+            raise Linked(e, "linked") from None
+    finally:
+        connection.close()
+    return row
+
+
+def unlink(site, account_id, identity_id, who):
+    """A way in taken off the account; Linked ("last_way_in", "unknown_identity") when the rules refuse it."""
+    connection = site.connect()
+    try:
+        ids.Identities(connection).unlink(account_id, identity_id, who=who)
+    except ids.IdentityError as e:
+        raise Linked(e, "last_way_in" if e.key == "error.identity.last" else "unknown_identity") from None
+    finally:
+        connection.close()
+
+
+def provider_keys(site):
+    return [p.key for p in outside.configured(site)]
+
+
 # ---------------------------------------------------------------------------------------------- invitations
 
 def invitation_view(row, link=None):

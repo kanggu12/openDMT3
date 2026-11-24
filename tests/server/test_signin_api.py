@@ -142,5 +142,58 @@ class MadeUpProvidersTest(ApiBase):
         self.assertEqual(self.site.accounts().by_login("ALICE")["blocked_by"], "corp-ad")
 
 
+    def test_ways_in_linked_by_their_owner_and_by_an_admin(self):
+        # SIGN-28
+        self.make()
+        nova = self.token()
+        r = self.call("POST", "/api/v1/me/identities", nova, json={"provider": "corp-ad", "name": "alice",
+                                                                    "password": "Wrong-1"})
+        self.refused(r, 401, "wrong_sign_in")
+        r = self.call("POST", "/api/v1/me/identities", nova, json={"provider": "corp-ad", "name": "alice",
+                                                                    "password": "Dir-Pass-1"})
+        self.assertEqual(r.status_code, 200, r.text)
+        ways = r.json()
+        self.assertEqual((ways["password"], [i["provider"] for i in ways["identities"]]), (True, ["corp-ad"]))
+        self.assertNotIn("subject", ways["identities"][0])
+        # A person is linked once.
+        self.make("RIO", dj="RIO")
+        self.refused(self.call("POST", "/api/v1/me/identities", self.token("RIO"),
+                               json={"provider": "corp-ad", "name": "alice", "password": "Dir-Pass-1"}), 409, "linked")
+        # The admin sees its subject; NOVA has her own password, so the link may go.
+        seen = self.call("GET", "/api/v1/players/NOVA/identities", self.admin).json()
+        self.assertEqual(seen["identities"][0]["subject"], "a1" * 16)
+        way = ways["identities"][0]["id"]
+        self.assertEqual(self.call("DELETE", "/api/v1/me/identities/%d" % way, nova).json()["identities"], [])
+        self.refused(self.call("DELETE", "/api/v1/me/identities/%d" % way, nova), 404, "unknown_identity")
+        # An account a provider made keeps its last way in.
+        store = self.site.accounts()
+        try:
+            made = store.create_outside("CAROL", "Carol", "corp-ad", held=True)
+            from opendmt3.server.services import identities
+            only = identities.Identities(store.db).link(made["id"], "corp-ad", "b2" * 16).id
+        finally:
+            store.db.close()
+        self.refused(self.call("DELETE", "/api/v1/players/CAROL/identities/%d" % only, self.admin), 409,
+                     "last_way_in")
+        # Held: let in once.
+        self.assertTrue(self.call("GET", "/api/v1/players/CAROL", self.admin).json()["disabled"])
+        self.assertEqual(self.call("POST", "/api/v1/players/CAROL/let_in", self.admin).json()["held"], False)
+        self.refused(self.call("POST", "/api/v1/players/CAROL/let_in", self.admin), 409, "not_held")
+
+    def test_the_home_provider_and_where_the_admin_right_comes_from(self):
+        self.make()
+        r = self.call("POST", "/api/v1/players/NOVA/admin_from", self.admin, json={"provider": "corp-ad"})
+        self.assertEqual(r.json()["admin_from"], "corp-ad")
+        self.refused(self.call("POST", "/api/v1/players/NOVA/home_provider", self.admin, json={"provider": "x"}),
+                     404, "unknown_provider")
+        self.assertEqual(self.call("POST", "/api/v1/players/NOVA/home_provider", self.admin,
+                                   json={"provider": "corp-ad"}).json()["home_provider"], "corp-ad")
+        # Giving the right on the admin pages makes it theirs.
+        self.call("POST", "/api/v1/players/NOVA/admin", self.admin)
+        self.assertIsNone(self.call("GET", "/api/v1/players/NOVA", self.admin).json()["admin_from"])
+        self.assertIn("made the admin rights of NOVA follow corp-ad", self.changes())
+        self.assertIn("made corp-ad the home provider of NOVA", self.changes())
+
+
 if __name__ == "__main__":
     unittest.main()

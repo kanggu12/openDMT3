@@ -738,6 +738,7 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SIGN-25 | Linking a provider to a signed-in account | Linked only while the browser is still signed in to the account that started it | `tests/server/test_oidc_pages.py#test_linking_works_only_for_the_account_still_signed_in` | unit |
 | SIGN-26 | The admin's sign-in calls | A provider added, changed, ordered and taken out through the settings' files; a secret never given back, kept in secrets.json alone, the change log naming fields only; what the deployment gives is 409 fixed | `tests/server/test_signin_api.py#test_a_provider_added_changed_ordered_and_taken_out` | unit |
 | SIGN-27 | An admin's invitation through the API | Its link and QR code once; the person's page opens with it; the list never has its secret; taken back, its page is gone | `tests/server/test_signin_api.py#test_an_invitation_made_opened_and_taken_back` | unit |
+| SIGN-28 | Ways in through the API | A directory person linked by signing in as them (a wrong password counted toward its guesses), once; their subject shown to admins only; unlinked, never an account's last way in; a held account let in once | `tests/server/test_signin_api.py#test_ways_in_linked_by_their_owner_and_by_an_admin` | unit |
 
 ## TS-SITE: the site and the API
 

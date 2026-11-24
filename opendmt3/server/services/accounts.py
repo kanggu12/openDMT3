@@ -282,6 +282,28 @@ class Accounts:
         changed()
         return True
 
+    def set_home_provider(self, login_id, provider_key, who="system"):
+        """The provider whose standing the account lives by (its blocks disable the account), or none. False for an
+        ID no account has."""
+        cursor = self.db.execute("UPDATE accounts SET home_provider = ? WHERE login_key = ?",
+                                 (provider_key, fold(login_id)))
+        if not cursor.rowcount:
+            return False
+        self._log(who, ("made %s the home provider of %s" % (provider_key, login_id)) if provider_key else
+                  "took the home provider of %s away" % login_id, login_id)
+        return True
+
+    def set_admin_from(self, login_id, provider_key, who="system"):
+        """Where the account's admin right comes from: a provider's admin groups (read again at each sign-in through
+        it and each standing check), or none (the admin pages'). False for an ID no account has."""
+        cursor = self.db.execute("UPDATE accounts SET admin_from = ? WHERE login_key = ?",
+                                 (provider_key, fold(login_id)))
+        if not cursor.rowcount:
+            return False
+        self._log(who, ("made the admin rights of %s follow %s" % (login_id, provider_key)) if provider_key else
+                  "made the admin rights of %s the admin pages' own" % login_id, login_id)
+        return True
+
     def new_card(self, login_id, who="system"):
         """A new card for the account, so a card copied off a PC stops logging in (a block by its provider, as a new
         password does it): the old one retired as a moved one is (move_card, why "blocked"), never dealt again and
@@ -453,7 +475,9 @@ class Accounts:
         # (MySQL refuses an UPDATE that reads its own table, 1093), the number compared (PostgreSQL types it).
         with db.immediate(self.db):
             cursor = self.db.execute(
-                "UPDATE accounts SET is_admin = ? WHERE login_key = ? AND (? = 1 OR disabled = 1 OR is_admin = 0 OR"
+                # An admin's own change: the right is the admin pages' from now on, never a provider's groups'.
+                "UPDATE accounts SET is_admin = ?, admin_from = NULL WHERE login_key = ? AND (? = 1 OR disabled = 1"
+                " OR is_admin = 0 OR"
                 " EXISTS (SELECT 1 FROM (SELECT id FROM accounts WHERE is_admin = 1 AND disabled = 0) AS other"
                 " WHERE other.id != accounts.id))", (int(bool(is_admin)), fold(login_id), int(bool(is_admin))))
         if not cursor.rowcount:

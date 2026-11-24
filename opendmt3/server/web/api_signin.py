@@ -9,7 +9,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from opendmt3.server.services import invitations as inv
-from opendmt3.server.web import signin_tab
+from opendmt3.server.web import control, oidc_pages, outside, signin_tab
 from opendmt3.server.web.api import BadField, _error, _json_object, _optional_text, _text
 from opendmt3.server.web.common import _log_change
 from opendmt3.server.web.work import long, threaded
@@ -23,7 +23,7 @@ def _fields(body):
     return fields
 
 
-def routes(site, caller):
+def routes(site, caller, player_named):
 
     def admin(request):
         """(the admin's row, None), or (None, the error to answer)."""
@@ -211,7 +211,140 @@ def routes(site, caller):
         _log_change(site, row["who"], "revoked the invitation %s" % invitation_id)
         return JSONResponse({"revoked": invitation_id})
 
+    # ------------------------------------------------------------------------------ an account's ways in
+
+    def linked_refused(e):
+        status = {"wrong_sign_in": 401, "linked": 409, "last_way_in": 409, "unknown_identity": 404}[e.code]
+        return _error(status, e.code, str(e))
+
+    async def my_identities(request):
+        """GET: the caller's ways in. POST {"provider", "name", "password"}: a directory person linked, by signing in
+        as them there; an OpenID Connect provider's link starts on the Account page (its address answered)."""
+        body = await _json_object(request) if request.method == "POST" else None
+        return await long(_my_identities, request, body)
+
+    def _my_identities(request, body):
+        row, refused = caller(request)
+        if refused:
+            return refused
+        if request.method == "POST":
+            if not isinstance(body, dict):
+                return _error(400, "bad_request", "send JSON: {\"provider\", \"name\", \"password\"}")
+            key = _text(body, "provider").strip()
+            try:
+                found = next((p for p in outside.configured(site) if p.key == key), None)
+                if found is None:
+                    return _error(404, "unknown_provider", "there is no provider %s" % key)
+                if found.kind == "oidc":
+                    # Linked in the browser, signed in to the site (the link ties the provider's person to the
+                    # account that started it): the Account page's Link.
+                    return JSONResponse(dict(signin_tab.ways_in(site, row), address=oidc_pages.base(site, request)
+                                             + "/account"))
+                signin_tab.link_directory(site, row, key, _text(body, "name"), _text(body, "password"))
+            except signin_tab.Refused as e:
+                return _error(400, "refused", str(e))
+            except signin_tab.Linked as e:
+                return linked_refused(e)
+        return JSONResponse(signin_tab.ways_in(site, row))
+
+    def my_identity(request):
+        """DELETE: one way in taken off the caller's account (never its last)."""
+        row, refused = caller(request)
+        if refused:
+            return refused
+        try:
+            signin_tab.unlink(site, row["id"], request.path_params["id"], row["who"])
+        except signin_tab.Linked as e:
+            return linked_refused(e)
+        return JSONResponse(signin_tab.ways_in(site, row))
+
+    def _account(login_id):
+        return site.accounts().by_login(login_id)
+
+    async def player_identities(request):
+        """GET: a player's ways in. POST {"provider", "subject"}: a directory person linked to them (find's subject)."""
+        body = await _json_object(request) if request.method == "POST" else None
+        return await long(_player_identities, request, body)
+
+    def _player_identities(request, body):
+        row, login_id, refused = player_named(request)
+        if refused:
+            return refused
+        if request.method == "POST":
+            from opendmt3.server.services.reach import Unreachable
+            if not isinstance(body, dict):
+                return _error(400, "bad_request", "send JSON: {\"provider\", \"subject\"}")
+            try:
+                signin_tab.link_subject(site, login_id, _text(body, "provider").strip(), _text(body, "subject"),
+                                        row["who"])
+            except signin_tab.NotFound as e:
+                return _error(404, "unknown_provider", str(e))
+            except signin_tab.Refused as e:
+                return _error(400, "refused", str(e))
+            except signin_tab.Linked as e:
+                return linked_refused(e)
+            except Unreachable as e:
+                return _error(503, "provider_unreachable", str(e))
+        return JSONResponse(signin_tab.ways_in(site, _account(login_id), admin=True))
+
+    def player_identity(request):
+        """DELETE: one way in taken off a player's account (never its last)."""
+        row, login_id, refused = player_named(request)
+        if refused:
+            return refused
+        account = _account(login_id)
+        try:
+            signin_tab.unlink(site, account["id"], request.path_params["id"], row["who"])
+        except signin_tab.Linked as e:
+            return linked_refused(e)
+        return JSONResponse(signin_tab.ways_in(site, _account(login_id), admin=True))
+
+    def let_in(request):
+        """POST: a held account let in."""
+        row, login_id, refused = player_named(request)
+        if refused:
+            return refused
+        store = site.accounts()
+        try:
+            done = store.let_in(login_id, who=row["who"])
+        finally:
+            store.db.close()
+        if not done:
+            return _error(409, "not_held", "%s is not waiting to be let in" % login_id)
+        return JSONResponse(control.state(site, login_id))
+
+    async def player_provider(request):
+        """POST {"provider": key or null}: the player's home provider, or where their admin right comes from."""
+        body = await _json_object(request)
+        return await threaded(_player_provider, request, body)
+
+    def _player_provider(request, body):
+        row, login_id, refused = player_named(request)
+        if refused:
+            return refused
+        if not isinstance(body, dict) or "provider" not in body:
+            return _error(400, "bad_request", "send JSON: {\"provider\": key or null}")
+        key = _optional_text(body, "provider")
+        if key is not None and key not in signin_tab.provider_keys(site):
+            return _error(404, "unknown_provider", "there is no provider %s" % key)
+        store = site.accounts()
+        try:
+            if request.url.path.endswith("/home_provider"):
+                store.set_home_provider(login_id, key, who=row["who"])
+            else:
+                store.set_admin_from(login_id, key, who=row["who"])
+        finally:
+            store.db.close()
+        return JSONResponse(control.state(site, login_id))
+
     return [
+        Route("/api/v1/me/identities", my_identities, methods=["GET", "POST"]),
+        Route("/api/v1/me/identities/{id:int}", my_identity, methods=["DELETE"]),
+        Route("/api/v1/players/{login_id}/identities", player_identities, methods=["GET", "POST"]),
+        Route("/api/v1/players/{login_id}/identities/{id:int}", player_identity, methods=["DELETE"]),
+        Route("/api/v1/players/{login_id}/let_in", let_in, methods=["POST"]),
+        Route("/api/v1/players/{login_id}/home_provider", player_provider, methods=["POST"]),
+        Route("/api/v1/players/{login_id}/admin_from", player_provider, methods=["POST"]),
         Route("/api/v1/server/sign_in", sign_in, methods=["GET", "PATCH"]),
         Route("/api/v1/server/sign_in/providers", providers, methods=["POST"]),
         Route("/api/v1/server/sign_in/providers/{key}", provider, methods=["GET", "PATCH", "DELETE"]),

@@ -100,7 +100,8 @@ PLAYER_FIELDS = {"login_id": "string", "dj_name": "string", "player": "integer",
                  "exp_extra": "integer", "max_points": "integer", "unlimited_points": "boolean",
                  "points_shown": "integer", "levels": "integer", "picture": "integer", "summary": "object",
                  "recent": "array", "history": "array", "card_since": "integer|null", "old_cards": "array",
-                 "crew": "object|null"}
+                 "crew": "object|null", "home_provider": "string|null", "admin_from": "string|null",
+                 "blocked_by": "string|null", "held": "boolean"}
 # One crew, as GET /api/v1/crews/{crew} and each change to it answer: its leader and an admin also get the invites it
 # sent, an admin its members' IDs, its change log lines and its newest point rows.
 CREW_FIELDS = {"crew": "integer", "name": "string", "emblem": "object", "created_at": "integer",
@@ -111,6 +112,9 @@ CREW = path("crew", "integer", "A crew's number.")
 # A crew's change: refused by its rules (400 refused, with the reason), for a crew, invite, member or player that is
 # not there, and for a player who does not lead the crew.
 CREW_ERRORS = ((400, "bad_request"), (400, "refused"), (403, "not_leader"), (404, "unknown_crew"))
+# An account's ways in, as its owner and (with more) an admin see them.
+WAYS_FIELDS = {"password": "boolean", "home_provider": "string|null", "identities": "array", "providers": "array"}
+ADMIN_WAYS_FIELDS = dict(WAYS_FIELDS, admin_from="string|null", blocked_by="string|null", held="boolean")
 LOG_FILTER = (query("player", "integer", "Only this account's plays (its number)."),
               query("days", "integer", "Only the last 1, 7 or 30 days.", enum=(1, 7, 30)),
               query("q", "string", "Only songs whose title has this word, or the song of this number."))
@@ -291,6 +295,22 @@ CALLS = [
          answer=dict(ACCOUNT_FIELDS, picture="integer")),
     Call("DELETE", "/api/v1/me/sign_ins", "signed in", ACCOUNT,
          "Every sign-in on the site ends; the launcher's tokens and this one go on.", answer={"signed_out": "boolean"}),
+    Call("GET", "/api/v1/me/identities", "signed in", ACCOUNT,
+         "Your ways in: your own password (set or not), each sign-in provider linked to your account, your home "
+         "provider, and the providers you may link.", answer=WAYS_FIELDS),
+    Call("POST", "/api/v1/me/identities", "signed in", ACCOUNT,
+         "Link a directory person to your account by signing in as them there; an OpenID Connect provider is linked "
+         "in the browser, on the Account page (its address answered).",
+         params=(body("provider", "string", "The provider's key.", required=True),
+                 body("name", "string", "A directory's: the name it signs you in by."),
+                 body("password", "string", "A directory's: your password there.")),
+         answer=dict(WAYS_FIELDS, **{"address?": "string"}),
+         errors=((400, "bad_request"), (400, "refused"), (401, "wrong_sign_in"), (404, "unknown_provider"),
+                 (409, "linked"))),
+    Call("DELETE", "/api/v1/me/identities/{id}", "signed in", ACCOUNT,
+         "One way in taken off your account, never its last.",
+         params=(path("id", "integer", "The way in's id (GET /api/v1/me/identities)."),), answer=WAYS_FIELDS,
+         errors=((404, "unknown_identity"), (409, "last_way_in"))),
     Call("DELETE", "/api/v1/me", "signed in", ACCOUNT,
          "The account deleted, its plays and picture with it (never the only enabled admin's).",
          params=(body("password", "string", "Its password.", required=True),), answer={"deleted": "string"},
@@ -389,6 +409,37 @@ CALLS = [
          answer={"login_id": "string", "disabled": "boolean"}, errors=((400, "refused"), (404, "unknown_player"))),
     Call("POST", "/api/v1/players/{login_id}/enable", "admin", PLAYERS, "The account enabled again.",
          params=(LOGIN_ID,), answer={"login_id": "string", "disabled": "boolean"}, errors=((404, "unknown_player"),)),
+    Call("GET", "/api/v1/players/{login_id}/identities", "admin", PLAYERS,
+         "A player's ways in: their own password (set or not), each provider linked with its subject there, their "
+         "home provider, where their admin right comes from, the provider blocking them, whether they wait.",
+         params=(path("login_id", "string", "The player's ID."),), answer=ADMIN_WAYS_FIELDS,
+         errors=((404, "unknown_player"),)),
+    Call("POST", "/api/v1/players/{login_id}/identities", "admin", PLAYERS,
+         "A directory person linked to the player, by their stable ID there (from .../find).",
+         params=(path("login_id", "string", "The player's ID."),
+                 body("provider", "string", "The directory's key.", required=True),
+                 body("subject", "string", "The person's stable ID there.", required=True)),
+         answer=ADMIN_WAYS_FIELDS,
+         errors=((400, "bad_request"), (400, "refused"), (404, "unknown_player"), (404, "unknown_provider"),
+                 (409, "linked"), (503, "provider_unreachable"))),
+    Call("DELETE", "/api/v1/players/{login_id}/identities/{id}", "admin", PLAYERS,
+         "One way in taken off the player's account, never its last.",
+         params=(path("login_id", "string", "The player's ID."), path("id", "integer", "The way in's id.")),
+         answer=ADMIN_WAYS_FIELDS, errors=((404, "unknown_player"), (404, "unknown_identity"), (409, "last_way_in"))),
+    Call("POST", "/api/v1/players/{login_id}/let_in", "admin", PLAYERS,
+         "A player whose provider's first sign-in waits for an admin, let in.",
+         params=(path("login_id", "string", "The player's ID."),), answer=PLAYER_FIELDS,
+         errors=((404, "unknown_player"), (409, "not_held"))),
+    Call("POST", "/api/v1/players/{login_id}/home_provider", "admin", PLAYERS,
+         "The provider whose standing the player's account lives by (its blocks disable it), or none.",
+         params=(path("login_id", "string", "The player's ID."),
+                 body("provider", "string", "The provider's key; null: none.", required=True)),
+         answer=PLAYER_FIELDS, errors=((400, "bad_request"), (404, "unknown_player"), (404, "unknown_provider"))),
+    Call("POST", "/api/v1/players/{login_id}/admin_from", "admin", PLAYERS,
+         "Where the player's admin right comes from: a provider's admin groups, or null (the admin pages').",
+         params=(path("login_id", "string", "The player's ID."),
+                 body("provider", "string", "The provider's key; null: the admin pages'.", required=True)),
+         answer=PLAYER_FIELDS, errors=((400, "bad_request"), (404, "unknown_player"), (404, "unknown_provider"))),
     Call("DELETE", "/api/v1/players/{login_id}", "admin", PLAYERS, "The account deleted, its plays with it.",
          params=(LOGIN_ID,), answer={"deleted": "string"}, errors=((400, "refused"), (404, "unknown_player"))),
     Call("DELETE", "/api/v1/players/{login_id}/plays", "admin", PLAYERS,
