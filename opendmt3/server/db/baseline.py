@@ -43,6 +43,13 @@ LENGTHS = {
     ("crews", "name"): 64, ("crews", "name_key"): 64,
     ("crew_members", "role"): 16,
     ("server_state", "name"): 64,
+    # Signing in through providers (services/providers.py: a provider's key is 32 characters at most; an OpenID Connect
+    # subject 255, a directory's name and a session id within it; the codes' and invitations' ids are short hex).
+    ("sign_in_identities", "provider_key"): 64, ("sign_in_identities", "subject"): 255,
+    ("sign_in_identities", "name_key"): 255, ("sign_in_identities", "standing"): 16,
+    ("sign_in_invitations", "id"): 64,
+    ("sign_in_codes", "id"): 128, ("sign_in_codes", "user_code_key"): 64,
+    ("sign_in_ended", "provider_key"): 64, ("sign_in_ended", "sid"): 255,
 }
 
 # The layer's own tables on a server (never one of SQLite's, never in a backup or a comparison of schemas).

@@ -18,8 +18,13 @@ def older(path, version):
         for statement in db.STEPS[number]:
             connection.execute(statement)
     connection.execute("PRAGMA user_version=%d" % version)
-    connection.execute("INSERT INTO accounts (login_id, password, dj_name, card, created_at)"
-                       " VALUES ('NOVA', 'x', 'DJ NOVA', '12345678901234567890', 1)")
+    if version >= 14:
+        # From step 14 the program writes each name's key beside it (accounts.fold), as it left such a file.
+        connection.execute("INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card, created_at)"
+                           " VALUES ('NOVA', 'nova', 'x', 'DJ NOVA', 'dj nova', '12345678901234567890', 1)")
+    else:
+        connection.execute("INSERT INTO accounts (login_id, password, dj_name, card, created_at)"
+                           " VALUES ('NOVA', 'x', 'DJ NOVA', '12345678901234567890', 1)")
     if version >= 2:
         connection.execute("INSERT INTO plays (account_id, cabinet, mode, song, pattern, score, counts, record,"
                            " played_at) VALUES (1, '198.51.100.7:5000', 0, 56, 1, 4530, '0,0,0,0,0,0,0', x'00', 2)")

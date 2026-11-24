@@ -178,7 +178,8 @@ class CheckUploadTest(unittest.TestCase):
 def older_tables(connection, skip=None):
     """This version's tables, as the steps make them (one statement left out when `skip` starts it), and the version."""
     for step in db.STEPS:
-        for statement in step:
+        # A step's SQLite statements (a later step holds every backend's: db.statements reads SQLite's).
+        for statement in db.statements(step):
             if not (skip and statement.startswith(skip)):
                 connection.execute(statement)
     connection.execute("PRAGMA user_version=%d" % db.VERSION)

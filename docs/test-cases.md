@@ -20,6 +20,8 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 - `docker`: the server's distribution in containers of their own: `./dmt3 expose` on a copy of the tree
   (`tests/e2e/expose/run.sh`, also in CI's server job), the one-line install (`tests/e2e/install/run.sh`)
 - `db`: the database layer on PostgreSQL, MySQL and MariaDB, each in a container of its own, `tests/e2e/db/run.sh`
+- `auth`: signing in through a real Keycloak, OpenLDAP and Samba as an Active Directory DC, each in a container of its
+  own, `tests/e2e/auth/run.sh`
 - `hand`: by a person, on a Windows PC
 
 ## TS-SETUP: the client data, read only
@@ -704,6 +706,26 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | EXPOSE-02 | The owner's pair checked: for the name and for the address, another's key, expired, for another name, a key that is not there, a wildcard | Its facts; each refusal in words; the wildcard covers a name of one label under it | `tests/server/test_standalone.py#test_the_pair_is_checked_before_caddy_is_given_it` | unit |
 | EXPOSE-03 | `opendmt3-server expose NAME --cert FILE --key FILE`, then with another's key on a fresh data folder | The pair in the data folder's `certs/site/` (the key its owner's alone), the Caddyfile naming them, the certificate's facts said; the second refused, nothing written | `tests/server/test_standalone.py#test_expose_keeps_the_pair_in_the_data_folder_and_says_its_facts` | unit |
 | EXPOSE-04 | `./dmt3 expose NAME --cert FILE --key FILE`, then `--cert` alone | The pair copied into `.edge/` (the key its owner's alone), the Caddyfile naming them where Caddy's container has `.edge/`, the facts said; the second refused before anything is written | `tests/test_front_door.py#test_the_sites_own_certificate_is_copied_where_caddy_reads_it` | unit |
+
+## TS-SIGNIN: signing in through providers
+
+| ID | Scenario | Expected | Checked by | Stage |
+|:---|:---|:---|:---|:---:|
+| SIGN-01 | A provider added, changed and taken out | Kept in the data folder's files, only the fields of its kind, gone whole when taken out | `tests/server/test_providers.py#test_a_provider_added_changed_and_removed_through_the_files` | unit |
+| SIGN-02 | A provider's secret | Kept in secrets.json alone (its owner's), never in a view | `tests/server/test_providers.py#test_a_secret_is_kept_apart_and_never_shown` | unit |
+| SIGN-03 | Providers the environment gives (Helm, compose) | Fixed with their variables; a secret from its file; the fields it leaves alone the page's | `tests/server/test_providers.py#test_what_the_environment_gives_is_the_deployments` | unit |
+| SIGN-04 | A key, a kind or a field a provider does not take | Refused, nothing kept | `tests/server/test_providers.py#test_what_a_provider_refuses` | unit |
+| SIGN-05 | A provider's fields changed | Taken at once; only that provider's client made again | `tests/server/test_providers.py#test_the_clients_are_made_again_only_for_a_provider_whose_fields_changed` | unit |
+| SIGN-06 | A sealed refresh token | Opens in its own place only, with the server's own secret; changed, it opens as nothing | `tests/server/test_seal.py#test_a_value_opens_in_its_own_place_only` | unit |
+| SIGN-07 | The sign-in step | Its tables on SQLite; an older database brought up with its accounts as they were; each server's statements the baseline's | `tests/server/test_signin_schema.py#test_the_tables_and_the_accounts_columns` | unit |
+| SIGN-08 | The sign-in step on a server database | A database at the step before brought up to it in the server's words, its tables a new one's | `tests/server/test_signin_schema.py#test_a_database_at_the_step_before_comes_up_to_it` | db |
+| SIGN-09 | An OpenID Connect sign-in | PKCE S256, a state and a nonce asked; the person given with their groups | `tests/server/test_oidc.py#test_a_sign_in_asks_with_pkce_state_and_nonce_and_gives_the_person` | unit |
+| SIGN-10 | An ID token wrong in one way (another audience or issuer, outside the clock's allowance, another nonce, `none` or HMAC, an encryption key, a logout token) | Refused, by PyJWT and the protocol's own checks | `tests/server/test_oidc.py#test_unsigned_and_hmac_tokens_are_refused` | unit |
+| SIGN-11 | A provider over TLS | Its authority from the settings trusted; an expired certificate or another name refused | `tests/server/test_oidc.py#test_an_expired_certificate_or_another_name_is_refused` | unit |
+| SIGN-12 | A directory sign-in | Search with the service account, then the person's bind; a typed filter only a name; an empty password never sent | `tests/server/test_directory.py#test_a_typed_filter_is_only_a_name` | unit |
+| SIGN-13 | A real Keycloak | Its own page, a token for another client refused, a key rolled in, the offline refresh while the person is disabled and out of a group, back-channel logout | `tests/server/test_oidc.py#test_a_whole_sign_in_through_its_own_page` | auth |
+| SIGN-14 | A real Samba AD DC | Every sign-in name, nested groups, its reasons, the standing check while an admin changes people, TLS that does not check out refused | `tests/server/test_directory.py#test_the_standing_check_while_an_admin_changes_people` | auth |
+| SIGN-15 | Sign-ins at once, and a directory that stops answering | Pooled connections and one read of the keys; the paused directory refused within its time limit, then by the breaker at once, signed in to again once back | `tests/e2e/auth/run.sh#PASS: signing in through Keycloak, OpenLDAP and Samba AD, a crowd of sign-ins, and a directory that stops answering` | auth |
 
 ## TS-SITE: the site and the API
 
