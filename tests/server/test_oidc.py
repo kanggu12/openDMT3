@@ -13,10 +13,13 @@ import base64
 import datetime
 import hashlib
 import hmac
+import html
+import http.cookiejar
 import http.server
 import ipaddress
 import json
 import os
+import re
 import secrets
 import shutil
 import ssl
@@ -24,7 +27,9 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.parse
+import urllib.request
 
 try:
     import jwt
@@ -37,6 +42,8 @@ try:
 except ImportError:
     LIBS = False
 
+# A real Keycloak's realm (tests/e2e/auth/run.sh starts one and gives its address and the run's passwords).
+KEYCLOAK = os.environ.get("OPENDMT3_TEST_KEYCLOAK")
 # The client this server is at the made-up provider, and its secret (made up; a colon and a plus sign in it, which
 # client_secret_basic form-encodes before base64).
 CLIENT, SECRET = "opendmt3", "made-up:secret+1"
@@ -744,6 +751,194 @@ class GateAndBreakerTest(unittest.TestCase):
         # The turn came back: the gate lets the next call in.
         with gate:
             pass
+
+
+class _Stop(urllib.request.HTTPRedirectHandler):
+    """The test's browser follows no redirect by itself: it looks at each one (the last goes to this server)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class Browser:
+    """A browser enough for Keycloak's own sign-in page: its cookies, its form, and the redirects on Keycloak's host,
+    up to the one that leaves for the client's redirect address (whose query it gives back, never visiting it)."""
+
+    def __init__(self):
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), _Stop)
+
+    def go(self, url, form=None):
+        data = urllib.parse.urlencode(form).encode() if form is not None else None
+        try:
+            with self.opener.open(urllib.request.Request(url, data=data), timeout=30) as answer:
+                return answer.status, answer.read().decode("utf-8", "replace"), None
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode("utf-8", "replace"), e.headers.get("Location")
+
+    def sign_in(self, address, user, password):
+        host = urllib.parse.urlsplit(address).netloc
+        status, page, where = self.go(address)
+        form = re.search(r'<form[^>]*id="kc-form-login"[^>]*>', page)
+        assert status == 200 and form, (status, page[:300])
+        action = html.unescape(re.search(r'action="([^"]+)"', form.group(0)).group(1))
+        status, page, where = self.go(action, {"username": user, "password": password, "credentialId": ""})
+        while where and urllib.parse.urlsplit(where).netloc == host:
+            status, page, where = self.go(where)
+        assert where, (status, page[:300])
+        return dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(where).query))
+
+
+@unittest.skipUnless(LIBS and KEYCLOAK, "needs a Keycloak (tests/e2e/auth/run.sh)")
+class KeycloakTest(unittest.TestCase):
+    """Against a real Keycloak 26.8 (tests/e2e/auth/run.sh): its own sign-in page, its tokens, its refresh refusals, its
+    back-channel logout and a key rolled in, each read by the module as the made-up provider's are."""
+
+    def setUp(self):
+        self.provider = oidc.Provider(oidc.Settings(KEYCLOAK, CLIENT, os.environ["OPENDMT3_TEST_KEYCLOAK_SECRET"],
+                                                    offline=True))
+        self.base = KEYCLOAK.split("/realms/")[0]
+
+    def sign_in(self, who="alice", provider=None):
+        provider = provider or self.provider
+        address, pending = provider.begin(REDIRECT)
+        answer = Browser().sign_in(address, who, os.environ["OPENDMT3_TEST_KEYCLOAK_" + who.upper()])
+        return provider.finish(answer, pending), answer, pending
+
+    def admin(self, method, path, body=None):
+        """A call of Keycloak's admin API as the run's bootstrap admin: (status, JSON or None, Location)."""
+        form = urllib.parse.urlencode({"grant_type": "password", "client_id": "admin-cli", "username": "e2eadmin",
+                                       "password": os.environ["OPENDMT3_TEST_KEYCLOAK_ADMIN"]}).encode()
+        with urllib.request.urlopen(self.base + "/realms/master/protocol/openid-connect/token", form,
+                                    timeout=30) as answer:
+            token = json.loads(answer.read())["access_token"]
+        data = json.dumps(body).encode() if body is not None else (b"" if method in ("POST", "PUT") else None)
+        request = urllib.request.Request(self.base + "/admin/realms/odt3" + path, data=data, method=method)
+        request.add_header("Authorization", "Bearer " + token)
+        request.add_header("Content-Type", "application/json")
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            raw = answer.read()
+            return answer.status, json.loads(raw) if raw.strip() else None, answer.headers.get("Location")
+
+    def person(self, who):
+        return self.admin("GET", "/users?exact=true&username=" + who)[1][0]["id"]
+
+    def test_it_describes_itself_as_a_provider_this_server_takes(self):
+        seen = self.provider.describe()
+        self.assertEqual(seen["issuer"], KEYCLOAK)
+        self.assertIn("RS256", seen["algorithms"])
+        self.assertTrue(seen["backchannel_logout"] and seen["offline_access"] and seen["issuer_in_answer"])
+        self.assertTrue(seen["keys"] and all(k["alg"] != "RSA-OAEP" for k in seen["keys"]))
+
+    def test_a_whole_sign_in_through_its_own_page(self):
+        person, answer, _ = self.sign_in()
+        self.assertEqual(answer.get("iss"), KEYCLOAK)
+        self.assertEqual(len(person.subject), 36)
+        self.assertEqual(sorted(person.groups), ["dmt3-admins", "dmt3-players"])
+        self.assertTrue(person.sid and person.refresh_token)
+        self.assertEqual(person.claims["preferred_username"], "alice")
+
+    def test_its_answer_trades_once(self):
+        _, answer, pending = self.sign_in("bob")
+        with self.assertRaises(oidc.SignInError) as caught:
+            self.provider.finish(answer, pending)
+        self.assertEqual(caught.exception.reason, "code")
+
+    def test_the_offline_refresh_follows_the_person_there(self):
+        person, _, _ = self.sign_in()
+        uid = self.person("alice")
+        admins = next(g["id"] for g in self.admin("GET", "/groups")[1] if g["name"] == "dmt3-admins")
+        self.addCleanup(self.admin, "PUT", "/users/%s" % uid, {"enabled": True})
+        self.addCleanup(self.admin, "PUT", "/users/%s/groups/%s" % (uid, admins))
+        kept = self.provider.refresh(person.refresh_token, person.subject)
+        self.assertEqual(sorted(kept.groups), ["dmt3-admins", "dmt3-players"])
+        # A group taken away there shows at the next refresh.
+        self.admin("DELETE", "/users/%s/groups/%s" % (uid, admins))
+        kept = self.provider.refresh(kept.refresh_token, person.subject)
+        self.assertEqual(kept.groups, ["dmt3-players"])
+        # Disabled there: the refresh is refused; enabled again, the same token works.
+        self.admin("PUT", "/users/%s" % uid, {"enabled": False})
+        with self.assertRaises(oidc.Ended):
+            self.provider.refresh(kept.refresh_token, person.subject)
+        self.admin("PUT", "/users/%s" % uid, {"enabled": True})
+        self.assertEqual(self.provider.refresh(kept.refresh_token, person.subject).groups, ["dmt3-players"])
+
+    def test_its_back_channel_logout_names_the_session(self):
+        tokens = []
+
+        class Logout(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+                tokens.append(dict(urllib.parse.parse_qsl(body)).get("logout_token"))
+                self.send_response(200)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = QuietServer(("0.0.0.0", 8000), Logout)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        # A sign-in without offline_access: Keycloak keeps an offline sign-in as an offline session alone, which a
+        # logout there never reaches (the next test), so back-channel logout is for providers without the standing
+        # check.
+        online = oidc.Provider(oidc.Settings(KEYCLOAK, CLIENT, os.environ["OPENDMT3_TEST_KEYCLOAK_SECRET"]))
+        person, _, _ = self.sign_in("bob", online)
+        self.admin("POST", "/users/%s/logout" % self.person("bob"))
+        for _ in range(100):
+            if tokens:
+                break
+            time.sleep(0.1)
+        out = [online.check_logout(t) for t in tokens]
+        self.assertIn(person.sid, [o.sid for o in out])
+        self.assertTrue(all(o.subject == person.subject for o in out))
+        # The online sign-in ended there: its refresh is refused.
+        with self.assertRaises(oidc.Ended):
+            online.refresh(person.refresh_token, person.subject)
+
+    def test_an_offline_sign_in_has_no_online_session_and_an_admins_sign_out_ends_it(self):
+        # What the standing check rests on. Keycloak keeps an offline sign-in as an offline session alone: no online
+        # session of this client's, so no back-channel logout ever names it (another client's sign-in of bob's may be
+        # there, from another test). An admin's sign-out of the person sets a not-before time (in whole seconds) that
+        # every older token fails, the offline refresh too: the standing check follows it within one run.
+        person, _, _ = self.sign_in("bob")
+        uid = self.person("bob")
+        online = self.admin("GET", "/users/%s/sessions" % uid)[1]
+        self.assertFalse([s for s in online if CLIENT in s["clients"].values()], online)
+        self.assertEqual(self.provider.refresh(person.refresh_token, person.subject).groups, ["dmt3-players"])
+        # A second later than the sign-in, so the not-before time is past the token's.
+        time.sleep(1.1)
+        self.admin("POST", "/users/%s/logout" % uid)
+        with self.assertRaises(oidc.Ended):
+            self.provider.refresh(person.refresh_token, person.subject)
+
+    def test_a_token_made_for_another_client_is_refused(self):
+        form = urllib.parse.urlencode({
+            "grant_type": "password", "client_id": "other", "client_secret": os.environ["OPENDMT3_TEST_KEYCLOAK_OTHER"],
+            "username": "bob", "password": os.environ["OPENDMT3_TEST_KEYCLOAK_BOB"], "scope": "openid"}).encode()
+        with urllib.request.urlopen(KEYCLOAK + "/protocol/openid-connect/token", form, timeout=30) as answer:
+            token = json.loads(answer.read())["id_token"]
+        self.provider.discovery()
+        with self.assertRaises(oidc.SignInError) as caught:
+            self.provider.check_id_token(token)
+        self.assertIn("audience", caught.exception.detail.lower())
+
+    def test_a_key_rolled_in_is_read_again(self):
+        before, _, _ = self.sign_in("bob")
+        old_kid = jwt.get_unverified_header(before.id_token)["kid"]
+        realm = self.admin("GET", "")[1]["id"]
+        _, _, where = self.admin("POST", "/components", {
+            "name": "rsa-e2e", "providerId": "rsa-generated", "providerType": "org.keycloak.keys.KeyProvider",
+            "parentId": realm, "config": {"priority": ["500"], "keySize": ["2048"], "algorithm": ["RS256"]}})
+        self.addCleanup(self.admin, "DELETE", "/components/" + where.rsplit("/", 1)[1])
+        # Within KEYS_AGAIN the keys are not read again; past it, the new key's first token reads them.
+        self.provider._keys_at -= oidc.KEYS_AGAIN + 1
+        person, _, _ = self.sign_in("bob")
+        kid = jwt.get_unverified_header(person.id_token)["kid"]
+        # Signed with the key rolled in (its priority is above the realm's own), which the keys read again hold.
+        self.assertNotEqual(kid, old_kid)
+        self.assertIn(kid, [k["kid"] for k in self.provider._keys])
 
 
 if __name__ == "__main__":

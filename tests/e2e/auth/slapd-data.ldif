@@ -1,0 +1,83 @@
+# The made-up directory of tests/e2e/auth/run.sh: a service account, people and groups (tests/server/test_directory.py
+# OpenLdapTest reads the same names). @NAME@ is each password's hash, filled by slapd-start.sh.
+dn: dc=odt3,dc=test
+objectClass: dcObject
+objectClass: organization
+dc: odt3
+o: odt3 test
+
+dn: ou=people,dc=odt3,dc=test
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=odt3,dc=test
+objectClass: organizationalUnit
+ou: groups
+
+dn: ou=policies,dc=odt3,dc=test
+objectClass: organizationalUnit
+ou: policies
+
+dn: cn=default,ou=policies,dc=odt3,dc=test
+objectClass: device
+objectClass: pwdPolicy
+cn: default
+pwdAttribute: userPassword
+pwdLockout: TRUE
+pwdMaxFailure: 5
+
+dn: cn=svc,dc=odt3,dc=test
+objectClass: organizationalRole
+objectClass: simpleSecurityObject
+cn: svc
+userPassword: @SVC@
+
+dn: uid=alice,ou=people,dc=odt3,dc=test
+objectClass: inetOrgPerson
+uid: alice
+cn: Alice Example
+sn: Example
+mail: alice@odt3.test
+userPassword: @ALICE@
+
+dn: uid=bob,ou=people,dc=odt3,dc=test
+objectClass: inetOrgPerson
+uid: bob
+cn: Bob Example
+sn: Example
+mail: bob@odt3.test
+userPassword: @BOB@
+
+dn: uid=carol,ou=people,dc=odt3,dc=test
+objectClass: inetOrgPerson
+uid: carol
+cn: Carol Example
+sn: Example
+mail: carol@odt3.test
+userPassword: @CAROL@
+
+dn: uid=dave,ou=people,dc=odt3,dc=test
+objectClass: inetOrgPerson
+uid: dave
+cn: Dave Example
+sn: Example
+mail: dave@odt3.test
+userPassword: @DAVE@
+
+dn: cn=players,ou=groups,dc=odt3,dc=test
+objectClass: groupOfNames
+cn: players
+member: uid=alice,ou=people,dc=odt3,dc=test
+member: uid=bob,ou=people,dc=odt3,dc=test
+member: uid=dave,ou=people,dc=odt3,dc=test
+
+dn: cn=admins,ou=groups,dc=odt3,dc=test
+objectClass: groupOfNames
+cn: admins
+member: uid=alice,ou=people,dc=odt3,dc=test
+
+dn: cn=crew,ou=groups,dc=odt3,dc=test
+objectClass: posixGroup
+cn: crew
+gidNumber: 5000
+memberUid: carol

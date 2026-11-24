@@ -1,0 +1,33 @@
+{
+  "realm": "odt3",
+  "enabled": true,
+  "accessTokenLifespan": 300,
+  "groups": [{"name": "dmt3-admins"}, {"name": "dmt3-players"}],
+  "users": [
+    {"username": "alice", "enabled": true, "email": "alice@odt3.test", "emailVerified": true,
+     "firstName": "Alice", "lastName": "Example",
+     "credentials": [{"type": "password", "value": "@ALICE@", "temporary": false}],
+     "realmRoles": ["offline_access"], "groups": ["/dmt3-admins", "/dmt3-players"]},
+    {"username": "bob", "enabled": true, "email": "bob@odt3.test", "emailVerified": true,
+     "firstName": "Bob", "lastName": "Example",
+     "credentials": [{"type": "password", "value": "@BOB@", "temporary": false}],
+     "realmRoles": ["offline_access"], "groups": ["/dmt3-players"]}
+  ],
+  "clients": [
+    {"clientId": "opendmt3", "enabled": true, "publicClient": false, "secret": "@SECRET@",
+     "standardFlowEnabled": true, "directAccessGrantsEnabled": false,
+     "redirectUris": ["https://dmt3.example.test/*"], "webOrigins": [],
+     "frontchannelLogout": false,
+     "attributes": {"pkce.code.challenge.method": "S256",
+                    "backchannel.logout.url": "http://tester.odt3.test:8000/logout",
+                    "backchannel.logout.session.required": "true",
+                    "backchannel.logout.revoke.offline.tokens": "false",
+                    "post.logout.redirect.uris": "https://dmt3.example.test/*"},
+     "protocolMappers": [
+       {"name": "groups", "protocol": "openid-connect", "protocolMapper": "oidc-group-membership-mapper",
+        "config": {"claim.name": "groups", "full.path": "false", "id.token.claim": "true",
+                   "access.token.claim": "true", "userinfo.token.claim": "true"}}]},
+    {"clientId": "other", "enabled": true, "publicClient": false, "secret": "@OTHER@",
+     "standardFlowEnabled": false, "directAccessGrantsEnabled": true}
+  ]
+}

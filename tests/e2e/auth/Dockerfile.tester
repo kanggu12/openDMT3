@@ -1,0 +1,7 @@
+# The tests' own Python for tests/e2e/auth/run.sh: the server's Python (3.12) with the sign-in libraries at the versions
+# the server pins, and nothing of openDMT3 (the tree is mounted read-only at /src at run time).
+FROM python:3.12-slim
+RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore \
+        ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1 cryptography==50.0.2 \
+    && pip list --format=freeze > /opt/tester-versions.txt
+WORKDIR /src

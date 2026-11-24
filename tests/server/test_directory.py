@@ -9,6 +9,10 @@ They need ldap3; without it they are skipped.
 """
 
 import datetime
+import os
+import socket
+import ssl
+import threading
 import unittest
 import uuid
 
@@ -21,6 +25,8 @@ try:
 except ImportError:
     LIBS = False
 
+# Real directories (tests/e2e/auth/run.sh starts them and gives their names, authorities and the run's passwords).
+OPENLDAP, AD = os.environ.get("OPENDMT3_TEST_LDAP"), os.environ.get("OPENDMT3_TEST_AD")
 BASE = "dc=odt3,dc=test"
 SERVICE, SERVICE_PASSWORD = "cn=svc,dc=odt3,dc=test", "made-up-svc-1"
 PLAYERS, ADMINS, CREW = ("cn=players,ou=groups,dc=odt3,dc=test", "cn=admins,ou=groups,dc=odt3,dc=test",
@@ -263,6 +269,229 @@ class PartsTest(unittest.TestCase):
             directory.authenticate("alice", "made-up-1")
         self.assertEqual(caught.exception.reason, "paused")
         self.assertEqual(len(calls), reach.FAILURES)
+
+
+def read(path):
+    with open(path, encoding="ascii") as f:
+        return f.read()
+
+
+def password(name):
+    return os.environ["OPENDMT3_TEST_" + name]
+
+
+class TlsListener:
+    """A TLS server on 127.0.0.1 with the run's expired certificate: a client that checks certificates leaves at the
+    handshake, before any LDAP (tests the "expired" case without a second directory)."""
+
+    def __init__(self, prefix):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(prefix + ".pem", prefix + ".key")
+        self.sock = context.wrap_socket(socket.create_server(("127.0.0.1", 0)), server_side=True)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                connection, _ = self.sock.accept()
+                connection.close()
+            except (OSError, ssl.SSLError):
+                if self.sock.fileno() < 0:
+                    return
+
+    def close(self):
+        self.sock.close()
+
+
+@unittest.skipUnless(LIBS and OPENLDAP, "needs an OpenLDAP (tests/e2e/auth/run.sh)")
+class OpenLdapTest(unittest.TestCase):
+    """Against a real OpenLDAP 2.6 (tests/e2e/auth/run.sh): LDAPS and StartTLS by the run's authority, memberOf by the
+    overlay, groupOfNames and posixGroup, entryUUID, a person the password policy locked, and its refusals."""
+
+    def make(self, url=None, tls="ldaps", **settings):
+        values = dict(kind="ldap", tls=tls, ca=read(os.environ["OPENDMT3_TEST_LDAP_CA"]), bind="cn=svc," + BASE,
+                      password=password("LDAP_SVC"), required=(PLAYERS,),
+                      admins=(ADMINS,))
+        values.update(settings)
+        directory = d.Directory(d.Settings(url or "ldaps://%s:636" % OPENLDAP, BASE, **values))
+        self.addCleanup(directory.close)
+        return directory
+
+    def test_it_answers_over_ldaps_and_starttls(self):
+        for url, tls in (("ldaps://%s:636" % OPENLDAP, "ldaps"), ("ldap://%s:389" % OPENLDAP, "starttls")):
+            with self.subTest(tls=tls):
+                seen = self.make(url, tls).describe()
+                self.assertTrue(seen["tls"].startswith("TLSv1."), seen)
+                self.assertEqual(seen["people"], 4)
+
+    def test_the_right_password_by_uid_or_mail(self):
+        directory = self.make()
+        for name in ("alice", "alice@odt3.test"):
+            person = directory.authenticate(name, password("LDAP_ALICE"))
+            self.assertEqual(len(person.stable), 36)
+            self.assertEqual(sorted(d.same_dn(g) for g in person.groups), sorted([d.same_dn(PLAYERS),
+                                                                                  d.same_dn(ADMINS)]))
+            self.assertEqual((person.allowed, person.admin, person.id_from, person.dj_from),
+                             (True, True, "alice", "Alice Example"))
+
+    def test_its_refusals(self):
+        directory = self.make()
+        for name, secret, reason in (("alice", "Not-Hers-1", "wrong"), ("carol", password("LDAP_CAROL"), "outside"),
+                                     ("*)(uid=*", password("LDAP_ALICE"), "wrong"),
+                                     # Locked by the password policy: OpenLDAP answers as to a wrong password.
+                                     ("dave", password("LDAP_DAVE"), "wrong")):
+            with self.subTest(name=name):
+                with self.assertRaises(d.DirectoryError) as caught:
+                    directory.authenticate(name, secret)
+                self.assertEqual(caught.exception.reason, reason, caught.exception)
+
+    def test_groups_from_groupofnames_and_posixgroup(self):
+        alice = self.make(groups="member").authenticate("alice", password("LDAP_ALICE"))
+        self.assertTrue(alice.admin)
+        carol = self.make(groups="memberuid", required=(CREW,)).authenticate("carol", password("LDAP_CAROL"))
+        self.assertEqual([d.same_dn(g) for g in carol.groups], [d.same_dn(CREW)])
+
+    def test_the_standing_check_by_entryuuid(self):
+        directory = self.make(disabled="(pwdAccountLockedTime=*)")
+        alice = directory.authenticate("alice", password("LDAP_ALICE"))
+        bob = directory.authenticate("bob", password("LDAP_BOB"))
+        stables = {}
+        for name in ("carol", "dave"):
+            found = directory._with(directory._service, lambda c, n=name: directory._search(
+                c, BASE, "(uid=%s)" % n, ["entryUUID"]))
+            stables[name] = found[0][1]["entryUUID"][0].decode()
+        gone = "00000000-0000-4000-8000-000000000000"
+        seen = directory.standing([alice.stable, bob.stable, stables["carol"], stables["dave"], gone])
+        self.assertEqual((seen[alice.stable].state, seen[alice.stable].admin), ("ok", True))
+        self.assertEqual((seen[bob.stable].state, seen[bob.stable].admin), ("ok", False))
+        self.assertEqual(seen[stables["carol"]].state, "outside")
+        self.assertEqual(seen[stables["dave"]].state, "disabled")
+        self.assertEqual(seen[gone].state, "gone")
+
+    def test_tls_that_does_not_check_out_is_refused(self):
+        # Another name for the same server, which its certificate does not carry; the system's authorities alone.
+        for directory in (self.make("ldaps://ldap-other.odt3.test:636"), self.make(ca=None)):
+            with self.assertRaises(reach.Unreachable) as caught:
+                directory.authenticate("alice", password("LDAP_ALICE"))
+            self.assertEqual(caught.exception.reason, "tls", caught.exception)
+        listener = TlsListener(os.environ["OPENDMT3_TEST_EXPIRED"])
+        self.addCleanup(listener.close)
+        with self.assertRaises(reach.Unreachable) as caught:
+            self.make("ldaps://localhost:%d" % listener.port).authenticate("alice", password("LDAP_ALICE"))
+        self.assertEqual(caught.exception.reason, "tls", caught.exception)
+        self.assertIn("expired", str(caught.exception))
+
+    def test_without_tls_the_directory_takes_no_password(self):
+        with self.assertRaises(reach.Unreachable) as caught:
+            self.make("ldap://%s:389" % OPENLDAP, "none").authenticate("alice", password("LDAP_ALICE"))
+        self.assertEqual(caught.exception.reason, "answer", caught.exception)
+
+
+AD_BASE = "DC=odt3,DC=test"
+AD_PLAYERS, AD_ADMINS, AD_OPS = ("CN=dmt3-players,CN=Users,DC=odt3,DC=test", "CN=dmt3-admins,CN=Users,DC=odt3,DC=test",
+                                 "CN=dmt3-ops,CN=Users,DC=odt3,DC=test")
+
+
+@unittest.skipUnless(LIBS and AD, "needs a Samba AD DC (tests/e2e/auth/run.sh)")
+class SambaAdTest(unittest.TestCase):
+    """Against a real Samba 4.22 Active Directory DC (tests/e2e/auth/run.sh): its own TLS, sAMAccountName, UPN and
+    DOMAIN\\name, nested groups by the chain rule, objectGUID, its reasons (disabled, expired, a new password asked) and
+    the standing check while an admin changes people there."""
+
+    def make(self, url=None, tls="ldaps", **settings):
+        values = dict(kind="ad", tls=tls, ca=read(os.environ["OPENDMT3_TEST_AD_CA"]), bind="svc-odt3@odt3.test",
+                      password=password("AD_SVC"), required=(AD_PLAYERS,), admins=(AD_ADMINS,))
+        values.update(settings)
+        directory = d.Directory(d.Settings(url or "ldaps://%s:636" % AD, AD_BASE, **values))
+        self.addCleanup(directory.close)
+        return directory
+
+    def administrator(self):
+        """The domain's administrator over LDAPS, for the tests' own changes (openDMT3 never writes to a directory)."""
+        tls = ldap3.Tls(validate=ssl.CERT_REQUIRED, ca_certs_data=read(os.environ["OPENDMT3_TEST_AD_CA"]))
+        connection = ldap3.Connection(ldap3.Server("ldaps://%s:636" % AD, tls=tls, get_info=ldap3.NONE),
+                                      user="Administrator@odt3.test", password=password("AD_ADMIN"),
+                                      authentication=ldap3.SIMPLE, auto_bind=True, raise_exceptions=True)
+        self.addCleanup(connection.unbind)
+        return connection
+
+    def test_it_answers_over_ldaps_and_starttls(self):
+        for url, tls in (("ldaps://%s:636" % AD, "ldaps"), ("ldap://%s:389" % AD, "starttls")):
+            with self.subTest(tls=tls):
+                seen = self.make(url, tls).describe()
+                self.assertEqual(seen["root"]["defaultNamingContext"], [AD_BASE])
+                self.assertGreaterEqual(seen["people"], 8)
+
+    def test_every_sign_in_name_of_active_directory(self):
+        directory = self.make()
+        for name in ("alice", "alice@odt3.test", "ODT3\\alice"):
+            with self.subTest(name=name):
+                person = directory.authenticate(name, password("AD_ALICE"))
+                self.assertEqual(person.dn, "CN=Alice Example,CN=Users,DC=odt3,DC=test")
+                self.assertEqual((person.id_from, person.dj_from, person.allowed, person.admin),
+                                 ("alice", "Alice Example", True, False))
+                self.assertEqual(len(person.stable), 32)
+
+    def test_an_admin_through_a_nested_group(self):
+        carol = self.make().authenticate("carol", password("AD_CAROL"))
+        self.assertTrue(carol.admin)
+        self.assertIn(d.same_dn(AD_OPS), [d.same_dn(g) for g in carol.groups])
+        self.assertIn(d.same_dn(AD_ADMINS), [d.same_dn(g) for g in carol.groups])
+
+    def test_active_directorys_reasons(self):
+        directory = self.make(required=())
+        for name, secret, reason, detail in (("alice", "Not-Hers-1x", "wrong", "wrong password"),
+                                             ("bob", password("AD_BOB"), "disabled", "disabled"),
+                                             ("dave", password("AD_DAVE"), "disabled", "account expired"),
+                                             ("erin", password("AD_ERIN"), "disabled", "must change password"),
+                                             ("*)(sAMAccountName=*", password("AD_ALICE"), "wrong", "0 people")):
+            with self.subTest(name=name):
+                with self.assertRaises(d.DirectoryError) as caught:
+                    directory.authenticate(name, secret)
+                self.assertEqual(caught.exception.reason, reason, caught.exception)
+                self.assertIn(detail, caught.exception.detail)
+
+    def test_the_longest_name(self):
+        person = self.make().authenticate("verylongname12345678", password("AD_LONG"))
+        self.assertEqual(person.id_from, "verylongname12345678")
+
+    def test_the_standing_check_while_an_admin_changes_people(self):
+        directory = self.make()
+        alice = directory.authenticate("alice", password("AD_ALICE"))
+        carol = directory.authenticate("carol", password("AD_CAROL"))
+        frank = directory.authenticate("frank", password("AD_FRANK"))
+        gone = "00" * 16
+        seen = directory.standing([alice.stable, carol.stable, frank.stable, gone])
+        self.assertEqual([seen[s].state for s in (alice.stable, carol.stable, frank.stable, gone)],
+                         ["ok", "ok", "ok", "gone"])
+        self.assertEqual((seen[alice.stable].admin, seen[carol.stable].admin), (False, True))
+        admin = self.administrator()
+        # frank disabled there (userAccountControl 514: a normal account with the disabled bit).
+        admin.modify(frank.dn, {"userAccountControl": [(ldap3.MODIFY_REPLACE, ["514"])]})
+        # carol out of the nested group: no longer an admin; alice out of the players: outside.
+        admin.modify(AD_OPS, {"member": [(ldap3.MODIFY_DELETE, [carol.dn])]})
+        admin.modify(AD_PLAYERS, {"member": [(ldap3.MODIFY_DELETE, [alice.dn])]})
+        self.addCleanup(admin.modify, AD_PLAYERS, {"member": [(ldap3.MODIFY_ADD, [alice.dn])]})
+        self.addCleanup(admin.modify, AD_OPS, {"member": [(ldap3.MODIFY_ADD, [carol.dn])]})
+        seen = directory.standing([alice.stable, carol.stable, frank.stable])
+        self.assertEqual(seen[frank.stable].state, "disabled")
+        self.assertEqual((seen[carol.stable].state, seen[carol.stable].admin), ("ok", False))
+        self.assertEqual(seen[alice.stable].state, "outside")
+        # frank removed from the directory: gone.
+        admin.delete(frank.dn)
+        self.assertEqual(directory.standing([frank.stable])[frank.stable].state, "gone")
+
+    def test_tls_that_does_not_check_out_and_no_tls_are_refused(self):
+        for directory in (self.make("ldaps://dc-other.odt3.test:636"), self.make(ca=None)):
+            with self.assertRaises(reach.Unreachable) as caught:
+                directory.authenticate("alice", password("AD_ALICE"))
+            self.assertEqual(caught.exception.reason, "tls", caught.exception)
+        # Samba takes no simple bind without TLS (strongerAuthRequired): the service account's own sign-in fails.
+        with self.assertRaises(reach.Unreachable) as caught:
+            self.make("ldap://%s:389" % AD, "none").authenticate("alice", password("AD_ALICE"))
+        self.assertEqual(caught.exception.reason, "answer")
+        self.assertIn("strongerAuthRequired", str(caught.exception))
 
 
 if __name__ == "__main__":

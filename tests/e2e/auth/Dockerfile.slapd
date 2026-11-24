@@ -1,0 +1,8 @@
+# OpenLDAP for tests/e2e/auth/run.sh: Debian's own slapd, configured at start from slapd-config.ldif (not by debconf).
+FROM debian:trixie
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends slapd ldap-utils ca-certificates \
+    && dpkg-query -W -f='${Package} ${Version}\n' slapd > /opt/slapd-version.txt \
+    && rm -rf /var/lib/apt/lists/*
+CMD ["/bin/bash", "/setup/slapd-start.sh"]

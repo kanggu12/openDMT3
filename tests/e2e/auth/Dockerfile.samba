@@ -1,0 +1,11 @@
+# Samba as an Active Directory domain controller for tests/e2e/auth/run.sh: Debian's own packages, run without
+# privileges (no --privileged, no systemd): samba-start.sh provisions with the NT ACLs in a user.* attribute and runs
+# samba in the foreground.
+FROM debian:trixie
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends samba-ad-dc samba-ad-provision samba-dsdb-modules \
+       samba-vfs-modules winbind ldb-tools ldap-utils ca-certificates procps \
+    && dpkg-query -W -f='${Package} ${Version}\n' samba samba-ad-dc > /opt/samba-version.txt \
+    && rm -rf /var/lib/apt/lists/*
+CMD ["/bin/bash", "/setup/samba-start.sh"]

@@ -1,0 +1,69 @@
+# slapd's configuration (cn=config) for tests/e2e/auth/run.sh, loaded by slapadd before the first start.
+# @ROOTPW@ is filled by slapd-start.sh with a hash of the made-up root password.
+dn: cn=config
+objectClass: olcGlobal
+cn: config
+olcTLSCACertificateFile: /etc/ldap/tls/ca.pem
+olcTLSCertificateFile: /etc/ldap/tls/ldap.pem
+olcTLSCertificateKeyFile: /etc/ldap/tls/ldap.key
+# A simple bind needs a protected channel (TLS, or the local socket): plain TCP is refused, as Active Directory and
+# Samba refuse it, so the test sees what a client set to "no TLS" gets.
+olcSecurity: simple_bind=64
+olcLogLevel: stats
+
+dn: cn=module{0},cn=config
+objectClass: olcModuleList
+cn: module{0}
+olcModulePath: /usr/lib/ldap
+olcModuleLoad: back_mdb
+olcModuleLoad: memberof
+olcModuleLoad: ppolicy
+
+dn: cn=schema,cn=config
+objectClass: olcSchemaConfig
+cn: schema
+
+include: file:///etc/ldap/schema/core.ldif
+include: file:///etc/ldap/schema/cosine.ldif
+include: file:///etc/ldap/schema/inetorgperson.ldif
+include: file:///etc/ldap/schema/nis.ldif
+
+dn: olcDatabase={-1}frontend,cn=config
+objectClass: olcDatabaseConfig
+objectClass: olcFrontendConfig
+olcDatabase: {-1}frontend
+olcSizeLimit: 500
+
+dn: olcDatabase={0}config,cn=config
+objectClass: olcDatabaseConfig
+olcDatabase: {0}config
+olcAccess: {0}to * by dn.exact=gidNumber=0+uidNumber=0,cn=peercred,cn=external,cn=auth manage by * none
+
+dn: olcDatabase={1}mdb,cn=config
+objectClass: olcDatabaseConfig
+objectClass: olcMdbConfig
+olcDatabase: {1}mdb
+olcDbDirectory: /var/lib/ldap
+olcSuffix: dc=odt3,dc=test
+olcRootDN: cn=admin,dc=odt3,dc=test
+olcRootPW: @ROOTPW@
+olcDbMaxSize: 104857600
+olcDbIndex: objectClass eq
+olcDbIndex: uid,mail,cn eq
+olcDbIndex: member,memberOf,memberUid eq
+olcDbIndex: entryUUID eq
+# Passwords: a bind may try one, nobody reads them; everything else is read by whoever signed in (no anonymous search).
+olcAccess: {0}to attrs=userPassword by anonymous auth by self write by * none
+olcAccess: {1}to * by users read by * none
+
+dn: olcOverlay={0}memberof,olcDatabase={1}mdb,cn=config
+objectClass: olcOverlayConfig
+objectClass: olcMemberOfConfig
+olcOverlay: {0}memberof
+olcMemberOfRefInt: TRUE
+
+dn: olcOverlay={1}ppolicy,olcDatabase={1}mdb,cn=config
+objectClass: olcOverlayConfig
+objectClass: olcPPolicyConfig
+olcOverlay: {1}ppolicy
+olcPPolicyDefault: cn=default,ou=policies,dc=odt3,dc=test
