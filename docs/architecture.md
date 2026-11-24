@@ -1462,6 +1462,27 @@ inside `Errors` so a failure counts as its 500) by the template of the route tha
 a short list. The listener starts with the game server and is skipped, said once, on a port another of the run's
 listeners has.
 
+## Trusted authorities and outgoing TLS
+
+`server/db/tls.py` makes the TLS context of every outgoing connection the server opens: a database server's now,
+sign-in providers', Redis' and webhooks' through the same call. Its mode is `off`, `prefer` (TLS when offered, the
+certificate taken as it comes), `on` (TLS, the certificate as it comes) or `verify` (signed by a trusted authority,
+valid now, for the name connected to). In `verify` it trusts the system's authorities, the server's trusted
+authorities and the connection's own authority file; a client certificate and its key go with it for a server that
+asks (mTLS). `tls.explain()` turns a failure into its code and words: an unknown authority, an expired or not yet
+valid certificate, another name, a revoked one, a client certificate asked for or refused, a key that is not its
+certificate's. The drivers raise it as `errors.Refused` with the code `tls_<code>`, never a loss to try again.
+
+`server/trust.py` keeps the trusted authorities: the data folder's `certs/` (one PEM file an authority, named by its
+SHA-256 fingerprint, its owner's alone), each checked before it is kept (a certificate authority, not a server's own,
+valid now; a bundle refused whole when one of it is not), and the deployment's `OPENDMT3_TRUST_CA` or
+`OPENDMT3_TRUST_CA_FILE`, fixed there. `trust.bundle()` is their PEM text for the contexts; `trust.authorities()`
+their facts (subject, issuer, valid until with its state, amber in its last 30 days, the fingerprint);
+`trust.own_authorities()` the connections' own files beside them, from the readers each part registers
+(`trust.own_authority`: the database's `database.tls_ca`). A connection's client certificate and key are settings of
+the PEM kind and a secret (`database.tls_cert`, `database.tls_key`), written to files of `certs/client/` (the key its
+owner's alone) by `trust.client_files()`, checked together first by `trust.check_pair()`.
+
 ## The game's spool
 
 `server/services/spool.py` keeps the results a cabinet sent while the database could not take them, so a database

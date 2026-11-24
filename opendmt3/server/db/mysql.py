@@ -26,7 +26,7 @@ import re
 import socket
 import ssl
 
-from opendmt3.server.db import errors, servers
+from opendmt3.server.db import errors, servers, tls
 
 # Seconds a statement waits for a row lock, and the site's statements' longest run.
 BUSY = 15
@@ -74,18 +74,17 @@ class Dialect(servers.Dialect):
         self._conversions = conversions
 
     def _ssl(self, config):
-        """PyMySQL's TLS context for the settings' mode, None for off."""
-        if config.tls == "off":
-            return None
-        if config.tls == "verify":
-            return ssl.create_default_context(cafile=config.tls_ca) if config.tls_ca else ssl.create_default_context()
-        context = ssl.create_default_context()
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-        return context
+        """PyMySQL's TLS context for the settings' mode, None for off: db/tls.py's, every connection's."""
+        try:
+            return tls.context(config.tls, cadata=config.tls_cadata, cafile=config.tls_ca, certfile=config.tls_cert,
+                               keyfile=config.tls_key)
+        except tls.TLSError as e:
+            raise errors.Refused(str(e), code="tls_" + e.code, dialect=self.name) from None
 
     def open(self, config, purpose):
         driver = self._driver
+        # The name connected to, for a certificate that is for another (tls.explain).
+        self._host = config.host
         context = self._ssl(config)
         try:
             raw = driver.connect(host=config.host, port=config.port, user=config.user,
@@ -136,9 +135,12 @@ class Dialect(servers.Dialect):
                 return errors.Gone(message or "the connection is closed", code=str(code), dialect=self.name)
             kind = errors.MYSQL.get(code, errors.Error)
             return kind(message, code=None if code is None else str(code), dialect=self.name)
-        if isinstance(exc, ssl.SSLCertVerificationError):
-            return errors.Refused("the server's certificate did not check out: %s" % exc.verify_message,
-                                  dialect=self.name)
+        explained = tls.explain(exc, getattr(self, "_host", None))
+        if explained is not None and explained[0] != "other" or isinstance(exc, ssl.SSLCertVerificationError):
+            # A certificate that does not check out, a client certificate asked for or refused: the settings' (or
+            # the trusted authorities'), never the network's, and never a loss to try again.
+            code, words = explained if explained is not None else ("other", str(exc))
+            return errors.Refused(words, code="tls_" + code, dialect=self.name)
         if isinstance(exc, (OSError, socket.timeout, ssl.SSLError, ConnectionError, EOFError)):
             return errors.Gone(str(exc) or type(exc).__name__, dialect=self.name)
         if isinstance(exc, RuntimeError) and "cryptography" in str(exc):

@@ -46,7 +46,8 @@ class Config:
     """One database: its kind and where it is (a file for SQLite, a server for the others), who signs in, how."""
 
     def __init__(self, kind, path=None, host=None, port=None, name=None, user=None, password=None, tls="prefer",
-                 tls_ca=None, pool=POOL, pool_wait=POOL_WAIT, connect_timeout=CONNECT_TIMEOUT):
+                 tls_ca=None, pool=POOL, pool_wait=POOL_WAIT, connect_timeout=CONNECT_TIMEOUT, tls_cadata=None,
+                 tls_cert=None, tls_key=None):
         if kind not in KINDS:
             raise ConfigError("the database's kind is one of %s, not %r" % (", ".join(KINDS), kind))
         self.kind = kind
@@ -60,7 +61,12 @@ class Config:
         if tls not in TLS_MODES:
             raise ConfigError("tls is one of %s, not %r" % (", ".join(TLS_MODES), tls))
         self.tls = tls
+        # The connection's own authority's file; the server's trusted authorities as PEM text (server/trust.py),
+        # trusted beside the system's; the client certificate's and its key's files, for a server that asks (mTLS).
         self.tls_ca = tls_ca
+        self.tls_cadata = tls_cadata
+        self.tls_cert = tls_cert
+        self.tls_key = tls_key
         self.pool = _whole(pool, "pool", 1, 1000)
         self.pool_wait = _seconds(pool_wait, "pool_wait")
         self.connect_timeout = _seconds(connect_timeout, "connect_timeout")
@@ -87,6 +93,9 @@ class Config:
             options.append("tls=%s" % self.tls)
         if self.tls_ca:
             options.append("tls_ca=%s" % urllib.parse.quote(self.tls_ca, safe="/:"))
+        if self.tls_cert:
+            # Its certificate's file only: the key is never named, as a password is not.
+            options.append("tls_cert=%s" % urllib.parse.quote(self.tls_cert, safe="/:"))
         if self.pool != POOL:
             options.append("pool=%d" % self.pool)
         text = "%s://%s@%s:%d/%s" % (self.kind, urllib.parse.quote(self.user, safe=""), _host(self.host), self.port,

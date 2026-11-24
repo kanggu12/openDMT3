@@ -19,7 +19,7 @@ import decimal
 import socket
 import ssl
 
-from opendmt3.server.db import errors, servers
+from opendmt3.server.db import errors, servers, tls
 
 # Seconds a statement waits for a lock (BUSY_SECONDS, the busy wait SQLite's connections have), and the site's
 # statements' longest run.
@@ -64,20 +64,16 @@ class Dialect(servers.Dialect):
         self._driver = pg8000.dbapi
 
     def _context(self, config):
-        """The TLS context for the settings' mode (None for off)."""
-        if config.tls == "off":
-            return None
-        if config.tls == "verify":
-            context = ssl.create_default_context(cafile=config.tls_ca) if config.tls_ca else \
-                ssl.create_default_context()
-            return context
-        # prefer and on: encrypted, the certificate taken as it comes.
-        context = ssl.create_default_context()
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-        return context
+        """The TLS context for the settings' mode (None for off): db/tls.py's, every connection's."""
+        try:
+            return tls.context(config.tls, cadata=config.tls_cadata, cafile=config.tls_ca, certfile=config.tls_cert,
+                               keyfile=config.tls_key)
+        except tls.TLSError as e:
+            raise errors.Refused(str(e), code="tls_" + e.code, dialect=self.name) from None
 
     def open(self, config, purpose):
+        # The name connected to, for a certificate that is for another (tls.explain).
+        self._host = config.host
         context = self._context(config)
         try:
             try:
@@ -128,6 +124,10 @@ class Dialect(servers.Dialect):
         if isinstance(exc, pe.DatabaseError) and exc.args and isinstance(exc.args[0], dict):
             fields = exc.args[0]
             code = fields.get("C", "")
+            # The server's own refusal of a connection without the client certificate it asks for (28000).
+            asked = tls.explain(Exception(fields.get("M", "")))
+            if asked is not None and asked[0] == "client_cert_required":
+                return errors.Refused(asked[1], code="tls_" + asked[0], dialect=self.name)
             kind = errors.POSTGRESQL.get(code)
             if kind is None and code[:2] == "08":
                 kind = errors.Gone
@@ -136,10 +136,12 @@ class Dialect(servers.Dialect):
             # pg8000's own refusal of a COMMIT after a statement of the transaction failed: the connection is fine,
             # the transaction is over (a ROLLBACK ends it); a mistake of ours, never a loss to try again.
             return errors.Error(str(exc), dialect=self.name)
-        if isinstance(exc, ssl.SSLCertVerificationError):
-            # tls=verify and a certificate that does not check out: the settings', not the network's.
-            return errors.Refused("the server's certificate did not check out: %s" % exc.verify_message,
-                                  dialect=self.name)
+        explained = tls.explain(exc, getattr(self, "_host", None))
+        if explained is not None and explained[0] != "other" or isinstance(exc, ssl.SSLCertVerificationError):
+            # A certificate that does not check out, a client certificate asked for or refused: the settings' (or
+            # the trusted authorities'), never the network's, and never a loss to try again.
+            code, words = explained if explained is not None else ("other", str(exc))
+            return errors.Refused(words, code="tls_" + code, dialect=self.name)
         if isinstance(exc, (pe.InterfaceError, OSError, socket.timeout, ssl.SSLError, ConnectionError)):
             # The network or the connection itself: lost, refused, closed, timed out.
             return errors.Gone(str(exc) or type(exc).__name__, dialect=self.name)

@@ -105,6 +105,12 @@ class Setting:
             value = str(value).strip()
             if value not in self.choices:
                 raise SettingsError("%s is one of %s" % (self.key, ", ".join(self.choices)), self.key)
+        elif self.kind == "pem":
+            # A certificate's (or several) PEM text: its lines kept, the text around them trimmed.
+            value = str(value).strip()
+            if "\x00" in value or "-----BEGIN " not in value:
+                raise SettingsError("%s is a PEM certificate (-----BEGIN CERTIFICATE-----)" % self.key, self.key)
+            value += "\n"
         else:
             value = str(value)
             if "\x00" in value or (self.kind != "secret" and any(ord(c) < 32 for c in value)):
@@ -159,6 +165,12 @@ register(
             choices=("off", "prefer", "on", "verify"), words=("TLS", "TLS")),
     Setting("database.tls_ca", "text", None, env="OPENDMT3_DB_TLS_CA", group="database",
             words=("TLS certificate authority", "TLS 인증 기관")),
+    # A client certificate and its key, for a database server that asks for one (mTLS): the certificate shown as its
+    # facts, the key a secret (never shown; its file its owner's alone).
+    Setting("database.tls_cert", "pem", None, env="OPENDMT3_DB_TLS_CERT", group="database",
+            shown=lambda pem: _pem_shown(pem), words=("Client certificate", "클라이언트 인증서")),
+    Setting("database.tls_key", "secret", None, env="OPENDMT3_DB_TLS_KEY", group="database",
+            words=("Client key", "클라이언트 키")),
     Setting("database.pool", "int", 10, env="OPENDMT3_DB_POOL", group="database", low=1, high=1000,
             words=("Connections", "연결")),
     # How long a request waits for a free connection, and for a server to answer a new one, in seconds.
@@ -188,10 +200,26 @@ register(
             words=("Metrics", "메트릭")),
     Setting("metrics.token", "secret", None, env="OPENDMT3_METRICS_TOKEN", group="metrics",
             words=("Metrics token", "메트릭 토큰")),
+    # The trusted authorities the deployment gives every outgoing TLS connection (server/trust.py: the page's own
+    # are the data folder's certs/): PEM text, or OPENDMT3_TRUST_CA_FILE (a Secret mounted).
+    Setting("trust.ca", "pem", None, env="OPENDMT3_TRUST_CA", editable=False, group="trust",
+            shown=lambda pem: _pem_shown(pem), words=("Trusted authorities", "신뢰하는 인증 기관")),
     # What only the deployment says: never on the page's fields.
     Setting("server.data", "text", "data", flag="--data", env="OPENDMT3_DATA", editable=False, group="server",
             words=("Data folder", "데이터 폴더")),
 )
+
+
+def _pem_shown(pem):
+    """A PEM's facts in words (its first certificate's subject and end), never its text."""
+    from opendmt3.server import trust
+    try:
+        found = trust.blocks(pem)
+        facts = trust.describe(found[0])
+        more = " and %d more" % (len(found) - 1) if len(found) > 1 else ""
+        return "%s, valid until %s%s" % (facts["subject"], trust._day(facts["not_after"]), more)
+    except trust.TrustError as e:
+        return "(a certificate that cannot be read: %s)" % e
 
 
 def _shown_address(url):
@@ -205,7 +233,7 @@ def _shown_address(url):
 
 
 def secret_env(setting):
-    """A secret's file variable: OPENDMT3_X_FILE beside OPENDMT3_X."""
+    """A secret's (or a PEM's) file variable: OPENDMT3_X_FILE beside OPENDMT3_X."""
     return setting.env + "_FILE" if setting.env else None
 
 
@@ -278,7 +306,7 @@ class Settings:
 
     def _from_env(self, setting):
         """(value, the variable) from the environment, a secret's file first; (None, None) when neither is set."""
-        if setting.secret and secret_env(setting) in self.environ:
+        if (setting.secret or setting.kind == "pem") and secret_env(setting) in self.environ:
             name = secret_env(setting)
             path = self.environ[name]
             try:
@@ -406,14 +434,22 @@ def database_config(settings):
     from opendmt3.server.db import config as dbconfig
     password = settings.get("database.password")
     url = settings.get("database.url")
+    # The trusted authorities (the page's and the deployment's), and the client certificate and key as files.
+    from opendmt3.server import trust
+    cert, key = trust.client_files(settings.data, "database", settings.get("database.tls_cert"),
+                                   settings.get("database.tls_key"))
     if url:
-        return dbconfig.parse(url, password=password)
+        config = dbconfig.parse(url, password=password)
+        config.tls_cadata = trust.bundle(settings.data, settings)
+        config.tls_cert, config.tls_key = config.tls_cert or cert, config.tls_key or key
+        return config
     kind = settings.get("database.kind") or "sqlite"
     if kind == "sqlite":
         # The data folder's own file, as the server has always kept it.
         return dbconfig.Config("sqlite", path=os.path.join(os.path.abspath(settings.data), "openDMT3.sqlite"))
     return dbconfig.Config(kind, host=settings.get("database.host"), port=settings.get("database.port"),
                            name=settings.get("database.name"), user=settings.get("database.user"), password=password,
+                           tls_cadata=trust.bundle(settings.data, settings), tls_cert=cert, tls_key=key,
                            tls=settings.get("database.tls") or "prefer", tls_ca=settings.get("database.tls_ca"),
                            pool=settings.get("database.pool") or dbconfig.POOL,
                            pool_wait=settings.get("database.pool_wait") or dbconfig.POOL_WAIT,
@@ -434,3 +470,17 @@ def apply(args, settings):
     for key, attribute in ARGUMENTS:
         setattr(args, attribute, settings.get(key))
     return args
+
+
+def _database_authority(settings):
+    """The database connection's own authority file (database.tls_ca), for the Server tab's trusted authorities."""
+    path = settings.get("database.tls_ca")
+    return [("database", path)] if path else []
+
+
+def _register_own():
+    from opendmt3.server import trust
+    trust.own_authority(_database_authority)
+
+
+_register_own()
