@@ -1656,6 +1656,47 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 .server-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 0; }
 .server-actions form { margin: 0; }
 .server-runner { margin: 16px 0 4px; }
+/* The Server tab's settings (server_tab.page, DESIGN 8). The line of what waits for the next start: on the glass, the
+   amber of something pending at its left edge, its key at the right. */
+.settings-restart { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 18px;
+                    padding: 10px 14px 10px 17px; background: var(--glass);
+                    box-shadow: var(--glass-rim), inset 3px 0 0 var(--amber); }
+.settings-restart > p { flex: 1 1 260px; margin: 0; font-size: 14px; line-height: 1.5; color: var(--chalk); }
+.settings-restart > code { overflow-wrap: anywhere; }
+/* A row with its keys at its right (name, sentence, keys): the keys' words on the sentence's first line. */
+.rows > .row.acts { grid-template-columns: var(--row-label, 176px) minmax(0, 1fr) auto; }
+.row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.row-actions > form { margin: 0; }
+/* A value's sentence: its kind first in the chalk's semibold; who reaches a listener after it in the hint's ink. */
+.setting-line { overflow-wrap: anywhere; }
+.setting-line > strong { margin-right: 4px; font-weight: 600; color: var(--chalk); }
+.setting-line > .reach { margin-left: 12px; font-size: 13px; color: var(--hint); }
+/* A Test's one line: a hairline of its outcome's colour at its left, the words in the chalk (or the problem's ink). */
+.setting-test { margin: 10px 0 0; padding-left: 12px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.setting-test.ok { box-shadow: inset 2px 0 0 var(--lime); color: var(--chalk); }
+.setting-test.bad { box-shadow: inset 2px 0 0 var(--pink); color: var(--bad-ink); }
+/* Change, under its row across the whole card: Where beside Who, each a column of fields under its quiet name. */
+.setting-sheet { grid-column: 1 / -1; margin-top: 16px; padding-top: 18px; border-top: 1px solid var(--seam); }
+.sheet-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 32px; }
+.sheet-group { display: grid; gap: 14px; align-content: start; min-width: 0; margin: 0; padding: 0; border: 0; }
+.sheet-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 2px; font: 400 11px/1.5 var(--wide);
+                        letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+.sheet-group > legend + * { clear: both; }
+.field-fixed { margin: 0; min-height: var(--ctl); display: flex; align-items: center; color: var(--hint); font-size: 14px; }
+/* One choice of a few, side by side as one control (the kind, TLS): the picked one in the accent's fill. */
+.segments { display: grid; grid-template-columns: repeat(4, minmax(0, auto)); justify-content: start; gap: 2px; }
+.segments > .choice > span { display: flex; align-items: center; justify-content: center; height: var(--ctl-sm);
+                             padding: 0 12px; font: 600 13px/1 var(--text-face); white-space: nowrap; color: var(--ash);
+                             background: var(--slot); box-shadow: inset 0 0 0 1px var(--slot-edge); }
+.segments > .choice:hover > span { color: var(--chalk); }
+.segments > .choice > input:checked + span { color: #fff; background: var(--accent-fill); box-shadow: none; }
+.segments > .choice > input:focus-visible + span { outline: 2px solid var(--cyan); outline-offset: -2px; }
+@media (max-width: 760px) {
+  .rows > .row.acts { grid-template-columns: minmax(0, 1fr); }
+  .row-actions { justify-content: flex-start; margin-top: 4px; }
+  .sheet-groups { grid-template-columns: minmax(0, 1fr); }
+  .segments { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .table.commands { margin-top: 16px; }
 .table.commands code { overflow-wrap: anywhere; }
 .table.commands td:first-child { white-space: nowrap; }

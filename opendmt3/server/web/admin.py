@@ -33,6 +33,9 @@ from opendmt3.server.web.common import (ACCOUNT_FIELDS, LOG_DAYS, _accounts_call
 # The use of the server the pages show beside those (the machine, when people play, the requests log, the players' last
 # two weeks), stopping the server, and the long jobs (insights.py).
 from opendmt3.server.web import insights
+# The Server tab's settings (server_tab.py) and the model's refusals (server/settings.py).
+from opendmt3.server import settings as settings_mod
+from opendmt3.server.web import server_tab
 
 
 
@@ -252,7 +255,10 @@ def routes(site):
         commands for what it cannot be asked here. After a stop or a restart the page that answers says what happens
         next (the restart's page comes back here once the server answers again)."""
         form = await request.form() if request.method == "POST" else None
-        return await threaded(_server_page, request, form)
+        # A database's Test signs in to a server (seconds at worst): on a thread of the long work's, never one of the
+        # site's two.
+        run = long if form is not None and form.get("action") in ("settings_test", "settings_test_kept") else threaded
+        return await run(_server_page, request, form)
 
     def _server_page(request, form):
         """admin_server on a worker thread: a request posted, then the page (or the page of a server going)."""
@@ -261,10 +267,42 @@ def routes(site):
             return _not_found(site, request)
         w = strings.words(site.language(request))
         error = None
+        # The settings part: which sheet is open (?edit=database, ?edit=copy), what a form held, a Test's answer, what
+        # a change did (notice: a toast) or why it did not (said on the sheet: field).
+        edit = request.query_params.get("edit") if request.query_params.get("edit") in ("database", "copy") else None
+        typed, tested, notice, field = None, None, None, None
         if form is not None:
             action = form.get("action", "")
             if not hmac.compare_digest(form.get("csrf", ""), site.csrf(request)):
                 error = w("form.expired")
+            elif action == "settings_test_kept":
+                # The row's Test: the database the next start opens, as the settings keep it.
+                tested = server_tab.test_database(site, {})
+            elif action in ("settings_keep", "settings_test"):
+                # The Change sheet's fields as it sent them (a field the deployment sets has none); a password left
+                # empty keeps the one there, and is never typed back into the page.
+                typed = {name: form.get(name) for name in server_tab.WHERE_FIELDS + server_tab.WHO_FIELDS
+                         if name in form}
+                given = {name: value for name, value in typed.items() if not (name == "password" and value == "")}
+                typed.pop("password", None)
+                edit = "database"
+                if action == "settings_test":
+                    tested = server_tab.test_database(site, {k: v for k, v in given.items() if v != ""})
+                else:
+                    try:
+                        changes = {"database." + name: (value if value != "" else None) for name, value in given.items()}
+                        server_tab.change(site, changes)
+                        _log_change(site, user["login_id"], "changed the settings %s" % ", ".join(sorted(changes)))
+                        notice, typed, edit = w("settings.kept"), None, None
+                    except settings_mod.SettingsError as e:
+                        error, field = str(e), "database"
+            elif action == "settings_metrics":
+                try:
+                    server_tab.change(site, {"metrics.enabled": form.get("metrics") == "on"})
+                    _log_change(site, user["login_id"], "changed the settings metrics.enabled")
+                    notice = w("settings.kept")
+                except settings_mod.SettingsError as e:
+                    error = str(e)
             elif action in ("stop", "restart", "remove", "remove_data"):
                 # Asked of the one that started the server; the page says what happens next before it does.
                 if insights.ask_runner(site, user["login_id"], "remove" if action == "remove_data" else action,
@@ -273,9 +311,10 @@ def routes(site):
                                        runner=site.runner, run=site.run, data_dir=os.path.abspath(site.data_dir),
                                        kept=insights.last_copy(site))
                 error = w("server.not_asked")
-        return site.render(request, "admin_server.html", user=user, error=error, runner=site.runner,
-                           server=_status(site), data_dir=os.path.abspath(site.data_dir),
-                           kept=insights.last_copy(site))
+        return site.render(request, "admin_server.html", user=user, error=error, field=field, notice=notice,
+                           runner=site.runner, server=_status(site), data_dir=os.path.abspath(site.data_dir),
+                           kept=insights.last_copy(site),
+                           settings=server_tab.page(site, w, typed=typed, tested=tested, edit=edit))
 
     async def admin_song_list(request):
         """The song list, in the shape of OpenDMTQ's setup page: what the server takes (the song list, with its jackets

@@ -13,6 +13,114 @@
       </div>
     </div>
   </div>
+  {# The settings (server_tab.page, DESIGN 8). Only while something waits for the next start, the line that names it,
+     with the key that restarts the server (the server's row's own form, which asks first) or the command that does. #}
+  {% set p = settings %}
+  {% if p.restart %}
+  <div class="settings-restart">
+    <p>{{ p.restart }}</p>
+    {% if runner.can("restart") %}<button class="btn small" form="server-restart"{% if runner.asked %} disabled{% endif %}>{{ w("server.restart") }}</button>
+    {% elif runner.commands.get("restart") %}<code>{{ runner.commands["restart"] }}</code>{% endif %}
+  </div>
+  {% endif %}
+  {# Where the data lives: a row each, read as a sentence, its actions at the row's right; Change (and Copy) open
+     under their row, never in a dialog. A value the deployment sets says its variable and has no field. #}
+  <div class="card server-where">
+    <h3>{{ w("settings.where") }}</h3>
+    <div class="rows">
+      <div class="row acts" id="database">
+        <p class="row-label">{{ w("settings.database") }}</p>
+        <div class="row-value">
+          <p class="setting-line"><strong>{{ p.database.kind }}</strong> {{ p.database.rest }}</p>
+          {% for note in p.database.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+          {% if p.test and p.edit != "database" %}<p class="setting-test {{ 'ok' if p.test.ok else 'bad' }}" role="status">{{ p.test.text }}</p>{% endif %}
+        </div>
+        {% if p.edit != "database" %}
+        <div class="row-actions">
+          {% if p.database.can_test %}
+          <form method="post" action="/admin/server#database"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small" name="action" value="settings_test_kept">{{ w("settings.test") }}</button></form>
+          {% endif %}
+          {% if p.database.can_change %}<a class="btn small" href="/admin/server?edit=database#database">{{ w("settings.change") }}</a>{% endif %}
+          {% if p.database.can_copy %}<a class="btn small" href="/admin/server?edit=copy#database">{{ w("settings.copy") }}</a>{% endif %}
+        </div>
+        {% endif %}
+        {% if p.edit == "database" %}
+        {# Change: Where (the kind, the server's address, its port, the database's name) beside Who (the user, the
+           password, TLS and its authority); a Test's line under them; Keep, Test, Cancel. #}
+        <form method="post" action="/admin/server#database" class="form setting-sheet">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <div class="sheet-groups">
+            {% for group in ("where", "who") %}
+            <fieldset class="sheet-group">
+              <legend>{{ w("settings." + group + "_group") }}</legend>
+              {% for f in p.fields if f.group == group %}
+              {% if f.fixed_by %}
+              <div class="field"><span class="label">{{ f.words }}</span><p class="field-fixed">{{ w("settings.set_by", by=f.fixed_by) }}</p></div>
+              {% elif f.choices %}
+              <div class="field" role="radiogroup" aria-labelledby="db-{{ f.name }}-label">
+                <span class="label" id="db-{{ f.name }}-label">{{ f.words }}</span>
+                <span class="segments">{% for c in f.choices %}<label class="choice"><input type="radio" name="{{ f.name }}" value="{{ c }}"{% if c == f.value %} checked{% endif %}><span>{{ w("settings.kind." + c) if f.name == "kind" else w("settings.tls_short." + c) }}</span></label>{% endfor %}</span>
+              </div>
+              {% elif f.secret %}
+              <div class="field">
+                <label class="label" for="db-password">{{ f.words }}</label>
+                <span class="field-slot keyed"><input id="db-password" name="password" type="password" autocomplete="new-password" aria-describedby="db-password-hint"><button type="button" class="slot-key" data-reveal="db-password" data-show="{{ w('me.password.show') }}" data-hide="{{ w('me.password.hide') }}" aria-pressed="false" aria-label="{{ w('me.password.show') }}: {{ f.words }}" hidden>{{ w("me.password.show") }}</button></span>
+                <p class="field-hint" id="db-password-hint">{{ w("settings.password.set") if f.set else w("settings.password.none") }}</p>
+              </div>
+              {% else %}
+              <div class="field{{ ' w-short' if f.name == 'port' }}">
+                <label class="label" for="db-{{ f.name }}">{{ f.words }}</label>
+                <input id="db-{{ f.name }}" type="text" name="{{ f.name }}" value="{{ f.value }}"{% if f.name == "port" %} inputmode="numeric" placeholder="{{ f.placeholder }}"{% endif %} autocomplete="off" spellcheck="false">
+              </div>
+              {% endif %}
+              {% endfor %}
+            </fieldset>
+            {% endfor %}
+          </div>
+          {% if p.test %}<p class="setting-test {{ 'ok' if p.test.ok else 'bad' }}" role="status">{{ p.test.text }}</p>{% endif %}
+          {% if error and field == "database" %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+          <div class="form-actions">
+            <button class="btn primary" name="action" value="settings_keep">{{ w("settings.keep") }}</button>
+            <button class="btn" name="action" value="settings_test">{{ w("settings.test") }}</button>
+            <a class="btn quiet" href="/admin/server">{{ w("settings.cancel") }}</a>
+          </div>
+        </form>
+        {% endif %}
+      </div>
+      <div class="row">
+        <p class="row-label">{{ w("settings.files") }}</p>
+        <div class="row-value"><p class="setting-line"><code class="path">{{ data_dir }}</code></p><p class="row-note">{{ w("settings.files.what") }}</p></div>
+      </div>
+    </div>
+  </div>
+  {# What it serves: each listener with where it listens and who reaches it, then the metrics on the operations one. #}
+  <div class="card server-serves">
+    <h3>{{ w("settings.serves") }}</h3>
+    <div class="rows">
+      {% for l in p.listeners %}
+      <div class="row">
+        <p class="row-label">{{ l.words }}</p>
+        <div class="row-value">
+          <p class="setting-line"><code>{{ l.where }}</code>{% if l.reach %}<span class="reach">{{ l.reach }}</span>{% endif %}</p>
+          {% for note in l.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+      <div class="row acts">
+        <p class="row-label">{{ w("settings.metrics") }}</p>
+        <div class="row-value">
+          <p class="setting-line">{% if p.metrics.on %}<code>{{ p.metrics.text }}</code>{% else %}{{ p.metrics.text }}{% endif %}</p>
+          {% if p.metrics.on %}<p class="row-note">{{ p.metrics.token }}</p>{% endif %}
+          {% for note in p.metrics.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+        </div>
+        {% if p.metrics.can_switch %}
+        <div class="row-actions">
+          <form method="post" action="/admin/server"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="metrics" value="{{ 'on' if p.metrics.next_on else 'off' }}"><button class="btn small" name="action" value="settings_metrics">{{ w("settings.turn_on") if p.metrics.next_on else w("settings.turn_off") }}</button></form>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
   {# What started the server, then what can be done to it, a row each: these pages ask it (each asks first in the
      site's own dialog, then the one that started the server does it: runner.py), or the row names the command that
      does it on the server PC; removing it last. #}
@@ -20,13 +128,12 @@
     <h3>{{ w("server.title") }}</h3>
     <p class="server-runner">{{ w("server.runner." + runner.kind) }}</p>
     <div class="rows">
-      <div class="row"><p class="row-label">{{ w("server.data.label") }}</p><p class="row-value"><code class="path">{{ data_dir|path }}</code></p></div>
       {% for key in ("start", "stop", "restart") %}
       {% if key == "restart" and runner.can("restart") %}
       <div class="row ctl">
         <p class="row-label">{{ w("server.do.restart") }}</p>
         <div class="row-value">
-          <form method="post" action="/admin/server" data-ask="{{ w('server.restart.ask') }}" data-ask-title="{{ w('server.restart') }}" data-ask-detail="{{ w('server.restart.detail', n=server.connected) }}" data-ask-yes="{{ w('server.restart.yes') }}" data-ask-tone="warn">
+          <form method="post" action="/admin/server" id="server-restart" data-ask="{{ w('server.restart.ask') }}" data-ask-title="{{ w('server.restart') }}" data-ask-detail="{{ w('server.restart.detail', n=server.connected) }}" data-ask-yes="{{ w('server.restart.yes') }}" data-ask-tone="warn">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="restart">
             <button class="btn"{% if runner.asked %} disabled{% endif %}>{{ w("server.restart") }}</button>
           </form>
