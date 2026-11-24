@@ -59,6 +59,24 @@ class SettingsTest(unittest.TestCase):
         with mock.patch.object(standalone, "lan_addresses", return_value=[]):
             self.assertNotIn("--site-address", standalone.server_args(self.data))
 
+    def test_copy_database_and_database_state_are_the_servers_own(self):
+        # SWITCH-09
+        from opendmt3.server import db
+        from tests.server.test_copy import seed
+        seed(os.path.join(self.data, "openDMT3.sqlite"))
+        target = os.path.join(os.path.dirname(self.data), "elsewhere", "openDMT3.sqlite")
+        code, out = quiet("--data", self.data, "copy-database", "sqlite:///" + target)
+        self.assertEqual(code, 0, out)
+        self.assertIn("The copy works: ", out)
+        self.assertIn("accounts", out)
+        # A dry run: the target took none of it.
+        connection = db.connect(target)
+        self.assertEqual(connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0], 0)
+        connection.close()
+        code, out = quiet("--data", self.data, "database-state")
+        self.assertEqual(code, 0, out)
+        self.assertIn("serves from: sqlite", out)
+
     def test_setup_keeps_the_address_and_the_ports(self):
         code, _ = quiet("--data", self.data, "setup", "--address", "192.168.0.5", "--web-port", "14830")
         self.assertEqual(code, 0)

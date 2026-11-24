@@ -7,6 +7,7 @@ one-line installs put on PATH, and the same commands with Python in a copy of th
     opendmt3-server start | stop | restart | status | logs
     opendmt3-server setup [--address A] [--game PATH] [--installer FILE] [--admin ID [--password P]]
     opendmt3-server invite | firewall | expose NAME [--admin-public] | add-player ID | backup | backups | restore NAME
+    opendmt3-server copy-database URL [--replace] | database-state
     opendmt3-server catalog PATH
 
 Every command works on one data folder: --data, or OPENDMT3_DATA, else beside the program in a release's package
@@ -1097,9 +1098,12 @@ def cmd_catalog(args):
 
 
 def cmd_passthrough(args):
-    """add-player, backup, backups, restore: the server's own command line on this data folder."""
+    """add-player, backup, backups, restore, copy-database, database-state: the server's own command line on this
+    data folder (copy-database's password from OPENDMT3_DB_PASSWORD, this process's own environment)."""
     data = os.path.abspath(args.data)
-    if args.command == "add-player":
+    if args.command == "copy-database":
+        argv = ["--copy-database", args.url] + (["--replace"] if args.replace else [])
+    elif args.command == "add-player":
         argv = ["--add-player", args.id] + (["--password", args.password] if args.password else []) + (
             ["--dj", args.dj] if args.dj else []) + (["--admin"] if args.admin else [])
     elif args.command == "restore":
@@ -1513,6 +1517,9 @@ COMMANDS = [
     ("backup", "back the database up now"),
     ("backups", "list the backups"),
     ("restore", "put the database back to a backup (the current one is backed up first)"),
+    ("copy-database", "try the copy to another database: its rows counted on both sides, none kept (the switching "
+                      "start makes it for good)"),
+    ("database-state", "the database the server serves from, the one its next start opens, whether that start switches"),
 ]
 
 
@@ -1567,6 +1574,10 @@ def parser():
     c["add-player"].add_argument("--dj", metavar="NAME", help="its DJ name (the ID when not given)")
     c["add-player"].add_argument("--admin", action="store_true", help="with the admin pages")
     c["restore"].add_argument("name", help="a backup's name, as backups lists it")
+    c["copy-database"].add_argument("url", help="the database to try: postgresql://USER@HOST/NAME, mysql://..., "
+                                                "mariadb://... (its password from OPENDMT3_DB_PASSWORD)")
+    c["copy-database"].add_argument("--replace", action="store_true",
+                                    help="let the switch replace what that database holds")
     c["remove"].add_argument("--delete-data", action="store_true",
                              help="delete the data folder too, after a backup kept beside it")
     c["remove"].add_argument("--yes", action="store_true", help="do not ask before --delete-data")

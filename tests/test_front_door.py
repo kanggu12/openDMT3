@@ -95,7 +95,7 @@ class ArgumentsTest(unittest.TestCase):
     def test_the_commands_are_the_ones_the_guides_name(self):
         self.assertEqual([n for n, _ in dmt3.COMMANDS],
                          ["setup", "catalog", "image", "up", "down", "restart", "status", "logs", "backup", "backups",
-                          "restore", "add-player", "check", "invite", "ports", "expose", "doctor", "repair", "remove", "build", "test"])
+                          "restore", "copy-database", "database-state", "add-player", "check", "invite", "ports", "expose", "doctor", "repair", "remove", "build", "test"])
 
     def test_restore_needs_a_name_and_an_unknown_command_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()):
@@ -132,6 +132,24 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual(dmt3.simple_command(args_of("restore", "openDMT3-20261101-120000-manual.sqlite"), False),
                          COMPOSE + ["run", "--rm", "-T", "server", "--restore",
                                     "openDMT3-20261101-120000-manual.sqlite"])
+
+    def test_copy_database_and_database_state_are_the_servers_own_with_the_password_by_name(self):
+        # SWITCH-08
+        with mock.patch.dict(os.environ, {"OPENDMT3_DB_PASSWORD": "Pw-Made-Up-3"}):
+            command = dmt3.simple_command(args_of("copy-database", "postgresql://u@db/n", "--replace"), True)
+        self.assertEqual(command, COMPOSE + ["exec", "-T", "-e", "OPENDMT3_DB_PASSWORD", "server", "python", "-m",
+                                             "opendmt3.server", "--data", "/data", "--copy-database",
+                                             "postgresql://u@db/n", "--replace"])
+        # The password by its name alone: never its value on a command line.
+        self.assertNotIn("Pw-Made-Up-3", " ".join(command))
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("OPENDMT3_DB_PASSWORD", None)
+            self.assertEqual(dmt3.simple_command(args_of("copy-database", "mysql://u@db/n"), False),
+                             COMPOSE + ["run", "--rm", "-T", "server", "--copy-database", "mysql://u@db/n"])
+        self.assertEqual(dmt3.simple_command(args_of("database-state"), False),
+                         COMPOSE + ["run", "--rm", "-T", "server", "--database-state"])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            args_of("copy-database")
 
     def test_add_player_passes_only_what_was_given(self):
         self.assertEqual(dmt3.simple_command(args_of("add-player", "nova"), False),

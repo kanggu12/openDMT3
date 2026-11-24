@@ -56,7 +56,7 @@ the server imports the client.
 
 | Path | What it is |
 |---|---|
-| `dmt3` | The front door: the server with Docker Compose (`setup`, `catalog`, `up`, `down`, `restart`, `status`, `logs`, `backup`, `backups`, `restore`, `add-player`, `check`, `doctor`), the Windows build (`build`) and the checks (`test`). Plain Python, nothing to install |
+| `dmt3` | The front door: the server with Docker Compose (`setup`, `catalog`, `up`, `down`, `restart`, `status`, `logs`, `backup`, `backups`, `restore`, `copy-database`, `database-state`, `add-player`, `check`, `doctor`), the Windows build (`build`) and the checks (`test`). Plain Python, nothing to install |
 | `compose.yaml` | The server with Docker Compose |
 | `opendmt3/` | The package, above |
 | `tests/core/`, `tests/server/`, `tests/client/` | Each part's unit tests |

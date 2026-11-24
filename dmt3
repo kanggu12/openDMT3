@@ -285,15 +285,19 @@ def settle_admin_port():
         port, ADMIN_PORT, [w for w in whose if w != "the admin pages'"][0]))
 
 
-def in_server(cli_args, running):
+def in_server(cli_args, running, env=()):
     """The server's own command line with these arguments: in the running container, or in a new one that goes away.
+    env: variables of this shell handed to it by name when they are set (a database's password: never on a command
+    line others can read).
 
     A new container gets --data /data --host 0.0.0.0 from the image's entry point (packaging/docker/Dockerfile);
     the running one is entered with exec, which skips the entry point, so --data is given here."""
+    # -e NAME alone: Compose takes the value from this shell's environment.
+    handed = [word for name in env if os.environ.get(name) for word in ("-e", name)]
     if running:
         # -T: no terminal needed, so it works from scripts and pipes too.
-        return compose("exec", "-T", SERVICE, *SERVER_CLI, *cli_args)
-    return compose("run", "--rm", "-T", SERVICE, *cli_args)
+        return compose("exec", "-T", *handed, SERVICE, *SERVER_CLI, *cli_args)
+    return compose("run", "--rm", "-T", *handed, SERVICE, *cli_args)
 
 
 def player_args(args):
@@ -714,6 +718,12 @@ def simple_command(args, running):
         return in_server(["--backups"], running)
     if name == "restore":
         return in_server(["--restore", args.name], running)
+    if name == "copy-database":
+        # The Server tab's Try the copy: the target's password from this shell (OPENDMT3_DB_PASSWORD), by name.
+        return in_server(["--copy-database", args.url] + (["--replace"] if args.replace else []), running,
+                         env=("OPENDMT3_DB_PASSWORD",))
+    if name == "database-state":
+        return in_server(["--database-state"], running)
     if name == "add-player":
         return in_server(player_args(args), running)
     if name == "build":
@@ -1830,6 +1840,9 @@ COMMANDS = [
     ("backup", "back the database up now"),
     ("backups", "list the backups"),
     ("restore", "put the database back to a backup (the current one is backed up first)"),
+    ("copy-database", "try the copy to another database: its rows counted on both sides, none kept (the switching "
+                      "start makes it for good)"),
+    ("database-state", "the database the server serves from, the one its next start opens, whether that start switches"),
     ("add-player", "make an account; a password made for it is printed"),
     ("check", "the running server answers /health and its game port takes a connection"),
     ("invite", "the address players open, with its QR code"),
@@ -1900,6 +1913,10 @@ def parser():
     p["logs"].add_argument("-f", "--follow", action="store_true", help="keep showing new lines")
     p["logs"].add_argument("-n", "--tail", type=int, default=200, help="how many of the last lines (200)")
     p["restore"].add_argument("name", help="a backup's name, as ./dmt3 backups lists it")
+    p["copy-database"].add_argument("url", help="the database to try: postgresql://USER@HOST/NAME, mysql://..., "
+                                                "mariadb://... (its password from OPENDMT3_DB_PASSWORD)")
+    p["copy-database"].add_argument("--replace", action="store_true",
+                                    help="let the switch replace what that database holds")
     p["remove"].add_argument("--delete-data", action="store_true",
                              help="delete the data too (accounts, plays, backups), after a backup kept in this folder")
     p["remove"].add_argument("--yes", action="store_true", help="do not ask before --delete-data")
@@ -1979,7 +1996,8 @@ def main(argv=None):
     if args.command in special:
         return special[args.command](args)
     # Only the commands that reach the database need to know whether the container is up.
-    running = is_running() if args.command in ("backup", "backups", "restore", "add-player") else False
+    running = is_running() if args.command in ("backup", "backups", "restore", "copy-database", "database-state",
+                                                "add-player") else False
     code = run(simple_command(args, running))[0]
     if args.command == "status" and code == 0:
         # The health beside the container's state, then where the site is (the address to open and to send).

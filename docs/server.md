@@ -119,6 +119,7 @@ window. The same commands run on Linux and macOS ([On Linux or macOS](#on-linux-
 | `opendmt3-server firewall [--remove] [--public] [--print]` | Opens the game's and the site's ports in Windows' firewall as an administrator (the admin pages' port too, only while they are opened to the network); elsewhere prints the commands for ufw and firewalld |
 | `opendmt3-server expose NAME [--admin-public]` | The site over HTTPS behind Caddy on this PC; the admin pages too, at `https://NAME:4731/`, only with `--admin-public` ([Playing from outside your home](internet.md#without-docker)) |
 | `opendmt3-server catalog PATH [--save FILE]`, `add-player`, `backup`, `backups`, `restore NAME` | The server's own `--catalog`, `--add-player`, `--backup`, `--backups` and `--restore` on this data folder |
+| `opendmt3-server copy-database URL [--replace]`, `database-state` | The server's own `--copy-database` (the **Server** tab's Try the copy; the password from `OPENDMT3_DB_PASSWORD`) and `--database-state` on this data folder ([Settings](#settings)) |
 | `opendmt3-server repair`, `remove [--delete-data]` | The checks with their fixes; removing the server ([Removing a server](#removing-a-server)) |
 
 `--data FOLDER` before the command uses another data folder (or `OPENDMT3_DATA`).
@@ -309,6 +310,7 @@ what is missing and why, and where it came from. The API's twins are `GET` and `
 | `./dmt3 status` | The container's state, then `check`, then the site's address and the admin pages' (`./dmt3 up` says both too) |
 | `./dmt3 logs [-f] [-n LINES]` | The server's log |
 | `./dmt3 backup`, `./dmt3 backups`, `./dmt3 restore NAME` | The server's `--backup`, `--backups` and `--restore NAME` ([Backups](#backups)) |
+| `./dmt3 copy-database URL [--replace]`, `./dmt3 database-state` | The server's `--copy-database` (the **Server** tab's Try the copy; `OPENDMT3_DB_PASSWORD` handed to the container by name) and `--database-state` ([Settings](#settings)) |
 | `./dmt3 add-player ID [--password P] [--dj NAME] [--admin]` | The server's `--add-player` ([Players](#players)) |
 | `./dmt3 check` | The site and the admin pages answer `/health`, and the game's port takes a connection |
 | `./dmt3 catalog [PATH] [--save FILE]` | Imports the song list from the client data in a folder or an archive, or from a song list ([The song list](#the-song-list); the folder kept mounted when not given); `--save` saves one instead |
