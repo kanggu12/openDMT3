@@ -1,0 +1,75 @@
+#!/bin/bash
+# The native rate (native/cardreader/native.c: the song states at the display's refresh) against 60, on either renderer
+# (OPENDMT3_WINE_GPU=1 for this PC's GPU, gpu.sh): runs of gpu/holds.sh's play (the guest's tutorial, then a song; no
+# holds), each plain note pressed on its time (native/cardreader/press.c), the watch's rows a frame
+# (native/cardreader/watch.c: the state, the song HUD's phase, song visual players' frames, the judge's counts):
+#   60    a display that says no rate (the virtual screen's): every state at 60
+#   RATE  for each of RATES, the display at RATE Hz (OPENDMT3_REFRESH, the virtual screen's measuring rate): the song
+#         states at RATE
+# native.py then judges each rate's run against the one at 60: the rate each ran at, every sequence the game steps a
+# frame at a time in a song as long at RATE as at 60 within a frame of each, the song's end from its music's start the
+# same, its counts by level and longest combo the same, the judge's windows the same (every note at the same level or
+# at the one its own judged distance gives) and each press read no later after its time. RATES is "120" unless given
+# (empty: the run at 60 alone). RUN60, an earlier run's folder at 60, is judged against in place of a new one (a rate's
+# run made again). OPENDMT3_E2E_NOOP=1 on the CPU image (holds.sh) lets the game's own work, not llvmpipe's, set its
+# speed; VSYNC=off (holds.sh) runs every run with the game's own VSync off.
+#
+#   [RATES="120 144 240"] [RUN60=DIR] [VSYNC=off] [OPENDMT3_WINE_GPU=1] [OPENDMT3_E2E_NOOP=1]
+#   [OPENDMT3_E2E_CPUS=N] [OPENDMT3_E2E_NAME=odt3-native]
+#     tests/e2e/windows/gpu/native.sh GAME_PARENT BUILD_DIR OUT_DIR [LINK_SOURCE] [WINE_DLLS]
+#
+# The arguments are holds.sh's. Exit 0 when every run played the song to its end and native.py's every line holds for
+# every rate.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+SRC=${1:?usage: native.sh GAME_PARENT BUILD_DIR OUT_DIR [LINK_SOURCE] [WINE_DLLS]}
+BUILD=${2:?}
+OUT=$(realpath -m "${3:?}")
+LINKS=${4:-}
+DLLS=${5:-}
+RATES=${RATES-120}
+export OPENDMT3_E2E_NAME=${OPENDMT3_E2E_NAME:-odt3-native}
+mkdir -p "$OUT"
+# The watch's items: the state's class table, the song HUD's phase (a float the game steps each draw), four of the
+# song's visual players' frames (the score player's at +0x654, the song HUD's at +0x84, +0x88, +0x154; each player's
+# table checked), the judge's counts by level (0 to 6) and its longest combo.
+M="80dad8>14"
+ITEMS="st=$M>0:x32;hud=198327b0:f32"
+ITEMS="$ITEMS;sp654=$M>5c@766474>654>b294@7a56b0"
+for off in 84 88 154; do ITEMS="$ITEMS;ui$off=$M>5c@766474>650>$off@7682d4>b294@7a56b0"; done
+lv=0
+for off in 25c 260 264 268 26c 270 274; do ITEMS="$ITEMS;j$lv=$M>58@766474>$off"; lv=$((lv + 1)); done
+ITEMS="$ITEMS;maxc=$M>58@766474>230"
+code=0
+# One run: its name (its folder under OUT_DIR), then the layer's variables on top of holds.sh's.
+run() {
+  local name=$1
+  shift
+  echo "$(date +%T) native: the $name run"
+  # Five seconds more after the song's music stops: its state ends half a second after it, its results then read.
+  if ! HOLDS= TUT_HOLDS= MINIMISE= AFTER_S=5 bash "$HERE/holds.sh" "$SRC" "$BUILD" "$OUT/$name" "$LINKS" "$DLLS" \
+      OPENDMT3_PRESS_LATE=0 'OPENDMT3_WATCH=Z:\out\watch.csv' "OPENDMT3_WATCH_ITEMS=$ITEMS" "$@" \
+      > "$OUT/$name.txt" 2>&1; then
+    tail -5 "$OUT/$name.txt"
+    echo "FAIL: the $name run did not play the tutorial and the song to their ends"
+    return 1
+  fi
+  grep -E "^[0-9]+ native: (turned|song states|every state|a song state|out of)" "$OUT/$name/ingame.log" | sed 's/^/  /'
+}
+# The run at 60 the rates are judged against: an earlier one when given, else made now.
+if [ -n "${RUN60:-}" ]; then
+  R60=$(realpath "$RUN60")
+  [ -f "$R60/watch.csv" ] || { echo "FAIL: no watch.csv in $R60 (RUN60)"; exit 1; }
+else
+  run 60 || exit 1
+  R60=$OUT/60
+fi
+for rate in $RATES; do
+  if run "$rate" "OPENDMT3_REFRESH=$rate"; then
+    python3 "$HERE/native.py" "$R60" "$OUT/$rate" "$rate" | tee "$OUT/native-$rate.txt" | grep -v "^ok" || true
+    grep -qx PASS "$OUT/native-$rate.txt" || code=1
+  else
+    code=1
+  fi
+done
+exit $code

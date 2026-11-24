@@ -314,9 +314,17 @@ static LONGLONG g_chip_from;
 static LONG g_chip_frames;
 /* The client's own limiter was taken out (even pacing): openDMT3's clock holds the game at 60. */
 static int g_own_clock;
+/* The rate openDMT3's clock runs at now: 60, or with the native rate the display's refresh while a song state runs
+ * (native.c native_frame). */
+static int g_rate_now = GAME_FPS;
 /* The music lock over the game's songs: the song it follows (the frame its music started at), that song's own start
  * kept through resets, and the lock's readings (logic.c SongLock; at first as song_lock_start leaves it: no song). */
-static SongLock g_song = {-1, 0.0, 1, 0, {0.0, 0}};
+static SongLock g_song = {-1, 0.0, 1, 0, {0.0, 0}, 0};
+/* The music lock's song timed at the rates its frames ran at (the native rate changes the clock's between states): the
+ * song timed (the frame its music started at; -1: none yet), the ms of its frames up to g_song_from (moved on at each
+ * change of rate, native_switch), and its frames after that at the rate now. */
+static long g_song_timed = -1, g_song_from;
+static double g_song_before_ms;
 /* Catching up with the music where the display takes no frame sooner than its refresh (logic.h CatchUp): the song's
  * catch-up, which goes on through a reset with the song (its frames too late kept); the recent frames' work on the
  * processor and their chain's time on the GPU, each kept as the just-in-time clock keeps its own work (jit_frame,
@@ -332,6 +340,9 @@ static IDirect3DQuery9 *g_skip_done;
  * reading of the raster position came (GetRasterStatus answered). */
 static LONGLONG g_refresh_ticks;
 static int g_refresh_hz, g_display_h, g_phase_ok;
+/* The display's refresh as its mode gives it with openDMT3's clock, VSync on or off (0: not known): the native rate's
+ * (the clock paces the frames either way; only the display lock and what keeps to it need VSync). */
+static int g_mode_hz;
 /* Where in their refresh the ticks fell over the counter's two seconds (the display lock's own reading, for its line). */
 static double g_phase_min = 2, g_phase_max = -1;
 /* At most one frame queued: an event query after each present, waited for before the next (OPENDMT3_QUEUE=deep,
@@ -417,7 +428,7 @@ static void catch_up_line(const char *what)
         snprintf(more + strlen(more), sizeof more - strlen(more), "; %d frames shown after all (the next would not "
                  "have been ready before their refresh)", g_catch.unfit);
     ingame_log("pacing: %s: %.1f ms behind the music, %d frames left unshown over %.2f s, %.1f ms behind after%s", what,
-               g_catch.from_ms, g_catch.skips, (double)g_catch.frames / GAME_FPS, g_catch.to_ms, more);
+               g_catch.from_ms, g_catch.skips, (double)g_catch.frames / g_rate_now, g_catch.to_ms, more);
 }
 
 /* The song's music stopped: a catch-up still running is cut short, said in its line, and nothing more is planned to be
@@ -439,13 +450,14 @@ static void take_parameters(const D3DPRESENT_PARAMETERS *pp)
     /* IMMEDIATE is VSync off; every other interval waits for the display's refresh. */
     g_vsync = pp->PresentationInterval != D3DPRESENT_INTERVAL_IMMEDIATE;
     QueryPerformanceFrequency(&g_frequency);
-    /* Even pacing: exactly 60 a second by openDMT3's clock, VSync on or off (the game's logic runs once a frame). */
-    pacer_start(&g_pacer, g_frequency.QuadPart, g_own_clock ? GAME_FPS : 0);
+    /* Even pacing: exactly 60 a second by openDMT3's clock (in a song state the native rate's), VSync on or off (the
+     * game's logic runs once a frame). */
+    pacer_start(&g_pacer, g_frequency.QuadPart, g_own_clock ? g_rate_now : 0);
     /* Frames started just in time against that clock (none without it), its loading counted again after a reset. */
-    jit_start(&g_jit, g_frequency.QuadPart, g_own_clock ? GAME_FPS : 0);
+    jit_start(&g_jit, g_frequency.QuadPart, g_own_clock ? g_rate_now : 0);
     /* The frames' work and their chain's GPU time for the catch-up, learned again with the device's. */
-    jit_start(&g_work, g_frequency.QuadPart, g_own_clock ? GAME_FPS : 0);
-    jit_start(&g_work_gpu, g_frequency.QuadPart, g_own_clock ? GAME_FPS : 0);
+    jit_start(&g_work, g_frequency.QuadPart, g_own_clock ? g_rate_now : 0);
+    jit_start(&g_work_gpu, g_frequency.QuadPart, g_own_clock ? g_rate_now : 0);
     g_frame_start = 0;
     g_started_late = 0;
     /* After a reset the lock's readings start again at the next song frame; the song it follows keeps its own start,
@@ -629,13 +641,19 @@ static void take_refresh_rate(IDirect3DDevice9 *dev)
      * raster position. */
     g_refresh_ticks = 0;
     g_refresh_hz = 0;
+    g_mode_hz = 0;
     g_phase_ok = 0;
-    if (!g_vsync || !g_own_clock || FAILED(IDirect3DDevice9_GetDisplayMode(dev, 0, &mode)))
+    if (!g_own_clock || FAILED(IDirect3DDevice9_GetDisplayMode(dev, 0, &mode)))
         return;
     /* Measuring only (OPENDMT3_REFRESH): a rate for a display that reports none (a virtual screen under Wine). */
     char v[8];
     if (!mode.RefreshRate && GetEnvironmentVariableA("OPENDMT3_REFRESH", v, sizeof v) > 0)
         mode.RefreshRate = (UINT)atoi(v);
+    /* The mode's rate for the native rate, VSync on or off; the display lock and what keeps to the display only with
+     * VSync (a present that does not wait for the refresh has no refresh to keep to). */
+    g_mode_hz = (int)mode.RefreshRate;
+    if (!g_vsync)
+        return;
     if (!mode.RefreshRate) {
         ingame_log("picture: the display reports no refresh rate: ticks not kept to it");
         return;
@@ -666,6 +684,33 @@ static double refresh_phase(IDirect3DDevice9 *dev)
     return phase > 1.0 ? 1.0 : phase;
 }
 
+/* The native rate's switch (native.c), before this frame's wait: the rate the next frame runs at by the state the game
+ * is in now (a song state's at the display's refresh, any other 60). A change moves the pacer's period from its next
+ * tick on (the frame now due keeps its time), and the just-in-time clocks and the music lock learn the new rate
+ * afresh. With the native rate off, 60. */
+static void native_switch(void)
+{
+    int want = native_frame();
+    if (!want)
+        want = GAME_FPS;
+    if (want == g_rate_now)
+        return;
+    /* The song the music lock times: its frames up to this one (due at the tick the old period set) at the old rate. */
+    if (g_song_timed >= 0) {
+        long f = ingame_frame() + 1;
+        g_song_before_ms += (double)(f - g_song_from) * 1000.0 / g_rate_now;
+        g_song_from = f;
+    }
+    g_rate_now = want;
+    g_song.fps = want;
+    if (!g_own_clock)
+        return;
+    pacer_rate(&g_pacer, g_frequency.QuadPart, want);
+    jit_start(&g_jit, g_frequency.QuadPart, want);
+    jit_start(&g_work, g_frequency.QuadPart, want);
+    jit_start(&g_work_gpu, g_frequency.QuadPart, want);
+}
+
 /* The music lock, before this frame's wait: how far the song's music is ahead of this frame's place in the song, at
  * the moment the frame is due; the pacer's next tick moves by the lock's step. */
 static void lock_to_music(LONGLONG now)
@@ -682,8 +727,15 @@ static void lock_to_music(LONGLONG now)
         g_skip_next = 0;
         return;
     }
-    /* This frame is the song's frame (frames since its music started, this one included); due at the pacer's tick. */
-    double frame_ms = (double)(ingame_frame() + 1 - started) * 1000.0 / GAME_FPS;
+    /* A new song is timed from its music's first frame (a song held and going on again keeps its time). */
+    if (started != g_song_timed) {
+        g_song_timed = started;
+        g_song_from = started;
+        g_song_before_ms = 0.0;
+    }
+    /* This frame is the song's frame (frames since its music started, this one included, each at the rate it ran at);
+     * due at the pacer's tick. */
+    double frame_ms = g_song_before_ms + (double)(ingame_frame() + 1 - g_song_from) * 1000.0 / g_rate_now;
     double until_due = (double)(g_pacer.next - now) * 1000.0 / (double)g_frequency.QuadPart;
     double ahead = ms + (until_due > 0 ? until_due : 0) - frame_ms;
     /* The lock's step (logic.c song_lock_frame): a new song takes its first distance as its own start, a song going on
@@ -1374,6 +1426,7 @@ static void count_present(LONGLONG now, int game)
     g_layer_frames = 0;
     g_held_frames = 0;
     sound_summary();
+    native_summary();
     g_post_sum = g_post_max = 0;
     g_gpu_sum = 0;
     g_gpu_frames = 0;
@@ -1722,6 +1775,8 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
     post_cost(&chain_cpu, &chain_us, &chain_passes);
     if (chain_us >= 0)
         jit_frame(&g_work_gpu, (LONGLONG)(chain_us * (double)g_frequency.QuadPart / 1e6), 1, 0);
+    /* The native rate: the next frame's rate by the game's state now (a song state at the display's refresh). */
+    native_switch();
     /* Locked to the music while a song plays: the next tick moved towards the music's clock. */
     lock_to_music(t0.QuadPart);
     /* VSync on: the tick kept in the middle of a refresh, read where the display is now against how long until the
@@ -1756,9 +1811,11 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
         skip_ready = picture_by(dev, skip_limit);
     }
     QueryPerformanceCounter(&ready);
-    /* Even pacing: each frame leaves on its tick of 60 a second, waited for from now (the picture's wait above may
-     * have taken part of it, or all). */
+    /* Even pacing: each frame leaves on its tick (60 a second, a song state's at the native rate), waited for from now
+     * (the picture's wait above may have taken part of it, or all). */
     LONGLONG wait = pacer_wait(&g_pacer, ready.QuadPart);
+    /* The native rate: the next frame's 60 Hz ticks and the HUD's step by its tick, now set (native.c). */
+    native_next(g_pacer.next, g_pacer.period, g_frequency.QuadPart);
     if (wait > 0)
         wait_ticks(wait);
     QueryPerformanceCounter(&now);
@@ -1874,9 +1931,11 @@ static HRESULT STDMETHODCALLTYPE our_reset(IDirect3DDevice9 *dev, D3DPRESENT_PAR
             post_after_reset(dev, hr);
         }
     }
-    /* The display's mode may have changed with it (the display lock's refresh). */
-    if (SUCCEEDED(hr))
+    /* The display's mode may have changed with it (the display lock's refresh, and the native rate with it). */
+    if (SUCCEEDED(hr)) {
         take_refresh(dev);
+        native_attach(g_mode_hz, g_own_clock, g_settings.motion);
+    }
     return hr;
 }
 
@@ -1941,6 +2000,8 @@ static HRESULT STDMETHODCALLTYPE our_create_device(IDirect3D9 *d3d, UINT adapter
     if (pp)
         take_parameters(pp);
     take_refresh(*out);
+    /* The native rate at the display's refresh (native.c). */
+    native_attach(g_mode_hz, g_own_clock, g_settings.motion);
     guard_start(&g_guard);
     /* Present (17) and Reset (16) in IDirect3DDevice9's table. */
     hook_method(*out, 17, (void *)our_present, (void **)&real_present, "Present");

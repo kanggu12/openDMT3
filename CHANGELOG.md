@@ -31,6 +31,12 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - A song list keeps the crews' emblems and crew point table when your client data has them (its version 2); a server
   before this release refuses such a song list in its own words, as one from a newer openDMT3.
 - Each of these is in the API too ([api.md](docs/api.md#crews)).
+- On a display faster than 60 Hz, a song, the tutorial and the attract loop's demo run a frame each refresh of the
+  display (120, 144, 180, 240 Hz), VSync on or off: the notes, the judgement line and the judging move at its rate and
+  a touch is read that often, while the game's animations (the judgement words, the rings, the combo, the HUD's
+  effects) keep their own pace, and every song ends, judges and scores as it does at 60. The menus, the song select
+  and the results stay at 60. With **Frame pacing** set to the game's own, or with the CRT beam or black frames, every
+  state stays at 60.
 
 ## [0.4.2] - 2026-11-26
 

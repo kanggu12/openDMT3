@@ -211,17 +211,22 @@ A setting takes effect at the next PLAY.
 
 ## Frame pacing, the picture, the FPS counter and the sound device
 
-The game runs its logic once a frame and holds 60 frames a second itself, on any display (a faster rate would run the
-game faster), so a song's notes move with its frames and its music with the sound card's clock. **Frame pacing**
+The game runs its logic once a frame and holds 60 frames a second itself, so a song's notes move with its frames and
+its music with the sound card's clock. On a display faster than 60 Hz, with **Locked to the music** or **Even** (VSync
+on or off), a song (and the tutorial and the attract loop's demo) runs a frame each refresh of the display: the notes,
+the judgement line and the judging move at its rate (120, 144, 240 Hz) and a touch is read that often, while the
+game's animations keep their own pace; the menus, the song select and the results stay at 60. **Frame pacing**
 (**Screen**) chooses whose clock makes the frames:
 
 | Choice | What it does |
 | :--- | :--- |
-| **Locked to the music** (the default) | Every frame 16.67 ms by openDMT3's clock and, while a song plays, frame k at k/60 s of its music: after a stall the frames catch up a little at a time, so the notes stay on the music (on a 60 Hz display with VSync, which shows no frame sooner, by leaving a frame unshown now and then, at most one in six) |
-| **Even** | Every frame 16.67 ms, with no lock to the music |
-| **The game's own** | The client's own steps of 17, 17 and 16 ms |
+| **Locked to the music** (the default) | Every frame 16.67 ms by openDMT3's clock (in a song on a faster display, a refresh) and, while a song plays, each frame at its place in the music: after a stall the frames catch up a little at a time, so the notes stay on the music (on a 60 Hz display with VSync, which shows no frame sooner, by leaving a frame unshown now and then, at most one in six) |
+| **Even** | Every frame 16.67 ms (in a song on a faster display, a refresh), with no lock to the music |
+| **The game's own** | The client's own steps of 17, 17 and 16 ms, every state at 60 |
 
-With VSync on, each frame waits for the same number of the display's refreshes (four at 240 Hz). openDMT3 keeps at
+With VSync on, each frame of a menu waits for the same number of the display's refreshes (four at 240 Hz). **Motion
+clarity**'s CRT beam and black frames show the game's 60 frames a second over several refreshes, so with either of
+them every state stays at 60. openDMT3 keeps at
 most one frame waiting for the graphics card, so a touch is not held behind frames already queued. With **Locked to
 the music** or **Even**, each frame also starts just in time for its turn instead of at once, so the touch it carries
 is read as late as the frame's own work allows.

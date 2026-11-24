@@ -276,6 +276,248 @@ static void test_pacer(void)
     check(sent == 60 || sent == 61, "pacer: 60 a second, as the game's logic runs");
 }
 
+static void test_native_rate(void)
+{
+    /* The song states, by their tables; another state's table is none. */
+    int all = 1;
+    for (int i = 0; i < NATIVE_SONG_STATES; i++)
+        all &= native_song_state(NATIVE_SONG_TABLES[i]);
+    check(all && native_song_state(0x00766474) && !native_song_state(0x0075f564) && !native_song_state(0x00757a54) &&
+              !native_song_state(0),
+          "native: the five song states by their tables, the song select and mode select not");
+    /* The rate: the display's above 61 Hz with openDMT3's clock and no CRT beam or black frames. */
+    check(native_rate(144, 1, MOTION_OFF) == 144 && native_rate(120, 1, MOTION_OFF) == 120 &&
+              native_rate(240, 1, MOTION_OFF) == 240 && native_rate(62, 1, MOTION_OFF) == 62,
+          "native: the display's refresh above 61 Hz");
+    check(native_rate(60, 1, MOTION_OFF) == 0 && native_rate(61, 1, MOTION_OFF) == 0 &&
+              native_rate(0, 1, MOTION_OFF) == 0 && native_rate(144, 0, MOTION_OFF) == 0 &&
+              native_rate(144, 1, MOTION_CRT) == 0 && native_rate(144, 1, MOTION_BFI) == 0 &&
+              native_rate(NATIVE_HIGHEST + 1, 1, MOTION_OFF) == 0,
+          "native: none at 60, with the client's own steps, the CRT beam or black frames");
+    /* The 60 Hz ticks by the frames' times (the frame clock's ticks, as the pacer gives them on a 10 MHz counter): on
+     * time, 60 a second at every rate, never two in a frame, each tick in the frame nearest it. */
+    const int64_t hz = 10000000;
+    int rates[] = {62, 72, 75, 100, 120, 144, 165, 180, 240, 360};
+    int sums_ok = 1, spread_ok = 1, near_ok = 1;
+    for (int r = 0; r < (int)(sizeof rates / sizeof rates[0]); r++) {
+        TickClock c;
+        int64_t period = hz / rates[r], start = 123456789;
+        tick_clock_start(&c, start);
+        int sum = 0, last = 0, gap_lo = 1 << 30, gap_hi = 0;
+        for (long k = 1; k <= 10L * rates[r]; k++) {
+            int t = tick_clock_frame(&c, start + k * period, period, hz);
+            if (t < 0 || t > 1)
+                spread_ok = 0;
+            if (t) {
+                /* The tick taken here (the sum-th after the first) is due nearer this frame than any other. */
+                double at = (double)(sum + 1) * (double)hz / 60.0, frame = (double)k * (double)period;
+                if (fabs(frame - at) > (double)period / 2 + 1)
+                    near_ok = 0;
+                if (last) {
+                    int gap = (int)(k - last);
+                    gap_lo = gap < gap_lo ? gap : gap_lo;
+                    gap_hi = gap > gap_hi ? gap : gap_hi;
+                }
+                last = (int)k;
+            }
+            sum += t;
+        }
+        /* Ten seconds: 600 ticks; the gaps between them the rate's frames a tick, rounded down or up. */
+        if (sum != 600)
+            sums_ok = 0;
+        if (gap_lo < rates[r] / 60 || gap_hi > (rates[r] + 59) / 60)
+            spread_ok = 0;
+    }
+    check(sums_ok, "native: 60 ticks a second at 62, 72, 75, 100, 120, 144, 165, 180, 240 and 360");
+    check(spread_ok, "native: a tick every 2 frames at 120, 2 or 3 at 144, 3 at 180, 4 at 240, never two in a frame");
+    check(near_ok, "native: each tick in the frame nearest its time");
+    /* The places at 120: the frame after the stretch's first has none, the one after that the first tick. */
+    TickClock c120;
+    int64_t p120 = hz / 120;
+    tick_clock_start(&c120, 1000);
+    int t1 = tick_clock_frame(&c120, 1000 + p120, p120, hz), t2 = tick_clock_frame(&c120, 1000 + 2 * p120, p120, hz);
+    check(t1 == 0 && t2 == 1, "native: at 120 the stretch's next tick a 60th after its first, two frames on");
+    /* At 60 every frame its tick, as the game's own. */
+    TickClock c60;
+    int64_t p60 = hz / 60;
+    tick_clock_start(&c60, 5000);
+    int all60 = 1;
+    for (long k = 1; k <= 600; k++)
+        all60 &= tick_clock_frame(&c60, 5000 + k * p60, p60, hz) == 1;
+    check(all60, "native: at 60 every frame has its tick");
+    /* A frame 30 ms late at 120 (the pacer starts again from it): the frame after it takes the ticks it missed, and
+     * over the stretch the ticks are the 60ths of a second it lasted. */
+    TickClock cl;
+    tick_clock_start(&cl, 0);
+    int64_t due = 0;
+    int late_sum = 0, most = 0;
+    for (int k = 1; k <= 360; k++) {
+        due += p120 + (k == 100 ? 300000 : 0);
+        int t = tick_clock_frame(&cl, due, p120, hz);
+        late_sum += t;
+        most = t > most ? t : most;
+    }
+    int64_t lasted = (due + p120 / 2) * 60 / hz;
+    check(late_sum == lasted && most >= 2 && most <= 3,
+          "native: after a frame 30 ms late the ticks it missed come with the next, 60 a second over all");
+    /* A hold of 2 s: one tick, the ticks counted again from that frame (every other frame at 120 on). */
+    TickClock ch;
+    tick_clock_start(&ch, 0);
+    for (int k = 1; k <= 10; k++)
+        tick_clock_frame(&ch, k * p120, p120, hz);
+    int64_t back = 10 * p120 + 2 * hz;
+    int h0 = tick_clock_frame(&ch, back, p120, hz);
+    int h1 = tick_clock_frame(&ch, back + p120, p120, hz), h2 = tick_clock_frame(&ch, back + 2 * p120, p120, hz);
+    check(h0 == 1 && h1 == 0 && h2 == 1, "native: after a hold one tick, then every other frame at 120 again");
+    /* An hour at 144: 60 a second to the tick (whole numbers: no drift). */
+    TickClock cx;
+    int64_t p144 = hz / 144;
+    tick_clock_start(&cx, 0);
+    long hour = 0;
+    for (long k = 1; k <= 144L * 3600; k++)
+        hour += tick_clock_frame(&cx, k * p144, p144, hz);
+    /* The pacer's period is whole counter ticks (144.0009 frames a second here): the ticks those frames lasted. */
+    long want_hour = (long)((144LL * 3600 * p144 + p144 / 2) * 60 / hz);
+    double hour_s = (double)(144LL * 3600 * p144) / (double)hz;
+    check(hour == want_hour && fabs((double)hour - 60.0 * hour_s) <= 1.0,
+          "native: an hour at 144 has 60 ticks a second, no drift");
+    /* The HUD's phase: the game's own divisor at 60; at a rate, its wrap (past 1, in single precision as the game adds
+     * it) comes after 61/60 s within half a frame. */
+    check(native_hud_divisor(60) == 60.0f && native_hud_divisor(0) == 60.0f, "native: the HUD phase as the game's at 60");
+    int hud_ok = 1;
+    for (int r = 0; r < (int)(sizeof rates / sizeof rates[0]); r++) {
+        volatile float div = native_hud_divisor(rates[r]), phase = 0.0f;
+        int draws = 0, cycle = 0, wraps = 0;
+        for (int i = 0; i < 20 * rates[r] && wraps < 6; i++) {
+            phase = phase + 1.0f / div;
+            draws++;
+            if (phase > 1.0f) {
+                phase = 0.0f;
+                /* The first cycle starts from 0 as the game's does; every one the same length. */
+                if (wraps && draws != cycle)
+                    hud_ok = 0;
+                cycle = draws;
+                draws = 0;
+                wraps++;
+            }
+        }
+        double s = (double)cycle / rates[r], want = 61.0 / 60.0;
+        if (wraps < 6 || s < want - 0.5 / rates[r] || s > want + 0.5 / rates[r])
+            hud_ok = 0;
+    }
+    check(hud_ok, "native: the HUD phase wraps every 61/60 s within half a frame at every rate");
+    /* The step by the time shown: on time the divisor's own, a frame twice as long twice the step, a stall or a reset's
+     * first frame as on time, and 60 the game's own. */
+    int step_ok = 1;
+    for (int r = 0; r < (int)(sizeof rates / sizeof rates[0]); r++) {
+        int64_t period = hz / rates[r];
+        step_ok &= native_hud_step(rates[r], period, period, hz) == native_hud_divisor(rates[r]);
+        step_ok &= fabs(native_hud_step(rates[r], 2 * period, period, hz) * 2.0 - native_hud_divisor(rates[r])) < 1e-3;
+        step_ok &= native_hud_step(rates[r], hz, period, hz) == native_hud_divisor(rates[r]);
+        step_ok &= native_hud_step(rates[r], period / 8, period, hz) == native_hud_divisor(rates[r]);
+    }
+    step_ok &= native_hud_step(60, 12345, hz / 60, hz) == 60.0f && native_hud_step(0, 1, 1, hz) == 60.0f;
+    check(step_ok, "native: the HUD's step in proportion to the time shown, as on time past a stall, the game's at 60");
+    /* Frames late now and then at 144 (one in seven a frame and a half long): the phase still wraps every 61/60 s within
+     * a frame, by the time shown. */
+    {
+        int64_t period = hz / 144, t = 0, wrapped_at = 0;
+        volatile float phase = 0.0f;
+        int wraps = 0, late_ok = 1;
+        for (int i = 1; i < 144 * 20 && wraps < 12; i++) {
+            int64_t after = i % 7 == 0 ? period * 3 / 2 : period;
+            t += after;
+            phase = phase + 1.0f / native_hud_step(144, after, period, hz);
+            if (phase > 1.0f) {
+                phase = 0.0f;
+                if (wraps) {
+                    double s = (double)(t - wrapped_at) / (double)hz;
+                    if (fabs(s - 61.0 / 60.0) > 1.5 * (double)period / (double)hz)
+                        late_ok = 0;
+                }
+                wrapped_at = t;
+                wraps++;
+            }
+        }
+        check(late_ok && wraps == 12, "native: with frames late now and then the HUD phase still wraps every 61/60 s");
+    }
+    /* The visual players' kept time. */
+    static VpGather g;
+    vp_gather_start(&g);
+    int first, runs;
+    /* At 60 (a tick every frame): each update runs at once with its own ms, as the game's. */
+    int same = 1;
+    for (long f = 0; f < 10; f++) {
+        runs = vp_gather(&g, 0x10000, 16 + (int)(f & 1), f, 1, &first);
+        same &= runs == 1 && first == 16 + (int)(f & 1);
+    }
+    check(same, "native: with a tick every frame a player runs every frame with its own ms");
+    /* At 120 (a tick every other frame): the frame with none keeps its ms, the next runs once with both. */
+    vp_gather_start(&g);
+    runs = vp_gather(&g, 0x20000, 8, 100, 0, &first);
+    int kept_ok = runs == 0 && first == 0;
+    runs = vp_gather(&g, 0x20000, 9, 101, 1, &first);
+    kept_ok &= runs == 1 && first == 17;
+    runs = vp_gather(&g, 0x20000, 8, 102, 0, &first);
+    kept_ok &= runs == 0;
+    runs = vp_gather(&g, 0x20000, 8, 103, 1, &first);
+    kept_ok &= runs == 1 && first == 16;
+    check(kept_ok, "native: on a frame with no tick the ms are kept, the next tick's run gets them all");
+    /* A player let be for a frame: what it kept before is not carried over. */
+    runs = vp_gather(&g, 0x20000, 8, 104, 0, &first);
+    runs = vp_gather(&g, 0x20000, 9, 107, 1, &first);
+    check(runs == 1 && first == 9, "native: a player not updated in the frame before starts again with nothing kept");
+    /* Two players kept apart; one updated twice in a frame runs twice on a tick (as it steps twice at 60). */
+    vp_gather_start(&g);
+    vp_gather(&g, 0x30000, 8, 200, 0, &first);
+    vp_gather(&g, 0x30010, 5, 200, 0, &first);
+    int a = vp_gather(&g, 0x30000, 9, 201, 1, &first), fa = first;
+    int b = vp_gather(&g, 0x30010, 9, 201, 1, &first), fb = first;
+    int c = vp_gather(&g, 0x30000, 9, 201, 1, &first), fc = first;
+    check(a == 1 && fa == 17 && b == 1 && fb == 14 && c == 1 && fc == 9,
+          "native: players kept apart, a second update in a tick frame runs again with its own ms");
+    /* Far more players than room: each is still kept or started again, the forgotten ones counted. */
+    vp_gather_start(&g);
+    int full_ok = 1;
+    for (uint32_t i = 0; i < VP_GATHER_ROOM * 2; i++) {
+        runs = vp_gather(&g, 0x01000000u + i * 0x10u, 7, 300, 1, &first);
+        full_ok &= runs == 1 && first == 7;
+    }
+    check(full_ok && g.forgot > 0, "native: a full table forgets the oldest and goes on");
+    /* The pacer's new rate keeps its next tick. */
+    Pacer p;
+    pacer_start(&p, 10000000, 60);
+    pacer_wait(&p, 1000);
+    int64_t next = p.next;
+    pacer_rate(&p, 10000000, 120);
+    check(p.next == next && p.period == 10000000 / 120, "native: the pacer's new rate keeps its next tick");
+    /* The music lock at 120: a frame's step half of 60's in ticks for the same distance, the same a second. */
+    MusicLock m60, m120;
+    music_lock_start(&m60);
+    music_lock_start(&m120);
+    int64_t f = 10000000, s60 = 0, s120 = 0;
+    for (int i = 0; i < 60; i++)
+        s60 += music_lock_step_at(&m60, 30.0 - (double)s60 * 1000.0 / (double)f, f / 60, 60);
+    for (int i = 0; i < 120; i++)
+        s120 += music_lock_step_at(&m120, 30.0 - (double)s120 * 1000.0 / (double)f, f / 120, 120);
+    double ms60 = (double)s60 * 1000.0 / (double)f, ms120 = (double)s120 * 1000.0 / (double)f;
+    check(ms60 > 5.0 && fabs(ms120 - ms60) < 0.15 * ms60,
+          "native: the music lock wins back the same ms a second at 120 as at 60");
+    MusicLock one, two;
+    music_lock_start(&one);
+    music_lock_start(&two);
+    int64_t first60 = music_lock_step_at(&one, 200.0, f / 60, 60), first120 = music_lock_step_at(&two, 200.0, f / 120, 120);
+    check(llabs(first60 - (int64_t)(4.0 * (double)f / 1000.0)) <= 2 && llabs(first120 * 2 - first60) <= 2,
+          "native: the lock's 4 ms a frame at 60 is 2 ms a frame at 120");
+    MusicLock old, at60;
+    music_lock_start(&old);
+    music_lock_start(&at60);
+    int same_lock = 1;
+    for (int i = 0; i < 100; i++)
+        same_lock &= music_lock_step(&old, 7.5 + i * 0.1, f / 60) == music_lock_step_at(&at60, 7.5 + i * 0.1, f / 60, 60);
+    check(same_lock, "native: the music lock at 60 is the lock as before");
+}
+
 static void test_watch(void)
 {
     WatchItem it[WATCH_ITEMS];
@@ -3703,6 +3945,7 @@ int main(void)
     test_pass_times();
     test_post();
     test_pacer();
+    test_native_rate();
     test_watch();
     test_music_lock();
     test_jit();

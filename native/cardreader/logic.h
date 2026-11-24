@@ -94,6 +94,9 @@ typedef struct {
 /* A pacer for `fps` frames a second on a counter of `frequency` ticks a second (fps 0: none). The pacer's next tick
  * may be moved by the music lock and the display lock below before pacer_wait reads it. */
 void pacer_start(Pacer *p, int64_t frequency, int fps);
+/* The pacer at another rate from its next frame on (the native rate's switch between a song and the rest): its next
+ * tick kept, so the frame now due goes on its time and the one after it a new period later (the carry starts again). */
+void pacer_rate(Pacer *p, int64_t frequency, int fps);
 /* At `now`, how many ticks to wait before this frame goes out (0: at once); the pacer moves on by one frame.
  * A frame late by more than one period starts the count again from now, so a long load never makes a burst. */
 int64_t pacer_wait(Pacer *p, int64_t now);
@@ -110,6 +113,10 @@ typedef struct {
 void music_lock_start(MusicLock *m);
 /* The ticks to take off the next frame's tick (negative: to add), for a frame of `period` ticks. */
 int64_t music_lock_step(MusicLock *m, double ahead_ms, int64_t period);
+/* The same at `fps` frames a second (the native rate): the step is already a share of a 60 a second frame's (its ms
+ * become ticks by the period, so the 1 and 4 ms limits a frame are 60/fps ms of ticks, the same a second), and the
+ * readings are smoothed by the share that weighs them as a tenth a 60th of a second does (1 - 0.9^(60/fps)). */
+int64_t music_lock_step_at(MusicLock *m, double ahead_ms, int64_t period, int fps);
 /* The most the lock's next step may take off a tick, in ms: 4 while it wins back a stall (or before its first reading,
  * which may be one), 1 otherwise (the frame started just in time keeps that much spare for it). */
 double music_lock_most(const MusicLock *m);
@@ -124,6 +131,7 @@ typedef struct {
     int fresh;             /* the lock's readings start again at the song's next frame (after a reset or a gap) */
     int playing;           /* a song was read at the last frame (its lock moved that frame's tick) */
     MusicLock lock;        /* the readings, smoothed */
+    int fps;               /* the frames a second its frames run at (0: GAME_FPS), for music_lock_step_at */
 } SongLock;
 void song_lock_start(SongLock *s);
 /* A reset of the device, or a frame with no song to read: the lock's readings start again at the next song frame,
@@ -876,6 +884,65 @@ double mix_curve_db(const MixShape *m, double hz, int rate);
 void mix_run_float(const MixShape *m, MixState *st, float *x, int frames, int channels);
 void mix_run_s16(const MixShape *m, MixState *st, int16_t *x, int frames, int channels);
 void mix_run_s32(const MixShape *m, MixState *st, int32_t *x, int frames, int channels);
+
+/* ----------------------------------------------------------------------------------------- the native rate */
+
+/* The native rate (native.c): the game's song states run at the display's refresh R, each of their frames a frame of
+ * the game; every other state at 60, as before. The song states are those whose frame advances a score player (their
+ * update calls the score player's update): the viewer's, the demo's, the guest's tutorial's, the tutorial's and the
+ * main game's, by their class tables in the build measured. */
+#define NATIVE_SONG_STATES 5
+extern const uint32_t NATIVE_SONG_TABLES[NATIVE_SONG_STATES];
+/* Whether a state's class table is a song state's. */
+int native_song_state(uint32_t table);
+/* The rate the song states run at: the display's refresh when openDMT3's clock runs (even pacing or the music lock),
+ * above 61 Hz and up to NATIVE_HIGHEST, and no motion clarity needs 60 a second frames (CRT beam, black frames); 0
+ * otherwise (60 everywhere, as before). */
+#define NATIVE_HIGHEST 1000
+int native_rate(int refresh_hz, int own_clock, int motion);
+/* The 60 Hz ticks of a song state's frames, by the times the frames are shown (their ticks on the frame clock), so
+ * its frame-counted parts step 60 a second in time at any rate, and on time again after a frame that came late: the
+ * stretch's tick m is due m/60 s after its first (taken by the state's first frame, the one at 60 that began it); a
+ * frame shown at `due` takes the ticks not yet taken that are due by half its period after it, so on time each tick
+ * goes to the frame nearest it (every 2, 3, 4 frames at 120, 180, 240, every 2 or 3 at 144, never two in a frame). A
+ * frame that would take more than NATIVE_TICKS_MOST (a stall or a hold of 100 ms and more) takes one, the ticks
+ * counted again from it. Counter ticks throughout (`frequency` a second). */
+#define NATIVE_TICKS_MOST 6
+typedef struct {
+    int64_t start;         /* the time of the stretch's first tick */
+    int64_t taken;         /* the ticks taken so far, the first included */
+} TickClock;
+void tick_clock_start(TickClock *c, int64_t at);
+int tick_clock_frame(TickClock *c, int64_t due, int64_t period, int64_t frequency);
+/* The divisor of the song HUD's phase step (the game's 1/60 a draw, wrapped past 1: 61 draws, 61/60 s) at `rate`: 60
+ * at 60 (the game's own), else 61 rate / 60 - 1/2, so the phase wraps after round(61 rate / 60) draws, 61/60 s within
+ * half a frame, moving each frame. */
+float native_hud_divisor(int rate);
+/* The divisor for a draw shown `after` counter ticks after the one before, at `rate` with frames of `period`: a frame
+ * on time native_hud_divisor's, one later in proportion smaller (a longer step: the phase keeps to the time shown); one
+ * later than NATIVE_TICKS_MOST 60ths of a second, or sooner than a quarter of a frame, steps as one on time. */
+float native_hud_step(int rate, int64_t after, int64_t period, int64_t frequency);
+
+/* The visual players' kept elapsed times (native.c's turn of their update): each player's update is called by its
+ * owner every frame with the frame's elapsed ms; it runs only on a frame with a 60 Hz tick, then with every ms passed
+ * to it since it last ran, so its key frames step 60 a second and what it updates with time gets all of its time. A
+ * player not updated in the frame before starts again with nothing kept (it was let be: hidden, stopped, new). Kept by
+ * the player's address; a full table forgets the one updated longest ago. */
+#define VP_GATHER_ROOM 4096
+#define VP_GATHER_PROBES 16
+typedef struct {
+    uint32_t player;       /* the player's address (0: free) */
+    int32_t kept;          /* the ms passed to it since it last ran */
+    long frame;            /* the frame it was last updated in */
+} VpKept;
+typedef struct {
+    VpKept slot[VP_GATHER_ROOM];
+    long forgot;           /* players forgotten for room (a table too small, counted for the log) */
+} VpGather;
+void vp_gather_start(VpGather *g);
+/* A player's update with `dt` ms in frame `frame` with `ticks` 60 Hz ticks: how many times the real update runs now (0:
+ * none, the ms kept), the first with *first_dt (every ms kept), any more with 0. */
+int vp_gather(VpGather *g, uint32_t player, int dt, long frame, int ticks, int *first_dt);
 
 /* --------------------------------------------------------------------------------------- measuring: the watch */
 

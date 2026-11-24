@@ -201,6 +201,19 @@ void score_watch(ScoreWatch watch);
  * only: OPENDMT3_PRESS_LATE gives the milliseconds, the values taken by the notes in turn): once the device is made,
  * the judge's two calls turned when they are where they were measured; each press's judgement into the log. */
 void press_attach(void);
+/* The native rate (native.c): the song states at the display's refresh. native_attach, once the display's rate (its
+ * mode's, VSync on or off; 0 without openDMT3's clock) and the clock are known (again after a reset): the rate (logic.c
+ * native_rate) and, the first time one is asked for, the turns of the game's code (only as measured: else every state
+ * at 60), a line either way; native_on, whether the song states run at a rate; native_frame, at each present before
+ * the frame clock's wait: the rate the next frame runs at by the state the game is in (a song state's R, any other 60;
+ * 0 when off); native_next, after the wait, with the next frame's time on the frame clock (its tick, frames of
+ * `period`, the counter's frequency): its 60 Hz ticks for the visual players and the HUD's step; native_summary, with
+ * the counter's lines, the players' runs into the log over a stretch any was kept. */
+void native_attach(int refresh_hz, int own_clock, int motion);
+int native_on(void);
+int native_frame(void);
+void native_next(int64_t due, int64_t period, int64_t frequency);
+void native_summary(void);
 /* The game's memory read safely (watch.c): whether `n` bytes at `at` are committed and readable (the last region found
  * kept), the bytes copied when they are (1), and the kept region forgotten (at each frame: memory may have been let
  * go since). */

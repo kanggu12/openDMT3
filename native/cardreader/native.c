@@ -1,0 +1,231 @@
+/*
+ * The native rate (ingame.h native_attach): the game's song states run at the display's refresh, each refresh a frame
+ * of the game's own; every other state at 60, as before (logic.c native_rate, native_song_state).
+ *
+ * The game moves its chart, its notes, its judging, its videos, its fades and its state timers by time, so in a song
+ * they need nothing; what it steps a frame at a time there is kept at 60 a second by three turns of its code, each
+ * made only when the bytes at its place are those of the build measured (then all three, or none and 60 everywhere),
+ * with a line in the log either way:
+ *   - every visual player's update (AMLib's CVisualPlayer, its class table's slot 3: the .vce key frames of the
+ *     judgement words, the rings, the combo, the HUD's effects) runs on the frames with a 60 Hz tick, with every ms
+ *     its owner passed it since it last ran (logic.c vp_gather): its key frames step 60 a second, its timed parts get
+ *     all of their time;
+ *   - the song HUD's phase (a 1/60 step each draw, wrapped past 1) steps by 1 / native_hud_divisor(R) instead, its
+ *     divisor's address in the instruction turned to ours: the same 61/60 s cycle, moving each frame;
+ *   - the state's timer never waits for 16 ms since the last frame (the setting fixed_frame's wait, a hidden 60 a
+ *     second; the jump around it always taken).
+ * The ticks: in a song state, 60 a second by the times its frames are shown (logic.c tick_clock_frame: on time, a tick
+ * every R/60 frames, each in the frame nearest it; after a late frame, the ones it missed), and the HUD's step by the
+ * time each frame is shown after the one before (native_hud_step); outside a song state each frame has one, so a
+ * visual player there runs every frame with its own ms, and the HUD steps as the game's own.
+ */
+#include "ingame.h"
+
+#include <stdio.h>
+#include <string.h>
+
+/* The game's manager and its state, as the build measured has them: the getter's bytes (push ebp; mov ebp, esp; mov
+ * eax, [0x80dad8]; pop ebp; ret), the manager's pointer, its current state at +0x14 (that state's class table
+ * first). */
+#define MANAGER_GETTER 0x004567f0
+static const BYTE MANAGER_BYTES[10] = {0x55, 0x8b, 0xec, 0xa1, 0xd8, 0xda, 0x80, 0x00, 0x5d, 0xc3};
+#define MANAGER_AT 0x0080dad8
+#define STATE_AT 0x14
+
+/* The visual players' update: CVisualPlayer's class table's slot 3 (0x7a56b0 + 0xc) holds 0x4074d0, whose first bytes
+ * (push ebp; mov ebp, esp; and esp, -8; push -1; push 0x73b50b; mov eax, fs:[0]) are checked too. thiscall, one
+ * argument (the elapsed ms), ret 4. */
+#define VP_SLOT 0x007a56bc
+#define VP_UPDATE 0x004074d0
+static const BYTE VP_BYTES[16] = {0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf8, 0x6a, 0xff,
+                                  0x68, 0x0b, 0xb5, 0x73, 0x00, 0x64, 0xa1, 0x00};
+
+/* The song HUD's phase step (CPanelUi's draw 0x52b720 -> 0x52c860): fld1; fdiv dword [0x76751c] (a 60.0 four places
+ * share); the instruction's address operand (its bytes 2 to 5) turned to our divisor. */
+#define HUD_DIV_AT 0x0052caa4
+static const BYTE HUD_DIV_BYTES[6] = {0xd8, 0x35, 0x1c, 0x75, 0x76, 0x00};
+
+/* The state timer's tick (0x46d460): call 0x46d960 (the setting fixed_frame); movzx eax, al; test eax, eax; je to the
+ * plain timer. The je (0x74 at 0x46d488) made a jmp (0xeb): never the wait. */
+#define FIXED_AT 0x0046d47e
+static const BYTE FIXED_BYTES[12] = {0xe8, 0xdd, 0x04, 0x00, 0x00, 0x0f, 0xb6, 0xc0, 0x85, 0xc0, 0x74, 0x1f};
+#define FIXED_JE (FIXED_AT + 10)
+
+/* The display's refresh the song states run at (0: off), whether the turns were made, and the frame's state. */
+static int g_rate, g_turned, g_checked;
+/* The state the last present saw (its class table), whether it is a song state, and whether a song stretch began with
+ * the frame now due (its ticks then count from that frame's time). */
+static uint32_t g_state;
+static int g_in_song, g_song_began;
+/* The song stretch's 60 Hz ticks; the time on the frame clock the last frame was given its ticks for; the next frame's
+ * ticks and the HUD's divisor (read by the game's own instruction once turned). */
+static TickClock g_clock;
+static int64_t g_last_due;
+static volatile int g_ticks = 1;
+static float g_hud_div = 60.0f;
+/* The visual players' kept time (game thread only). */
+static VpGather g_gather;
+/* The players' update as it was (thiscall, as a fastcall with an unused EDX). */
+typedef void(__fastcall *VpUpdate)(void *player, void *edx, int dt);
+static VpUpdate g_vp_real;
+/* The players run and kept over the counter's lines (for the log). */
+static long g_runs, g_kept;
+
+/* Ours in the players' table: the update runs as many times as the frame has 60 Hz ticks (0 or 1 above 60 a second),
+ * the first time with every ms kept since it last ran. */
+static void __fastcall our_vp_update(void *player, void *edx, int dt)
+{
+    int first;
+    int runs = vp_gather(&g_gather, (uint32_t)(ULONG_PTR)player, dt, ingame_frame(), g_ticks, &first);
+    if (!runs)
+        g_kept++;
+    for (int i = 0; i < runs; i++) {
+        g_vp_real(player, edx, i == 0 ? first : 0);
+        g_runs++;
+    }
+}
+
+/* Whether `n` bytes at `at` are committed and as `want` (the build measured). */
+static int bytes_are(ULONG_PTR at, const BYTE *want, size_t n)
+{
+    MEMORY_BASIC_INFORMATION info;
+    if (!VirtualQuery((void *)at, &info, sizeof info) || info.State != MEM_COMMIT)
+        return 0;
+    return game_readable(at, n) && !memcmp((const void *)at, want, n);
+}
+
+/* `n` bytes written at `at` (code or a table): made writable for the write, its protection put back. */
+static int write_at(ULONG_PTR at, const void *bytes, size_t n)
+{
+    DWORD old;
+    if (!VirtualProtect((void *)at, n, PAGE_EXECUTE_READWRITE, &old))
+        return 0;
+    memcpy((void *)at, bytes, n);
+    VirtualProtect((void *)at, n, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), (void *)at, n);
+    return 1;
+}
+
+/* The three turns, all or none: each place checked first, then each made; a line either way. */
+static int turn_all(void)
+{
+    uint32_t slot = 0;
+    const char *left = NULL;
+    if (!bytes_are(MANAGER_GETTER, MANAGER_BYTES, sizeof MANAGER_BYTES))
+        left = "the game's manager";
+    else if (!game_read(VP_SLOT, &slot, 4) || slot != VP_UPDATE || !bytes_are(VP_UPDATE, VP_BYTES, sizeof VP_BYTES))
+        left = "the visual players' update";
+    else if (!bytes_are(HUD_DIV_AT, HUD_DIV_BYTES, sizeof HUD_DIV_BYTES))
+        left = "the song HUD's phase step";
+    else if (!bytes_are(FIXED_AT, FIXED_BYTES, sizeof FIXED_BYTES))
+        left = "the state timer's wait";
+    if (left) {
+        ingame_log("native: %s is not where it was measured: every state at 60, nothing turned", left);
+        return 0;
+    }
+    vp_gather_start(&g_gather);
+    g_vp_real = (VpUpdate)(ULONG_PTR)VP_UPDATE;
+    uint32_t ours = (uint32_t)(ULONG_PTR)our_vp_update;
+    uint32_t div_at = (uint32_t)(ULONG_PTR)&g_hud_div;
+    BYTE jmp = 0xeb;
+    if (!write_at(VP_SLOT, &ours, 4) || !write_at(HUD_DIV_AT + 2, &div_at, 4) || !write_at(FIXED_JE, &jmp, 1)) {
+        ingame_log("native: a turn could not be written: every state at 60");
+        return 0;
+    }
+    ingame_log("native: turned the visual players' update (table 0x%08lx), the song HUD's phase step (0x%08lx) and "
+               "the state timer's wait (0x%08lx), each as measured", (unsigned long)VP_SLOT,
+               (unsigned long)HUD_DIV_AT, (unsigned long)FIXED_JE);
+    return 1;
+}
+
+void native_attach(int refresh_hz, int own_clock, int motion)
+{
+    /* Said once: why the song states stay at 60 (a new mode that changes it is said again). */
+    static int said;
+    int rate = native_rate(refresh_hz, own_clock, motion);
+    if (rate && !g_checked) {
+        /* The turns once a process, the first time a rate is asked for; a build not measured is never turned. */
+        g_checked = 1;
+        g_turned = turn_all();
+    }
+    int was = g_rate;
+    g_rate = rate && g_turned ? rate : 0;
+    if (g_rate && g_rate != was) {
+        ingame_log("native: song states at %d Hz, a frame each refresh; every other state at 60", g_rate);
+    } else if (!g_rate && (was || !said)) {
+        ingame_log("native: every state at 60 (%s)", !own_clock ? "the client's own steps"
+                   : motion != MOTION_OFF ? "the CRT beam or black frames"
+                   : !rate ? "the display at 60, or its rate not known"
+                   : "the game's code is not as measured");
+    }
+    said = 1;
+    if (!g_rate) {
+        /* Back to the game's own steps everywhere (a turned HUD and players then act as at 60). */
+        g_ticks = 1;
+        g_hud_div = native_hud_divisor(GAME_FPS);
+        g_in_song = g_song_began = 0;
+        g_state = 0;
+    }
+}
+
+int native_on(void)
+{
+    return g_rate > 0;
+}
+
+int native_frame(void)
+{
+    if (!g_rate)
+        return 0;
+    /* The state now (the frame just made left it so): its class table through the game's manager, read afresh (the
+     * readable region kept by watch.c forgotten first: memory may have been let go since). */
+    game_read_forget();
+    uint32_t manager = 0, state = 0, table = 0;
+    if (game_read(MANAGER_AT, &manager, 4) && manager && game_read(manager + STATE_AT, &state, 4) && state)
+        game_read(state, &table, 4);
+    int song = table && native_song_state(table);
+    if (table != g_state) {
+        g_state = table;
+        if (song != g_in_song) {
+            ingame_log("native: %s (state %08lx) at %d a second", song ? "a song state" : "out of the song states",
+                       (unsigned long)table, song ? g_rate : GAME_FPS);
+            /* Into the song states: their ticks count from the frame now due (the state's first, made at 60). */
+            g_song_began = song;
+        }
+        g_in_song = song;
+    }
+    return song ? g_rate : GAME_FPS;
+}
+
+void native_next(int64_t due, int64_t period, int64_t frequency)
+{
+    if (!g_rate || !g_in_song) {
+        /* Off, or a state at 60: a tick every frame and the HUD's own step, as the game's. */
+        g_ticks = 1;
+        g_hud_div = native_hud_divisor(GAME_FPS);
+        g_last_due = due;
+        g_song_began = 0;
+        return;
+    }
+    if (g_song_began || !g_last_due) {
+        /* The stretch's first tick: the frame before this one (the state's first, which had its tick at 60). */
+        tick_clock_start(&g_clock, g_last_due ? g_last_due : due - period);
+        g_song_began = 0;
+    }
+    /* The next frame's ticks by its time, and the HUD's step by the time it is shown after this one. */
+    g_ticks = tick_clock_frame(&g_clock, due, period, frequency);
+    g_hud_div = native_hud_step(g_rate, due - g_last_due, period, frequency);
+    g_last_due = due;
+}
+
+void native_summary(void)
+{
+    /* Said only over a stretch where a player's update was kept for a tick (a song state's): elsewhere every frame has
+     * its tick and the line would say nothing. */
+    static long forgot_said;
+    if (g_rate && (g_kept || g_gather.forgot != forgot_said))
+        ingame_log("native: visual players run %ld times, kept %ld times (no tick); %ld forgotten for room", g_runs,
+                   g_kept, g_gather.forgot);
+    forgot_said = g_gather.forgot;
+    g_runs = g_kept = 0;
+}

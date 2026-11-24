@@ -208,6 +208,12 @@ void format_guid(const uint8_t in[16], char out[39])
              in[0], in[5], in[4], in[7], in[6], in[8], in[9], in[10], in[11], in[12], in[13], in[14], in[15]);
 }
 
+void pacer_rate(Pacer *p, int64_t frequency, int fps)
+{
+    /* The period alone: the next tick stays where it is (0 still means no frame yet). */
+    p->period = fps > 0 && frequency > 0 ? frequency / fps : 0;
+}
+
 void pacer_start(Pacer *p, int64_t frequency, int fps)
 {
     /* No limit (or no clock): a period of 0 never waits. */
@@ -248,8 +254,16 @@ void music_lock_start(MusicLock *m)
 
 int64_t music_lock_step(MusicLock *m, double ahead_ms, int64_t period)
 {
-    /* The first reading as it is; then a tenth of each new one (the cursor's steps average out). */
-    m->smooth = m->primed ? m->smooth * 0.9 + ahead_ms * 0.1 : ahead_ms;
+    return music_lock_step_at(m, ahead_ms, period, GAME_FPS);
+}
+
+int64_t music_lock_step_at(MusicLock *m, double ahead_ms, int64_t period, int fps)
+{
+    /* The share each new reading takes: a tenth at 60 a second, at another rate the share that weighs it the same over
+     * the same time (what is left after a 60th of a second, 0.9, is 0.9^(60/fps) a frame). */
+    double share = fps > 0 && fps != GAME_FPS ? 1.0 - pow(0.9, (double)GAME_FPS / (double)fps) : 0.1;
+    /* The first reading as it is; then that share of each new one (the cursor's steps average out). */
+    m->smooth = m->primed ? m->smooth * (1.0 - share) + ahead_ms * share : ahead_ms;
     m->primed = 1;
     double e = m->smooth;
     /* Within 1 ms: nothing to correct (less than the cursor's own steps). */
@@ -263,7 +277,9 @@ int64_t music_lock_step(MusicLock *m, double ahead_ms, int64_t period)
         ms = most;
     if (ms < -most)
         ms = -most;
-    /* Milliseconds to the counter's ticks (a period is 1000/60 ms). */
+    /* Milliseconds of a 60 a second frame to the counter's ticks of this one (a period of 1000/60 ms gives the ms
+     * themselves; at another rate the share its period is of one: the limits and the twentieth are the same a
+     * second). */
     return (int64_t)(ms * (double)period * 60.0 / 1000.0);
 }
 
@@ -277,7 +293,8 @@ double music_lock_most(const MusicLock *m)
 
 void song_lock_start(SongLock *s)
 {
-    /* No song locked yet, nothing read. */
+    /* No song locked yet, nothing read, at the game's own rate until told another. */
+    s->fps = 0;
     s->song = -1;
     s->base = 0;
     s->fresh = 1;
@@ -313,7 +330,7 @@ int64_t song_lock_frame(SongLock *s, long started, double ahead, int64_t period,
     /* The frames kept where the game's own start put them against the music: the lock wins back any distance from it
      * (1 ms a frame, 4 ms while over 50 ms away). */
     *off = ahead - s->base;
-    return music_lock_step(&s->lock, *off, period);
+    return music_lock_step_at(&s->lock, *off, period, s->fps > 0 ? s->fps : GAME_FPS);
 }
 
 void chart_lag_start(ChartLag *c)
@@ -2309,6 +2326,137 @@ void mix_run_s32(const MixShape *m, MixState *st, int32_t *x, int frames, int ch
         x[i] = (int32_t)(y > 2147483647.0 ? 2147483647 : y < -2147483648.0 ? -2147483648.0 : llrint(y));
     }
     mix_clean(st);
+}
+
+/* ----------------------------------------------------------------------------------------- the native rate */
+
+/* The song states' class tables in the build measured: CViewerState, CDemoState, CInGameTutorialState, CTutorialState
+ * and MainGame (each one's update, its table's slot 9, calls the score player's update 0x7007d0). */
+const uint32_t NATIVE_SONG_TABLES[NATIVE_SONG_STATES] = {0x00756014, 0x0075714c, 0x00759734, 0x0075994c, 0x00766474};
+
+int native_song_state(uint32_t table)
+{
+    for (int i = 0; i < NATIVE_SONG_STATES; i++)
+        if (NATIVE_SONG_TABLES[i] == table)
+            return 1;
+    return 0;
+}
+
+int native_rate(int refresh_hz, int own_clock, int motion)
+{
+    /* The client's own steps (its limiter in): its 60, as before. */
+    if (!own_clock)
+        return 0;
+    /* The CRT beam and black frames show 60 a second frames over several refreshes: theirs to keep. */
+    if (motion != MOTION_OFF)
+        return 0;
+    /* A display at 60 (or one that says no rate) has no more refreshes to fill; past the highest, none. */
+    if (refresh_hz <= 61 || refresh_hz > NATIVE_HIGHEST)
+        return 0;
+    return refresh_hz;
+}
+
+void tick_clock_start(TickClock *c, int64_t at)
+{
+    /* The stretch's first tick at `at`, taken by the frame that began it. */
+    c->start = at;
+    c->taken = 1;
+}
+
+int tick_clock_frame(TickClock *c, int64_t due, int64_t period, int64_t frequency)
+{
+    /* No counter: one tick a frame, as at 60. */
+    if (frequency <= 0)
+        return 1;
+    /* The ticks due by half a frame after this frame's time: tick m is due at start + m frequency / 60, so those up to
+     * m = floor(until * 60 / frequency), counted from 0 (whole numbers: no drift over a song). */
+    int64_t until = due + period / 2 - c->start;
+    if (until < 0)
+        return 0;
+    int64_t upto = until * GAME_FPS / frequency + 1;
+    int64_t n = upto - c->taken;
+    if (n <= 0)
+        return 0;
+    /* A stall or a hold: one tick, the stretch counted again from this frame (as the game at 60 loses that time). */
+    if (n > NATIVE_TICKS_MOST) {
+        tick_clock_start(c, due);
+        return 1;
+    }
+    c->taken = upto;
+    return (int)n;
+}
+
+float native_hud_divisor(int rate)
+{
+    /* The game's own at 60 (and with no rate). */
+    if (rate <= GAME_FPS)
+        return (float)GAME_FPS;
+    return (float)(61.0 * (double)rate / (double)GAME_FPS - 0.5);
+}
+
+float native_hud_step(int rate, int64_t after, int64_t period, int64_t frequency)
+{
+    float on_time = native_hud_divisor(rate);
+    /* No rate or no frame length: the step on time. */
+    if (rate <= GAME_FPS || period <= 0 || frequency <= 0)
+        return on_time;
+    /* Sooner than a quarter of a frame (a reset's first frame) or later than NATIVE_TICKS_MOST 60ths (a stall or a hold:
+     * the game at 60 loses that time too): as on time. */
+    if (after < period / 4 || after > (int64_t)NATIVE_TICKS_MOST * frequency / GAME_FPS)
+        return on_time;
+    /* The step in proportion to the time shown: a frame twice as long steps twice as far. */
+    return (float)((double)on_time * (double)period / (double)after);
+}
+
+void vp_gather_start(VpGather *g)
+{
+    memset(g, 0, sizeof *g);
+}
+
+int vp_gather(VpGather *g, uint32_t player, int dt, long frame, int ticks, int *first_dt)
+{
+    /* The player's slot: its own, else a free one, else the one updated longest ago among those probed. */
+    unsigned at = (unsigned)((player >> 4) * 2654435761u) % VP_GATHER_ROOM;
+    VpKept *e = NULL, *oldest = NULL;
+    for (int i = 0; i < VP_GATHER_PROBES; i++) {
+        VpKept *s = &g->slot[(at + (unsigned)i) % VP_GATHER_ROOM];
+        if (s->player == player) {
+            e = s;
+            break;
+        }
+        if (!s->player) {
+            /* A free slot: this player's first update (none of its own further on, as none is ever taken out). */
+            e = s;
+            e->player = player;
+            e->kept = 0;
+            e->frame = frame - 1;
+            break;
+        }
+        if (!oldest || s->frame < oldest->frame)
+            oldest = s;
+    }
+    if (!e) {
+        /* No room near its place: the one updated longest ago is forgotten for it. */
+        e = oldest;
+        e->player = player;
+        e->kept = 0;
+        e->frame = frame - 1;
+        g->forgot++;
+    }
+    /* Not updated in the frame before (nor earlier in this one): what was kept is of a time it was let be. */
+    if (e->frame != frame && e->frame != frame - 1)
+        e->kept = 0;
+    e->kept += dt;
+    e->frame = frame;
+    if (ticks <= 0) {
+        /* No 60 Hz tick in this frame: the ms kept for the next that has one. */
+        *first_dt = 0;
+        return 0;
+    }
+    /* A tick: every ms kept to the first run, nothing to any more (several ticks only below 60 a second). */
+    *first_dt = e->kept;
+    e->kept = 0;
+    return ticks;
 }
 
 /* --------------------------------------------------------------------------------------- measuring: the watch */

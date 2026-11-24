@@ -15,14 +15,19 @@
 # gives the whole run's numbers. Nothing reaches a real screen or a speaker.
 #
 #   [OPENDMT3_WINE_GPU=1] [SCREEN=1280x768] [HOLDS=...] [TUT_HOLDS=...] [MINIMISE=...] [HOLD_S=5] [MUSICS=2]
-#   [OPENDMT3_E2E_NAME=odt3-holds]
+#   [VSYNC=off] [AFTER_S=N] [OPENDMT3_E2E_NAME=odt3-holds] [OPENDMT3_E2E_NOOP=1] [OPENDMT3_E2E_CPUS=N]
 #     tests/e2e/windows/gpu/holds.sh GAME_PARENT BUILD_DIR OUT_DIR [LINK_SOURCE] [WINE_DLLS] [VAR=VALUE...]
 #
 # The arguments are song.sh's: BUILD_DIR is ./dmt3 build's output (native/CRT_R1.dll, the layer, with multiDLL.dll
 # beside it) or a folder holding them; each VAR=VALUE is passed to the game on top of the layer's defaults as a player
 # has them (OPENDMT3_STALL=200, say: the layer's own stall 20 s into each music). MUSICS=1 ends the run with the
-# tutorial's music (gpu/judge.sh's runs). Exit: line.py holds' (0 when every hold was judged and the chart held with
-# the music); with no holds asked (HOLDS, TUT_HOLDS and MINIMISE empty), 0 once the run has played its music.
+# tutorial's music (gpu/judge.sh's runs). OPENDMT3_E2E_NOOP=1 (the CPU image only): Mesa draws nothing (GALLIUM_NOOP),
+# so the game's own work, not llvmpipe's, sets how many frames a second it keeps (gpu/native.sh's runs at a display's
+# rate); OPENDMT3_E2E_CPUS=N holds the container to N processors; VSYNC=off turns the game's own VSync off in its copy
+# (setting.ini's vsync, as measure.sh does); AFTER_S=N keeps the game N seconds more after the song's music stops (its
+# state ends half a second after it: gpu/native.sh's runs). Exit: line.py holds' (0 when every hold was judged and
+# the chart held with the music); with no holds asked (HOLDS, TUT_HOLDS and MINIMISE empty), 0 once the run has played
+# its music.
 set -u
 SRC=$(realpath "${1:?usage: holds.sh GAME_PARENT BUILD_DIR OUT_DIR [LINK_SOURCE] [WINE_DLLS] [VAR=VALUE...]}")
 BUILD=$(realpath "${2:?}")
@@ -74,6 +79,12 @@ F="$REPO/opendmt3/client/assets/fonts"
 cp "$F/Pretendard-Bold.ttf" "$DMT3/openDMT3-Pretendard-Bold.ttf"
 cp "$F/Pretendard-Regular.ttf" "$DMT3/openDMT3-Pretendard-Regular.ttf"
 cp "$F/DMT3Wide-Regular.ttf" "$DMT3/openDMT3-DMT3Wide.ttf"
+# VSYNC=off: the game's own setting off in its copy (its present then never waits for the display's refresh).
+if [ "${VSYNC:-on}" = off ]; then
+  INI="$DMT3/Resource/config/setting.ini"
+  sed -i 's/^vsync=true/vsync=false/' "$INI"
+  grep -q "^vsync=false" "$INI" || { echo "FAIL: setting.ini has no vsync=true to turn off"; exit 1; }
+fi
 # Not executable: a Windows program is never started from here (WSL would hand it to Windows).
 find "$OUT/game" -type f -iname "*.exe" -exec chmod 0644 {} +
 docker run --rm --network none --name "$C-build" -v "$HERE/../ingame:/src:ro" -v "$OUT:/out" opendmt3-mingw:local \
@@ -89,11 +100,15 @@ envs=(-e OPENDMT3_LANGUAGE=en -e OPENDMT3_CURSOR=on -e OPENDMT3_PACING=music -e 
       -e OPENDMT3_UPSCALE=fsr1 -e OPENDMT3_SHARPNESS=50 -e OPENDMT3_ANTIALIASING=off -e OPENDMT3_SAFETY=off
       -e OPENDMT3_SOUND_WATCH=1 -e 'OPENDMT3_INGAME_FRAMES=Z:\out\frames.txt' -e 'OPENDMT3_LINE_WATCH=Z:\out\line.csv')
 for e in "$@"; do envs+=(-e "$e"); done
+# Nothing drawn, when asked (the CPU's renderer only; the GPU's draws as it is).
+if [ "${OPENDMT3_E2E_NOOP:-}" = 1 ] && ! wine_on_gpu; then envs+=(-e GALLIUM_NOOP=1); fi
+# The processors the container may use, when given.
+[ -n "${OPENDMT3_E2E_CPUS:-}" ] && WINE_RUN_ARGS+=(--cpus "$OPENDMT3_E2E_CPUS")
 echo "$(date +%T) holds on the $RENDERER at $SCREEN: $DLL ($(sha256sum "$DLL" | cut -c1-16)), ${*:-the defaults}; holds at '$HOLDS' s (the tutorial's '$TUT_HOLDS'), minimise at '$MINIMISE' s, ${HOLD_S} s each; load $(cut -d' ' -f1-3 /proc/loadavg)" \
   | tee "$OUT/run.txt"
 docker run -d --name "$C" --network none --ulimit core=1 -e SCREEN="$SCREEN" -e REL_DMT3="$REL_DMT3" \
   "${WINE_RUN_ARGS[@]}" "${mounts[@]}" "${envs[@]}" "$IMAGE" bash -c '
-  env -u GALLIUM_DRIVER -u LD_LIBRARY_PATH Xvfb :99 -screen 0 ${SCREEN}x24 -nolisten tcp >/dev/null 2>&1 &
+  env -u GALLIUM_DRIVER -u LD_LIBRARY_PATH -u GALLIUM_NOOP Xvfb :99 -screen 0 ${SCREEN}x24 -nolisten tcp >/dev/null 2>&1 &
   export WINEPREFIX=/w DISPLAY=:99 WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all XDG_RUNTIME_DIR=/tmp/xdg
   mkdir -p /tmp/xdg && chmod 700 /tmp/xdg
   printf "pcm.!default { type pulse }\nctl.!default { type pulse }\n" > /etc/asound.conf
@@ -219,6 +234,8 @@ until [ "$(seen "stream $song stops at")" -gt "$stops" ] || [ $SECONDS -gt $end 
 [ "$(seen "stream $song stops at")" -gt "$stops" ] || { echo "FAIL: the song did not stop within 20 minutes"; stop; exit 1; }
 grep -E "stream ($tut|$song) stops at" "$L" | sed 's/^/  /' | tee -a "$OUT/run.txt"
 note "the song's music stopped; load $(cut -d' ' -f1-3 /proc/loadavg)"
+# AFTER_S: the game a little longer, so the song's state ends (and its results are read) before it is stopped.
+[ -n "${AFTER_S:-}" ] && wait_s "$AFTER_S"
 stop
 python3 "$HERE/line.py" "$OUT/line.csv" "$OUT/line.json" > /dev/null
 # No holds asked: the run itself was all.

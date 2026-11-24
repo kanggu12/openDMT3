@@ -223,7 +223,8 @@ the cabinet's touch screen library, which hands the game every finger through th
 | `freeplay.c` | The game's FREE PLAY label left out: the five copies of the string the client's font draws it from, each handed over by one push, made blank at the first device when they and their pushes hold the bytes measured; any other client left as it is, said in the log ([the chip's corner](#the-layer-in-the-chain)) |
 | `press.c` | With `OPENDMT3_PRESS_LATE` set, each plain note pressed by the layer at a set time after it and its judgement written into the log (measuring only; `tests/e2e/windows/gpu/judge.sh`); never set by the launcher |
 | `line.c` | With `OPENDMT3_LINE_WATCH` naming a file, the score watched (through `score.c`): a row a frame of the score player's clock, its ticks (counted, and shown and judged) and tempo, the line's place by the game's own fields and the music's position (`tests/e2e/windows/gpu/line.py` reads it); never set by the launcher |
-| `watch.c` | With `OPENDMT3_WATCH` naming a file, values of the game's memory found through pointer chains (`OPENDMT3_WATCH_ITEMS`, each step's object table checked where asked) written a row a frame, read safely; never set by the launcher |
+| `native.c` | The native rate: on a display faster than 61 Hz the game's song states at its refresh, every other state at 60; the visual players' update, the song HUD's phase step and the state timer's wait turned when they are where they were measured, so what the game steps a frame at a time keeps 60 a second ([the native rate](#the-native-rate)) |
+| `watch.c` | With `OPENDMT3_WATCH` naming a file, values of the game's memory found through pointer chains (`OPENDMT3_WATCH_ITEMS`, each step's object table checked where asked) written a row a frame, read safely (`tests/e2e/windows/gpu/native.py` reads them); never set by the launcher |
 | `test_native.c`, `test.sh` | The tests of the files with no Windows calls (the touch screen's rules read back the way the game reads them), and of the methods' watch, built with the same compiler and run under Wine |
 
 ### The five hooks
@@ -845,7 +846,8 @@ row a frame of the score into that file (`line.c`: its clock and ticks, counted 
 by the game's own fields, the music's position), which `tests/e2e/windows/gpu/line.py` reads.
 `OPENDMT3_WATCH=FILE` with `OPENDMT3_WATCH_ITEMS=NAME=BASE>OFF[@TABLE]...[:TYPE];...` writes a row a frame of the values
 found from each fixed address through pointers into that file (`watch.c`: a pointer of 0, or an object whose table is
-not the one asked, leaves the value empty; memory not committed is never read). `OPENDMT3_POINTER_LOG`
+not the one asked, leaves the value empty; memory not committed is never read), which `tests/e2e/windows/gpu/native.py`
+reads. `OPENDMT3_POINTER_LOG`
 logs each new point of the pointer in the client with the game pixel the game reads there, and
 `OPENDMT3_MEMORY_WATCH` the 32-bit process's address space every ten seconds (free, its largest free block, reserved,
 committed, walked from a thread of its own) and the device's texture memory left as Direct3D counts it.
@@ -1007,6 +1009,48 @@ the second. Each of Wine's presents also reads the frame back from the card to i
 present does not have: at four presents a frame on a busy machine the frames there fell to 50 to 52 a second, and 6 to
 8 % of the sub-frames left over half a refresh late (the same screen without them held 60.0, spread under 0.2 ms).
 How it looks, flicker and brightness included, is for a real display.
+
+### The native rate
+
+On a display faster than 61 Hz, with openDMT3's clock (even pacing or the music lock; VSync on or off) and neither
+the CRT beam nor black frames chosen, the game's song states run a frame each refresh (`native.c`, `logic.c`
+`native_rate`): the five
+states whose frame advances a score player (the viewer's, the demo's, the guest's tutorial's, the tutorial's and the
+main game's, by their class tables), so a song's notes, its judgement line and its judging move at the display's rate
+R and the presses are read R times a second. Every other state (the menus, the song select, the results, the attract
+loop's rankings) stays at 60, exactly as before: their countdowns, their result tallies and their sounds follow
+frame counts the game sets for 60 a second. The rate is the display mode's as the device reports it (the virtual
+screen under Wine reports none: `OPENDMT3_REFRESH` gives it one for the tests), read with VSync on or off: openDMT3's
+clock paces the frames either way, and only the display lock (and what keeps to it) needs VSync. At each present the
+layer reads the game's current state through its manager and sets the pacer's period for the next frame from its
+next tick on (`logic.c` `pacer_rate`), the just-in-time clocks learning the new rate afresh. The client's own steps
+(Pacing: the client's own) keep 60 everywhere, as before.
+
+In a song the game moves its chart, its notes, its judging, its videos, its fades and its state timers by time (the
+interrupt time, Bink's own clock, the state timer's whole milliseconds). What it steps a frame at a time there is held
+to 60 a second by three turns of its code, made only when every place holds the bytes of the build measured (else
+every state stays at 60), with a line in the log either way:
+
+- **The visual players** (AMLib's `CVisualPlayer`, every `.vce` key-frame visual: the judgement words, the rings, the
+  combo, the HUD's effects): their update (the class table's slot 3) runs only on a frame with a 60 Hz tick, with
+  every millisecond its owner passed it since it last ran (`logic.c` `vp_gather`, kept by the player's address), so
+  their key frames step 60 a second and what they update by time gets all of its time. The ticks go by the times the
+  frames are shown, the frame clock's ticks (`logic.c` `tick_clock_frame`): tick m of a song stretch is due m/60 s
+  after its first, and a frame takes those due by half its period after it, so on time each goes to the frame nearest
+  it (every 2, 3 and 4 frames at 120, 180 and 240 Hz, every 2 or 3 at 144, never two in a frame), and a frame after
+  one that came late takes the ticks it missed (more than six, a stall or a hold, count again from it, as the game at
+  60 loses that time). Outside the song states every frame has its tick.
+- **The song HUD's phase** (a 1/60 step each draw, wrapped past 1: a cycle of 61 draws): its divisor's address in the
+  instruction is turned to openDMT3's, 61·R/60 - 1/2 in a song for a frame on time, so it wraps after round(61·R/60)
+  draws, 61/60 s within half a frame, moving each frame (`logic.c` `native_hud_divisor`); a frame shown later than its
+  period after the one before steps in proportion further (`native_hud_step`).
+- **The state timer's wait**: with the client's setting fixed_frame on, each state's timer waits until 16 ms have passed
+  since the last frame, a second cap at 60 a second; its jump around that wait is always taken.
+
+The music lock keeps frame k of a song at k/R s of its music: its step is milliseconds of a 60 a second frame turned to
+ticks by the frame's period, so its 1 ms and 4 ms limits are 60/R ms a frame at R (the same a second), and its readings
+are smoothed by the share that weighs them as a tenth a 60th of a second does (`logic.c` `music_lock_step_at`). The
+frame rate chip counts the frames shown: R in a song, 60 elsewhere.
 
 ### The flip model
 
