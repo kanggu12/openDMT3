@@ -673,8 +673,12 @@ def routes(site):
         # Where the page opens: the section of what was just done or refused.
         action = fields.get("form") or (done if done in DONE else None)
         opened = SECTIONS.get(action, "security" if made or fields else "profile")
+        from opendmt3.server.web import signin_pages
+        ways_said = strings.words(site.language(request))("ways.refused") if request.query_params.get("ways") else None
         return site.render(request, "account.html", user=user, me=fresh, notice=notice, error=error,
                            card_groups=_card_groups(fresh["card"] or ""),
+                           ways=signin_pages.ways_view(site, fresh), ways_said=ways_said,
+                           ways_open=request.query_params.get("open"),
                            card=_card(site, fresh), choices=cards.load(site.data_dir), comment_max=cards.COMMENT_MAX,
                            password_min=acc.PASSWORD_MIN, password_max=acc.PASSWORD_MAX, dj_max=acc.DJ_NAME_MAX,
                            tokens=listed, made=made, token_name_max=tok.NAME_MAX, tokens_most=tok.MOST,

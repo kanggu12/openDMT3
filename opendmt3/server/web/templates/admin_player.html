@@ -161,6 +161,9 @@
       </form>
     </div>
 
+    {# ---------------------------------------------------------------- the ways in #}
+    {% from "_ways.html" import ways_in with context %}{{ ways_in(ways, "/admin/players/" ~ p.login_id ~ "/ways", admin=True, open=ways_open, wide=True) }}
+
     {# ---------------------------------------------------------------- the records #}
     <div class="card k-list">
       <h3>{{ w("dj.recent") }}</h3>

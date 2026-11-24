@@ -108,6 +108,8 @@ class StandingRunner:
     def __init__(self, site, clock=time.time):
         self.site, self.clock = site, clock
         self.started, self.last = clock(), {}
+        # Each provider's last check: {key: (when, what it did as a dict)}, the Sign-in tab's line (in this process).
+        self.results = {}
         self._thread = None
         self._lock = threading.Lock()
 
@@ -144,4 +146,5 @@ class StandingRunner:
                 ran = standing.check(connection, provider, self.site.sealer)
             finally:
                 connection.close()
+            self.results[provider.key] = (now, dict(ran._asdict()))
             log.info("the standing check of %s: %s", provider.key, dict(ran._asdict()))

@@ -495,6 +495,19 @@ class Directory:
                                                                  self._attributes(), limit=most))
         return [self._person(dn, raw) for dn, raw in found]
 
+    def find_groups(self, name, most=10):
+        """The groups whose name has `name` in it (an admin picking the groups that may sign in): [{"dn", "name"}], up
+        to `most`, found under the groups' base (the people's when none is given). Unreachable when the directory
+        cannot be asked."""
+        name = (name or "").strip()
+        if not name or len(name) > NAME_MOST or not name.isprintable():
+            return []
+        query = ("(&(|(objectClass=group)(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)"
+                 "(objectClass=posixGroup))(cn=*%s*))" % escape_filter_chars(name))
+        found = self._with(self._service, lambda c: self._search(c, self.settings.group_base or self.settings.base,
+                                                                 query, ["cn"], limit=most))
+        return [{"dn": dn, "name": _first_text(raw, "cn") or dn} for dn, raw in found]
+
     def standing(self, stables):
         """What the directory says now of each stable ID given: {stable: Standing}. People are found BATCH at a time,
         and each required and admin group's members are read once (through nesting, for chain), so the check costs a

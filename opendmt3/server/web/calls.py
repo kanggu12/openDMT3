@@ -123,7 +123,8 @@ LOG_FILTER = (query("player", "integer", "Only this account's plays (its number)
 SIGN_IN_FIELDS = {"fixed_by": "string|null", "providers": "array"}
 PROVIDER_FIELDS = {"key": "string", "kind": "string|null", "name": "string", "enabled": "boolean", "state": "string",
                    "problem": "string|null", "missing": "array", "fields": "array", "people": "integer",
-                   "last_sign_in": "integer|null", "addresses?": "object"}
+                   "last_sign_in": "integer|null", "waiting": "integer", "last_check": "object|null",
+                   "addresses?": "object"}
 INVITATION_FIELDS = {"id": "string", "provider": "string|null", "player": "integer|null", "note": "string|null",
                      "made_by": "string", "made_at": "integer", "expires_at": "integer", "used_at": "integer|null"}
 
@@ -640,6 +641,18 @@ CALLS = [
          answer={"ok": "integer", "blocked": "integer", "ended": "integer", "lifted": "integer", "skipped": "integer",
                  "unreachable": "integer"},
          errors=((404, "unknown_provider"),)),
+    Call("POST", "/api/v1/server/sign_in/providers/{key}/find_groups", "admin", SIGN_IN,
+         "A directory's groups the name finds, to pick the groups that may sign in or have admin rights.",
+         params=(path("key", "string", "The provider's key."),
+                 body("name", "string", "A part of the group's name.", required=True)),
+         answer={"groups": "array"},
+         errors=((400, "bad_request"), (400, "refused"), (404, "unknown_provider"), (503, "provider_unreachable"))),
+    Call("POST", "/api/v1/server/sign_in/test", "admin", SIGN_IN,
+         "A provider not kept yet tried with the fields given: what it says of itself, or why it cannot be used.",
+         params=(body("kind", "string", "oidc or ldap.", required=True, enum=("oidc", "ldap")),
+                 body("fields", "object", "{field: value}: any of the kind's fields.")),
+         answer={"ok": "boolean", "ms?": "integer", "said?": "object", "error?": "string", "reason?": "string"},
+         errors=((400, "bad_request"), (400, "refused"))),
     Call("GET", "/api/v1/server/invitations", "admin", SIGN_IN,
          "Every invitation, the newest first: open, used and past.", answer={"invitations": "array"}),
     Call("POST", "/api/v1/server/invitations", "admin", SIGN_IN,
@@ -651,6 +664,11 @@ CALLS = [
                  body("note", "string", "Who it is for, up to 60 characters.")),
          answer=dict(INVITATION_FIELDS, link="string", svg="string"), status=201,
          errors=((400, "bad_request"), (400, "refused"), (404, "unknown_provider"), (404, "unknown_player"))),
+    Call("POST", "/api/v1/server/invitations/{id}/link", "admin", SIGN_IN,
+         "A new link for an open invitation, with its QR code; the old link stops working.",
+         params=(path("id", "string", "The invitation's id."),), answer=dict(INVITATION_FIELDS, link="string",
+                                                                              svg="string"),
+         errors=((404, "unknown_invitation"),)),
     Call("DELETE", "/api/v1/server/invitations/{id}", "admin", SIGN_IN, "An open invitation taken back.",
          params=(path("id", "string", "The invitation's id."),), answer={"revoked": "string"},
          errors=((404, "unknown_invitation"),)),

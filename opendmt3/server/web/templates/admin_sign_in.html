@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}{{ w("admin.sign_in") }} · {{ w("admin.title") }} · {% endblock %}
+{% from "_signin_parts.html" import glyph, door_preview with context %}
+{% block main %}
+{% set tab = "sign_in" %}{% include "_admin_open.html" %}
+  {% set open_invitations = invitations|rejectattr("used_at")|list %}
+  {% set names = {} %}{% for p in model.providers %}{% set _ = names.update({p.key: p.name}) %}{% endfor %}
+  {# The head: the ways in, the people linked through them, the open invitations. #}
+  <div class="card head k-status">
+    <div class="k-screen">
+      <div class="headline">
+        <div class="hf"><span class="value">{{ model.providers|length + 1 }}</span><span class="label">{{ w("signin.tab.ways_n") }}</span></div>
+        <div class="hf"><span class="value">{{ model.providers|sum(attribute="people") }}</span><span class="label">{{ w("signin.tab.linked") }}</span></div>
+        <div class="hf"><span class="value{{ ' look' if waiting }}">{{ waiting }}</span><span class="label">{{ w("signin.tab.waiting") }}</span></div>
+        <div class="hf"><span class="value">{{ open_invitations|length }}</span><span class="label">{{ w("signin.tab.open") }}</span></div>
+      </div>
+    </div>
+  </div>
+  {# The ways in as tiles, each the way to its own page, and the players' sign-in page as these make it, beside them. #}
+  <div class="sign-in-layout">
+    <section aria-label="{{ w('signin.tab.ways') }}">
+      {% if model.fixed_by %}<p class="page-note">{{ w("signin.tab.fixed", var=model.fixed_by) }}</p>{% endif %}
+      <div class="ways-grid">
+        {# This server's own accounts: always a way in, at every door. #}
+        <a class="way-tile" href="/admin/players">
+          {{ glyph("local") }}
+          <p class="way-name">{{ w("signin.tab.local") }}</p>
+          <span class="lampchip net on">{{ w("signin.lamp.on") }}</span>
+          <p class="way-kind">{{ w("signin.tab.local.kind") }}</p>
+          <ul class="door-chips">{% for door in ("site", "admin", "launcher") %}<li class="door-chip">{{ w("signin.chip." + door) }}</li>{% endfor %}</ul>
+          <p class="way-foot">{{ w("signin.tab.local.foot", n=local_count) }}</p>
+        </a>
+        {% for p in model.providers %}
+        {% set f = {} %}{% for one in p.fields %}{% set _ = f.update({one.key.rsplit(".", 1)[1]: one.get("value")}) %}{% endfor %}
+        <a class="way-tile" href="/admin/sign_in/{{ p.key }}">
+          {{ glyph(p.kind or "oidc") }}
+          <p class="way-name">{{ p.name }}</p>
+          {% if p.state == "ready" %}<span class="lampchip{{ ' net on' if p.enabled }}">{{ w("signin.lamp.on") if p.enabled else w("signin.lamp.off") }}</span>{% elif p.state == "missing" %}<span class="lampchip bad on">{{ w("signin.lamp.missing") }}</span>{% else %}<span class="lampchip bad on">{{ w("signin.lamp.problem") }}</span>{% endif %}
+          <p class="way-kind">{{ w("signin.kind.oidc") if p.kind == "oidc" else w("signin.kind.ldap." + (f.directory or "ad")) }}</p>
+          <ul class="door-chips">{% for door in ("site", "admin", "launcher") if f[door] %}<li class="door-chip">{{ w("signin.chip." + door) }}</li>{% endfor %}</ul>
+          <p class="way-foot">
+            {% if p.state == "problem" %}<span class="bad">{{ p.problem_said }}</span>
+            {% elif p.state == "missing" %}<span class="bad">{{ w("signin.tab.needs", what=p.missing|join(", ")) }}</span>
+            {% else %}{{ w("signin.tab.people", n=p.people) }}{% if p.last_check %} · {{ w("signin.tab.checked_at", at=p.last_check.at|when, ok=p.last_check.ran.ok) }}{% elif p.last_sign_in %} · {{ w("signin.tab.last", at=p.last_sign_in|when) }}{% endif %}{% if p.waiting %} · <span class="look">{{ w("signin.tab.waits", n=p.waiting) }}</span>{% endif %}{% endif %}
+          </p>
+        </a>
+        {% endfor %}
+        {# A new way in: its steps, one question a page. #}
+        <a class="way-tile add" href="/admin/sign_in/new">
+          {{ glyph("add") }}
+          <p class="way-name">{{ w("signin.tab.add") }}</p>
+          <p class="way-kind">{{ w("signin.tab.add.kind") }}</p>
+        </a>
+      </div>
+    </section>
+    {# The players' sign-in page with these ways in, as it will look: a key for each OpenID Connect provider at the
+       players' door, in their order; a directory's people use the form itself. #}
+    <div class="card k-status">
+      <h3>{{ w("signin.preview") }}</h3>
+      <div class="k-screen">{{ door_preview(preview_keys) }}</div>
+      {# What the page offers, said under it: its keys, and what its form takes. #}
+      <p class="preview-line">{{ w("signin.preview.keys", names=preview_keys|join(", ")) if preview_keys else w("signin.preview.no_keys") }}</p>
+      <p class="preview-line">{{ w("signin.preview.form", names=preview_directories|join(", ")) if preview_directories else w("signin.preview.form_local") }}</p>
+    </div>
+  </div>
+  {# The invitations: one line to make one (it opens), then each with its lamp, who it is for, through which way and
+     for which account, until when, and its actions: a new link (a link is shown once: the server keeps its secret as a
+     hash) and Revoke. A link made now shows in its line with its QR code. #}
+  {% if model.providers or invitations %}
+  <div class="card k-list" id="invitations">
+    <h3>{{ w("signin.tab.invitations") }}</h3>
+    <details class="make-row"{% if invite_error %} open{% endif %}>
+      <summary>{{ glyph("add", "sm") }}{{ w("signin.tab.invite.open") }}</summary>
+      <form method="post" action="/admin/sign_in#invitations" class="form row" novalidate>
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="invite">
+        <div class="field w-id">
+          <label class="label" for="invite-provider">{{ w("signin.tab.with") }}</label>
+          <select id="invite-provider" name="provider"><option value="">{{ w("signin.tab.any") }}</option>{% for p in model.providers if p.kind == "oidc" %}<option value="{{ p.key }}">{{ p.name }}</option>{% endfor %}</select>
+        </div>
+        <div class="field w-id">
+          <label class="label" for="invite-for">{{ w("signin.tab.for") }}<span class="opt">{{ w("form.optional") }}</span></label>
+          <input id="invite-for" name="login_id" maxlength="8" autocapitalize="characters" spellcheck="false" placeholder="NOVA">
+        </div>
+        <div class="field w-pass">
+          <label class="label" for="invite-note">{{ w("signin.tab.note") }}<span class="opt">{{ w("form.optional") }}</span></label>
+          <input id="invite-note" name="note" maxlength="60">
+          {% if invite_error %}<span class="field-error" role="alert">{{ invite_error }}</span>{% endif %}
+        </div>
+        <div class="form-actions"><button class="btn primary">{{ w("signin.tab.invite") }}</button></div>
+      </form>
+    </details>
+    {% if invitations %}
+    <ul class="line-list">
+      {% for i in invitations %}
+      {% set past = not i.used_at and i.expires_at < now %}
+      <li class="{{ 'off' if i.used_at or past }}">
+        <span class="dot{{ ' on' if not i.used_at and not past }}" aria-hidden="true"></span>
+        <div class="what"><b>{{ i.note or w("signin.tab.no_note") }}</b><span>{{ names.get(i.provider, i.provider) if i.provider else w("signin.tab.any") }} · {{ w("signin.tab.for_who", login_id=i.login_id) if i.login_id else w("signin.tab.new") }}</span></div>
+        {# Until when: one that ends today says so in the look's amber, with its time. #}
+        {% set today = not i.used_at and not past and (i.expires_at|day) == (now|day) and i.expires_at - now < 86400 %}
+        <span class="when{{ ' look' if today }}">{{ w("signin.tab.used", at=i.used_at|when) if i.used_at else (w("signin.tab.past") if past else (w("signin.tab.until_today", at=i.expires_at|clock) if today else w("signin.tab.until_at", at=i.expires_at|when))) }}</span>
+        <div class="acts">{% if not i.used_at %}
+          <form method="post" action="/admin/sign_in#invitations"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="relink"><input type="hidden" name="id" value="{{ i.id }}"><button class="btn small">{{ w("signin.tab.relink") }}</button></form>
+          <form method="post" action="/admin/sign_in#invitations"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="{{ i.id }}"><button class="btn small danger">{{ w("signin.tab.revoke") }}</button></form>
+        {% endif %}</div>
+        {% if made and made.id == i.id %}
+        <div class="shown">
+          <div class="qr">{{ made.svg|safe }}</div>
+          <div><code id="made-link">{{ made.link }}</code><p>{{ w("signin.tab.made.line", at=made.expires_at|when) }}</p></div>
+        </div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  {% endif %}
+{% include "_admin_close.html" %}
+{% endblock %}

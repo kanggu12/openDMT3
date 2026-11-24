@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ w("signin.tab.add") }} · {{ w("admin.sign_in") }} · {{ w("admin.title") }} · {% endblock %}
+{% from "_signin_parts.html" import glyph, door_preview with context %}
+{% block main %}
+{% set tab = "sign_in" %}{% include "_admin_open.html" %}
+  {% set f = draft.fields %}
+  <div class="sign-in-layout stepwise">
+    {# The step's one question on its plate (as tall as the page beside it), its keys at its foot: Back (never on the
+       first) and Next. #}
+    <form method="post" action="/admin/sign_in/new" class="card" novalidate>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {# Where one is, at the plate's head: the four steps, the ones done lit as passed, the one showing in the chalk. #}
+      <ol class="wizard-steps">
+        {% for s in steps %}
+        {% set i = steps.index(s) %}{% set here = steps.index(step) %}
+        <li class="{{ 'on' if i == here else ('done' if i < here else '') }}"{% if i == here %} aria-current="step"{% endif %}><span class="mark">{{ i + 1 }}</span>{{ w("signin.step." + s) }}</li>
+        {% endfor %}
+      </ol>
+      {% if step == "kind" %}
+      <h2 class="question">{{ w("signin.new.kind.ask") }}</h2>
+      <p class="question-line">{{ w("signin.new.kind.line") }}</p>
+      <div class="kind-choices" role="radiogroup">
+        {% for k in ("oidc", "ldap") %}
+        <label class="kind-choice"><input type="radio" name="kind" value="{{ k }}"{% if draft.kind == k %} checked{% endif %}>{{ glyph(k, "lg") }}<div><b>{{ w("signin.new.kind." + k) }}</b><span>{{ w("signin.new.kind." + k + ".line") }}</span></div></label>
+        {% endfor %}
+      </div>
+      {% elif step == "connect" %}
+      <h2 class="question">{{ w("signin.new.connect.ask." + draft.kind) }}</h2>
+      <p class="question-line">{{ w("signin.new.connect.line." + draft.kind) }}</p>
+      <div class="fact-form">
+        {% if draft.kind == "oidc" %}
+        <div class="field"><label class="label" for="n-issuer">{{ w("signin.new.issuer") }}</label><input id="n-issuer" name="issuer" value="{{ f.issuer or '' }}" spellcheck="false" placeholder="https://sso.example.test/realms/arcade"><p class="field-hint">{{ w("signin.new.issuer.hint") }}</p></div>
+        <div class="field"><label class="label" for="n-client">{{ w("signin.new.client") }}</label><input id="n-client" name="client_id" value="{{ f.client_id or '' }}" spellcheck="false" placeholder="opendmt3"></div>
+        <div class="field"><label class="label" for="n-secret">{{ w("signin.new.secret") }}<span class="opt">{{ w("form.optional") }}</span></label><input id="n-secret" name="client_secret" type="password" autocomplete="new-password" placeholder="{{ w('signin.page.set') if f.client_secret else '' }}"><p class="field-hint">{{ w("signin.new.secret.hint") }}</p></div>
+        {% else %}
+        <div class="field"><label class="label" for="n-urls">{{ w("signin.new.urls") }}</label><textarea id="n-urls" name="urls" class="list" rows="2" spellcheck="false" placeholder="ldaps://dc1.corp.example">{{ (f.urls or '').split()|join('\n') }}</textarea><p class="field-hint">{{ w("signin.page.one_a_line") }}</p></div>
+        <div class="field"><span class="label" id="l-tls">{{ w("signin.new.tls") }}</span><div class="segmented" role="radiogroup" aria-labelledby="l-tls">{% for c in ("ldaps", "starttls", "none") %}<label><input type="radio" name="tls" value="{{ c }}"{% if c == (f.tls or "ldaps") %} checked{% endif %}><span>{{ w("signin.choice.tls." + c) }}</span></label>{% endfor %}</div></div>
+        <div class="field"><label class="label" for="n-bind">{{ w("signin.new.bind") }}</label><input id="n-bind" name="bind" value="{{ f.bind or '' }}" spellcheck="false" placeholder="svc-opendmt3@corp.example"></div>
+        <div class="field"><label class="label" for="n-password">{{ w("signin.new.bind_password") }}</label><input id="n-password" name="bind_password" type="password" autocomplete="new-password" placeholder="{{ w('signin.page.set') if f.bind_password else '' }}"></div>
+        <div class="field"><label class="label" for="n-base">{{ w("signin.new.base") }}</label><input id="n-base" name="base" value="{{ f.base or '' }}" spellcheck="false" placeholder="OU=Staff,DC=corp,DC=example"></div>
+        {% endif %}
+        {% if draft.tested and draft.tested.ok %}<p class="said"><span class="dot on" aria-hidden="true"></span>{{ draft.tested.words }}</p>{% endif %}
+        {% if step_error %}<p class="field-error" role="alert">{{ step_error }}</p>{% endif %}
+      </div>
+      {% elif step == "who" %}
+      <h2 class="question">{{ w("signin.new.who.ask") }}</h2>
+      <p class="question-line">{{ w("signin.new.who.line") }}</p>
+      <div class="fact-form">
+        <div class="field"><label class="label" for="n-name">{{ w("signin.new.name") }}</label><input id="n-name" name="name" value="{{ f.name or '' }}" maxlength="40" data-preview-name="{{ w('signin.with', provider='{}') }}" placeholder="{{ 'Keycloak' if draft.kind == 'oidc' else 'Corp AD' }}">{% if step_error %}<span class="field-error" role="alert">{{ step_error }}</span>{% endif %}</div>
+        <div class="field">
+          <span class="label" id="l-new">{{ w("signin.row.new.ask") }}</span>
+          {% set way = f.get("provisioning") %}{% set way = "first" if way in (none, "held") else way %}
+          <div class="segmented" role="radiogroup" aria-labelledby="l-new">{% for c in ("off", "invitation", "first") %}<label><input type="radio" name="provisioning" value="{{ c }}"{% if c == way %} checked{% endif %}><span>{{ w("signin.new." + c) }}</span></label>{% endfor %}</div>
+        </div>
+        <label class="check"><input type="checkbox" name="held"{% if f.provisioning == "held" %} checked{% endif %}>{{ w("signin.new.held") }}</label>
+        <div class="field"><label class="label" for="n-required">{{ w("signin.row.who.required") }}<span class="opt">{{ w("form.optional") }}</span></label><textarea id="n-required" name="required" class="list" rows="2" spellcheck="false" placeholder="{{ 'dmt3-players' if draft.kind == 'oidc' else 'CN=Arcade,OU=Groups,DC=corp,DC=example' }}">{{ required_list|join('\n') }}</textarea><p class="field-hint">{{ w("signin.new.required.hint") }}</p></div>
+        <div class="field">
+          <span class="label">{{ w("signin.row.doors") }}</span>
+          <div class="ticks-row">{% for door in ("site", "admin", "launcher") %}<label class="check"><input type="checkbox" name="{{ door }}"{% if f.get(door, door != "admin") %} checked{% endif %}>{{ w("signin.switch." + door) }}</label>{% endfor %}</div>
+        </div>
+      </div>
+      {% else %}
+      <h2 class="question">{{ w("signin.new.done.ask", name=f.name) }}</h2>
+      <p class="question-line">{{ w("signin.new.done.line", provider=key_made) }}</p>
+      <div class="rows">
+        <div class="row fact"><p class="row-label">{{ w("signin.row.connection") }}</p><div class="row-value"><p>{% if draft.kind == "oidc" %}<b>{{ f.issuer }}</b> · <b>{{ f.client_id }}</b>{% else %}<b>{{ (f.urls or '').split()|join(', ') }}</b> · {{ w("signin.choice.tls." + (f.tls or "ldaps")) }}{% endif %}</p>{% if draft.tested %}<p class="said"><span class="dot on" aria-hidden="true"></span>{{ draft.tested.words }}</p>{% endif %}</div></div>
+        <div class="row fact"><p class="row-label">{{ w("signin.row.new") }}</p><div class="row-value"><p>{{ w("signin.new.effect." + ("first" if f.provisioning == "held" else f.provisioning) + (".held" if f.provisioning == "held" else "")) }}</p></div></div>
+        <div class="row fact"><p class="row-label">{{ w("signin.row.doors") }}</p><div class="row-value"><ul class="chips-line">{% for door in ("site", "admin", "launcher") if f[door] %}<li class="door-chip">{{ w("signin.chip." + door) }}</li>{% endfor %}</ul></div></div>
+        {% if addresses %}
+        {# What the provider's client lists of this server, under the key it gets now. #}
+        <div class="row fact"><p class="row-label">{{ w("signin.new.register") }}</p><div class="row-value"><ul class="chips-line">{% for name, address in addresses.items() %}<li class="address-chip">{{ w("signin.page.address." + name) }} <code>{{ address }}</code></li>{% endfor %}</ul></div></div>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% if step_error and step in ("kind", "done") %}<p class="field-error" role="alert">{{ step_error }}</p>{% endif %}
+      <div class="wizard-keys">
+        {# Next first, so Enter in a field goes on; Back shows first on the line. #}
+        <button class="btn primary" name="move" value="next">{{ w("signin.new.keep", name=f.name) if step == "done" else (w("signin.new.test_next") if step == "connect" else w("signin.new.next")) }}</button>
+        {% if step != "kind" %}<button class="btn back" name="move" value="back" formnovalidate>{{ w("signin.new.back") }}</button>{% endif %}
+      </div>
+    </form>
+    {# The players' sign-in page as it will be with this provider. #}
+    <div class="card k-status">
+      <h3>{{ w("signin.preview") }}</h3>
+      <div class="k-screen">{{ door_preview(preview_keys) }}</div>
+      {# What the page offers, said under it: its keys, and what its form takes. #}
+      <p class="preview-line">{{ w("signin.preview.keys", names=preview_keys|join(", ")) if preview_keys else w("signin.preview.no_keys") }}</p>
+      <p class="preview-line">{{ w("signin.preview.form", names=preview_directories|join(", ")) if preview_directories else w("signin.preview.form_local") }}</p>
+    </div>
+  </div>
+{% include "_admin_close.html" %}
+{% endblock %}

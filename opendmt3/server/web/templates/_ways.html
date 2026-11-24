@@ -1,0 +1,92 @@
+{# An account's ways in (signin_pages.ways_view), a compact list: its own password, then each provider linked, a line
+   each (the provider's glyph, who the person is there and the provider's name, since when, last used, its lamp) with
+   its action at the line's end. On a player's page (admin) its state comes first when it has one (waiting to be let
+   in, blocked by a provider), and where its standing and admin right come from is one sentence with its own Change;
+   on one's own Account page, the ways to link one more. `action`: where its forms go; `open`: the row opened. #}
+{% from "_signin_parts.html" import glyph %}
+{% macro ways_in(ways, action, admin=False, said=None, open=None, wide=False) %}
+<div class="card{{ ' wide' if wide }}" id="ways">
+  <h3>{{ w("ways.title") }}</h3>
+  {% if said %}<p class="state-line"><span class="dot bad" aria-hidden="true"></span>{{ said }}</p>{% endif %}
+  {% if admin and ways.held %}
+  <form method="post" action="{{ action }}" class="state-line">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="let_in">
+    <span class="dot look" aria-hidden="true"></span><p>{{ w("ways.held") }}</p><button class="btn primary">{{ w("ways.let_in") }}</button>
+  </form>
+  {% elif admin and ways.blocked_by %}
+  <p class="state-line"><span class="dot bad" aria-hidden="true"></span>{{ w("ways.blocked", provider=ways.blocked_by) }}</p>
+  {% endif %}
+  <ul class="line-list ways-list">
+    <li>
+      {{ glyph("local", "sm") }}
+      <div class="what"><b>{{ w("ways.password") }}</b><span>{{ w("ways.password.set") if ways.password else w("ways.password.none") }}</span></div>
+      <span class="when"></span><span class="dot{{ ' on' if ways.password }}" aria-hidden="true"></span><span></span>
+    </li>
+    {% for i in ways.identities %}
+    <li class="{{ 'off' if i.standing == 'ended' }}">
+      {{ glyph(i.kind or "oidc", "sm") }}
+      <div class="what"><b>{{ i.name or i.get("subject") or "-" }}</b><span>{{ i.provider_name }} · {{ w("ways.linked_on", at=i.linked_at|when) }}{% if ways.home_provider == i.provider %} · {{ w("ways.home_short") }}{% endif %}</span></div>
+      <span class="when">{{ w("ways.used", at=i.last_sign_in|when) if i.last_sign_in else w("ways.never_used") }}</span>
+      <span class="dot{{ ' on' if i.standing == 'ok' else (' bad' if i.standing == 'ended' else ' look') }}" title="{{ w('ways.standing.' + i.standing) }}" aria-label="{{ w('ways.standing.' + i.standing) }}"></span>
+      <div class="acts"><form method="post" action="{{ action }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="unlink"><input type="hidden" name="id" value="{{ i.id }}"><button class="btn small">{{ w("ways.unlink") }}</button></form></div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if admin %}
+  {# Where the standing and the admin right come from: a sentence, its Change opening the two choices in its place. #}
+  <div class="rows ways-rows">
+    <div class="row fact{{ ' open' if open == 'providers' }}">
+      <p class="row-label">{{ w("ways.sources") }}</p>
+      <div class="row-value">
+        {% if open == "providers" %}
+        <form method="post" action="{{ action }}" class="fact-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="providers">
+          <div class="field"><label class="label" for="ways-home">{{ w("ways.home") }}</label><select id="ways-home" name="home_provider"><option value="">{{ w("ways.none") }}</option>{% for p in ways.all %}<option value="{{ p.key }}"{% if p.key == ways.home_provider %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
+          <div class="field"><label class="label" for="ways-rights">{{ w("ways.rights") }}</label><select id="ways-rights" name="admin_from"><option value="">{{ w("ways.pages") }}</option>{% for p in ways.all %}<option value="{{ p.key }}"{% if p.key == ways.admin_from %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
+          <div class="form-actions"><button class="btn primary">{{ w("ways.keep") }}</button><a class="btn" href="?#ways">{{ w("signin.page.cancel") }}</a></div>
+        </form>
+        {% else %}
+        {% set home = (ways.all|selectattr("key", "equalto", ways.home_provider)|map(attribute="name")|first) if ways.home_provider else none %}
+        {% set rights = (ways.all|selectattr("key", "equalto", ways.admin_from)|map(attribute="name")|first) if ways.admin_from else none %}
+        <p>{{ w("ways.sources.home", provider=home) if home else w("ways.sources.no_home") }} {{ w("ways.sources.rights", provider=rights) if rights else w("ways.sources.pages") }}</p>
+        {% endif %}
+      </div>
+      {% if open != "providers" %}<div class="row-acts"><a class="btn small" href="?open=providers#ways">{{ w("signin.page.change") }}</a></div>{% endif %}
+    </div>
+  </div>
+  {% else %}
+  {# One's own: a key per OpenID Connect provider not linked yet, and a directory account by its name and password. #}
+  {% set linked = ways.identities|map(attribute="provider")|list %}
+  {% set keys = ways.oidc|rejectattr("key", "in", linked)|list %}
+  {% if keys or ways.directories %}
+  <div class="rows ways-rows">
+    {% if keys %}
+    <div class="row fact">
+      <p class="row-label">{{ w("ways.link.more") }}</p>
+      <div class="row-value"><div class="switches">{% for p in keys %}<form method="post" action="/signin/oidc/{{ p.key }}/link"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">{{ w("ways.link", provider=p.name) }}</button></form>{% endfor %}</div></div>
+    </div>
+    {% endif %}
+    {% if ways.directories %}
+    <div class="row fact{{ ' open' if open == 'directory' }}">
+      <p class="row-label">{{ w("ways.link.directory") }}</p>
+      <div class="row-value">
+        {% if open == "directory" %}
+        <form method="post" action="{{ action }}" class="fact-form" novalidate>
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="link">
+          {% if ways.directories|length > 1 %}<div class="field"><label class="label" for="ways-dir">{{ w("ways.link.which") }}</label><select id="ways-dir" name="provider">{% for p in ways.directories %}<option value="{{ p.key }}">{{ p.name }}</option>{% endfor %}</select></div>{% else %}<input type="hidden" name="provider" value="{{ ways.directories[0].key }}">{% endif %}
+          <div class="field"><label class="label" for="ways-name">{{ w("signin.page.person.name") }}</label><input id="ways-name" name="name" autocapitalize="none" spellcheck="false"></div>
+          <div class="field"><label class="label" for="ways-password">{{ w("signin.password") }}</label><input id="ways-password" name="password" type="password" autocomplete="off"></div>
+          <div class="form-actions"><button class="btn primary">{{ w("ways.link.go") }}</button><a class="btn" href="/account#ways">{{ w("signin.page.cancel") }}</a></div>
+        </form>
+        {% else %}
+        <p>{{ w("ways.link.directory.line", provider=ways.directories|map(attribute="name")|join(", ")) }}</p>
+        {% endif %}
+      </div>
+      {% if open != "directory" %}<div class="row-acts"><a class="btn small" href="?open=directory#ways">{{ w("ways.link.go") }}</a></div>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% endif %}
+</div>
+{% endmacro %}

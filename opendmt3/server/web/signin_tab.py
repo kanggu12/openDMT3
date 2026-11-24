@@ -38,25 +38,37 @@ def _configured(site, key):
 
 
 def _counts(site):
-    """{provider key: (people linked, the last sign-in through it or None)}."""
+    """{provider key: (people linked, the last sign-in through it or None, accounts it made that wait for an admin)}."""
     connection = site.connect()
     try:
         rows = connection.execute("SELECT provider_key, COUNT(*), MAX(last_sign_in) FROM sign_in_identities"
                                   " GROUP BY provider_key").fetchall()
+        held = dict(connection.execute("SELECT home_provider, COUNT(*) FROM accounts WHERE held = 1"
+                                       " AND home_provider IS NOT NULL GROUP BY home_provider").fetchall())
     finally:
         connection.close()
-    return {r[0]: (r[1], r[2]) for r in rows}
+    out = {r[0]: (r[1], r[2], held.get(r[0], 0)) for r in rows}
+    for key, n in held.items():
+        out.setdefault(key, (0, None, n))
+    return out
+
+
+def last_check(site, key):
+    """The provider's last standing check in this process ({"at", "ran"}: when, and what it did), or None."""
+    found = getattr(getattr(site, "standing", None), "results", {}).get(key)
+    return {"at": int(found[0]), "ran": found[1]} if found else None
 
 
 def provider_view(site, request, view, configured, counts):
     """One provider as the tab shows it: its settings' view, its state (ready, the fields it still needs, or why its
     client could not be made), its people and last sign-in, and the addresses it needs from this server."""
-    people, last = counts.get(view["key"], (0, None))
+    people, last, waiting = counts.get(view["key"], (0, None, 0))
     state = "ready" if configured is not None and configured.client is not None else (
         "missing" if view["missing"] else "problem")
     out = dict(view, name=configured.name if configured else view["key"],
                enabled=bool(configured and configured.enabled), state=state,
-               problem=configured.problem if configured else None, people=people, last_sign_in=last)
+               problem=configured.problem if configured else None, people=people, last_sign_in=last,
+               waiting=waiting, last_check=last_check(site, view["key"]))
     if view["kind"] == "oidc" and request is not None:
         # Where the provider sends the browser back and its logouts: the client's settings there list them.
         out["addresses"] = {"back": oidc_pages.back_address(site, request, view["key"]),
@@ -82,7 +94,10 @@ def one(site, request, key):
 
 
 def add(site, key, kind, fields):
-    """A new provider at the end of the list (settings.SettingsError when refused)."""
+    """A new provider at the end of the list (settings.SettingsError when refused; "new" is the address of the admin
+    site's steps for a new provider, never a key)."""
+    if key == "new":
+        raise settings_mod.SettingsError("new is the new provider's page, never a provider's key", "signin.providers")
     pv.add(site.data_dir, key, kind, fields)
 
 
@@ -174,6 +189,10 @@ def check(site, key):
         ran = standing.check(connection, configured, site.sealer)
     finally:
         connection.close()
+    runner = getattr(site, "standing", None)
+    if runner is not None:
+        # The tab's "last check" line says this run too.
+        runner.results[key] = (time.time(), dict(ran._asdict()))
     return dict(ran._asdict())
 
 
@@ -283,6 +302,64 @@ def unlink(site, account_id, identity_id, who):
         connection.close()
 
 
+def find_groups(site, key, name):
+    """A directory's groups whose name has `name` in it ([{"dn", "name"}]), to pick the groups that may sign in."""
+    configured = _configured(site, key)
+    if configured.kind != "ldap":
+        raise Refused("an OpenID Connect provider's groups are the names its groups claim carries")
+    if configured.client is None:
+        return []
+    return configured.client.find_groups(name, most=FIND_MOST)
+
+
+def test_draft(site, kind, fields):
+    """A provider not kept yet (the new provider's steps) tried with these fields: test()'s answer. Nothing is kept;
+    a directory's connections are closed after."""
+    if kind not in pv.KINDS:
+        raise Refused("a provider is oidc or ldap")
+    values = {f.name: fields.get(f.name, f.default) for f in pv.FIELDS if kind in f.kinds}
+    configured = pv._configure("draft", kind, dict(values, kind=kind))
+    if configured.client is None:
+        return {"ok": False, "error": "missing" if configured.missing else "problem",
+                "reason": configured.problem or "fields still needed: %s" % ", ".join(configured.missing)}
+    started = time.monotonic()
+    try:
+        said = configured.client.describe()
+    except Unreachable as e:
+        return {"ok": False, "error": e.reason, "reason": str(e)}
+    finally:
+        if hasattr(configured.client, "close"):
+            configured.client.close()
+    return {"ok": True, "ms": int((time.monotonic() - started) * 1000), "said": said}
+
+
+def linked_people(site, key, most=50):
+    """The people linked through a provider, the last sign-in first: [{"login_id", "dj_name", "name", "last_sign_in",
+    "standing", "disabled", "held"}], at most `most`."""
+    connection = site.connect()
+    try:
+        rows = connection.execute(
+            "SELECT a.login_id, a.dj_name, a.disabled, a.held, i.name, i.last_sign_in, i.standing FROM"
+            " sign_in_identities i JOIN accounts a ON a.id = i.account_id WHERE i.provider_key = ?"
+            # Ties in the IDs' order without their case (the key: the same order on every backend).
+            " ORDER BY COALESCE(i.last_sign_in, 0) DESC, a.login_key LIMIT ?", (key, most)).fetchall()
+    finally:
+        connection.close()
+    return [{"login_id": r[0], "dj_name": r[1], "disabled": bool(r[2]), "held": bool(r[3]), "name": r[4],
+             "last_sign_in": r[5], "standing": r[6]} for r in rows]
+
+
+def local_accounts(site):
+    """This server's own accounts as the tab's first tile says them: how many have a password of their own."""
+    from opendmt3.server.services import accounts as acc
+    connection = site.connect()
+    try:
+        return connection.execute("SELECT COUNT(*) FROM accounts WHERE password != ?", (acc.NO_PASSWORD,)
+                                  ).fetchone()[0]
+    finally:
+        connection.close()
+
+
 def provider_keys(site):
     return [p.key for p in outside.configured(site)]
 
@@ -329,6 +406,18 @@ def invite(site, request, made_by, provider=None, login_id=None, note=None):
     finally:
         connection.close()
     # On the players' site, at the address the players' message carries (a command's: the one it was given).
+    base = _players_address(site, request)[0] if request is not None else (site.address or "")
+    link = "%s/invite/%s" % (base.rstrip("/"), token)
+    return dict(invitation_view(made, link), svg=qr.svg(link))
+
+
+def renew(site, request, invitation_id):
+    """A new link for an open invitation (the old one stops working): its view with the link and its QR code."""
+    connection = site.connect()
+    try:
+        made, token = inv.Invitations(connection).renew(invitation_id)
+    finally:
+        connection.close()
     base = _players_address(site, request)[0] if request is not None else (site.address or "")
     link = "%s/invite/%s" % (base.rstrip("/"), token)
     return dict(invitation_view(made, link), svg=qr.svg(link))

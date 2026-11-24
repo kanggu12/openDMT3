@@ -135,7 +135,10 @@ def routes(site):
         language = site.language(request)
         for line in player["history"]:
             line["said"] = strings.changed(language, line["what"])
-        return site.render(request, "admin_player.html", user=user, p=player, notice=notice, error=error,
+        from opendmt3.server.web import signin_pages
+        ways = signin_pages.ways_view(site, site.accounts().by_login(player["login_id"]), admin=True)
+        return site.render(request, "admin_player.html", user=user, p=player, notice=notice, error=error, ways=ways,
+                           ways_open=request.query_params.get("open"),
                            message=message, message_local=_message_local(site, request) if message else None,
                            choices=cards.load(site.data_dir), comment_max=cards.COMMENT_MAX, dj_max=acc.DJ_NAME_MAX,
                            points_most=pl.POINTS_MOST, reason_max=pl.REASON_MAX)

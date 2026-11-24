@@ -160,6 +160,44 @@ def routes(site, caller, player_named):
         except Unreachable as e:
             return _error(503, "provider_unreachable", str(e))
 
+    async def provider_groups(request):
+        """POST {"name"}: a directory's groups the name finds (to pick the groups that may sign in)."""
+        body = await _json_object(request)
+        return await long(_provider_groups, request, body)
+
+    def _provider_groups(request, body):
+        from opendmt3.server.services.reach import Unreachable
+        _, refused = admin(request)
+        if refused:
+            return refused
+        if not isinstance(body, dict):
+            return _error(400, "bad_request", "send JSON: {\"name\"}")
+        try:
+            return JSONResponse({"groups": signin_tab.find_groups(site, request.path_params["key"],
+                                                                  _text(body, "name"))})
+        except signin_tab.NotFound as e:
+            return unknown(e)
+        except signin_tab.Refused as e:
+            return _error(400, "refused", str(e))
+        except Unreachable as e:
+            return _error(503, "provider_unreachable", str(e))
+
+    async def draft_test(request):
+        """POST {"kind", "fields"}: a provider not kept yet, tried with these fields (the new provider's steps)."""
+        body = await _json_object(request)
+        return await long(_draft_test, request, body)
+
+    def _draft_test(request, body):
+        _, refused = admin(request)
+        if refused:
+            return refused
+        if not isinstance(body, dict):
+            return _error(400, "bad_request", "send JSON: {\"kind\", \"fields\": {...}}")
+        try:
+            return JSONResponse(signin_tab.test_draft(site, _text(body, "kind"), _fields(body)))
+        except signin_tab.Refused as e:
+            return _error(400, "refused", str(e))
+
     async def provider_check(request):
         """POST: the provider's standing check, now."""
         return await long(_provider_check, request)
@@ -197,6 +235,19 @@ def routes(site, caller, player_named):
             _log_change(site, row["who"], "made the invitation %s" % made["id"])
             return JSONResponse(made, status_code=201)
         return JSONResponse({"invitations": signin_tab.invitations(site)})
+
+    def invitation_link(request):
+        """POST: a new link for an open invitation (the old one stops working), with its QR code."""
+        row, refused = admin(request)
+        if refused:
+            return refused
+        invitation_id = request.path_params["id"]
+        try:
+            made = signin_tab.renew(site, request, invitation_id)
+        except inv.InvitationError as e:
+            return _error(404, "unknown_invitation", str(e))
+        _log_change(site, row["who"], "made a new link for the invitation %s" % invitation_id)
+        return JSONResponse(made)
 
     def invitation(request):
         """DELETE: an open invitation taken back."""
@@ -352,6 +403,9 @@ def routes(site, caller, player_named):
         Route("/api/v1/server/sign_in/providers/{key}/test_person", provider_person, methods=["POST"]),
         Route("/api/v1/server/sign_in/providers/{key}/find", provider_find, methods=["POST"]),
         Route("/api/v1/server/sign_in/providers/{key}/check", provider_check, methods=["POST"]),
+        Route("/api/v1/server/sign_in/providers/{key}/find_groups", provider_groups, methods=["POST"]),
+        Route("/api/v1/server/sign_in/test", draft_test, methods=["POST"]),
         Route("/api/v1/server/invitations", invitations, methods=["GET", "POST"]),
         Route("/api/v1/server/invitations/{id}", invitation, methods=["DELETE"]),
+        Route("/api/v1/server/invitations/{id}/link", invitation_link, methods=["POST"]),
     ]

@@ -1041,7 +1041,12 @@ class RouteDocsTest(ApiBase):
             # A directory person linked by the ID the look-up gives (the directory's answer made up below).
             ("POST", "/api/v1/players/{login_id}/identities", "/api/v1/players/PASS/identities",
              {"json": {"provider": "corp-ad", "subject": "c3" * 16}}),
+            ("POST", "/api/v1/server/sign_in/providers/{key}/find_groups",
+             "/api/v1/server/sign_in/providers/corp-ad/find_groups", {"json": {"name": "arcade"}}),
+            ("POST", "/api/v1/server/sign_in/test", "/api/v1/server/sign_in/test",
+             {"json": {"kind": "oidc", "fields": {"client_id": "opendmt3"}}}),
             ("POST", "/api/v1/server/invitations", "/api/v1/server/invitations", {"json": {"note": "for alice"}}),
+            ("POST", "/api/v1/server/invitations/{id}/link", "/api/v1/server/invitations/{made_invitation}/link", {}),
             ("GET", "/api/v1/server/invitations", "/api/v1/server/invitations", {}),
             ("DELETE", "/api/v1/server/invitations/{id}", "/api/v1/server/invitations/{made_invitation}", {}),
             ("DELETE", "/api/v1/server/sign_in/providers/{key}", "/api/v1/server/sign_in/providers/corp-ad", {}),
@@ -1116,6 +1121,7 @@ class RouteDocsTest(ApiBase):
             # The directory's look-up made up: its other calls meet the closed port as they are.
             from opendmt3.server.services import directory
             patches.append(mock.patch.object(directory.Directory, "find", lambda self, name, most=10: []))
+            patches.append(mock.patch.object(directory.Directory, "find_groups", lambda self, name, most=10: []))
             patches.append(mock.patch.object(directory.Directory, "standing", lambda self, stables: {
                 s: directory.Standing("ok", False, "CN=Pass,DC=odt3,DC=test", "pass") for s in stables}))
         except ImportError:

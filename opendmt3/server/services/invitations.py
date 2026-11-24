@@ -90,6 +90,23 @@ class Invitations:
                                  " used_at IS NULL", (now, identity_id, invitation_id))
         return cursor.rowcount == 1
 
+    def renew(self, invitation_id, now=None):
+        """A new link for an open invitation (the old one's secret stops working; the database never kept it to show
+        again): (its row, the new token), its time counted again from now. InvitationError error.invitation.unknown
+        when there is no open invitation of that id."""
+        now = int(now if now is not None else time.time())
+        secret = secrets.token_urlsafe(32)
+        with db.immediate(self.db):
+            row = self.db.execute("SELECT account_id FROM sign_in_invitations WHERE id = ? AND used_at IS NULL",
+                                  (invitation_id,)).fetchone()
+            if row is None:
+                raise InvitationError("no open invitation %s" % invitation_id, "error.invitation.unknown",
+                                      id=invitation_id)
+            days = LINK_DAYS if row[0] is not None else NEW_DAYS
+            self.db.execute("UPDATE sign_in_invitations SET hash = ?, made_at = ?, expires_at = ? WHERE id = ?",
+                            (digest(secret), now, now + days * 86400, invitation_id))
+        return self.get(invitation_id), "%s_%s" % (invitation_id, secret)
+
     def all(self):
         """Every invitation, the newest first (the admin's list: open, used and past)."""
         rows = self.db.execute("SELECT * FROM sign_in_invitations ORDER BY made_at DESC, id")

@@ -734,3 +734,66 @@
   });
 }());
 
+// The sign-in pages (admin_sign_in_provider.html, admin_sign_in_new.html): a directory's groups found as one types
+// (data-find-groups: the page's own address that answers them), each found one a key that adds it as a chip ticked to
+// be kept; a chip's remove key leaves it out of what is kept (unticked, struck). And the new provider's name on the
+// sign-in page's preview as it is typed (data-preview-name: its key's words with {} for the name).
+(function () {
+  "use strict";
+  var waiting = null;
+  function chip(list, field, group) {
+    // A ticked box in a chip, as the server's own chips are: kept when the row is kept.
+    var item = document.createElement("li");
+    var label = document.createElement("label");
+    label.className = "group-chip" + (field === "admins" ? " admin" : "");
+    label.title = group.dn;
+    var box = document.createElement("input");
+    box.type = "checkbox"; box.name = field; box.value = group.dn; box.checked = true; box.hidden = true;
+    var mark = document.createElement("span");
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = "×";
+    label.appendChild(box);
+    label.appendChild(document.createTextNode(group.short || group.name || group.dn));
+    label.appendChild(mark);
+    item.appendChild(label);
+    list.appendChild(item);
+  }
+  document.addEventListener("input", function (event) {
+    var field = event.target;
+    if (field.dataset && field.dataset.previewName !== undefined) {
+      var words = field.dataset.previewName;
+      var keys = document.querySelectorAll("[data-preview-key]");
+      if (keys.length) {
+        keys[keys.length - 1].textContent = words.replace("{}", field.value.trim() || field.placeholder);
+      }
+      return;
+    }
+    if (!field.dataset || !field.dataset.findGroups) { return; }
+    var holder = field.closest("[data-chips]");
+    var found = holder && holder.querySelector(".found-groups");
+    if (!found) { return; }
+    clearTimeout(waiting);
+    var asked = field.value.trim();
+    if (asked.length < 2) { found.textContent = ""; return; }
+    // Asked a moment after the last key, once: the directory is not asked for every letter.
+    waiting = setTimeout(function () {
+      fetch(field.dataset.findGroups + "?q=" + encodeURIComponent(asked), {credentials: "same-origin"})
+        .then(function (r) { return r.ok ? r.json() : {groups: []}; })
+        .then(function (answer) {
+          found.textContent = "";
+          (answer.groups || []).forEach(function (group) {
+            var key = document.createElement("button");
+            key.type = "button";
+            key.textContent = "+ " + (group.short || group.name);
+            key.title = group.dn;
+            key.addEventListener("click", function () {
+              chip(holder.querySelector(".chips-line"), holder.dataset.chips, group);
+              key.remove();
+            });
+            found.appendChild(key);
+          });
+        })
+        .catch(function () { found.textContent = ""; });
+    }, 250);
+  });
+})();

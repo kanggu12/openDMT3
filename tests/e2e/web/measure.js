@@ -147,8 +147,10 @@ const layout = page => page.evaluate(() => {
     return ['auto', 'scroll'].includes(s.overflowX) || e.matches('.door, .lost, .lost-code');
   };
   // (A chart's scale labels are set on its guides, over the drawing: placed by the data, not by the page's spacing.)
+  // (The Sign-in tab's preview is a picture of another page at a smaller scale: its parts are that page's, measured
+  // there.)
   const outside = 'dialog, dialog *, .shards, .shards *, .tip, svg, svg *, script, style, option, .visually-hidden, ' +
-    '.toast, .toast *, .menu-sheet, .menu-sheet *, .trend-y';
+    '.toast, .toast *, .menu-sheet, .menu-sheet *, .trend-y, .preview-door, .preview-door *';
   const boxes = [...document.querySelectorAll('body *')].filter(e => !e.matches(outside) && shown(e) && isBox(e) &&
     getComputedStyle(e).position !== 'fixed');
   const steps = new Set([0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 36, 40, 48, 56, 64]);
@@ -211,7 +213,7 @@ const layout = page => page.evaluate(() => {
   // wrong has its words under it.
   const forms = [];
   for (const f of document.querySelectorAll('input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea')) {
-    if (!shown(f) || f.closest('dialog')) continue;
+    if (!shown(f) || f.closest('dialog, .preview-door')) continue;
     const labelled = (f.labels && f.labels.length > 0) || f.getAttribute('aria-label') || f.getAttribute('aria-labelledby');
     if (!labelled) forms.push(name(f) + ' has no label');
     const h = Math.round(f.getBoundingClientRect().height);
@@ -472,9 +474,11 @@ const compose = page => page.evaluate(STEPS => {
     const r = e.getBoundingClientRect(), s = getComputedStyle(e);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && parseFloat(s.opacity) > 0;
   };
-  // Not the page's own: a dialog not open, the phone menu's sheet, a toast, a tip, the mark (a drawing, not words).
+  // Not the page's own: a dialog not open, the phone menu's sheet, a toast, a tip, the mark (a drawing, not words), the
+  // Sign-in tab's preview of the players' sign-in page (that page's parts at a smaller scale, measured on that page).
   const aside = 'dialog:not([open]), dialog:not([open]) *, .menu-sheet:not(:popover-open), .menu-sheet:not(:popover-open) *, ' +
-    '.toast, .toast *, .tip, .tip *, .logo, .logo *, svg, svg *, script, style, .visually-hidden, .skip';
+    '.toast, .toast *, .tip, .tip *, .logo, .logo *, svg, svg *, script, style, .visually-hidden, .skip, ' +
+    '.preview-door, .preview-door *';
   // Drawings with words in them, in their own proportions: the DJ card as the game draws it, a page's big code.
   const drawn = '.djcard, .djcard *, .card-preview, .card-preview *, .lost-code';
   const px = v => parseFloat(v) || 0;

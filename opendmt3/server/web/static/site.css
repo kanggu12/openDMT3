@@ -450,7 +450,9 @@ body.console .card.k-danger > h3:first-child { background: #1d2228; color: var(-
    the name on the first line's baseline of a fact, on the middle of a control. (A row of a .rows group: a form's
    fields side by side are .form.row, its own kind.) */
 .rows { display: grid; }
-.rows > .row { display: grid; grid-template-columns: var(--row-label, 176px) minmax(0, 1fr); column-gap: 24px;
+/* A form that spans rows (display: contents, _ways.html) leaves its rows the group's own. */
+.rows > .row, .rows > .ways-form > .row { display: grid; grid-template-columns: var(--row-label, 176px) minmax(0, 1fr);
+                column-gap: 24px;
                 align-items: baseline; padding: 14px 0; border-top: 1px solid var(--seam); }
 .rows > .row:first-child { border-top: 0; padding-top: 0; }
 .rows > .row:last-child { padding-bottom: 0; }
@@ -460,12 +462,12 @@ body.console .card.k-danger > h3:first-child { background: #1d2228; color: var(-
 .row-value > p + p, .row-value > p + form, .row-value > form + p { margin-top: 8px; }
 /* A row whose value starts with a control of a line's height (a field, a key): the name on the control's middle, the
    control's hint or error under it moving nothing. */
-.rows > .row.ctl { align-items: start; }
-.rows > .row.ctl > .row-label { padding-top: calc((var(--ctl) - 21px) / 2); }
+.rows > .row.ctl, .rows > .ways-form > .row.ctl { align-items: start; }
+.rows > .row.ctl > .row-label, .rows > .ways-form > .row.ctl > .row-label { padding-top: calc((var(--ctl) - 21px) / 2); }
 /* Under a row's value: what it means, in the hint's ink. */
 .row-note { margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: var(--hint); }
 @media (max-width: 760px) {
-  .rows > .row { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 12px 0; }
+  .rows > .row, .rows > .ways-form > .row { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 12px 0; }
   .rows > .row:first-child { padding-top: 0; }
 }
 /* A page's head: what it is read for first, large, side by side with a hairline between, on one plate under its title
@@ -511,9 +513,9 @@ body.console .card.k-danger > h3:first-child { background: #1d2228; color: var(-
    runs along the top, down the cut and down the right edge, its two edges anti-aliased by the shape itself and in
    their place at any zoom; it passes over a tab head at the top left too, as the part's own edge. The inner shape's
    cut is the outer's moved 1 px inward across it: 0.4142 px (the square root of 2, less 1) along each edge. */
-.card, .plate, .ask .panel, .notices-sheet {
+.card, .plate, .ask .panel, .notices-sheet, .way-tile:not(.add) {
   clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%); }
-.card::after, .plate::after, .ask .panel::after, .notices-sheet::after {
+.card::after, .plate::after, .ask .panel::after, .notices-sheet::after, .way-tile:not(.add)::after {
   content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--rim);
   clip-path: polygon(evenodd, 0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%, 0 0,
                      1px 1px, 1px calc(100% - 1px), calc(100% - 1px) calc(100% - 1px),
@@ -2077,3 +2079,264 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .wizard-sheet .card.job::after { content: none; }
 .wizard-sheet .card.job > h3 { display: none; }
 
+
+/* -------------------------------------------------------------------------------------------- sign-in */
+/* The Sign-in tab, a provider's page, a new provider's steps and an account's ways in (admin_sign_in*.html, _ways.html,
+   _signin_*.html). Pages of facts, never walls of fields (the owner, 11-24: "input boxes everywhere"): the tab shows
+   each way in as a tile beside the players' sign-in page as it will look; a provider's page is its head (what it is,
+   its lamp, its figures) and its settings as rows that read as sentences, each with its own Change that opens that
+   row's few fields in place; what is rarely changed folds under More with its defaults shown; a new provider is added
+   in steps, one question a page. */
+.sign-in-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start;
+                  margin-bottom: 18px; }
+.sign-in-layout > .card { margin-bottom: 0; }
+/* A part's caption over its tiles (the tiles are plates themselves: no plate holds them). */
+.part-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.part-line h2 { margin: 0; font: 400 15px/1 var(--wide); letter-spacing: 0.04em; color: var(--chalk); }
+body.lang-ko .part-line h2 { font: 700 15px/1 var(--text-face); letter-spacing: 0; }
+.part-line p { margin: 0; font-size: 13px; color: var(--hint); }
+.ways-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+/* A way in: a small plate cut as the cards are, the whole of it the way to its page. Its glyph and name at the head,
+   its lamp with its word at the right, what it is under the name; where it is used as small chips sunk into the plate;
+   its people and its last sign-in or check on a foot line under a hairline. */
+.way-tile { --cut: 12px; position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto;
+            grid-template-rows: auto auto 1fr auto; column-gap: 14px; min-height: 176px; padding: 18px 18px 16px;
+            color: var(--chalk); text-decoration: none; background: var(--plate-sheen), var(--deck);
+            transition: background-color var(--quick); }
+.way-tile:hover { background: var(--plate-sheen), var(--deck-top); text-decoration: none; }
+.way-tile:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3px; }
+.way-tile > .glyph { grid-row: 1 / span 2; align-self: start; }
+.way-name { grid-column: 2; margin: 0; font: 700 17px/1.3 var(--text-face); overflow-wrap: anywhere; }
+.way-tile > .lampchip { grid-column: 3; grid-row: 1; align-self: start; margin-top: 1px; }
+.way-kind { grid-column: 2 / span 2; margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--ash); }
+.door-chips { grid-column: 1 / -1; align-self: end; display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0;
+              padding: 0; list-style: none; }
+/* An address of this server a provider lists: its name, then the address in the code face, wrapping where it must. */
+.address-chip { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 6px 10px;
+                font-size: 13px; line-height: 1.5; color: var(--ash); background: var(--well);
+                box-shadow: inset 0 0 0 1px var(--slot-off-edge); }
+.address-chip code { color: var(--chalk); overflow-wrap: anywhere; }
+.door-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; font: 600 12px/1 var(--text-face);
+             color: var(--ash); background: var(--well); box-shadow: inset 0 0 0 1px var(--slot-off-edge); }
+.way-foot { grid-column: 1 / -1; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--seam);
+            font-size: 13px;
+            line-height: 1.45; color: var(--hint); }
+.way-foot .look { color: var(--amber); }
+.way-foot .bad { color: var(--bad-ink); }
+/* The way to add one: an empty socket (the upload's dashed edge), lit in the section's colour under the pointer. */
+.way-tile.add { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; place-content: center;
+                justify-items: center; gap: 6px; text-align: center; background: var(--well);
+                border: 1px dashed var(--rail-up); }
+.way-tile.add:hover { background: color-mix(in srgb, var(--accent) 7%, var(--well)); border-color: var(--accent); }
+.way-tile.add > .glyph { grid-row: auto; stroke: var(--ash); }
+.way-tile.add .way-name { grid-column: auto; font: 600 15px/1.4 var(--text-face); }
+.way-tile.add .way-kind { grid-column: auto; margin: 0; color: var(--hint); }
+/* The kinds' glyphs, drawn as the fields' marks are: lines of one weight, square ends, the chalk. */
+.glyph { flex: none; width: 34px; height: 34px; fill: none; stroke: var(--chalk); stroke-width: 1.5;
+         stroke-linecap: square;
+         stroke-linejoin: miter; }
+.glyph.sm { width: 20px; height: 20px; stroke-width: 1.7; }
+.glyph.lg { width: 44px; height: 44px; stroke-width: 1.4; }
+/* The players' sign-in page as it will look: the real page's parts at a smaller scale on a sunken screen, nothing on it
+   to press. */
+.preview-door { zoom: 0.56; pointer-events: none; user-select: none; padding-bottom: 8px; }
+.preview-door .door { padding-top: 18px; }
+.preview-door .signin { margin: 22px auto 0; }
+.preview-line { margin: 12px 0 0; font-size: 13px; line-height: 1.45; color: var(--hint); }
+/* A list of a card's own rows, edge to edge on hairlines (an invitation, a person linked). */
+.line-list { list-style: none; margin: 0 calc(-1 * var(--pad-x)) -22px; padding: 0; }
+.line-list > li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; align-items: center;
+                  column-gap: 14px; min-height: 58px; padding: 10px var(--pad-x); border-top: 1px solid var(--seam); }
+.line-list > li:first-child { border-top: 0; }
+.line-list .what { min-width: 0; }
+.line-list .what b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.line-list .what span { display: block; font-size: 13px; line-height: 1.45; color: var(--hint);
+                        overflow-wrap: anywhere; }
+/* Each line's time ends where the keys' column begins, the keys' column one width (a line without keys keeps its
+   room), so the times of every line end on one edge. */
+.line-list .when { font-size: 13px; color: var(--ash); font-variant-numeric: tabular-nums; white-space: nowrap;
+                   text-align: right; }
+.line-list .acts { display: flex; gap: 8px; justify-content: flex-end; min-width: 160px; }
+.line-list .acts form { margin: 0; }
+.line-list > li.off .what b, .line-list > li.off .when { color: var(--faint); }
+.line-list .when.look { color: var(--amber); }
+/* A row's link shown this once: its QR code (dark on white, as a phone reads one) beside the address and its time. */
+.line-list .shown { grid-column: 2 / -1; display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 18px;
+                    align-items: center; margin: 12px 0 4px; }
+.line-list .shown .qr { width: 132px; height: 132px; background: #fff; padding: 8px; }
+.line-list .shown .qr svg { display: block; width: 100%; height: 100%; }
+.line-list .shown code { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.line-list .shown p { margin: 6px 0 0; font-size: 13px; color: var(--hint); }
+/* The line's lamp: the cabinet's small lamp, lit for open or in good standing, amber while waiting, pink when ended. */
+.dot.look { background: var(--lamp-amber); box-shadow: var(--lamp-light); }
+.dot.bad { background: var(--lamp-pink); box-shadow: var(--lamp-light); }
+/* The one row that opens to make something (an invitation): a quiet line with its plus, its form under it. */
+.make-row > summary { display: flex; align-items: center; gap: 10px; min-height: 52px;
+                      margin: 0 calc(-1 * var(--pad-x));
+                      padding: 0 var(--pad-x); cursor: pointer; list-style: none; color: var(--ash); font-weight: 600; }
+.make-row > summary::-webkit-details-marker { display: none; }
+/* Its plus says it opens: the site's turning mark is left out here. */
+.make-row > summary::before { display: none; }
+.make-row > summary:hover { color: var(--chalk); background: var(--deck-top); }
+.make-row > summary:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+.make-row > summary .glyph { stroke: currentColor; }
+.make-row[open] > summary { color: var(--chalk); }
+.make-row > form { padding: 4px 0 18px; }
+.make-row + .line-list { border-top: 1px solid var(--seam); }
+/* A provider's head: what it is (its glyph, its kind, its lamp) beside its figures, on the screen; why it cannot be
+   used in a line across both under them. */
+.provider-head { display: grid; grid-template-columns: minmax(220px, auto) minmax(0, 1fr); align-items: center;
+                 gap: 18px 24px; }
+.ident { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; column-gap: 14px; }
+.ident .kind-name { display: block; font: 700 17px/1.3 var(--text-face); }
+.ident .lamp-line { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--ash); }
+.provider-head .headline { padding-left: 24px; border-left: 1px solid var(--seam); }
+/* A moment never breaks inside (the head stacks before its cells are narrower than one), and its line is a count's
+   line (28px at 1.15), so every label under the figures stands on one line. */
+.provider-head .hf .value.words { font-size: 17px; line-height: calc(28px * 1.15); white-space: nowrap;
+                                  overflow-wrap: normal; }
+.provider-head .head-why { grid-column: 1 / -1; margin: 0; padding-top: 14px; border-top: 1px solid var(--seam);
+                           font-size: 14px; line-height: 1.5; color: var(--pink); overflow-wrap: anywhere; }
+/* A setting as a sentence: its words in the ash, the values in the chalk; its Change at the row's right end. */
+.rows > .row.fact { grid-template-columns: var(--row-label, 176px) minmax(0, 1fr) auto; align-items: baseline; }
+.row.fact > .row-value { color: var(--ash); }
+.row.fact > .row-value b { color: var(--chalk); font-weight: 600; }
+.row.fact > .row-value p { margin: 0; }
+.row.fact > .row-value p + p, .row.fact > .row-value p + .chips-line,
+.row.fact > .row-value .chips-line + p { margin-top: 8px; }
+.row.fact > .row-acts { align-self: start; display: flex; gap: 8px; }
+.row.fact > .row-value .said { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; color: var(--chalk);
+                               font-size: 14px; }
+.row.fact > .row-value .said .dot { align-self: center; }
+.row.fact.open { align-items: baseline; }
+.row.fact.open > .row-label { padding-top: 0; }
+/* Groups as chips: a group's name, its whole DN under the pointer; in a row being changed each with its remove key. */
+.chips-line { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.group-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; font-size: 14px;
+              color: var(--chalk); background: var(--rail); }
+.group-chip.admin { box-shadow: inset 0 0 0 1px var(--amber); }
+/* A chip being changed is a ticked box with its remove mark: pressed, it is left out (struck, quiet) until kept. */
+label.group-chip { cursor: pointer; }
+label.group-chip > span { color: var(--ash); font-weight: 600; }
+label.group-chip:hover > span { color: #fff; }
+label.group-chip:has(input:not(:checked)) { color: var(--faint); text-decoration: line-through;
+                                            background: var(--well); }
+label.group-chip:has(input:focus-visible) { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.group-chip button { display: grid; place-items: center; width: 18px; height: 18px; margin-right: -4px; padding: 0;
+                     border: 0;
+                     color: var(--ash); background: transparent; font: 600 15px/1 var(--text-face); cursor: pointer; }
+.group-chip button:hover { color: #fff; }
+.group-chip button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.found-groups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.found-groups button { height: 28px; padding: 0 10px; border: 0; color: var(--ash); background: var(--well);
+                       font: 14px/1 var(--text-face);
+                       box-shadow: inset 0 0 0 1px var(--slot-edge); cursor: pointer; }
+.found-groups button:hover { color: var(--chalk); box-shadow: inset 0 0 0 1px var(--accent); }
+/* A row being changed: its few fields stacked, its keys under them. */
+.fact-form { display: grid; gap: 16px; max-width: 520px; }
+.fact-form .form-actions { margin-top: 8px; }
+.fact-form .field > input:not([type="checkbox"]):not([type="radio"]), .fact-form .field > textarea { width: 100%; }
+.fact-form .effect { margin: -6px 0 0; font-size: 13px; line-height: 1.45; color: var(--hint); }
+/* A choice of two to four: leaning keys 2 px apart, the chosen one in openDMT3's blue (a choice's colour). */
+.segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; margin: 0; padding: 0; border: 0; }
+.segmented label { position: relative; display: inline-flex; }
+.segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.segmented span { display: inline-flex; align-items: center; height: var(--ctl-sm); padding: 0 14px;
+                  font: 600 13px/1 var(--text-face);
+                  color: var(--ash); background: var(--rail); cursor: pointer;
+                  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px); }
+.segmented label:hover span { color: var(--chalk); background: var(--rail-up); }
+.segmented input:checked + span { color: #fff; background: var(--blue); }
+.segmented input:focus-visible + span { outline: 2px solid var(--cyan); outline-offset: -3px; }
+/* The doors as switches in one row, each acting at once. */
+.switches { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+.switches form { margin: 0; }
+/* What is rarely changed, folded, its defaults shown as facts. */
+/* More reads as one of the rows: its name in the names' column, what it holds beside it, the turning mark at the end.
+   */
+.more-row > summary { display: grid; grid-template-columns: var(--row-label, 176px) minmax(0, 1fr) auto;
+                      align-items: baseline;
+                      column-gap: 24px; padding: 14px 0;
+                      border-top: 1px solid var(--seam); cursor: pointer; list-style: none; color: var(--ash); }
+.more-row > summary::-webkit-details-marker { display: none; }
+.more-row > summary .row-label { margin: 0; }
+.more-row > summary::before { order: 3; align-self: center; }
+.more-row + .rows > .row:first-child, .more-row > .rows > .row:first-child { border-top: 1px solid var(--seam);
+                                                                            padding-top: 14px; }
+/* A row of switches: its name on the switches' middle. */
+.rows > .row.fact.switch-row { align-items: start; }
+.rows > .row.fact.switch-row > .row-label { padding-top: calc((var(--ctl) - 21px) / 2); }
+.order-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
+.order-line p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--hint); }
+.more-row > summary:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.more-row > .rows { padding-bottom: 6px; }
+.default-mark { margin-left: 6px; font-size: 12px; color: var(--faint); }
+/* A new provider's steps: where one is, then the step's one question on its plate beside the sign-in page. */
+.wizard-steps { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 22px; padding: 0 0 18px; list-style: none;
+                 border-bottom: 1px solid var(--seam); }
+.wizard-steps li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--faint); }
+.wizard-steps .mark { display: grid; place-items: center; width: 22px; height: 22px; font: 400 11px/1 var(--wide);
+                      color: var(--faint); background: #0b0d10; box-shadow: inset 0 0 0 1px #464f5a; }
+.wizard-steps li.on { color: var(--chalk); font-weight: 600; }
+.wizard-steps li.on .mark { color: var(--chalk); box-shadow: inset 0 0 0 1px var(--chalk); }
+.wizard-steps li.done { color: var(--ash); }
+.wizard-steps li.done .mark { color: #fff; background: linear-gradient(180deg, #0f4a1a, #25841b); box-shadow: none; }
+.question { margin: 0 0 6px; font: 700 20px/1.4 var(--text-face); }
+.question-line { margin: 0 0 20px; color: var(--ash); }
+.kind-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px;
+                margin-bottom: 24px; }
+.kind-choice { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 14px;
+               padding: 18px;
+               background: var(--well); box-shadow: inset 0 0 0 1px var(--slot-edge); cursor: pointer; }
+.kind-choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.kind-choice b { display: block; font: 700 17px/1.3 var(--text-face); }
+.kind-choice span { display: block; margin-top: 4px; font-size: 13px; line-height: 1.45; color: var(--ash); }
+.kind-choice:hover { box-shadow: inset 0 0 0 1px var(--slot-edge-hover); }
+.kind-choice:has(input:checked) { background: color-mix(in srgb, var(--blue) 12%, var(--well));
+                                  box-shadow: inset 0 0 0 2px var(--blue); }
+.kind-choice:has(input:focus-visible) { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.wizard-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: auto; padding-top: 24px; }
+/* The step's plate as tall as the sign-in page beside it, its keys at its foot. */
+.sign-in-layout.stepwise { align-items: stretch; }
+.sign-in-layout.stepwise > form.card { display: flex; flex-direction: column; }
+/* A few ticks of one question side by side (the doors). */
+.ticks-row { display: flex; flex-wrap: wrap; gap: 0 28px; }
+.wizard-keys .btn.primary { order: 2; }
+.wizard-keys .back { order: 1; }
+/* An account's ways in: a compact list, each way a line (its glyph, who it is there, since when, last used, its lamp),
+   its action at the line's end. */
+.ways-list > li { grid-template-columns: 20px minmax(0, 1fr) auto auto auto; }
+.ways-list .acts { min-width: 0; }
+/* A list followed by rows of its card: it ends on the rows' hairline, not at the card's foot. */
+.line-list:not(:last-child) { margin-bottom: 0; }
+.ways-rows { margin-top: 0; border-top: 1px solid var(--seam); padding-top: 14px; }
+.ways-list .glyph.sm { stroke: var(--ash); }
+.state-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 14px; padding: 12px 14px;
+              background: var(--well); box-shadow: inset 0 0 0 1px var(--slot-off-edge); }
+.state-line p { flex: 1 1 240px; margin: 0; }
+.state-line form { margin: 0; }
+@media (max-width: 1000px) {
+  .sign-in-layout { grid-template-columns: minmax(0, 1fr); }
+}
+/* Below the page's full width the figures have the head's width to themselves, under what it is. */
+@media (max-width: 1180px) {
+  .provider-head { grid-template-columns: minmax(0, 1fr); }
+  .provider-head .headline { padding-left: 0; border-left: 0; }
+}
+@media (max-width: 760px) {
+  .rows > .row.fact { grid-template-columns: minmax(0, 1fr); }
+  /* More's name and its mark on one line, what it holds under them. */
+  .more-row > summary { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
+  .more-row > summary > span:not(.row-label) { grid-column: 1 / -1; grid-row: 2; }
+  .more-row > summary::before { grid-column: 2; grid-row: 1; }
+  .row.fact > .row-acts { order: 3; }
+  .line-list > li { grid-template-columns: 12px minmax(0, 1fr) auto; row-gap: 6px; }
+  .ways-list > li { grid-template-columns: 20px minmax(0, 1fr) auto; }
+  .line-list .when { grid-column: 2; text-align: left; }
+  .line-list .acts { grid-column: 2 / -1; justify-content: flex-start; min-width: 0; }
+  /* The counts side by side in the head's first row, the moments in rows of their own under them (no hole beside a
+     count whose neighbour is a moment). */
+  .provider-head .headline { grid-auto-flow: row dense; }
+  .line-list .shown { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .ways-grid { grid-template-columns: minmax(0, 1fr); }
+}

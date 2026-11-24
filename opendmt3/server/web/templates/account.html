@@ -179,6 +179,7 @@
       </div>
       {# The API's named tokens: made here for a program of the player's own, shown once (selected whole on focus, site.js),
          listed with when each was made and last used, revoked after the site's own question. #}
+      {% from "_ways.html" import ways_in with context %}{{ ways_in(ways, "/account/ways", said=ways_said, open=ways_open) }}
       <div class="card" id="tokens">
         <h3>{{ w("me.tokens") }}</h3>
         {% if made %}
