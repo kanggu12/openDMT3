@@ -208,6 +208,36 @@ def sign_in(base, login_id, password):
     return answer
 
 
+def sign_in_with_code(base, code, verifier, redirect_uri):
+    """The browser way's sign-in (client/signing_in.py): the code the site's page sent to the launcher's loopback
+    address, with the launcher's PKCE verifier and that address; returns the sign-in as sign_in() does."""
+    url = base + "/api/v1/session"
+    answer = _player(url, _call(url, "POST", {"code": code, "code_verifier": verifier, "redirect_uri": redirect_uri}))
+    if not isinstance(answer.get("token"), str):
+        raise _not_an_answer(url)
+    return answer
+
+
+def device_code(base):
+    """A code for the code way (POST /api/v1/session/code): {"device_code", "user_code", "address",
+    "address_with_code", "interval", "expires_in"}."""
+    url = base + "/api/v1/session/code"
+    answer = _call(url, "POST", {})
+    if not all(isinstance(answer.get(k), str) for k in ("device_code", "user_code", "address", "address_with_code")):
+        raise _not_an_answer(url)
+    return answer
+
+
+def sign_in_with_device(base, device):
+    """One ask of the code way: the sign-in as sign_in() returns it once the person approved; RemoteError with the
+    server's code (authorization_pending, slow_down, denied, expired) until then."""
+    url = base + "/api/v1/session"
+    answer = _player(url, _call(url, "POST", {"device_code": device}))
+    if not isinstance(answer.get("token"), str):
+        raise _not_an_answer(url)
+    return answer
+
+
 def sign_out(base, token):
     """Ask the server to end the launcher's token (DELETE /api/v1/session), so a copy of it left anywhere stops
     working; the player's other sign-ins (a launcher on another PC, the site) go on. True when the server ended it;

@@ -293,6 +293,8 @@ def _sign_in_form(app, parent, remembered, rerender, test_link, banned, ticked=F
     remember.pack(anchor="w", pady=(ui.px(12), 0))
     # One sign-in at a time: Enter pressed twice sends one request (the server counts every try).
     asking = {"now": False}
+    # The ways in the server offers beside the password (GET /api/v1/status's sign_in; none from an older server).
+    ways = (app.state.remote or {}).get("sign_in") or {}
 
     def sign_in():
         if asking["now"]:
@@ -300,9 +302,12 @@ def _sign_in_form(app, parent, remembered, rerender, test_link, banned, ticked=F
         login_id, password = form.fields["online.id"].get().strip(), form.fields["online.password"].get()
         form.clear()
         form.tell(None)
-        # What can be said here without asking: an empty field, or an ID no account can have.
+        # What can be said here without asking: an empty field, or an ID no account can have (where the server's
+        # directories sign people in, their names there are longer than an ID: the server says).
         if not login_id:
             form.say("online.id", w("error.signin.no_id"))
+        elif ways.get("directory_names"):
+            pass
         else:
             try:
                 acc.check_id(login_id.upper())
@@ -376,7 +381,8 @@ def _sign_in_form(app, parent, remembered, rerender, test_link, banned, ticked=F
         # Remember my ID: kept for the next sign-in on this PC, or forgotten.
         app.state.remote = dict(app.state.remote or {})
         if remember.value:
-            app.state.remote["remember_id"] = login_id.upper()
+            # The account's ID as the server has it (a directory's name or a provider's sign-in signs in to it).
+            app.state.remote["remember_id"] = me.get("login_id") or login_id.upper()
         else:
             app.state.remote.pop("remember_id", None)
         app.state.save()
@@ -388,6 +394,76 @@ def _sign_in_form(app, parent, remembered, rerender, test_link, banned, ticked=F
     form.button(w("online.signin"), sign_in, main=_main(app))
     if form.keys is not None:
         form.keys.configure(width=ui.px(SIGN_IN_WIDTH))
+        # Beside the key, the server's other ways in, quiet (it signs in through the browser or a code on a phone).
+        if ways.get("browser"):
+            widgets.Button(form.keys, ui, w("online.signin.browser"), lambda: outside(browser=True),
+                           ).pack(side="left", padx=(ui.px(10), 0))
+        if ways.get("code"):
+            widgets.Button(form.keys, ui, w("online.signin.code"), lambda: outside(browser=False),
+                           ).pack(side="left", padx=(ui.px(10), 0))
+
+    def outside(browser):
+        """The browser way or the code way (client/signing_in.py), on a thread of its own; Cancel stops the wait."""
+        from opendmt3.client import signing_in
+        if asking["now"]:
+            return
+        asking["now"] = True
+        form.clear()
+        form.busy(True)
+        remember.enable(False)
+        cancelled = threading.Event()
+        shown = {}
+
+        def done(me=None, error=None):
+            if shown.get("dialog") is not None and not shown["dialog"].closed:
+                shown["dialog"].close(None)
+            if me is not None:
+                form.tell(None)
+                signed_in(me, me["login_id"])
+            elif error is not None and not isinstance(error, signing_in.Cancelled):
+                form.tell(None)
+                refused(error, "")
+            else:
+                asking["now"] = False
+                if form.winfo_exists():
+                    form.tell(None)
+                    form.busy(False)
+                    remember.enable(True)
+
+        def code_shown(code):
+            dialog = dialogs.CodeDialog(app.root, ui, w("online.code.title"), code["user_code"],
+                                        w("online.code.detail", address=code["address"]), code["address_with_code"],
+                                        [(w("online.cancel"), None, "neutral")], cancel=None)
+            shown["dialog"] = dialog
+            app.dialog = dialog
+            try:
+                dialog.wait()
+            finally:
+                app.dialog = None
+            # Closed by the person (Cancel, Esc): the wait stops; closed by the sign-in: nothing more to do.
+            cancelled.set()
+
+        def work():
+            try:
+                if browser:
+                    way = signing_in.BrowserWay(app.state.server_url, app.words.language)
+                    address = way.start()
+                    import webbrowser
+                    webbrowser.open(address)
+                    app.post(lambda: form.tell(w("online.browser.waiting"), None,
+                                               (w("online.cancel"), cancelled.set)))
+                    me = way.wait(cancelled)
+                else:
+                    way = signing_in.CodeWay(app.state.server_url)
+                    code = way.start()
+                    app.post(lambda: code_shown(code))
+                    me = way.wait(cancelled)
+                app.post(lambda: done(me=me))
+            except Exception as e:  # noqa: BLE001
+                log.info("could not sign in to %s through the browser: %s", app.state.server_url, e)
+                app.post(lambda e=e: done(error=e))
+
+        threading.Thread(target=work, daemon=True, name="sign-in-outside").start()
     # Under a seam, the way back when the password is gone: one quiet line.
     seam = tk.Frame(parent, bg=parent.cget("bg"), width=ui.px(SIGN_IN_WIDTH))
     seam.pack(anchor="w", pady=(ui.px(16), 0))

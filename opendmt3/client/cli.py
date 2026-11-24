@@ -44,6 +44,10 @@
   openDMT3.exe --server URL            connect to another server and play on it from now on
   openDMT3.exe --sign-in ID            sign in to that server (the password from standard input, or asked for)
   openDMT3.exe --sign-in ID --remember  the same, keeping the ID for the next sign-in (Remember my ID on this PC)
+  openDMT3.exe --sign-in-browser       sign in to that server in the browser, any way its site has (the address is
+                                       printed too; --no-browser: printed alone)
+  openDMT3.exe --sign-in-code          sign in to that server with a code: open the address printed (or its QR code)
+                                       on any device, sign in there and approve the launcher
   openDMT3.exe --sign-out              sign out of that server (it ends the sign-in when it answers)
   openDMT3.exe --test-server [URL]     test the connection to a server step by step (the address, the site and its
                                        version, the game's port, the sign-in), as the ONLINE page's Connection test;
@@ -473,10 +477,34 @@ def password(prompt):
     return sys.stdin.readline().rstrip("\r\n")
 
 
+def _sign_in_outside(state, args, say):
+    """--sign-in-browser and --sign-in-code (client/signing_in.py): the address to open (and the code's QR code),
+    then the wait for the person, Ctrl+C to stop it."""
+    from opendmt3.client import signing_in
+    if not state.server_url:
+        raise g.GameError("connect to a server first (--server URL)", "error.cli.no_server")
+    if args.sign_in_browser:
+        way = signing_in.BrowserWay(state.server_url, state.language if state.language in ("en", "ko") else "en")
+        address = way.start()
+        say("Sign in in the browser: %s" % address)
+        if not args.no_browser:
+            import webbrowser
+            webbrowser.open(address)
+        return way.wait()
+    way = signing_in.CodeWay(state.server_url)
+    code = way.start()
+    for line in signing_in.qr_lines(code["address_with_code"]):
+        say(line)
+    say("Open %s on any device, sign in, and type the code %s (or scan the QR code)." % (code["address"],
+                                                                                    code["user_code"]))
+    return way.wait()
+
+
 def writes(args):
     """Whether the command line changes what the launcher keeps (refused while its window is open)."""
     return any((args.folder, args.set, args.lan, args.mode, args.server, args.sign_in, args.sign_out, args.player,
-                args.add_player, args.remove_player, args.language, args.guide, args.uninstall))
+                args.add_player, args.remove_player, args.language, args.guide, args.uninstall,
+                args.sign_in_browser, args.sign_in_code))
 
 
 def _say_checks(checks, error=False):
@@ -594,6 +622,11 @@ def _settings(args, state):
             state.remote.pop("remember_id", None)
         say("Signed in as %s (%s)." % (me["dj_name"], me["login_id"]))
         changed = True
+    if args.sign_in_browser or args.sign_in_code:
+        me = _sign_in_outside(state, args, say)
+        actions.signed_in(state, me)
+        say("Signed in as %s (%s)." % (me["dj_name"], me["login_id"]))
+        changed = True
     if args.sign_out:
         actions.sign_out(state)
         say("Signed out.")
@@ -669,7 +702,7 @@ def parse(argv):
     job.add_argument("--admin", action="store_true",
                      help="open this PC's server's admin pages, signed in as its admin (they run until Ctrl+C)")
     p.add_argument("--no-browser", action="store_true",
-                   help="with --records or --admin: print the link instead of opening it")
+                   help="with --records, --admin or --sign-in-browser: print the link instead of opening it")
     job.add_argument("--serve", action="store_true",
                      help="run this PC's server (game and site) until Ctrl+C, open to the other PCs on this network "
                           "with --lan on")
@@ -719,6 +752,10 @@ def parse(argv):
     p.add_argument("--mode", choices=st.MODES, help="where logins and records are kept: this_pc, server or offline")
     p.add_argument("--server", metavar="URL", help="connect to another server and play on it from now on")
     p.add_argument("--sign-in", metavar="ID", help="sign in to that server (the password from standard input)")
+    p.add_argument("--sign-in-browser", action="store_true",
+                   help="sign in to that server in the browser, any way its site has")
+    p.add_argument("--sign-in-code", action="store_true",
+                   help="sign in to that server with a code opened on any device")
     p.add_argument("--remember", action="store_true",
                    help="with --sign-in: keep the ID for the next sign-in on this PC (Remember my ID on this PC)")
     p.add_argument("--sign-out", action="store_true",

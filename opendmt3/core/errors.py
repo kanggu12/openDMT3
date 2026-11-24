@@ -279,6 +279,15 @@ TEXT = {
     "error.remote.not_an_answer": ("{base} did not answer as an openDMT3 server does",
                                    "{base}의 응답이 openDMT3 서버의 응답이 아닙니다."),
     "error.api.wrong_sign_in": ("That ID and password do not match an account.", "ID 또는 비밀번호가 맞지 않습니다."),
+    "error.api.held": ("An admin of this server lets you in first.", "이 서버의 관리자가 들여보내면 들어올 수 있습니다."),
+    "error.api.outside": ("Your account there is in none of the groups this server takes.",
+                          "그곳 계정이 이 서버가 받는 그룹에 속해 있지 않습니다."),
+    "error.api.provider_unreachable": ("The directory is not answering. Try again in a minute.",
+                                       "디렉터리가 응답하지 않습니다. 1분 뒤에 다시 시도하세요."),
+    "error.api.wrong_code": ("The sign-in in the browser did not go through. Start it again.",
+                             "브라우저 로그인이 완료되지 않았습니다. 다시 시작하세요."),
+    "error.api.denied": ("The sign-in was denied.", "로그인을 거절했습니다."),
+    "error.api.expired": ("The code is past its time. Ask for a new one.", "코드의 시간이 지났습니다. 새 코드를 받으세요."),
     "error.api.too_many_tries": ("Too many sign-ins from this PC, or too many wrong passwords for this ID. Wait a few "
                                  "minutes and try again.",
                                  "이 PC에서 로그인을 너무 많이 했거나 이 ID로 틀린 비밀번호가 너무 많았습니다. 몇 분 "

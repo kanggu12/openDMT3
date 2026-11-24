@@ -1040,6 +1040,41 @@ class PathDialog(Dialog):
         super().close(value)
 
 
+class CodeDialog(Dialog):
+    """The launcher's code way: the user code as the dialog's words, where to open it under them, and the address's QR
+    code (dark on white, as a phone reads one) where a field would be, above Cancel. The sign-in's own thread closes it
+    once the person answers on their device."""
+
+    # The QR code's side (logical pixels) and its quiet zone (modules).
+    SIDE, QUIET = 168, 3
+
+    def __init__(self, root, ui, title, code, detail, address, buttons, **kwargs):
+        from opendmt3.server.services import qr
+        self.grid = qr.encode(address)
+        super().__init__(root, ui, "info", title, code, detail, buttons, **kwargs)
+
+    def _layout(self, width, height):
+        lay = super()._layout(width, height)
+        px, c = self.ui.px, self.canvas
+        panel_w, panel_h = lay["panel"]
+        top = lay["buttons"][0][1]
+        side = px(self.SIDE)
+        room = side + px(28)
+        lay["buttons"] = [(x, y + room, w) for x, y, w in lay["buttons"]]
+        lay["panel"] = (panel_w, panel_h + room)
+        # The code on its own white square, the modules as squares of one size.
+        count = len(self.grid) + 2 * self.QUIET
+        module = side / count
+        left = (panel_w - side) // 2
+        c.create_rectangle(left, top, left + side, top + side, fill="#ffffff", outline="", tags=("card",))
+        for r, row in enumerate(self.grid):
+            for col, dark in enumerate(row):
+                if dark:
+                    x, y = left + (col + self.QUIET) * module, top + (r + self.QUIET) * module
+                    c.create_rectangle(x, y, x + module, y + module, fill="#000000", outline="", tags=("card",))
+        return lay
+
+
 def ask_path(app, kind, title, message, detail, label, path, confirm):
     """Ask for a path to save to, in the launcher's own dialog (PathDialog); the path typed (stripped) when the player
     chose `confirm`, None for Cancel. It starts on the main button, as a question that removes nothing does."""

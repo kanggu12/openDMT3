@@ -742,6 +742,8 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SIGN-29 | The launcher's browser way | The site's page, signed in, sends a one-use code to the launcher's loopback address alone; it signs in once, for its own PKCE verifier and address, within a minute | `tests/server/test_codes.py#test_the_browser_way_signs_the_launcher_in_as_the_account_signed_in` | unit |
 | SIGN-30 | The launcher's code way | The launcher is told to wait and to slow down until the person approves on /code (seeing its address and version), then signed in once; denied and wrong codes said, wrong ones held back per address | `tests/server/test_codes.py#test_the_code_way_waits_for_the_person_then_signs_in_once` | unit |
 | SIGN-31 | The sign-in command line | Providers kept, shown and exported as environment variables with no secret's value; what the rules refuse said with exit status 2; invitations and a player's ways in; a directory person tried with the password from stdin | `tests/server/test_signin_cli.py#test_providers_kept_shown_and_exported_without_a_secrets_value` | unit |
+| SIGN-32 | The launcher signs in through the browser | Its loopback listener gets the site's code back, checks its state and trades the code with its verifier for the card; a cancelled wait closes the listener | `tests/client/test_signing_in.py#test_the_browser_way_brings_the_card_back_to_the_launcher` | unit |
+| SIGN-33 | The launcher signs in with a code | It asks every few seconds (more after slow_down) until the person approves on any device; a denial is said; the code's QR code for a terminal | `tests/client/test_signing_in.py#test_the_code_way_asks_until_the_person_approves` | unit |
 
 ## TS-SITE: the site and the API
 
