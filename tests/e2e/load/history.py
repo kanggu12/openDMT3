@@ -1,12 +1,16 @@
-"""A made-up history for the load test: a song list, players, cabinets, play sessions and plays, written through the
-server's own schema into a data folder before the server starts. No game files: the songs are numbers with made-up
-titles.
+"""A made-up history for the load test: a song list, players, cabinets, play sessions and plays, crews and their crew
+points, written through the server's own schema into a data folder before the server starts. No game files: the songs
+are numbers with made-up titles and levels, and the DJ cards' tables (the experience a chart's level earns, the levels,
+the crew points a mode earns) are made up too, so the cards have levels and the crews earn points.
 
 As a server's history grows: players' activity and the songs' popularity fall off like a power law (a few play most),
 the modes as players choose them (STAR 45 %, POP 40 %, CLUB 10 %, the crew modes 5 %), patterns 1 to 4, scores that
-rise with a player's skill, three stages a session, spread over half a year. The same seed makes the same history.
+rise with a player's skill, three stages a session, spread over half a year. CREWS crews hold CREW_SHARE of the
+players, five each, made in the history's first month; each session of a member earns their crew the mode's bonus by
+the made-up table, as the server counts it, so the ledger holds a row a member's session. The same seed makes the same
+history.
 
-  python tests/e2e/load/history.py DATA_DIR [--plays 300000] [--players 1000]
+  python tests/e2e/load/history.py DATA_DIR [--plays 300000] [--players 1000] [--crews 120]
 """
 
 import argparse
@@ -25,21 +29,55 @@ SONGS = 180                 # about as many as the game's song list
 CABINETS = 60               # cabinets the history was played on
 DAYS = 180                  # how far back the history goes
 MODES, MODE_WEIGHTS = (0, 1, 2, 3, 4), (45, 40, 10, 3, 2)
+CREWS = 120                 # crews, made in the history's first month
+CREW_SHARE = 0.6            # the players in a crew
+CREW_SIZE = 5               # a crew's members from the history (a crew holds 30)
+# The made-up DJ card tables (cards.py's form, no pictures): the experience a clear earns by the chart's level, 98
+# levels' bounds (as the game's 99), and the crew points a session earns by mode, its first five rows' win, loss and
+# challenge bonuses (the server counts the win's).
+POINTS = {str(level): 9 + level // 2 for level in range(1, 16)}
+CREW_POINTS = [[12, 0, 0], [12, 0, 0], [10, 0, 0], [20, 13, 5], [15, 0, 0]]
+
+
+def levels():
+    """98 made-up level bounds, each step 20 more than the one before (12, 42, 92, ...), as the seed's first ones."""
+    out, total, step = [12], 12, 30
+    for _ in range(97):
+        # Each level's experience past the one before is 20 more than that one's.
+        total += step
+        out.append(total)
+        step += 20
+    return out
+
+
+def card_tables(data):
+    """The made-up DJ card tables where the server reads them (cards.json): no pictures, so the cards have levels and
+    the crews earn points, and every emblem is the basic one."""
+    from opendmt3.server.services import cards
+    with open(os.path.join(data, cards.FILE), "w") as f:
+        json.dump({"icon": [], "plate": [], "pattern": [], "points": POINTS, "levels": levels(),
+                   "crew_points": CREW_POINTS}, f)
 
 
 def song_list(data):
     """A song list of SONGS made-up songs (the server's catalog.json form), so the server checks results and sends
-    first places as it does with a real one."""
+    first places as it does with a real one; each chart with a made-up level (STAR's and POP's four patterns, rising
+    with the pattern), so the cards' experience and By song's levels are counted as with a real one."""
     with open(os.path.join(data, "catalog.json"), "w") as f:
-        json.dump({"songs": [{"number": n, "title": "Song %d" % n, "composer": "Nobody"} for n in range(1, SONGS + 1)]},
+        json.dump({"songs": [{"number": n, "title": "Song %d" % n, "composer": "Nobody",
+                              "star": [1 + n % 5, 4 + n % 5, 7 + n % 6, 10 + n % 6],
+                              "pop": [2 + n % 5, 5 + n % 5, 8 + n % 6, 11 + n % 5]} for n in range(1, SONGS + 1)]},
                   f)
 
 
-def make(data, plays=300000, players=1000, secret=None, seed=42):
+def make(data, plays=300000, players=1000, secret=None, seed=42, crews=CREWS, members=()):
     """Write the history into the database in `data` (made or upgraded by the server's own code): `players` accounts
-    named H0000 and on (all with the one stored `secret`, a hash made by the caller: they never sign in), and `plays`
-    plays. Returns how many plays the database has."""
+    named H0000 and on (all with the one stored `secret`, a hash made by the caller: they never sign in), `plays`
+    plays, and `crews` crews of CREW_SHARE of the players with the crew points of their sessions; `members`, accounts
+    of the caller's (the load test's cabinets' players), join the crews too, one after another. Returns how many plays
+    the database has."""
     song_list(data)
+    card_tables(data)
     rng = random.Random(seed)
     connection = db.connect(os.path.join(data, "openDMT3.sqlite"))
     try:
@@ -79,6 +117,8 @@ def make(data, plays=300000, players=1000, secret=None, seed=42):
                                " VALUES (?, ?, ?, ?, ?)", sessions)
         connection.executemany("INSERT INTO plays (account_id, cabinet, mode, song, pattern, score, counts, record,"
                                " played_at, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        if crews:
+            crew_rows(connection, rng, ids, sessions, start, crews, list(members))
         connection.execute("COMMIT")
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return connection.execute("SELECT COUNT(*) FROM plays").fetchone()[0]
@@ -86,17 +126,52 @@ def make(data, plays=300000, players=1000, secret=None, seed=42):
         connection.close()
 
 
+def crew_rows(connection, rng, ids, sessions, start, crews, members):
+    """`crews` crews (named Crew 001 and on) of CREW_SIZE players each, CREW_SHARE of the history's players picked at
+    random, the first of each its leader, made in the history's first month; `members` (accounts of the caller's) after
+    them, one a crew in turn; then a ledger row for each session of a member after they joined: its mode's win bonus
+    (CREW_POINTS), from the server's count, at the session's end. Inside the caller's transaction."""
+    chosen = rng.sample(ids, min(len(ids), int(len(ids) * CREW_SHARE), crews * CREW_SIZE))
+    joined = {}
+    for n in range(crews):
+        made = start + rng.randrange(30 * 86400)
+        # Its name and the name's key beside it, as the program writes them (ASCII letters lowered: crews.name_key).
+        name = "Crew %03d" % (n + 1)
+        crew = connection.execute("INSERT INTO crews (name, name_key, plate, pattern, members_most, created_at)"
+                                  " VALUES (?, ?, 1, 1, 30, ?)", (name, name.lower(), made)).lastrowid
+        for k, account in enumerate(chosen[n * CREW_SIZE:(n + 1) * CREW_SIZE]):
+            connection.execute("INSERT INTO crew_members (account_id, crew_id, role, joined_at) VALUES (?, ?, ?, ?)",
+                               (account, crew, "leader" if k == 0 else "member", made))
+            joined[account] = (crew, made)
+        # The caller's accounts, one a crew in turn, joined at once (their sessions come during the run).
+        for account in members[n::crews]:
+            connection.execute("INSERT INTO crew_members (account_id, crew_id, role, joined_at) VALUES (?, ?, ?, ?)",
+                               (account, crew, "member", made))
+    # A row each session of a member earned their crew, from the day they joined (the session's mode is its plays').
+    modes = dict(connection.execute("SELECT session_id, MIN(mode) FROM plays GROUP BY session_id").fetchall())
+    rows = []
+    for session, _, player, at, ended in sessions:
+        crew = joined.get(player)
+        mode = modes.get(session)
+        if crew is None or at < crew[1] or mode is None or mode >= len(CREW_POINTS):
+            continue
+        rows.append((crew[0], player, session, CREW_POINTS[mode][0], ended))
+    connection.executemany("INSERT INTO crew_points (crew_id, account_id, session_id, points, max_points, source, at)"
+                           " VALUES (?, ?, ?, ?, 0, 'server', ?)", rows)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("data")
     parser.add_argument("--plays", type=int, default=300000)
     parser.add_argument("--players", type=int, default=1000)
+    parser.add_argument("--crews", type=int, default=CREWS)
     args = parser.parse_args()
     from opendmt3.server.services import accounts
     os.makedirs(args.data, exist_ok=True)
     started = time.monotonic()
     secret = accounts._hash(accounts.game_digest("never signs in"))
-    total = make(args.data, args.plays, args.players, secret)
+    total = make(args.data, args.plays, args.players, secret, crews=args.crews)
     print("%d plays in %s (%.1f s)" % (total, args.data, time.monotonic() - started))
 
 

@@ -444,8 +444,9 @@ const frame = async (page, kind) => {
 //   keys      a key not of its role's height or side padding (main and ordinary keys are the page's controls' height,
 //             small keys a table row's, an icon key square), or wider than its words and its padding (a key stretched
 //             across its card or row);
-//   ink       a key's words off its middle: up and down, the ink of its letters (a capital's height over the line, a
-//             Hangul syllable's whole ink) against the key's inside; across, the box of everything it holds;
+//   ink       a key's words off its middle: up and down, the ink of its letters (a capital's height over the line, the
+//             whole ink of its Hangul syllables together) against the key's inside; across, the box of everything it
+//             holds;
 //   type      words of a size off the site's steps, or lines of a paragraph closer or farther apart than reading
 //             wants (a line's height 1.35 to 1.8 times its size);
 //   headings  a heading smaller than the words under it (a card's name smaller than its rows);
@@ -541,8 +542,11 @@ const compose = page => page.evaluate(STEPS => {
       hold.remove();
       const ts = getComputedStyle(text.parentElement);
       canvas.font = `${ts.fontStyle} ${ts.fontWeight} ${ts.fontSize} ${ts.fontFamily}`;
-      const hangul = /[\uac00-\ud7a3]/.exec(text.textContent);
-      const m = canvas.measureText(hangul ? hangul[0] : 'H');
+      // Hangul words by the ink of all their syllables together: a syllable with no stroke under its vowel (초, 로) ends
+      // higher than the word it starts, and the word is centred as a word (초대하기 as 내보내기, whose ink is the same);
+      // Latin words by a capital's height.
+      const hangul = (text.textContent.match(/[\uac00-\ud7a3]/g) || []).join('');
+      const m = canvas.measureText(hangul || 'H');
       const top = baseline - m.actualBoundingBoxAscent, bottom = baseline + (hangul ? m.actualBoundingBoxDescent : 0);
       const inside = [box.top + px(s.borderTopWidth), box.bottom - px(s.borderBottomWidth)];
       up = (top + bottom) / 2 - (inside[0] + inside[1]) / 2;

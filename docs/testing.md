@@ -50,19 +50,19 @@ The unit tests run on several processes at once (`tests/parallel.py`, as many as
 |---|---|---|---|
 | Unit | The game's formats, the setup, the settings values, the game server (framing, cipher, login, results, fuzzing, its first places in memory), accounts, the database and its upgrades, backups, the site and the API (its work off the event loop, its kept lists, its fair shares), cabinets, visitors and threads at once, the launcher's jobs, the theme's contrast and pictures, the error words, the parts' boundary, the front door's commands | `./dmt3 test`, or `python -m tests.parallel` | 45 s on eight processes (2 to 3 min in one) |
 | Launcher screens | The first-start guide, every page, the dialogs (keys, clicks, a resize), the start-up error window, the installer's states, the keyboard focus; at 960x640, 1180x760 and 1600x1000, in English and Korean | `tests/e2e/ui/run.sh OUT_DIR` | 6 min |
-| Site screens | Every page signed in, at a desktop and a phone width, in English and Korean, the questions asked first, a token shown once, the upload fields by mouse, keyboard and screen reader, both uploads, maintenance off and on | `tests/e2e/web/run.sh OUT_DIR` | 4 min |
+| Site screens | Every page signed in, at a desktop and a phone width, in English and Korean, the crews' pages as their leader, a member, an invited player and a visitor see them, the questions asked first, a token shown once, the upload fields by mouse, keyboard and screen reader, both uploads, maintenance off and on | `tests/e2e/web/run.sh OUT_DIR` | 6 min |
 | Native | The in-game layer's own parts, built with MinGW and run under Wine, both in containers | `native/cardreader/test.sh` | 1 min |
 | Wine | The real client and the built installer on a virtual screen: installer to a card login, the in-game buttons, question, pointer, frame pacing and sound device, a whole song on the real client (the stage failed with no input, so no result is sent), offline as a guest, two real cabinets on one server at once, the link's keep-alive, the link after the server restarts, an installer over an older open launcher, an update (an unsigned one refused), two machines through the site, removing openDMT3, repairing it | `tests/e2e/windows/*.sh` | 5 to 20 min |
 | Wine on the GPU | The Wine tests drawn on the PC's own graphics card through WSL 2 instead of Mesa's software renderer: the renderer proved with a known picture, `install_and_play.sh`, `play_a_song.sh` and `ingame.sh` on it, and the game's and openDMT3's frame costs measured on the GPU and the CPU, the picture's GPU time by pass, two builds' pictures of the same frames held against each other, and the game with the layer at the screen sizes players have ([below](#wine-on-the-gpu)) | `tests/e2e/windows/gpu/check.sh OUT_DIR`, `OPENDMT3_WINE_GPU=1 tests/e2e/windows/ingame.sh ...`, `tests/e2e/windows/gpu/measure.sh ...`, `tests/e2e/windows/gpu/pictures.py A_DIR B_DIR`, `OPENDMT3_WINE_GPU=1 tests/e2e/windows/gpu/sizes.sh ...` | 2 min; as on the CPU; 35 min a screen size; 70 min |
 | Windows scaling | The launcher's screens with Windows' own Python and Tk under Wine at 100 %, 125 %, 150 % and 200 % (1920x1080 and 3840x2160), in English and Korean, measured as the Linux run measures them, every guide step and page again at the window's smallest size; the made-up archives made and read with the official 7-Zip for Windows (`packaging/windows/sevenzip.sh`, its downloads kept in `OUT_DIR/cache`) | `tests/e2e/ui/run_wine.sh OUT_DIR` | 30 min |
-| Load | One server process on a made-up history of 300,000 plays for 30 minutes: 63 stand-in cabinets and a bad one (garbage, a login it never reads, a message cut half way), 20 visitors on the site and a program asking for every play as a file over and over. Every good cabinet online all the time, 95 % of the keep-alives within 250 ms and every one within 2 s, half the logins within 500 ms, every session kept, each page within 1 s for 95 % of the visitors' asks and none refused, every call of the program answered (one at a time), memory steady after the first third | `python tests/e2e/load/cabinets.py` | 31 min |
+| Load | One server process on a made-up history of 300,000 plays for 30 minutes, with 120 crews of 60 % of its players and their crew points: 63 stand-in cabinets (their players in crews, earning them points) and a bad one (garbage, a login it never reads, a message cut half way), 20 visitors on the site (the rankings by total, this week, level, song and crews, CREW and the busiest crew's page among the pages) and a program asking for every play as a file over and over; halfway, a crew of a cabinet's player disbanded. Every good cabinet online all the time, 95 % of the keep-alives within 250 ms and every one within 2 s, half the logins within 500 ms, every session kept, each page within 1 s for 95 % of the visitors' asks and none refused, every call of the program answered (one at a time), the disband answered, memory steady after the first third | `python tests/e2e/load/cabinets.py` | 31 min |
 | Server package on Windows | The Windows server package (`packaging/windows/server.sh`) under Wine with no network: setup, a song list, start in the background, `/health`, the site and the API, the installer it brings handed out, status, invite, the firewall's commands, the launcher of a release signing in to it, stop, a run in the foreground stopped from another process, its banner, repair, removal | `tests/e2e/windows/server_package.sh ZIP OUT_DIR [LAUNCHER_PACKAGE]` | 5 min |
 | HTTPS | `./dmt3 expose` on a copy of the tree with ports of its own (`./dmt3 ports`): Caddy's local authority (the root verifies the certificate, HTTP sent to HTTPS, an admin signs in, the site's own port closed), Pebble as an ACME authority, `--off`, the moved game port told to launchers, the banner in the log | `tests/e2e/expose/run.sh OUT_DIR [IMAGE]` | 2 min |
 | Server packages for Linux and macOS | The four packages (`packaging/server/bundle.sh`) put together from their pinned files in a container with no network, the same bytes from the same tree; CI's package job unpacks and runs each on its own system and processor (Linux x64 and arm64 in a bare Debian 10, macOS on Intel and Apple silicon): `--version`, setup, start, `/health` and the admin pages', a made-up archive listed with the package's 7-Zip, repair, stop, and the one-line install from a folder of the files | `packaging/server/bundle.sh OUT_DIR [TARGET ...]` | 2 min |
 | One-line install | `packaging/server/install.sh` as a user of its own, with this tree's package for Linux x64: in a bare Debian 10 with no Python and no network, a first install from a script (no account made and its command said, the server started, its addresses said), setup, start finding it running, `/health`, the install again while it runs, a later release whose package is not the release's and one whose package does not start (each refused, the server running on), `--uninstall` keeping the data, a first install at a terminal `script` gives it (the owner's account asked for there and made, the server started with it); then over an install the last release's line made with Python (taken over, the data kept), `expose` with Caddy beside it, `--uninstall` | `tests/e2e/install/run.sh OUT_DIR` | 3 min |
 | Helm | The chart on a kind cluster: ready, `/health`, the sign-in page, the game's port, the Secret's account signing in through the API, a restart, `helm test` | `deploy/kind/up.sh [--down]` | 4 min |
 | Images | The server's image for amd64 and arm64 with buildx (arm64 under QEMU: `docker run --privileged --rm tonistiigi/binfmt --install arm64` once), each started and answering `/health` | `docker buildx build --platform linux/arm64 -f packaging/docker/Dockerfile --load .` | 3 min |
-| Upgrade | A database the last release's server made (accounts and plays), opened by this tree's server: upgraded with its owner's-only copy kept first, nothing lost, the same players sign in | `tests/e2e/upgrade/run.sh vX.Y.Z OUT_DIR` | 2 min |
+| Upgrade | A database the last release's server made (accounts and plays), opened by this tree's server: upgraded with its owner's-only copy kept first, nothing lost, the same players sign in, and what the newer server adds works on it (a crew made, a player moved to a new card, through the API) | `tests/e2e/upgrade/run.sh vX.Y.Z OUT_DIR` | 2 min |
 
 The site's tests and the server need `starlette`, `jinja2`, `uvicorn`, `python-multipart` and `pillow` (the versions
 in [server.md](server.md#with-python)), and the site's tests `httpx` as well; without them those tests are skipped and
@@ -118,6 +118,32 @@ small key off its role's padding, the head's stage under the bar, a Korean page'
 the page's words stepped by whole pixels again) and passes only when the check catches each. The launcher's check for hidden content tries itself at every run, at that run's fonts and scale, on a made-up
 page taller than the window: it must be said hidden where it cannot scroll (a scroll area with its region cut, a plain
 box) and not where it scrolls; and its check of the menu column on names made taller than the column holds.
+
+## The load test with crews, before and after
+
+The load test's day on 0.4.2's tree before the crews (its own history and six pages) and after (the crews in its
+history, the cabinets' players in them, thirteen pages for the visitors, a crew disbanded halfway), ten minutes each,
+the server and the test sharing two processors (`taskset`) of a PC busy with other work. Both passed; the visitors'
+pages are the same twenty visitors' asks spread over more pages after:
+
+| | Before | After |
+|:---|---:|---:|
+| Keep-alives, 95 % within | 41.9 ms | 21.2 ms |
+| The slowest keep-alive | 146 ms | 119 ms |
+| Card logins, half within (95 %) | 33 ms (140) | 21 ms (99) |
+| Home, 95 % within | 606 ms | 287 ms |
+| Rankings by total | 554 ms | 246 ms |
+| Songs, the most played song | 812 ms, 920 ms | 405 ms, 615 ms |
+| The busiest DJ, a typical DJ | 564 ms, 538 ms | 405 ms, 358 ms |
+| This week, Level, By song | | 274 ms, 532 ms, 447 ms |
+| The crews' rankings (in all, this week) | | 194 ms, 210 ms |
+| CREW, the busiest crew's page | | 311 ms, 376 ms |
+| The server's memory at the end | 92 MB | 95 MB |
+
+The crews' lists made from the database before they are kept, on the made-up histories of 300,000 and 1,000,000 plays
+(120 crews of 600 members, 37,678 and 168,714 rows of crew points): the crews' ranking in all 1.6 and 6.0 ms, this
+week's 0.2 and 0.4 ms, every crew for the admin's list 2.0 and 6.4 ms, the busiest crew's members by their points 0.3
+and 8.3 ms, a crew's points and its ledger's newest rows under a millisecond.
 
 ## Wine
 

@@ -5,7 +5,9 @@
 // label at the phone width, a word of the phone menu that does not fit, a button's words out of its middle), saves a
 // full-page screenshot, then opens the
 // questions asked before something goes (a player deleted, a player's plays reset, a new password, every play reset,
-// a backup deleted, a token revoked, a player banned, one's own account deleted) and checks each fits the screen, makes an
+// a backup deleted, a token revoked, a player banned, one's own account deleted, a move to a new card on My account and
+// on a player's page, a crew disbanded, a member removed and a member made the leader on the crew's page and on its
+// admin page, a crew left by a member) and checks each fits the screen, makes an
 // account and measures the page with its message to send, shows the Status page's list of what to look at, types in
 // the songs filter (rows hide with no request, the count follows), makes an API token and measures it shown once,
 // uploads a file too large for the page's limit (told before sending) and a real backup, does the same on the Song
@@ -35,13 +37,23 @@ const admin = process.env.ADMIN || 'http://site:4731';
 const lan = process.env.LANIP || '';
 // The upload field's words in both languages, from the site's own table (run.sh reads strings.py): {key: [en, ko]}.
 const words = JSON.parse(process.env.WORDS || '{}');
-const pages = ['/', '/rankings', '/rankings?by=best30', '/rankings?by=month', '/songs', '/songs/4', '/dj/4', '/download',
-               '/account', '/licenses'];
+const pages = ['/', '/rankings', '/rankings?by=best30', '/rankings?by=week', '/rankings?by=month', '/rankings/levels',
+               '/rankings/songs', '/rankings/crews', '/rankings/crews?by=week', '/songs', '/songs/4', '/dj/4',
+               // NOVA's page, where BOSS, the first crew's leader, may ask NOVA in; the crew BOSS leads (its leader's
+               // page, then with the DJs a name finds: one to invite, others already in a crew or invited) and another
+               // (a visitor's).
+               '/dj/2', '/crews/1', '/crews/1?find=a', '/crews/2', '/download', '/account', '/licenses'];
+// Other players' own pages, each signed in on the players' site after the admin's round: NOVA in no crew with two
+// invites (CREW, and a crew that invited them), HANA a member of the first crew (its page, with the way out).
+const players = [['NOVA', ['/crews', '/crews/2']], ['HANA', ['/crews/1']]];
 // The admin site's pages, and its Licenses page (the console's frame on a page of no tab).
 const adminPages = ['/admin/players', '/admin/cabinets', '/admin/status', '/admin/server', '/admin/song_list', '/admin/log',
                     '/admin/log/plays', '/admin/log/requests', '/admin/backups',
                     // The admin's page of a player: one decorated (a picture, MAX points, a level set), one banned.
-                    '/admin/players/HANA', '/admin/players/RIO', '/licenses'];
+                    '/admin/players/HANA', '/admin/players/RIO',
+                    // The crews, and the first's admin page (a disabled member, invites waiting, its ledger), then its
+                    // ledger's second page (Newer and Older either side of the page's number).
+                    '/admin/crews', '/admin/crews/1', '/admin/crews/1?page=2', '/licenses'];
 // The questions asked first: what each is, on which site, where, and the button of the form that asks it.
 const asking = action => `form[data-ask]:has(input[name=action][value=${action}]) button.danger`;
 // A player's own changes are on their page (the Players list leads there).
@@ -54,7 +66,21 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
                    ['token revoke', base, '/account', asking('token_revoke')],
                    // A form whose field is needed asks only once it is filled (the browser's own check comes first).
                    ['player ban', admin, '/admin/players/HANA', asking('ban'), ['input[name=reason]', 'Made-up reason']],
-                   ['account delete', base, '/account', asking('delete_me'), ['#delete-current', 'pass1234']]];
+                   ['account delete', base, '/account', asking('delete_me'), ['#delete-current', 'pass1234']],
+                   // The moves to a new card (asked in the warn tone: plain keys, never the password's Show inside
+                   // its field), one's own with the password first.
+                   ['card move', base, '/account', 'form[data-ask]:has(input[name=action][value=card_move]) button.btn',
+                    ['#move-current', 'pass1234']],
+                   ['player new card', admin, '/admin/players/NOVA',
+                    'form[data-ask]:has(input[name=action][value=card_move]) button.btn'],
+                   // A crew's: its leader's on its page, and an admin's on its admin page.
+                   ['crew disband', base, '/crews/1', asking('disband')],
+                   ['crew remove', base, '/crews/1', asking('remove')],
+                   ['crew make leader', base, '/crews/1', 'form[data-ask]:has(input[name=action][value=leader]) button'],
+                   ['admin crew disband', admin, '/admin/crews/1', asking('disband')],
+                   ['admin crew remove', admin, '/admin/crews/1', asking('remove')],
+                   ['admin crew make leader', admin, '/admin/crews/1',
+                    'form[data-ask]:has(input[name=action][value=leader]) button']];
 
 (async () => {
   const browser = await puppeteer.launch({args: ['--no-sandbox']});
@@ -179,13 +205,36 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
       };
       // A page looked at: everything folded opened first (the DJ card's choices, the tables behind charts, the
       // licences), so it is measured too; the pictures that load when they come into view loaded before the measure.
-      const visit = async (site, kind, path, shot) => {
+      // `who`: another player's sign-in than the admin's, named on the page's line.
+      const visit = async (site, kind, path, shot, who = '') => {
         await page.goto(site + path, {waitUntil: 'networkidle0'});
         await page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; }));
         await page.evaluate(() => Promise.all([...document.images].map(i => { i.loading = 'eager';
           return i.complete ? null : new Promise(done => { i.onload = i.onerror = done; }); })));
-        record(lang, width, (kind === 'console' ? 'admin ' : '') + path, await measure(kind));
+        record(lang, width, (kind === 'console' ? 'admin ' : '') + path + (who ? ' (' + who + ')' : ''), await measure(kind));
         await full(`/out/${lang}-${shot}-${width}.png`);
+      };
+      // A question asked first: open, inside the screen, its question filled in; Esc closes it and nothing goes.
+      const question = async (what, site, path, button, fill) => {
+        await page.goto(site + path, {waitUntil: 'networkidle0'});
+        const before = await page.evaluate(() => document.querySelectorAll('form[data-ask]').length);
+        if (fill) await page.type(fill[0], fill[1]);
+        await page.click(button);
+        await new Promise(r => setTimeout(r, 400));
+        const ask = await page.evaluate(() => {
+          const box = document.getElementById('ask').getBoundingClientRect();
+          return {open: document.getElementById('ask').open, question: document.getElementById('ask-question').textContent,
+                  inside: box.left >= 0 && box.right <= document.documentElement.clientWidth && box.width > 0};
+        });
+        await page.screenshot({path: `/out/${lang}-dialog-${what}-${width}.png`});
+        await page.keyboard.press('Escape');
+        await new Promise(r => setTimeout(r, 200));
+        const after = await page.evaluate(() => ({open: document.getElementById('ask').open,
+                                                  forms: document.querySelectorAll('form[data-ask]').length}));
+        const fine = ask.open && ask.inside && ask.question.length > 0 && !after.open && after.forms === before;
+        summary.dialogs += 1;
+        if (!fine) summary.dialog_faults += 1;
+        console.log(lang, width, what + ' question', fine ? 'ok' : 'FAULT', JSON.stringify({ask, after, before}));
       };
       await door(base, 'players', 'signin');
       for (const path of pages) {
@@ -225,28 +274,8 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
       summary.pickers += 1;
       if (!pickersFine) summary.picker_faults += 1;
       console.log(lang, width, 'card pickers opened', pickersFine ? 'ok' : 'FAULT', JSON.stringify(pickers));
-      // Each question: open, inside the screen, its question filled in; Esc closes it and nothing goes.
-      for (const [what, site, path, button, fill] of questions) {
-        await page.goto(site + path, {waitUntil: 'networkidle0'});
-        const before = await page.evaluate(() => document.querySelectorAll('form[data-ask]').length);
-        if (fill) await page.type(fill[0], fill[1]);
-        await page.click(button);
-        await new Promise(r => setTimeout(r, 400));
-        const ask = await page.evaluate(() => {
-          const box = document.getElementById('ask').getBoundingClientRect();
-          return {open: document.getElementById('ask').open, question: document.getElementById('ask-question').textContent,
-                  inside: box.left >= 0 && box.right <= document.documentElement.clientWidth && box.width > 0};
-        });
-        await page.screenshot({path: `/out/${lang}-dialog-${what}-${width}.png`});
-        await page.keyboard.press('Escape');
-        await new Promise(r => setTimeout(r, 200));
-        const after = await page.evaluate(() => ({open: document.getElementById('ask').open,
-                                                  forms: document.querySelectorAll('form[data-ask]').length}));
-        const fine = ask.open && ask.inside && ask.question.length > 0 && !after.open && after.forms === before;
-        summary.dialogs += 1;
-        if (!fine) summary.dialog_faults += 1;
-        console.log(lang, width, what + ' question', fine ? 'ok' : 'FAULT', JSON.stringify({ask, after, before}));
-      }
+      // Each question asked first (question(), above).
+      for (const [what, site, path, button, fill] of questions) await question(what, site, path, button, fill);
       // The message to send: an account made here (an ID of its own each round), the page measured with the message.
       await page.goto(admin + '/admin/players', {waitUntil: 'networkidle0'});
       await page.type('form:has(input[name=action][value=make]) input[name=login_id]', 'MSG' + round);
@@ -476,6 +505,21 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
       await page.goto(base + '/', {waitUntil: 'networkidle0'});
       await Promise.all([page.waitForNavigation({waitUntil: 'networkidle0'}),
                          page.evaluate(() => document.querySelector('form[action="/signout"]').requestSubmit())]);
+      // Other players' own pages (players), each signed in on the players' site: what only they see (CREW's invites,
+      // a crew that invited them, a member's way out), measured as every page is; a member's way out asked first.
+      for (const [login, own] of players) {
+        await page.goto(base + '/signin', {waitUntil: 'networkidle0'});
+        await page.type('input[name=login_id]', login);
+        await page.type('input[name=password]', 'pass1234');
+        await Promise.all([page.waitForNavigation({waitUntil: 'networkidle0'}), page.click('button.primary')]);
+        for (const path of own) await visit(base, 'players', path, login.toLowerCase() + path.replace(/[\/?=&]/g, '_'), login);
+        if (login === 'HANA') {
+          await question('crew leave', base, '/crews/1', 'form[data-ask]:has(input[name=action][value=leave]) button');
+        }
+        await page.goto(base + '/', {waitUntil: 'networkidle0'});
+        await Promise.all([page.waitForNavigation({waitUntil: 'networkidle0'}),
+                           page.evaluate(() => document.querySelector('form[action="/signout"]').requestSubmit())]);
+      }
     }
   }
   // Every page of both sites at the browser's 150 % on a 1920 px wide screen (1280 CSS pixels at 1.5 device pixels

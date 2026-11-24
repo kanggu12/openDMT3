@@ -1,6 +1,6 @@
 """Made-up site data for the web layout check (tests/e2e/web/run.sh): five accounts, a catalog of invented songs, backups of
-every kind, a made-up installer, a notice of the longest length, maintenance on, and the admin's API tokens with the
-longest names.
+every kind, a made-up installer, a notice of the longest length, maintenance on, the admin's API tokens with the
+longest names, and three crews with made-up emblems, their members (nine more made-up players), invites and points.
 
     python tests/e2e/web/seed.py DATA_DIR      (inside the server image: the package is importable there)
 
@@ -74,11 +74,16 @@ def main(data):
                 # alone, so its picture is empty).
                 draw.rectangle((0, 24 + 4 * i, size[0], 36 + 4 * i), fill=(255, 179, 61, 160))
             picture.save(os.path.join(data, cards.FOLDER, kind, "%d.png" % number))
+    # Made-up crew emblems (the crews' kinds, 96 x 96): six plates and six patterns, pattern 0 being none, and the
+    # crew points a session earns by mode (win, loss, challenge).
+    emblems = crew_emblems(data, Image, ImageDraw, cards)
+    choices.update(emblems)
     with open(os.path.join(data, cards.FILE), "w", encoding="utf-8") as f:
         json.dump(dict({k: [{"number": n, "grade": "S" if n % 2 else ""} for n in v] for k, v in choices.items()},
                        points={"1": 9, "2": 9, "3": 10, "4": 10, "5": 10, "6": 10, "7": 11, "8": 11, "9": 12,
                                "10": 12, "11": 13, "12": 13},
-                       levels=[12, 42, 92, 162, 252, 362, 492, 642, 812, 1002]), f)
+                       levels=[12, 42, 92, 162, 252, 362, 492, 642, 812, 1002],
+                       crew_points=[[12, 0, 0], [12, 0, 0], [10, 0, 0], [20, 13, 5], [15, 0, 0]]), f)
     for login, card in (("BOSS", (3, 32770, 2, "가나다라마바사아자차카타")), ("HANA", (6, 32772, 3, "WWWWWWWWWWWW"))):
         store.set_card(login, cards.load(data), icon=card[0], plate=card[1], pattern=card[2], comment=card[3])
     # A song list as the launcher saves it, from this made-up data: the Song list tab's upload takes it (run.sh hands
@@ -109,6 +114,8 @@ def main(data):
                                   {"song": song, "pattern": pattern, "score": rng.randint(300000, 1000000),
                                    "counts": [0] * 7, "raw": bytes(47)}, at=at, session_id=session)
                         act.end(session, host, at=at + 30)
+    # The crews, before RIO's ban (a banned player joins nothing): RIO stays in one, hidden from the players.
+    crews(data, connection, ids, now)
     # What an admin controls of a player and what a player decorates (services/players.py): HANA with a picture of
     # their own (drawn here), MAX points and a level an admin set; RIO banned with a long made-up reason in Korean.
     from opendmt3.server.services import players
@@ -160,6 +167,94 @@ def main(data):
     machine_day(data, rng, now)
     requests_day(data, rng, now)
     print("seeded %d accounts, %d songs" % (len(ids), len(songs)))
+
+
+def crew_emblems(data, Image, ImageDraw, cards):
+    """Made-up crew emblem pictures (cards.py's crew kinds, 96 x 96, square as the game's): six plates, each a
+    plate of its own colour with a darker edge and a lighter top, and six patterns drawn over them, each a light shape
+    of its own (pattern 0 is none: its picture is empty). Nothing here is the game's. Returns {kind: numbers}."""
+    plates = {1: (110, 120, 132), 2: (42, 95, 240), 3: (196, 40, 72), 4: (38, 150, 90), 5: (120, 70, 200),
+              6: (200, 150, 40)}
+    made = {"crew_plate": sorted(plates), "crew_pattern": list(range(7))}
+    for kind in made:
+        os.makedirs(os.path.join(data, cards.FOLDER, kind), exist_ok=True)
+    for number, colour in plates.items():
+        picture = Image.new("RGBA", (96, 96), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(picture)
+        # The plate: its colour, a darker edge and a lighter band over its top third.
+        draw.rectangle((0, 0, 95, 95), fill=tuple(c // 2 for c in colour) + (255,))
+        draw.rectangle((6, 6, 89, 89), fill=colour + (255,))
+        draw.rectangle((6, 6, 89, 30), fill=tuple(min(255, c + 36) for c in colour) + (255,))
+        picture.save(os.path.join(data, cards.FOLDER, "crew_plate", "%d.png" % number))
+    light = (255, 246, 214, 220)
+    shapes = {
+        # A diamond, a chevron, two bars, a ring, a cross and a star, each in the middle of the plate.
+        1: lambda d: d.polygon([(48, 18), (78, 48), (48, 78), (18, 48)], outline=light, width=6),
+        2: lambda d: d.line([(20, 34), (48, 62), (76, 34)], fill=light, width=10),
+        3: lambda d: (d.rectangle((18, 34, 78, 42), fill=light), d.rectangle((18, 54, 78, 62), fill=light)),
+        4: lambda d: d.ellipse((22, 22, 74, 74), outline=light, width=7),
+        5: lambda d: (d.rectangle((42, 18, 54, 78), fill=light), d.rectangle((18, 42, 78, 54), fill=light)),
+        6: lambda d: d.polygon([(48, 14), (57, 38), (82, 38), (62, 54), (70, 80), (48, 64), (26, 80), (34, 54),
+                                (14, 38), (39, 38)], fill=light),
+    }
+    for number in made["crew_pattern"]:
+        picture = Image.new("RGBA", (96, 96), (0, 0, 0, 0))
+        if number:
+            shapes[number](ImageDraw.Draw(picture))
+        picture.save(os.path.join(data, cards.FOLDER, "crew_pattern", "%d.png" % number))
+    return made
+
+
+def crews(data, connection, ids, now):
+    """Three made-up crews (services/crews.py): the widest names the layout must take (ten W's, ten Hangul
+    syllables) and a short one, each led by a player and with its members (nine more made-up players join the five,
+    with a few plays each, so their cards have levels), its emblem, the crew points its members' sessions earned over
+    the last five weeks (this week's too) and an admin's prize; RIO a member (banned later: hidden but counted); the
+    invites waiting for NOVA from the second and the short one (CREW lists them; the first's leader, BOSS, may still ask
+    NOVA in from their page), and the first's for RENA (its leader's invites sent)."""
+    from opendmt3.server.services import cards
+    from opendmt3.server.services import crews as crw
+    store = accounts.Accounts(connection)
+    more = [("KAI", "KAI"), ("MIA", "MIA"), ("ZOE", "ZOE"), ("LEO", "LEO"), ("SORA", "소라"), ("YUNA", "유나"),
+            ("JUNO", "JUNO"), ("TAE", "TAE"), ("RENA", "RENA")]
+    for login, dj in more:
+        ids[login] = store.create(login, "pass1234", dj)["id"]
+    # A few plays for each, two to five weeks back, so their levels show (their own seed: the five's plays stay).
+    rng = random.Random(11)
+    plays = records.Records(connection)
+    for login, _ in more:
+        for song in (1, 2, 3):
+            at = now - rng.randint(7, 35) * 86400
+            plays.add(ids[login], "198.51.100.8:50000", 0, {"song": song, "pattern": 1 + rng.randrange(3),
+                                                           "score": rng.randint(300000, 950000), "counts": [0] * 7,
+                                                           "raw": bytes(47)}, at=at)
+    tables = cards.load(data)
+    store = crw.Crews(connection)
+    made = {}
+    # Each crew: its name, its leader, its members, its emblem (plate, pattern).
+    for name, leader, members, emblem in (("WWWWWWWWWW", "BOSS", ("HANA", "KAI", "MIA", "ZOE", "RIO"), (3, 2)),
+                                          ("가나다라마바사아자차", "WWWWWWWW", ("SORA", "YUNA", "LEO"), (5, 4)),
+                                          ("OX", "JUNO", ("TAE",), None)):
+        crew = made[name] = store.make(ids[leader], name, leader, now=now - 40 * 86400)
+        for n, member in enumerate(members):
+            store.invite(crew, ids[member], ids[leader], leader, now=now - (38 - n) * 86400)
+            store.join(crew, ids[member], member, now=now - (37 - n) * 86400)
+        if emblem:
+            store.set_emblem(crew, emblem[0], emblem[1], tables, leader)
+        # Each member's sessions over the last five weeks, the mode's win bonus a session (the server's own count).
+        for member in (leader,) + members:
+            for _ in range(rng.randint(4, 14)):
+                store.credit(ids[member], 12, "server", now=now - rng.randint(0, 35 * 86400))
+    # This week's points for the first two, so this week's ranking has two crews.
+    week = int(now) - 3600
+    store.credit(ids["KAI"], 12, "server", now=week)
+    store.credit(ids["SORA"], 12, "server", now=week - 60)
+    # An admin's prize for the short one.
+    store.add_points(made["OX"], 50, "Made-up event prize", "BOSS", now=now - 10 * 86400)
+    # NOVA invited by the second and the short one (CREW shows them), RENA by the first (its leader's invites sent).
+    store.invite(made["가나다라마바사아자차"], ids["NOVA"], ids["WWWWWWWW"], "WWWWWWWW", now=now - 86400)
+    store.invite(made["OX"], ids["NOVA"], ids["JUNO"], "JUNO", now=now - 2 * 86400)
+    store.invite(made["WWWWWWWWWW"], ids["RENA"], ids["BOSS"], "BOSS", now=now - 3 * 3600)
 
 
 def machine_day(data, rng, now):

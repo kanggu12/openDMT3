@@ -18,6 +18,8 @@
 # OPENDMT3_REPO points the run at another copy (the check itself is tested on a copy with a planted fault:
 # tests/e2e/web/selftest.sh). OPENDMT3_WEB_PART=full runs the server with made-up data alone, =empty the empty server
 # alone, each judged whole as in a run of both (CI runs the two at once, a job each); unset, both, one after the other.
+# OPENDMT3_E2E_CPUS gives each of the run's containers that many processors at most (docker run --cpus: a PC shared
+# with other work); unset, as many as Docker gives.
 set -u
 OUT=$(realpath -m "${1:?usage: run.sh OUT_DIR}")
 REPO=${OPENDMT3_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}
@@ -26,36 +28,42 @@ case $PART in
   both|full|empty) ;;
   *) echo "FAIL: OPENDMT3_WEB_PART is full or empty (or unset, for both), not $PART"; exit 2 ;;
 esac
-# 32 pages (the players' site: its sign-in page, 10 pages signed in, and the admin pages' old address on its port; the
-# admin site: its sign-in page, 12 pages signed in with two players' own pages and its Licenses page; then the players
-# page with a message to send, the Status page with a line to look at, the songs page filtered, the account page with a
-# token just made, the backups page after an upload, the Song list tab after a song list's upload, the Status page with
-# maintenance off) x 3 widths (1280, 390, 360) x 2 languages; eight
+# 47 pages (the players' site: its sign-in page, 19 pages signed in, and the admin pages' old address on its port; the
+# admin site: its sign-in page, 15 pages signed in with two players' own pages, the crews, a crew's and its ledger's
+# second page, and its Licenses page; then the players page with a message to send, the Status page with a line to look at, the songs page filtered,
+# the account page with a token just made, the backups page after an upload, the Song list tab after a song list's
+# upload, the Status page with maintenance off; then two other players' own pages: NOVA's CREW and a crew that invited
+# them, HANA's crew) x 3 widths (1280, 390, 360) x 2 languages; seventeen
 # questions (a player deleted, a player's plays reset, a new password, every play reset, a backup deleted, a token
-# revoked, a player banned, one's own account deleted), one message, one list to look at, one songs filter, one token, one upload of each kind and one maintenance
+# revoked, a player banned, one's own account deleted, a move to a new card on My account and on a player's page, a crew
+# disbanded, a member removed and a member made the leader on the crew's page and on its admin page, a crew left by a
+# member), one message, one list to look at, one songs filter, one token, one upload of each kind and one maintenance
 # off and on, and the toast and the phone's menu sheet pressed each round; then every page of both sites at the
-# browser's 150 % on a 1920 px wide screen (24 a language: the two doors, 10 pages and 12) x 2 languages.
-EXPECTED_PAGES=240
-EXPECTED_DIALOGS=48
+# browser's 150 % on a 1920 px wide screen (36 a language: the two doors, 19 pages and 15) x 2 languages.
+EXPECTED_PAGES=354
+EXPECTED_DIALOGS=102
 EXPECTED_ROUNDS=6
 # The empty server (empty.js): the first-run page (the admin site's) in 2 languages x 3 widths and once refused in each
-# language, the admin site's sign-in page after the owner was made, a wrong password in each language, 21 pages (11 of
-# the players' site, 10 of the admin site) x 3 widths x 2 languages, the players page with an account made x 3 x 2, and
+# language, the admin site's sign-in page after the owner was made, a wrong password in each language, 28 pages (17 of
+# the players' site, 11 of the admin site) x 3 widths x 2 languages, the players page with an account made x 3 x 2, and
 # a plain player's 4 pages (3, and the admin site's door refusing them) x 3 x 2; its states that must hold: the
 # first run (6) and refused (2), the owner made (1), a wrong password (2), the Download page and the Status page of
 # the empty server (6 each), the message (6), a plain player (6).
-EXPECTED_EMPTY_PAGES=167
+EXPECTED_EMPTY_PAGES=209
 EXPECTED_EMPTY_STATES=35
 # Then each server's pages again as the headless shell draws them, for the gaps inside numbers alone (shell.js): its
 # two doors and its pages signed in, x 4 sizes (three widths and the browser's 150 %) x 2 languages. The full server's
-# 1 + 10 pages of the players' site and 1 + 12 of the admin site; the empty server's 1 + 11 and 1 + 10.
-EXPECTED_SHELL_PAGES=192
-EXPECTED_EMPTY_SHELL_PAGES=184
+# 1 + 19 pages of the players' site and 1 + 15 of the admin site; the empty server's 1 + 17 and 1 + 11.
+EXPECTED_SHELL_PAGES=288
+EXPECTED_EMPTY_SHELL_PAGES=240
 # Names of this run's own (odt3-*, with its process number), so two runs at once (the self-test's and another's, or
 # CI's) never stop each other's server or use each other's image; each goes when its run ends.
 # (odt3-web-*, or the name OPENDMT3_E2E_NAME gives in its place, so whoever runs several at once tells theirs apart.)
 NAME=${OPENDMT3_E2E_NAME:-odt3-web}
 TAG=opendmt3-webcheck:run-$$
+# Each container's processors at most (OPENDMT3_E2E_CPUS), or no limit.
+CPUS=()
+[ -n "${OPENDMT3_E2E_CPUS:-}" ] && CPUS=(--cpus "$OPENDMT3_E2E_CPUS")
 NET=$NAME-net-$$
 SRV=$NAME-server-$$
 # The second server, with nothing in it.
@@ -74,7 +82,7 @@ docker build -q -f "$REPO/packaging/docker/Dockerfile" -t "$TAG" "$REPO" >/dev/n
 summary=skipped
 status=0
 if [ "$PART" != empty ]; then
-docker run --rm --name "$NAME-seed-$$" --network none -e PYTHONPATH=/app -v "$OUT/data:/data" -v "$REPO/tests/e2e/web:/t:ro" --entrypoint python "$TAG" /t/seed.py /data \
+docker run --rm "${CPUS[@]}" --name "$NAME-seed-$$" --network none -e PYTHONPATH=/app -v "$OUT/data:/data" -v "$REPO/tests/e2e/web:/t:ro" --entrypoint python "$TAG" /t/seed.py /data \
   || { echo "FAIL: the data did not seed"; exit 1; }
 # The song list the seed saved, where the browser can upload it from.
 cp "$OUT/data/opendmt3-song-list.zip" "$OUT/shots/"
@@ -83,7 +91,7 @@ docker network create --internal "$NET" >/dev/null
 # a player must carry that one, not the address the browser of this run reaches it by (http://site:4730).
 # The admin site listens on the container's every address, so the browser on this run's network reaches it at
 # http://site:4731 (on a PC, ADMIN_BIND keeps the published port to the PC itself).
-docker run -d --name "$SRV" --network "$NET" --network-alias site -e OPENDMT3_SITE_ADDRESS=http://192.168.0.5:4730/ \
+docker run -d "${CPUS[@]}" --name "$SRV" --network "$NET" --network-alias site -e OPENDMT3_SITE_ADDRESS=http://192.168.0.5:4730/ \
   -e OPENDMT3_ADMIN_HOST=0.0.0.0 -v "$OUT/data:/data" "$TAG" >/dev/null
 # Up when both sites' health checks answer (from inside: the network has no way to this PC).
 for _ in $(seq 60); do
@@ -97,7 +105,7 @@ print(json.dumps({k: TEXT[k] for k in ("upload.none", "upload.choose", "upload.c
 # The server by its own address on that network too, as a player on a LAN reaches it: plain http on an IP address, where
 # the browser gives a page no clipboard (the Copy keys' other way is checked there).
 LANIP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$SRV")
-timeout 1500 docker run --rm --name "$NAME-browser-$$" --network "$NET" -e SITE=http://site:4730 -e ADMIN=http://site:4731 -e LANIP="$LANIP" -e NODE_PATH=/usr/src/app/node_modules -e WORDS="$WORDS" \
+timeout 2700 docker run --rm "${CPUS[@]}" --name "$NAME-browser-$$" --network "$NET" -e SITE=http://site:4730 -e ADMIN=http://site:4731 -e LANIP="$LANIP" -e NODE_PATH=/usr/src/app/node_modules -e WORDS="$WORDS" \
   -v "$REPO/tests/e2e/web:/w:ro" -v "$OUT/shots:/out" -w /usr/src/app zenika/alpine-chrome:with-puppeteer node /w/shoot.js \
   > "$OUT/shoot.txt" 2>&1
 status=$?
@@ -109,13 +117,13 @@ empty_status=0
 if [ "$PART" != full ]; then
 # The empty server: no data seeded, no network at all but its own (the browser joins it, so its visits come from
 # 127.0.0.1, which the first-run page asks for).
-docker run -d --name "$EMPTY" --network none -v "$OUT/empty-data:/data" "$TAG" >/dev/null
+docker run -d "${CPUS[@]}" --name "$EMPTY" --network none -v "$OUT/empty-data:/data" "$TAG" >/dev/null
 for _ in $(seq 60); do
   docker exec "$EMPTY" python -c "import urllib.request; [urllib.request.urlopen('http://127.0.0.1:%d/health' % p, timeout=2) for p in (4730, 4731)]" \
     >/dev/null 2>&1 && break
   sleep 0.5
 done
-timeout 1500 docker run --rm --name "$NAME-empty-browser-$$" --network "container:$EMPTY" -e NODE_PATH=/usr/src/app/node_modules \
+timeout 1500 docker run --rm "${CPUS[@]}" --name "$NAME-empty-browser-$$" --network "container:$EMPTY" -e NODE_PATH=/usr/src/app/node_modules \
   -v "$REPO/tests/e2e/web:/w:ro" -v "$OUT/shots:/out" -w /usr/src/app zenika/alpine-chrome:with-puppeteer node /w/empty.js \
   > "$OUT/empty.txt" 2>&1
 empty_status=$?

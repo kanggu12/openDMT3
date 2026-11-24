@@ -11,7 +11,11 @@ with its site):
 - One bad cabinet among them (from an address of its own): garbage, a login whose answer it never reads, a message
   cut half way, a kind the game does not have, again and again. The others must not notice.
 - Twenty visitors on the site at the same time (each its own player, from an address of its own, a page every half
-  second): Home, the rankings, the songs, the most played song, the busiest DJ and a typical one.
+  second): Home, the rankings (by total, this week's, by level, by song, the crews' in all and this week's), the songs,
+  the most played song, the busiest DJ and a typical one, CREW and the busiest crew's page, while the cabinets'
+  players earn their crews points (each crew's points change makes the crews' kept lists again).
+- Halfway, an admin's token disbands a crew whose member plays at a cabinet: the server goes on, its member's next
+  sessions earn no crew anything, and nothing fails.
 - A program with an admin's token asking for the heaviest call there is (every play as a file) four at a time,
   without a pause: it gets its share of the server's work (one call at a time, its seconds a minute) and no more.
 
@@ -433,6 +437,24 @@ def hog_main(web, seconds, login, out):
         json.dump({"statuses": {str(k): v for k, v in statuses.items()}, "took": took}, f)
 
 
+def disband_main(web, wait, login, crew, out):
+    """--disband: an admin's token, from an address of its own (127.0.0.61), waits `wait` seconds and disbands the
+    crew (DELETE /api/v1/crews/{crew}) while its member plays; the status and the answer's time."""
+    import httpx
+
+    async def main():
+        transport = httpx.AsyncHTTPTransport(local_address="127.0.0.61")
+        async with httpx.AsyncClient(base_url=web, transport=transport, timeout=60) as client:
+            r = await client.post("/api/v1/session", json={"login_id": login, "password": PASSWORD})
+            auth = {"Authorization": "Bearer " + r.json()["token"]}
+            await asyncio.sleep(wait)
+            started = time.monotonic()
+            r = await client.delete("/api/v1/crews/%d" % crew, headers=auth)
+            return {"status": r.status_code, "took": time.monotonic() - started}
+    with open(out, "w") as f:
+        json.dump(asyncio.run(main()), f)
+
+
 def helper(mode, *args):
     """This script again, as a process of its own (the visitors or the program: their own work never slows the
     cabinets' clock)."""
@@ -453,7 +475,8 @@ def prepare(data, args):
     finally:
         store.db.close()
     started = time.monotonic()
-    plays = history.make(data, args.plays, args.players, secret) if args.plays else 0
+    # The cabinets' players join the history's crews (one a crew in turn): their sessions earn crew points as they play.
+    plays = history.make(data, args.plays, args.players, secret, members=[r["id"] for r in rows]) if args.plays else 0
     print("history: %d plays of %d players (%.1f s)" % (plays, args.players, time.monotonic() - started), flush=True)
     connection = db.connect(os.path.join(data, "openDMT3.sqlite"))
     try:
@@ -461,22 +484,35 @@ def prepare(data, args):
         ranked = [r[0] for r in connection.execute(
             "SELECT account_id FROM plays GROUP BY account_id ORDER BY COUNT(*) DESC LIMIT 201")]
         song = connection.execute("SELECT song FROM plays GROUP BY song ORDER BY COUNT(*) DESC LIMIT 1").fetchone()
+        # The crew with the most points (its page the visitors ask for), and one a cabinet's player is in besides it
+        # (disbanded halfway).
+        busiest = connection.execute("SELECT crew_id FROM crew_points GROUP BY crew_id ORDER BY SUM(points) DESC"
+                                     " LIMIT 1").fetchone()
+        played = connection.execute("SELECT m.crew_id FROM crew_members AS m JOIN accounts AS a ON a.id = m.account_id"
+                                    " WHERE a.login_id LIKE 'CAB%' AND m.crew_id != ? ORDER BY m.crew_id LIMIT 1",
+                                    (busiest[0] if busiest else 0,)).fetchone()
     finally:
         connection.close()
-    pages = ["/", "/rankings", "/songs"]
+    pages = ["/", "/rankings", "/rankings?by=week", "/rankings/levels", "/rankings/songs", "/rankings/crews",
+             "/rankings/crews?by=week", "/songs", "/crews"]
     if song:
         pages.append("/songs/%d" % song[0])
     if ranked:
         pages += ["/dj/%d" % ranked[0], "/dj/%d" % ranked[-1]]
+    if busiest:
+        pages.append("/crews/%d" % busiest[0])
+    args.disband = played[0] if played else None
     return rows, visitors, pages, newest
 
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] in ("--visitors", "--hog-worker"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("--visitors", "--hog-worker", "--disband"):
         # A helper process of a run (helper()).
         if sys.argv[1] == "--visitors":
             web, seconds, out, pages = sys.argv[2], float(sys.argv[3]), sys.argv[4], json.loads(sys.argv[5])
             site_main(web, seconds, json.loads(sys.argv[6]), pages, out)
+        elif sys.argv[1] == "--disband":
+            disband_main(sys.argv[2], float(sys.argv[3]), sys.argv[4], int(sys.argv[5]), sys.argv[6])
         else:
             hog_main(sys.argv[2], float(sys.argv[3]), sys.argv[5], sys.argv[4])
         return 0
@@ -523,6 +559,10 @@ def main():
                                       json.dumps(pages), json.dumps(visitors)))
             if args.hog:
                 helpers.append(helper("--hog-worker", url, seconds, os.path.join(data, "hog.json"), "HOG"))
+            if args.disband:
+                # Halfway through, the crew of a cabinet's player disbanded by the admin's token.
+                helpers.append(helper("--disband", url, seconds / 2, "HOG", args.disband,
+                                      os.path.join(data, "disband.json")))
             stats, lines, extra, bad = asyncio.run(drive(args, port, server))
             for process in helpers:
                 process.wait(120)
@@ -583,6 +623,17 @@ def main():
                 if p95 > SITE_P95:
                     problems.append("95 %% of %s within %.3f s (at most %.3f)" % (path, p95, SITE_P95))
             site_line = "; ".join(worst)
+        disband_line = ""
+        if args.disband:
+            # The crew disbanded halfway: answered (200), and nothing failed with it (the server's log above, the
+            # cabinets' sessions all kept).
+            said = {"status": "no file: the disband's helper ended early"}
+            if os.path.isfile(os.path.join(data, "disband.json")):
+                with open(os.path.join(data, "disband.json")) as f:
+                    said = json.load(f)
+            if said.get("status") != 200:
+                problems.append("the crew disbanded halfway: %s" % said)
+            disband_line = "a crew of a cabinet's player disbanded halfway: %s" % said
         hog_line = ""
         hog = {"statuses": {"no file: the program ended early": 1}}
         if args.hog and os.path.isfile(os.path.join(data, "hog.json")):
@@ -609,6 +660,8 @@ def main():
             print("site, %d visitors: %s" % (args.site, site_line))
         if hog_line:
             print(hog_line)
+        if disband_line:
+            print(disband_line)
         for problem in problems[:20]:
             print("  problem: " + problem)
         print("PASS" if not problems else "FAIL: %d problems" % len(problems))

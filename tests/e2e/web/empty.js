@@ -29,12 +29,15 @@ const base = 'http://127.0.0.1:4730';
 const admin = 'http://127.0.0.1:4731';
 // A desktop, a phone and the narrowest phone looked after.
 const sizes = [[1280, 860], [390, 844], [360, 740]];
-// Every page of the players' site a signed-in owner can open, and three that are not there (a page, a DJ, a song).
-const pages = ['/', '/rankings', '/rankings?by=best30', '/rankings?by=month', '/songs', '/download', '/account',
-               '/licenses', '/nothing-here', '/dj/999', '/songs/9999'];
-// Every page of the admin site, and one that is not there.
-const adminPages = ['/admin/players', '/admin/cabinets', '/admin/status', '/admin/server', '/admin/song_list', '/admin/log',
-                    '/admin/log/plays', '/admin/log/requests', '/admin/backups', '/nothing-here'];
+// Every page of the players' site a signed-in owner can open (CREW with no crew yet: making one alone), and four that
+// are not there (a page, a DJ, a song, a crew).
+const pages = ['/', '/rankings', '/rankings?by=best30', '/rankings?by=week', '/rankings?by=month', '/rankings/levels',
+               '/rankings/songs', '/rankings/crews', '/songs', '/crews', '/download', '/account', '/licenses',
+               '/nothing-here', '/dj/999', '/songs/9999', '/crews/999'];
+// Every page of the admin site (the crews' with none yet), and one that is not there.
+const adminPages = ['/admin/players', '/admin/crews', '/admin/cabinets', '/admin/status', '/admin/server',
+                    '/admin/song_list', '/admin/log', '/admin/log/plays', '/admin/log/requests', '/admin/backups',
+                    '/nothing-here'];
 
 (async () => {
   const browser = await puppeteer.launch({args: ['--no-sandbox']});
@@ -209,7 +212,8 @@ const adminPages = ['/admin/players', '/admin/cabinets', '/admin/status', '/admi
       const [refused] = await Promise.all([page.waitForNavigation({waitUntil: 'networkidle0'}), page.click('button.primary')]);
       const said = await text('.form-error');
       await look(lang, width, 'player_admin', '/signin (a plain player)', 'console');
-      state(lang, width, 'a plain player', !menu.some(href => href.startsWith('/admin')) && menu.length === 4 &&
+      // The players' five sections (HOME, RANKINGS, SONGS, CREW, DOWNLOAD), none of the admin's.
+      state(lang, width, 'a plain player', !menu.some(href => href.startsWith('/admin')) && menu.length === 5 &&
             sent.startsWith(admin + '/signin') && refused.status() === 403 && said !== null && said.length > 0,
             {menu, sent, status: refused.status(), said});
       await signOut();
