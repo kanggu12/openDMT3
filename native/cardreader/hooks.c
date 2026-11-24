@@ -1669,8 +1669,9 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
 {
     LARGE_INTEGER t0, now;
     /* Measuring only: the game's frame just made, a row of the score's watch (line.c), before anything of the
-     * present's own. */
+     * present's own; the same frame's values (watch.c) when asked. */
     line_present(ingame_frame() + 1);
+    watch_frame(ingame_frame() + 1);
     /* Measuring only: a stall of the game's own, where one is asked for. */
     stall_for_measuring();
     /* Catching up with the music where the display shows no frame sooner than its refresh: a frame planned to be left
@@ -2221,6 +2222,8 @@ void ingame_attach(HMODULE module)
     /* The client's file calls: openDMT3's own files in the game's place (files.c), before the client opens any. */
     files_attach();
     unlock_measure();
+    /* Measuring only: values of the game's memory a frame (watch.c), when asked. */
+    watch_attach();
 }
 
 void ingame_hook_late(void)

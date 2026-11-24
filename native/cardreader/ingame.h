@@ -201,6 +201,16 @@ void score_watch(ScoreWatch watch);
  * only: OPENDMT3_PRESS_LATE gives the milliseconds, the values taken by the notes in turn): once the device is made,
  * the judge's two calls turned when they are where they were measured; each press's judgement into the log. */
 void press_attach(void);
+/* The game's memory read safely (watch.c): whether `n` bytes at `at` are committed and readable (the last region found
+ * kept), the bytes copied when they are (1), and the kept region forgotten (at each frame: memory may have been let
+ * go since). */
+int game_readable(ULONG_PTR at, size_t n);
+int game_read(ULONG_PTR at, void *out, size_t n);
+void game_read_forget(void);
+/* The watch (watch.c, measuring only: OPENDMT3_WATCH names a file, OPENDMT3_WATCH_ITEMS the values): once, then at each
+ * of the game's presents a row of the values for the frame just made. */
+void watch_attach(void);
+void watch_frame(long frame);
 /* The game's score watched (line.c, measuring only: OPENDMT3_LINE_WATCH names a file): once the device is made, the
  * score player's update followed (score.c) when it is where it was measured; at each of the game's presents, before
  * anything of the present's own, a row of the frame (its number) into the file. */

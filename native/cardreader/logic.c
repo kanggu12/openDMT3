@@ -2310,3 +2310,184 @@ void mix_run_s32(const MixShape *m, MixState *st, int32_t *x, int frames, int ch
     }
     mix_clean(st);
 }
+
+/* --------------------------------------------------------------------------------------- measuring: the watch */
+
+/* A hexadecimal number at *p (0x optional), *p moved past it; 0 when there were no digits or too many. */
+static int watch_hex(const char **p, uint32_t *out)
+{
+    const char *c = *p;
+    /* The optional 0x. */
+    if (c[0] == '0' && (c[1] == 'x' || c[1] == 'X'))
+        c += 2;
+    uint32_t v = 0;
+    int digits = 0;
+    for (;; c++) {
+        int d;
+        /* One hexadecimal digit, either case. */
+        if (*c >= '0' && *c <= '9')
+            d = *c - '0';
+        else if (*c >= 'a' && *c <= 'f')
+            d = *c - 'a' + 10;
+        else if (*c >= 'A' && *c <= 'F')
+            d = *c - 'A' + 10;
+        else
+            break;
+        /* More than eight digits do not fit a 32-bit address. */
+        if (++digits > 8)
+            return 0;
+        v = v * 16 + (uint32_t)d;
+    }
+    if (!digits)
+        return 0;
+    *out = v;
+    *p = c;
+    return 1;
+}
+
+int watch_parse(const char *text, WatchItem *items, int room)
+{
+    /* The value types by name, in WATCH_*'s order. */
+    static const char *const types[] = {"i32", "u32", "x32", "i8", "u8", "i16", "u16", "f32", "f64"};
+    int n = 0;
+    const char *p = text;
+    if (!p)
+        return -1;
+    while (*p) {
+        /* Empty items (";;", a ';' at the end) are none. */
+        if (*p == ';') {
+            p++;
+            continue;
+        }
+        if (n >= room)
+            return -1;
+        WatchItem *it = &items[n];
+        memset(it, 0, sizeof *it);
+        /* The name: letters, digits and '_' up to '=' (at least one, shorter than WATCH_NAME). */
+        int len = 0;
+        while (*p && *p != '=') {
+            if (!(isalnum((unsigned char)*p) || *p == '_') || len >= WATCH_NAME - 1)
+                return -1;
+            it->name[len++] = *p++;
+        }
+        if (!len || *p != '=')
+            return -1;
+        p++;
+        /* The fixed address it starts at. */
+        if (!watch_hex(&p, &it->base))
+            return -1;
+        /* The steps through pointers, each with its offset and the table asked for. */
+        while (*p == '>') {
+            p++;
+            if (it->steps >= WATCH_STEPS || !watch_hex(&p, &it->off[it->steps]))
+                return -1;
+            if (*p == '@') {
+                p++;
+                if (!watch_hex(&p, &it->table[it->steps]))
+                    return -1;
+            }
+            it->steps++;
+        }
+        /* The type, or i32. */
+        it->type = WATCH_I32;
+        if (*p == ':') {
+            p++;
+            int found = -1;
+            for (int t = 0; t < (int)(sizeof types / sizeof types[0]); t++) {
+                size_t l = strlen(types[t]);
+                /* The whole name, up to the item's end. */
+                if (!strncmp(p, types[t], l) && (p[l] == ';' || p[l] == '\0')) {
+                    found = t;
+                    p += l;
+                    break;
+                }
+            }
+            if (found < 0)
+                return -1;
+            it->type = found;
+        }
+        /* The item ends here. */
+        if (*p && *p != ';')
+            return -1;
+        n++;
+    }
+    return n;
+}
+
+int watch_size(int type)
+{
+    switch (type) {
+    case WATCH_I8:
+    case WATCH_U8:
+        return 1;
+    case WATCH_I16:
+    case WATCH_U16:
+        return 2;
+    case WATCH_F64:
+        return 8;
+    default:
+        return 4;
+    }
+}
+
+void watch_format(int type, const void *value, char *out, size_t room)
+{
+    /* Each read through memcpy: the game's fields need not be aligned. */
+    switch (type) {
+    case WATCH_I8: {
+        int8_t v;
+        memcpy(&v, value, 1);
+        snprintf(out, room, "%d", v);
+        break;
+    }
+    case WATCH_U8: {
+        uint8_t v;
+        memcpy(&v, value, 1);
+        snprintf(out, room, "%u", v);
+        break;
+    }
+    case WATCH_I16: {
+        int16_t v;
+        memcpy(&v, value, 2);
+        snprintf(out, room, "%d", v);
+        break;
+    }
+    case WATCH_U16: {
+        uint16_t v;
+        memcpy(&v, value, 2);
+        snprintf(out, room, "%u", v);
+        break;
+    }
+    case WATCH_U32: {
+        uint32_t v;
+        memcpy(&v, value, 4);
+        snprintf(out, room, "%lu", (unsigned long)v);
+        break;
+    }
+    case WATCH_X32: {
+        uint32_t v;
+        memcpy(&v, value, 4);
+        snprintf(out, room, "%08lx", (unsigned long)v);
+        break;
+    }
+    case WATCH_F32: {
+        float v;
+        memcpy(&v, value, 4);
+        /* Enough digits to tell steps of a float apart. */
+        snprintf(out, room, "%.9g", (double)v);
+        break;
+    }
+    case WATCH_F64: {
+        double v;
+        memcpy(&v, value, 8);
+        snprintf(out, room, "%.17g", v);
+        break;
+    }
+    default: {
+        int32_t v;
+        memcpy(&v, value, 4);
+        snprintf(out, room, "%ld", (long)v);
+        break;
+    }
+    }
+}

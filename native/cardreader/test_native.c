@@ -276,6 +276,54 @@ static void test_pacer(void)
     check(sent == 60 || sent == 61, "pacer: 60 a second, as the game's logic runs");
 }
 
+static void test_watch(void)
+{
+    WatchItem it[WATCH_ITEMS];
+    /* Two items: a pointer chain to a double, and a fixed word with a table asked for at its second step. */
+    int n = watch_parse("dt=80dad8>14>18:f64;tl=0x82E9F0>0x10@757af8>1c", it, WATCH_ITEMS);
+    check(n == 2, "watch: two items read");
+    check(n == 2 && !strcmp(it[0].name, "dt") && it[0].base == 0x80dad8 && it[0].steps == 2 && it[0].off[0] == 0x14 &&
+              it[0].off[1] == 0x18 && it[0].table[0] == 0 && it[0].type == WATCH_F64,
+          "watch: a chain's base, offsets and type");
+    check(n == 2 && it[1].base == 0x82e9f0 && it[1].steps == 2 && it[1].off[0] == 0x10 &&
+              it[1].table[0] == 0x757af8 && it[1].off[1] == 0x1c && it[1].type == WATCH_I32,
+          "watch: 0x optional, either case, a table asked for, i32 when no type");
+    /* As many steps as there is room for. */
+    check(watch_parse("a=1>2>3>4>5>6>7>8>9", it, WATCH_ITEMS) == 1 && it[0].steps == WATCH_STEPS,
+          "watch: eight steps through pointers");
+    /* A fixed address alone, empty items skipped. */
+    n = watch_parse(";a=400000:u8;;", it, WATCH_ITEMS);
+    check(n == 1 && it[0].steps == 0 && it[0].type == WATCH_U8, "watch: a fixed address, empty items left out");
+    /* Not as described: each is refused whole. */
+    check(watch_parse("=80dad8", it, WATCH_ITEMS) < 0 && watch_parse("a=", it, WATCH_ITEMS) < 0 &&
+              watch_parse("a=80dad8>", it, WATCH_ITEMS) < 0 && watch_parse("a=80dad8:f16", it, WATCH_ITEMS) < 0 &&
+              watch_parse("a=123456789", it, WATCH_ITEMS) < 0 && watch_parse("a b=1", it, WATCH_ITEMS) < 0 &&
+              watch_parse("a=1>2>3>4>5>6>7>8>9>a", it, WATCH_ITEMS) < 0 && watch_parse("a=1x", it, WATCH_ITEMS) < 0 &&
+              watch_parse(NULL, it, WATCH_ITEMS) < 0,
+          "watch: an item not as described is refused");
+    /* More items than room. */
+    check(watch_parse("a=1;b=2;c=3", it, 2) < 0, "watch: more items than room is refused");
+    /* The values as the file has them. */
+    char out[48];
+    double d = 16.0;
+    float f = 0.05f;
+    int32_t i = -3;
+    uint32_t x = 0x757af8;
+    uint8_t b = 200;
+    watch_format(WATCH_F64, &d, out, sizeof out);
+    check(!strcmp(out, "16"), "watch: a double");
+    watch_format(WATCH_F32, &f, out, sizeof out);
+    check(!strcmp(out, "0.0500000007"), "watch: a float's own digits");
+    watch_format(WATCH_I32, &i, out, sizeof out);
+    check(!strcmp(out, "-3"), "watch: a signed word");
+    watch_format(WATCH_X32, &x, out, sizeof out);
+    check(!strcmp(out, "00757af8"), "watch: a word in hexadecimal");
+    watch_format(WATCH_U8, &b, out, sizeof out);
+    check(!strcmp(out, "200") && watch_size(WATCH_U8) == 1 && watch_size(WATCH_F64) == 8 &&
+              watch_size(WATCH_I16) == 2 && watch_size(WATCH_X32) == 4,
+          "watch: a byte, and each type's size");
+}
+
 static void test_keys(void)
 {
     uint8_t keys[256];
@@ -3655,6 +3703,7 @@ int main(void)
     test_pass_times();
     test_post();
     test_pacer();
+    test_watch();
     test_music_lock();
     test_jit();
     test_catchup();

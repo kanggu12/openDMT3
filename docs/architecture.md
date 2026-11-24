@@ -223,6 +223,7 @@ the cabinet's touch screen library, which hands the game every finger through th
 | `freeplay.c` | The game's FREE PLAY label left out: the five copies of the string the client's font draws it from, each handed over by one push, made blank at the first device when they and their pushes hold the bytes measured; any other client left as it is, said in the log ([the chip's corner](#the-layer-in-the-chain)) |
 | `press.c` | With `OPENDMT3_PRESS_LATE` set, each plain note pressed by the layer at a set time after it and its judgement written into the log (measuring only; `tests/e2e/windows/gpu/judge.sh`); never set by the launcher |
 | `line.c` | With `OPENDMT3_LINE_WATCH` naming a file, the score watched (through `score.c`): a row a frame of the score player's clock, its ticks (counted, and shown and judged) and tempo, the line's place by the game's own fields and the music's position (`tests/e2e/windows/gpu/line.py` reads it); never set by the launcher |
+| `watch.c` | With `OPENDMT3_WATCH` naming a file, values of the game's memory found through pointer chains (`OPENDMT3_WATCH_ITEMS`, each step's object table checked where asked) written a row a frame, read safely; never set by the launcher |
 | `test_native.c`, `test.sh` | The tests of the files with no Windows calls (the touch screen's rules read back the way the game reads them), and of the methods' watch, built with the same compiler and run under Wine |
 
 ### The five hooks
@@ -841,7 +842,10 @@ unshown), `OPENDMT3_VBLANK=wait` brings each present back at the display's next 
 60 Hz display with VSync), and `OPENDMT3_STALL=MS[,MS...]` stalls a frame that many milliseconds in every song, the
 n-th n times 20 s into its music (four at most), as the game's own hiccups do; `OPENDMT3_LINE_WATCH=FILE` writes a
 row a frame of the score into that file (`line.c`: its clock and ticks, counted and shown, its tempo, the line's place
-by the game's own fields, the music's position), which `tests/e2e/windows/gpu/line.py` reads. `OPENDMT3_POINTER_LOG`
+by the game's own fields, the music's position), which `tests/e2e/windows/gpu/line.py` reads.
+`OPENDMT3_WATCH=FILE` with `OPENDMT3_WATCH_ITEMS=NAME=BASE>OFF[@TABLE]...[:TYPE];...` writes a row a frame of the values
+found from each fixed address through pointers into that file (`watch.c`: a pointer of 0, or an object whose table is
+not the one asked, leaves the value empty; memory not committed is never read). `OPENDMT3_POINTER_LOG`
 logs each new point of the pointer in the client with the game pixel the game reads there, and
 `OPENDMT3_MEMORY_WATCH` the 32-bit process's address space every ten seconds (free, its largest free block, reserved,
 committed, walked from a thread of its own) and the device's texture memory left as Direct3D counts it.
