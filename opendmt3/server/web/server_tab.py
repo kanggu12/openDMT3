@@ -154,14 +154,51 @@ def next_database(site, settings=None):
     not make one), or None when it is the one running now: the data folder's files read again, with this run's
     command line and environment over them."""
     settings = settings or settings_of(site)
-    fresh = settings_mod.Settings(settings.data, argv=settings.argv, environ=settings.environ, copied=settings.copied)
     try:
-        coming = database_state(site, fresh)
+        coming = database_state(site, _fresh(settings))
     except dbconfig.ConfigError as e:
         return {"error": str(e)}
     now = database_state(site, settings)
     same = {k: v for k, v in coming.items() if k != "bytes"} == {k: v for k, v in now.items() if k != "bytes"}
     return None if same else coming
+
+
+def _fresh(settings):
+    """The settings the next start reads: the data folder's files again, with this run's command line and environment
+    over them."""
+    return settings_mod.Settings(settings.data, argv=settings.argv, environ=settings.environ, copied=settings.copied)
+
+
+def next_config(site):
+    """The db.config.Config of the database the next start opens (its password with it), or None when it is the one
+    running now or the kept settings make none: what Copy the data copies to."""
+    settings = settings_of(site)
+    if next_database(site, settings) is None:
+        return None
+    try:
+        return settings_mod.database_config(_fresh(settings))
+    except dbconfig.ConfigError:
+        return None
+
+
+def copy_view(site, w):
+    """The Copy sheet: the database running now and the one the next start opens, each as its row says it, and what
+    the target holds of openDMT3's now (read without changing it; its words when it does not answer)."""
+    from opendmt3.server.db import copy as dbcopy
+    settings = settings_of(site)
+    coming = next_database(site, settings)
+    if coming is None or "error" in coming:
+        return None
+    running = database_state(site, settings)
+    view = {"from": _sentence(w, running), "to": _sentence(w, coming), "rows": None, "error": None}
+    try:
+        held = dbcopy.holds(next_config(site))
+        view["rows"] = held["rows"]
+        view["holds"] = (w("settings.copy.holds", rows="{:,}".format(held["rows"]), version=held["version"])
+                         if held["version"] else w("settings.copy.empty"))
+    except (errors.Error, OSError) as e:
+        view["error"] = w("settings.copy.unreachable", reason=str(e))
+    return view
 
 
 def check_database(site, changes):
@@ -327,4 +364,4 @@ def page(site, w, typed=None, tested=None, edit=None):
         restart = restart[:1].upper() + restart[1:]
     return {"database": database, "fields": fields, "test": _tested(w, tested) if tested is not None else None,
             "edit": edit if (edit != "database" or not locked) else None, "listeners": listeners,
-            "metrics": metrics, "restart": restart, "copy": coming if edit == "copy" else None}
+            "metrics": metrics, "restart": restart, "copying": copy_view(site, w) if edit == "copy" else None}

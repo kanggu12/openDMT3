@@ -58,6 +58,8 @@ from opendmt3.server.web.common import _first_steps, _first_step_text, _hide_fir
 # The machine, when people play, the requests log, the players' last two weeks, stopping the server and the long jobs,
 # as the admin pages show and do them (insights.py).
 from opendmt3.server.web import insights
+# The data copied to the next start's database (db/copy.py), the Server tab's Copy.
+from opendmt3.server.db import copy as dbcopy
 # The Server tab's settings (server_tab.py) and the model's refusals (server/settings.py).
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.web import server_tab
@@ -1218,6 +1220,50 @@ def routes(site):
             return _error(400, "bad_request", "send JSON: {\"database\": {\"kind\", \"host\", ...}}")
         return JSONResponse(server_tab.test_database(site, fields))
 
+    async def api_settings_copy(request):
+        """GET: what Copy the data would copy (the database running now, the one the next start opens, what that one
+        holds), asked on a thread of the long work's. POST {"replace": bool}: the copy as a job (insights.start_copy),
+        followed to its end, or handed back at once with ?wait=0."""
+        if request.method == "GET":
+            return await long(_settings_copy_view, request)
+        body = await _json_object(request)
+        row, refused = await threaded(_caller, request, True)
+        if refused:
+            return refused
+        replace = body.get("replace", False) if isinstance(body, dict) else False
+        if not isinstance(replace, bool):
+            return _error(400, "bad_request", "send JSON: {\"replace\": true or false}")
+        try:
+            job = insights.start_copy(site, row["who"], replace=replace)
+        except ValueError as e:
+            return _error(409, "not_now", str(e))
+        if not _wait_asked(request):
+            return _job_answer(request, job)
+        await job.finished
+        if job.state == "failed":
+            error = job.exception
+            held = getattr(error, "held", None)
+            if held is not None:
+                return JSONResponse({"error": {"code": "holds_data", "message": str(error)}, "held": held},
+                                    status_code=409)
+            return _error(400 if isinstance(error, dbcopy.CopyError) else 502, "not_copied", str(error))
+        return JSONResponse(job.result)
+
+    def _settings_copy_view(request):
+        _, refused = _caller(request, admin=True)
+        if refused:
+            return refused
+        target = server_tab.next_config(site)
+        if target is None:
+            return _error(409, "not_now", "the next start opens the database running now: change it first")
+        out = {"from": server_tab.database_state(site), "to": dict(server_tab.next_database(site))}
+        try:
+            out["holds"] = dbcopy.holds(target)
+        except (dbcopy.errors.Error, OSError) as e:
+            out["holds"] = None
+            out["reason"] = str(e)
+        return JSONResponse(out)
+
     def api_machine(request):
         """The Status tab's Resources card: the machine now and over the last day, and what takes its disk."""
         _, refused = _caller(request, admin=True)
@@ -1645,6 +1691,7 @@ def routes(site):
         Route("/api/v1/server/song_list", api_song_list, methods=["GET", "POST"]),
         Route("/api/v1/server/settings", api_settings, methods=["GET", "PATCH"]),
         Route("/api/v1/server/settings/test", api_settings_test, methods=["POST"]),
+        Route("/api/v1/server/settings/copy", api_settings_copy, methods=["GET", "POST"]),
         Route("/api/v1/server/invite", api_invite),
         Route("/api/v1/server/folders", api_folders),
         Route("/api/v1/server/first_steps", api_first_steps, methods=["GET", "DELETE"]),

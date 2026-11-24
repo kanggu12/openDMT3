@@ -33,9 +33,11 @@ log = logging.getLogger("opendmt3.web")
 # the steps with the one it is on, and the bar counts them alike. An import's steps depend on what it reads, which its
 # first step tells (an archive is unpacked first, a song list is checked, a folder's songs are read at once): ROUTES
 # gives them by that first step.
-KINDS = ("song_list", "restore")
+KINDS = ("song_list", "restore", "copy_database")
 STEPS = {"song_list": ("songs", "jackets", "cards", "swap"),
-         "restore": ("check", "backup", "copy", "upgrade")}
+         "restore": ("check", "backup", "copy", "upgrade"),
+         # The Server tab's Copy the data (insights.start_copy): a backup of the database, the target made, its rows.
+         "copy_database": ("backup", "prepare", "rows", "check")}
 ROUTES = {"song_list": {"unpack": ("unpack", "songs", "jackets", "cards", "swap"), "check": ("check", "swap"),
                         "songs": ("songs", "jackets", "cards", "swap")}}
 

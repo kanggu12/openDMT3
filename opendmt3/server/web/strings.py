@@ -406,6 +406,7 @@ TEXT = {
     "log.changes.none": ("Nothing changed yet.", "아직 변경 기록이 없습니다."),
     "log.change.cabinet.named": ("named cabinet {0} {1}", "기체 {0}의 이름을 바꿨습니다: {1}"),
     "log.change.settings": ("changed the settings {0}", "설정을 바꿨습니다: {0}"),
+    "log.change.copied": ("copied the database to {0}", "데이터베이스를 복사했습니다: {0}"),
     "log.change.account.made": ("made the account {0}", "{0} 계정을 만들었습니다"),
     "log.change.account.password": ("set a new password (and card) for {0}", "{0}의 비밀번호와 카드를 새로 만들었습니다"),
     "log.change.account.named": ("named {0} {1}", "{0}의 DJ 이름을 바꿨습니다: {1}"),
@@ -933,6 +934,18 @@ TEXT = {
     "settings.tested.unsupported": ("Not usable here: {reason}", "여기서는 쓸 수 없습니다: {reason}"),
     "settings.tested.other": ("The test stopped: {reason}", "시험이 멈췄습니다: {reason}"),
     "settings.kept": ("Kept for the next start.", "다음 시작에 쓰도록 했습니다."),
+    "settings.copy.from": ("From", "원본"),
+    "settings.copy.to": ("To", "대상"),
+    "settings.copy.holds": ("It holds openDMT3's data of version {version}: {rows} rows.",
+                            "openDMT3 데이터(버전 {version})가 있습니다: {rows}행."),
+    "settings.copy.empty": ("It holds no openDMT3 data yet: the copy makes its tables.",
+                            "아직 openDMT3 데이터가 없습니다. 복사하면서 표를 만듭니다."),
+    "settings.copy.unreachable": ("It does not answer: {reason}", "응답하지 않습니다: {reason}"),
+    "settings.copy.replace": ("Replace what it holds", "있는 데이터를 바꾸기"),
+    "settings.copy.go": ("Copy", "복사"),
+    "settings.copy.table": ("Table", "표"),
+    "settings.copy.rows_from": ("Rows here", "여기 행"),
+    "settings.copy.rows_to": ("Rows there", "대상 행"),
     "settings.listen.game": ("Game", "게임"),
     "settings.listen.site": ("Site and API", "사이트와 API"),
     "settings.listen.admin": ("Admin pages", "관리 페이지"),
@@ -1026,6 +1039,9 @@ TEXT = {
     # A long job's progress card, and the steps it goes through.
     "job.song_list": ("Importing the song list", "곡 목록을 가져오는 중"),
     "job.restore": ("Restoring a backup", "백업을 복원하는 중"),
+    "job.copy_database": ("Copying the data", "데이터를 복사하는 중"),
+    "job.step.prepare": ("Making its tables", "표를 만드는 중"),
+    "job.step.rows": ("Copying the rows", "행을 복사하는 중"),
     "job.step.start": ("Starting", "시작하는 중"),
     "job.step.unpack": ("Taking the files out of the archive", "압축 파일에서 꺼내는 중"),
     "job.step.check": ("Checking", "확인하는 중"),
@@ -1038,6 +1054,8 @@ TEXT = {
     "job.step.upgrade": ("Bringing it up to this version", "이 버전에 맞추는 중"),
     "job.count": ("{done:,} of {total:,}", "{total:,} 중 {done:,}"),
     "job.done.song_list": ("Imported the song list: {songs} songs.", "곡 목록을 가져왔습니다. 곡 {songs}개입니다."),
+    "job.done.copy_database": ("Copied {rows:,} rows to {target}. Restart the server to run on it.",
+                               "{rows:,}행을 복사했습니다: {target}. 서버를 다시 켜면 그 데이터베이스를 씁니다."),
     "job.done.restore": ("Restored {name}. The database as it was is backed up as {safety}.",
                          "{name} 시점으로 복원했습니다. 복원 전 상태는 백업해 두었습니다: {safety}"),
     "job.failed": ("Not done. {why}", "끝내지 못했습니다. {why}"),
@@ -1082,7 +1100,8 @@ CHANGES = ("log.change.cabinet.named", "log.change.account.made", "log.change.ac
            "log.change.reset.one", "log.change.reset.all", "log.change.token.made", "log.change.token.revoked",
            "log.change.backup.made", "log.change.backup.restored", "log.change.backup.uploaded", "log.change.songlist",
            "log.change.server.stopped", "log.change.server.restarted", "log.change.server.removed_data",
-           "log.change.server.removed", "log.change.settings")
+           "log.change.server.removed", "log.change.settings",
+           "log.change.copied")
 
 
 def _shape(english):

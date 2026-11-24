@@ -255,10 +255,32 @@ def routes(site):
         commands for what it cannot be asked here. After a stop or a restart the page that answers says what happens
         next (the restart's page comes back here once the server answers again)."""
         form = await request.form() if request.method == "POST" else None
-        # A database's Test signs in to a server (seconds at worst): on a thread of the long work's, never one of the
-        # site's two.
-        run = long if form is not None and form.get("action") in ("settings_test", "settings_test_kept") else threaded
-        return await run(_server_page, request, form)
+        if form is not None and form.get("action") == "settings_copy":
+            # Copy the data: a job started on the loop, the page sent to follow it under the database's row.
+            started = await _copy_started(request, form)
+            if started is not None:
+                return started
+        # A database's Test signs in to a server (seconds at worst), and the Copy sheet asks the target what it holds:
+        # on a thread of the long work's, never one of the site's two.
+        slow = (form is not None and form.get("action") in ("settings_test", "settings_test_kept")) or (
+            form is None and request.query_params.get("edit") == "copy")
+        return await (long if slow else threaded)(_server_page, request, form)
+
+    async def _copy_started(request, form):
+        """Copy posted: the job (insights.start_copy) and a redirect to follow it, or None for the page to say why not
+        (not an admin, an expired form: _server_page says so; no target or a copy running: said here)."""
+        user = await threaded(site.account, request)
+        if not user["is_admin"] or not hmac.compare_digest(form.get("csrf", ""), site.csrf(request)):
+            return None
+        try:
+            job = insights.start_copy(site, user["login_id"], replace=form.get("replace") == "on")
+        except ValueError as e:
+            w, why = strings.words(site.language(request)), str(e)
+            return await threaded(lambda: site.render(
+                request, "admin_server.html", user=user, error=why, runner=site.runner, server=_status(site),
+                data_dir=os.path.abspath(site.data_dir), kept=insights.last_copy(site),
+                settings=server_tab.page(site, w)))
+        return _redirect("/admin/server?job=%s#database" % job.id)
 
     def _server_page(request, form):
         """admin_server on a worker thread: a request posted, then the page (or the page of a server going)."""
@@ -311,9 +333,19 @@ def routes(site):
                                        runner=site.runner, run=site.run, data_dir=os.path.abspath(site.data_dir),
                                        kept=insights.last_copy(site))
                 error = w("server.not_asked")
+        # The copy the page follows (?job=): its card while it runs; once it ended, its line and each table's rows.
+        job = _followed(request, w)
+        if job is not None and job["kind"] != "copy_database":
+            job = None
+        if job is not None and job["state"] != "running" and form is None:
+            if job["state"] == "done":
+                notice = job["text"]
+            else:
+                error = job["text"]
         return site.render(request, "admin_server.html", user=user, error=error, field=field, notice=notice,
                            runner=site.runner, server=_status(site), data_dir=os.path.abspath(site.data_dir),
-                           kept=insights.last_copy(site),
+                           kept=insights.last_copy(site), job=job if job and job["state"] == "running" else None,
+                           copied=job["result"] if job and job["state"] == "done" else None,
                            settings=server_tab.page(site, w, typed=typed, tested=tested, edit=edit))
 
     async def admin_song_list(request):

@@ -1,0 +1,146 @@
+"""Copy the data to another database (DESIGN 6): a backup of the database, an SQLite file of this project's tables, put
+into the target, every table's rows, the target made at the same version first when it is empty.
+
+    copy(backup_path, config)                 the backup's rows into the database `config` names (db.config.Config)
+    copy(backup_path, config, replace=True)   the same into one that holds openDMT3's data already, replacing it
+
+The backup is only read. The target's rows go in one write transaction, each table after the tables it refers to, in
+batches by primary key; a failure keeps none of them. A server's own counters move past the largest id copied
+(PostgreSQL's identities; MySQL and MariaDB move theirs by themselves). Then each table's rows are counted on both
+sides: a copy whose counts differ is a failure, said with the table. The steps are said to whoever follows the work
+(services/progress.py): "prepare", then "rows" with done of total, then "check".
+"""
+
+import sqlite3
+
+from opendmt3.server import db
+from opendmt3.server.db import baseline, errors, upgrade
+from opendmt3.server.services import progress
+
+# Rows a statement inserts at once (a multi-row executemany: MySQL's driver sends them as one INSERT).
+BATCH = 1000
+
+
+class CopyError(errors.Refused):
+    """A copy that cannot be made as asked, in words: the backup of another version, a target that holds openDMT3's
+    data (with its rows counted: `held`) without replace, counts that differ afterwards."""
+
+    def __init__(self, message, held=None, **kw):
+        super().__init__(message, **kw)
+        self.held = held
+
+
+def _tables(version):
+    """The tables of a database of `version`, each after the tables it refers to (baseline.sqlite_tables' order)."""
+    steps = [db.statements(step, "sqlite") for step in db.STEPS]
+    return baseline.sqlite_tables(steps, version)
+
+
+def _count(connection, table):
+    return connection.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0]
+
+
+def _open(config, version, made_by):
+    """(connection, dialect's name, closer) of the target, made at `version` when empty: SQLite's file by its own
+    steps (db.connect), a server's by the baseline (upgrade.prepare)."""
+    if config.kind == "sqlite":
+        connection = db.connect(config.path)
+        return connection, "sqlite", connection.close
+    from opendmt3.server.db import servers
+    database = servers.Database(config, db.dialect_for(config.kind))
+    try:
+        upgrade.prepare(database, db.STEPS, version, db.statements, made_by)
+        connection = database.connect("game")
+    except BaseException:
+        database.close()
+        raise
+
+    def close():
+        connection.release()
+        database.close()
+    return connection, database.dialect.name, close
+
+
+def holds(config):
+    """What the target holds of openDMT3's now, read without changing it: {"version": n or None, "rows": n,
+    "tables": {name: rows}}; {"version": None, "rows": 0} for an empty one. For the Copy sheet's line."""
+    if config.kind == "sqlite":
+        import os
+        if not os.path.isfile(config.path):
+            return {"version": None, "rows": 0, "tables": {}}
+        connection = sqlite3.connect("file:%s?mode=ro" % config.path, uri=True)
+        try:
+            version = connection.execute("PRAGMA user_version").fetchone()[0] or None
+            tables = {t.name: _count(connection, t.name) for t in _tables(version)} if version else {}
+        finally:
+            connection.close()
+    else:
+        from opendmt3.server.db import servers
+        database = servers.Database(config, db.dialect_for(config.kind))
+        try:
+            connection = database.connect("game")
+            try:
+                version = upgrade.version_of(connection, database.dialect.name)
+                tables = {t.name: _count(connection, t.name) for t in _tables(version)} if version else {}
+            finally:
+                connection.release()
+        finally:
+            database.close()
+    return {"version": version, "rows": sum(tables.values()), "tables": tables}
+
+
+def copy(backup_path, config, replace=False, made_by="copy", batch=BATCH):
+    """The backup's rows into the target (see the module's words). {"rows": total, "tables": [{"name", "source",
+    "target"}]}."""
+    source = sqlite3.connect("file:%s?mode=ro" % backup_path, uri=True)
+    try:
+        version = source.execute("PRAGMA user_version").fetchone()[0]
+        if version != db.VERSION:
+            raise CopyError("the backup is of version %d; this server copies version %d" % (version, db.VERSION))
+        tables = _tables(version)
+        counts = {t.name: _count(source, t.name) for t in tables}
+        total = sum(counts.values())
+        progress.step("prepare")
+        target, kind, close = _open(config, version, made_by)
+        try:
+            held = {t.name: _count(target, t.name) for t in tables}
+            if any(held.values()) and not replace:
+                raise CopyError("the target holds openDMT3's data already (%d rows): copy with replace to put this "
+                                "data in its place" % sum(held.values()), held=held)
+            done = 0
+            progress.step("rows", 0, total)
+            with db.immediate(target):
+                if replace:
+                    # Each table's rows out before those of the tables it refers to.
+                    for table in reversed(tables):
+                        target.execute("DELETE FROM %s" % table.name)
+                for table in tables:
+                    names = [c.name for c in table.columns]
+                    order = ", ".join(table.pk) if table.pk else "rowid"
+                    insert = "INSERT INTO %s (%s) VALUES (%s)" % (table.name, ", ".join(names),
+                                                                 ", ".join("?" * len(names)))
+                    rows = source.execute("SELECT %s FROM %s ORDER BY %s" % (", ".join(names), table.name, order))
+                    while True:
+                        chunk = rows.fetchmany(batch)
+                        if not chunk:
+                            break
+                        target.executemany(insert, [tuple(r) for r in chunk])
+                        done += len(chunk)
+                        progress.step("rows", done, total)
+                    if kind == "postgresql" and table.rowid_key:
+                        # The identity past the largest id copied: the next row the server makes takes a new one.
+                        target.execute("SELECT setval(pg_get_serial_sequence('%s', '%s'), COALESCE(MAX(%s), 0) + 1, "
+                                       "false) FROM %s" % (table.name, table.pk[0], table.pk[0], table.name))
+            progress.step("check")
+            out = []
+            for table in tables:
+                there = _count(target, table.name)
+                out.append({"name": table.name, "source": counts[table.name], "target": there})
+                if there != counts[table.name]:
+                    raise CopyError("%s has %d rows in the target and %d in the backup" % (table.name, there,
+                                                                                          counts[table.name]))
+            return {"rows": total, "tables": out}
+        finally:
+            close()
+    finally:
+        source.close()

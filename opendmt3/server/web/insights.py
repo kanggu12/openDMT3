@@ -17,6 +17,8 @@ from markupsafe import Markup, escape
 from starlette.responses import StreamingResponse
 
 from opendmt3.server.services import backups as bak
+# A job's steps, said to whoever follows it (the copy's first, its backup).
+from opendmt3.server.services import progress
 from opendmt3.server.services import catalog as cat
 from opendmt3.server.services import cards, machine, requestlog
 from opendmt3.server.services.activity import DAY, _day_start
@@ -410,6 +412,33 @@ def start_restore(site, who, name):
     return site.jobs.start("restore", who, work, details={"name": name}, finish=finish)
 
 
+def start_copy(site, who, replace=False):
+    """The Server tab's Copy the data as a job: a backup of the database (the backup format: an SQLite file of this
+    project's tables, kept in the Backups list), its rows put into the database the next start opens (db/copy.py),
+    the change log's line once it is done. ValueError at once when the next start opens the database running now (no
+    copy to make) or another copy runs. Returns the job; on the event loop."""
+    from opendmt3.server.db import copy as dbcopy
+    from opendmt3.server.web import server_tab
+    target = server_tab.next_config(site)
+    if target is None:
+        raise ValueError("the next start opens the database running now: change it first")
+    if site.jobs.running("copy_database"):
+        raise ValueError("a copy runs already")
+    shown = target.shown()
+
+    def work():
+        progress.step("backup")
+        name = bak.make(site.db_path, site.data_dir)
+        result = dbcopy.copy(bak.path_of(site.data_dir, name), target, replace=replace)
+        return dict(result, backup=name)
+
+    def finish(job):
+        if job.state == "done":
+            _log_change(site, who, "copied the database to %s" % shown)
+    return site.jobs.start("copy_database", who, work, details={"target": shown, "replace": bool(replace)},
+                           finish=finish)
+
+
 def job_words(w, job):
     """A job as the progress card says it: its title, the step it is on, and how it ended (the line the page leaves
     once it is done, or the error in words)."""
@@ -421,8 +450,11 @@ def job_words(w, job):
     view["count_text"] = w("job.count", done=view["done"] or 0, total=view["total"]) if view["total"] else ""
     # Every step a job of its kind may go through, in order: the card lists them all and shows those of this job.
     routes = [jobs.STEPS.get(job.kind, ())] + list(jobs.ROUTES.get(job.kind, {}).values())
-    view["all_steps"] = [s for s in ("unpack", "check", "songs", "jackets", "cards", "swap", "backup", "copy", "upgrade")
-                         if any(s in steps for steps in routes)]
+    view["all_steps"] = [s for s in ("unpack", "check", "songs", "jackets", "cards", "swap", "backup", "copy", "upgrade",
+                                     "prepare", "rows") if any(s in steps for steps in routes)]
+    if job.kind == "copy_database":
+        # A copy's steps in its own order (its check comes last).
+        view["all_steps"] = list(jobs.STEPS["copy_database"])
     if job.state == "done":
         view["text"] = w("job.done." + job.kind, **_done_values(job))
     elif job.state == "failed":
@@ -442,6 +474,8 @@ def job_words(w, job):
 
 def _done_values(job):
     """The values the line of a job done says."""
+    if job.kind == "copy_database":
+        return {"rows": (job.result or {}).get("rows", 0), "target": job.details.get("target", "")}
     if job.kind == "restore":
         return {"name": job.details.get("name", ""), "safety": (job.result or {}).get("kept_as", "")}
     return {"songs": (job.result or {}).get("songs", 0)}

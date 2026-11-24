@@ -1429,6 +1429,15 @@ under a name of its own; the server's words when it refuses, never the password)
 `admin_server.html` part under the head: the line naming what waits for the next start with its Restart, the database's
 row as a sentence with Test, Change and Copy, its Change sheet under it (no dialog), the listeners and the metrics.
 
+`server/db/copy.py` is the Server tab's **Copy the data**: a backup of the database (the backup format, an SQLite
+file of this project's tables, which the Backups list keeps) put into the database the next start opens. The target
+is made at the same version when empty (`upgrade.prepare` on a server, SQLite's own steps on a file); one that holds
+openDMT3's data is refused unless replaced. Its rows go in one write transaction, each table after the tables it
+refers to, a thousand at a time by primary key, PostgreSQL's identities moved past the largest id copied; then each
+table is counted on both sides. It runs as a job (`insights.start_copy`), which the page and
+`POST /api/v1/server/settings/copy` follow; the next start then runs on the target, and the database copied from
+stays as it was.
+
 ## Health and metrics
 
 `server/ops.py` is the operations listener: an asyncio server of its own on the standard library (port 4729, this

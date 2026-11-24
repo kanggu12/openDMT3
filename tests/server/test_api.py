@@ -977,6 +977,8 @@ class RouteDocsTest(ApiBase):
             # A server that is not there (a closed port of this PC): tried, and its answer said as an answer.
             ("POST", "/api/v1/server/settings/test", "/api/v1/server/settings/test",
              {"json": {"database": {"kind": "postgresql", "host": "127.0.0.1", "port": 9, "name": "n", "user": "u"}}}),
+            ("GET", "/api/v1/server/settings/copy", "/api/v1/server/settings/copy", {}),
+            ("POST", "/api/v1/server/settings/copy", "/api/v1/server/settings/copy", {"json": {"replace": False}}),
             ("GET", "/api/v1/server/song_list", "/api/v1/server/song_list", {}),
             ("POST", "/api/v1/server/song_list", "/api/v1/server/song_list", {}),
             ("GET", "/api/v1/jobs", "/api/v1/jobs", {}),
@@ -1027,8 +1029,16 @@ class RouteDocsTest(ApiBase):
         made_up = {"at": 1, "from": "folder", "path": self.tmp, "folder": self.tmp, "songs": 1, "jackets": 0,
                    "cards": None, "missing": {"cards": "The game's files have no DJ cards."},
                    "reasons": {"cards": "error.card.tables"}}
+        # Copy the data's target: an SQLite file of the test's in the place of a database server (the copy itself to
+        # each server is tests/server/test_copy.py's).
+        from opendmt3.server.db import config as dbconfig
+        from opendmt3.server.web import server_tab
+        target = os.path.join(self.tmp, "copy-target", "openDMT3.sqlite")
         for patch in (mock.patch.object(sources, "read", lambda *a, **k: made_up),
-                      mock.patch.object(sources, "found", lambda where: [])):
+                      mock.patch.object(sources, "found", lambda where: []),
+                      mock.patch.object(server_tab, "next_config", lambda site: dbconfig.Config("sqlite", path=target)),
+                      mock.patch.object(server_tab, "next_database",
+                                        lambda site, settings=None: {"kind": "sqlite", "path": target, "bytes": 0})):
             patch.start()
             self.addCleanup(patch.stop)
         # Every call of the table has its request here: a new call without one fails here.

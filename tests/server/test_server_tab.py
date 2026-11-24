@@ -223,6 +223,75 @@ class ServerTabPageTest(ApiBase):
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "settings.json")))
 
 
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class CopySheetTest(ServerTabPageTest.__bases__[0]):
+    """The Copy sheet and its job on the page: what it copies from and to and what the target holds, the job started
+    and followed, each table's rows on both sides once done; a target that does not answer, nothing to copy to."""
+
+    def setUp(self):
+        super().setUp()
+        self.admin()
+        self.site.settings = st.Settings(self.tmp, argv=(), environ={})
+
+    def post(self, data):
+        token = self.client.get("/admin/server").text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+        return self.client.post("/admin/server", data=dict(data, csrf=token), follow_redirects=False)
+
+    def keep_a_server(self):
+        server_tab.change(self.site, {"database.kind": "postgresql", "database.host": "127.0.0.1",
+                                      "database.port": 9, "database.name": "opendmt3", "database.user": "opendmt3"})
+
+    def test_a_copy_is_started_followed_and_its_rows_said_on_both_sides(self):
+        # SET-14
+        import time
+        from unittest import mock
+        from starlette.testclient import TestClient
+        from opendmt3.server.db import config as dbconfig
+        self.keep_a_server()
+        target = os.path.join(self.tmp, "copy-target", "openDMT3.sqlite")
+        # An SQLite file of the test's in the place of the server (the copy to each server is test_copy.py's); one loop
+        # for every request, as the job's task outlives the request that started it.
+        with mock.patch.object(server_tab, "next_config", lambda site: dbconfig.Config("sqlite", path=target)), \
+                TestClient(self.app, client=("203.0.113.5", 50000)) as client:
+            self.sign_in(client, "BOSS")
+            sheet = client.get("/admin/server?edit=copy").text
+            self.assertIn("It holds no openDMT3 data yet: the copy makes its tables.", sheet)
+            self.assertIn('value="settings_copy">Copy</button>', sheet)
+            self.assertNotIn('name="replace"', sheet)
+            token = sheet.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+            r = client.post("/admin/server", data={"csrf": token, "action": "settings_copy"}, follow_redirects=False)
+            self.assertEqual(r.status_code, 303)
+            self.assertIn("/admin/server?job=", r.headers["location"])
+            job_id = r.headers["location"].split("job=", 1)[1].split("#", 1)[0]
+            for _ in range(200):
+                job = client.get("/admin/jobs/" + job_id).json()
+                if job["state"] != "running":
+                    break
+                time.sleep(0.05)
+            self.assertEqual(job["state"], "done", job)
+            page = client.get(r.headers["location"]).text
+            self.assertIn("Copied %s rows to" % "{:,}".format(job["result"]["rows"]), page)
+            self.assertIn('<table class="table copy-counts">', page)
+            self.assertIn("<code>accounts</code>", page)
+            # The copy's backup is in the Backups list; the change log says where it went.
+            self.assertIn(job["result"]["backup"], os.listdir(os.path.join(self.tmp, "backups")))
+            self.assertTrue(any("copied the database to" in line for line in self.changes()))
+            # Asked again: the target holds the data now, and Replace is offered.
+            sheet = client.get("/admin/server?edit=copy").text
+            self.assertIn("It holds openDMT3&#39;s data of version", sheet)
+            self.assertIn('name="replace"', sheet)
+
+    def test_a_target_that_does_not_answer_or_none_at_all(self):
+        # SET-15
+        page = self.post({"action": "settings_copy"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("the next start opens the database running now", page.text)
+        self.keep_a_server()
+        sheet = self.client.get("/admin/server?edit=copy").text
+        self.assertIn("It does not answer:", sheet)
+        self.assertIn('value="settings_copy" disabled', sheet)
+
+
 class ServerTestOnServersTest(unittest.TestCase):
     """The Test of each server named in the environment: it signs in, answers, takes a table; a wrong password is
     refused in the server's words and none of it is the password."""

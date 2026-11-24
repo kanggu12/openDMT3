@@ -1682,6 +1682,10 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 .sheet-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 2px; font: 400 11px/1.5 var(--wide);
                         letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
 .sheet-group > legend + * { clear: both; }
+/* The Copy sheet: its two ends as rows of their own, the job's card and the counts under the row like a sheet. */
+.copy-ends { --row-label: 72px; }
+.setting-sheet > .card.job { margin: 0; }
+.table.copy-counts td.num, .table.copy-counts th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .field-fixed { margin: 0; min-height: var(--ctl); display: flex; align-items: center; color: var(--hint); font-size: 14px; }
 /* One choice of a few, side by side as one control (the kind, TLS): the picked one in the accent's fill. */
 .segments { display: grid; grid-template-columns: repeat(4, minmax(0, auto)); justify-content: start; gap: 2px; }

@@ -465,6 +465,21 @@ CALLS = [
          answer={"ok": "boolean", "kind?": "string", "address?": "string", "ms?": "integer", "version?": "string",
                  "tls?": "boolean", "tables?": "boolean", "error?": "string", "reason?": "string"},
          errors=((400, "bad_request"),)),
+    Call("GET", "/api/v1/server/settings/copy", "admin", ADMIN,
+         "What Copy the data would copy: the database running now, the one the next start opens (each without its "
+         "password) and what that one holds of openDMT3's now (its version and rows; null with the reason when it does "
+         "not answer).",
+         answer={"from": "object", "to": "object", "holds": "object|null", "reason?": "string"},
+         errors=((409, "not_now"),)),
+    Call("POST", "/api/v1/server/settings/copy", "admin", ADMIN,
+         "The data copied to the database the next start opens, through the backup format (a backup of it is made and "
+         "kept first): every table's rows, the target made at this version when empty; one holding openDMT3's data "
+         "only with replace. A job, followed to its end (?wait=0: its id at once).",
+         params=(body("replace", "boolean", "Replace the data the target holds (false: refused when it holds any)."),
+                 WAIT),
+         answer={"rows": "integer", "tables": "array", "backup": "string"},
+         errors=((400, "bad_request"), (400, "not_copied"), (409, "not_now"), (409, "holds_data"),
+                 (502, "not_copied"))),
     Call("GET", "/api/v1/server/invite", "admin", ADMIN,
          "The Players tab's invite: the site's address for players, whether another PC reaches it, and its QR code "
          "as an SVG picture.",

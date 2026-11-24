@@ -35,7 +35,7 @@
           {% for note in p.database.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
           {% if p.test and p.edit != "database" %}<p class="setting-test {{ 'ok' if p.test.ok else 'bad' }}" role="status">{{ p.test.text }}</p>{% endif %}
         </div>
-        {% if p.edit != "database" %}
+        {% if p.edit not in ("database", "copy") and not job %}
         <div class="row-actions">
           {% if p.database.can_test %}
           <form method="post" action="/admin/server#database"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small" name="action" value="settings_test_kept">{{ w("settings.test") }}</button></form>
@@ -85,6 +85,32 @@
             <a class="btn quiet" href="/admin/server">{{ w("settings.cancel") }}</a>
           </div>
         </form>
+        {% endif %}
+        {% if p.edit == "copy" and p.copying and not job %}
+        {# Copy the data: from the database running now to the one the next start opens, what that one holds now,
+           then Copy (Replace too when it holds openDMT3's data); the job's card follows under the row. #}
+        <form method="post" action="/admin/server#database" class="form setting-sheet copy-sheet">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <div class="rows copy-ends">
+            <div class="row"><p class="row-label">{{ w("settings.copy.from") }}</p><p class="row-value setting-line"><strong>{{ p.copying.from[0] }}</strong> {{ p.copying.from[1] }}</p></div>
+            <div class="row"><p class="row-label">{{ w("settings.copy.to") }}</p><div class="row-value"><p class="setting-line"><strong>{{ p.copying.to[0] }}</strong> {{ p.copying.to[1] }}</p><p class="{{ 'setting-test bad' if p.copying.error else 'row-note' }}">{{ p.copying.error or p.copying.holds }}</p></div></div>
+          </div>
+          {% if p.copying.rows %}<label class="check"><input type="checkbox" name="replace" value="on"> {{ w("settings.copy.replace") }}</label>{% endif %}
+          <div class="form-actions">
+            <button class="btn primary" name="action" value="settings_copy"{% if p.copying.error %} disabled{% endif %}>{{ w("settings.copy.go") }}</button>
+            <a class="btn quiet" href="/admin/server">{{ w("settings.cancel") }}</a>
+          </div>
+        </form>
+        {% endif %}
+        {% if job %}<div class="setting-sheet">{% include "_job.html" %}</div>{% endif %}
+        {% if copied %}
+        {# A copy done: each table's rows on both sides. #}
+        <div class="setting-sheet">
+          <table class="table copy-counts">
+            <thead><tr><th>{{ w("settings.copy.table") }}</th><th class="num">{{ w("settings.copy.rows_from") }}</th><th class="num">{{ w("settings.copy.rows_to") }}</th></tr></thead>
+            <tbody>{% for t in copied.tables %}<tr><td><code>{{ t.name }}</code></td><td class="num">{{ "{:,}".format(t.source) }}</td><td class="num">{{ "{:,}".format(t.target) }}</td></tr>{% endfor %}</tbody>
+          </table>
+        </div>
         {% endif %}
       </div>
       <div class="row">
