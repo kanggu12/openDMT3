@@ -627,6 +627,9 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SWITCH-02 | The switch to a target holding openDMT3's data, Replace not ticked; then ticked | The start opens the SQLite file and keeps why; once ticked for that target, the next start switches with every play | `tests/server/test_switch.py#test_a_final_copy_that_fails_starts_on_the_file_and_keeps_why` | unit |
 | SWITCH-03 | A final copy that breaks in the middle | The start opens the SQLite file and keeps why | `tests/server/test_switch.py#test_a_copy_that_breaks_in_the_middle_leaves_the_target_empty_and_the_file_served` | unit |
 | SWITCH-04 | A start whose last run served from a server database, the settings naming another | Refused in words, nothing served | `tests/server/test_switch.py#test_a_switch_from_a_server_database_is_refused` | unit |
+| SWITCH-05 | `--copy-database URL` to an empty database | The page's dry run: its line word for word, each table's rows on both sides, the backup's name; the target keeps none | `tests/server/test_switch.py#test_copy_database_is_the_pages_dry_run_with_its_counts_and_words` | unit |
+| SWITCH-06 | `--copy-database URL` to a database holding openDMT3's data, then with `--replace`, then `--database-state` | Refused with its rows by table; with `--replace` tried and the Replace kept for that target, which the state names | `tests/server/test_switch.py#test_a_target_holding_data_is_refused_with_its_rows_until_replace` | unit |
+| SWITCH-07 | `--database-state` on a folder serving from its file, then with the settings naming a server and a failed switch kept | Where it serves from, the next start's database, whether it switches, and the Server tab's line of why the last start did not | `tests/server/test_switch.py#test_database_state_says_where_it_serves_from_and_what_the_next_start_does` | unit |
 
 ## TS-SITE: the site and the API
 

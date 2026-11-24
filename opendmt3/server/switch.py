@@ -135,3 +135,35 @@ def at_start(data, settings, copy=None):
                                                                      time.monotonic() - started, name)
     log.info("%s", said)
     return wanted, said
+
+
+def try_copy(data, target, replace=False):
+    """The dry run of the switch's copy, as the Server tab's Copy and --copy-database make it: a backup of the data
+    folder's SQLite file (kept in the Backups list), its rows put into `target` and counted on both sides, then none of
+    them kept (db/copy.py). replace: the switch may replace what `target` holds (kept for the start). The copy's
+    answer with the backup's name."""
+    from opendmt3.server.db import copy as dbcopy
+    from opendmt3.server.services import backups
+    from opendmt3.server.services import progress
+    progress.step("backup")
+    name = backups.make(sqlite_file(data), data)
+    result = dbcopy.copy(backups.path_of(data, name), target, replace=replace, dry_run=True)
+    if replace:
+        allow_replace(data, target)
+    return dict(result, backup=name)
+
+
+def state(data, settings):
+    """The switch's state, as --database-state says it: the database the last run served from, the one the settings
+    name for the next start (no password), whether that start switches, why the last one did not, and the target a
+    Replace was ticked for. {"in_use", "next", "switches", "failed", "replace_for"}."""
+    last = in_use(data)
+    try:
+        wanted = _address(settings_mod.database_config(settings))
+        kind = settings_mod.database_config(settings).kind
+    except dbconfig.ConfigError as e:
+        wanted, kind = "(none: %s)" % e, None
+    switches = last is not None and kind is not None and not (last["kind"] == kind and last["address"] == wanted)
+    replace = _read(data, REPLACE)
+    return {"in_use": last, "next": {"kind": kind, "address": wanted}, "switches": switches,
+            "failed": failed(data), "replace_for": replace.get("to") if replace else None}

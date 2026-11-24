@@ -17,8 +17,6 @@ from markupsafe import Markup, escape
 from starlette.responses import StreamingResponse
 
 from opendmt3.server.services import backups as bak
-# A job's steps, said to whoever follows it (the copy's first, its backup).
-from opendmt3.server.services import progress
 from opendmt3.server.services import catalog as cat
 from opendmt3.server.services import cards, machine, requestlog
 from opendmt3.server.services.activity import DAY, _day_start
@@ -420,7 +418,6 @@ def start_copy(site, who, replace=False):
     done. ValueError at once when the next start opens the database running now or another copy runs. Returns the
     job; on the event loop."""
     from opendmt3.server import switch
-    from opendmt3.server.db import copy as dbcopy
     from opendmt3.server.web import server_tab
     target = server_tab.next_config(site)
     if target is None:
@@ -430,13 +427,8 @@ def start_copy(site, who, replace=False):
     shown = target.shown()
 
     def work():
-        progress.step("backup")
-        name = bak.make(site.db_path, site.data_dir)
-        result = dbcopy.copy(bak.path_of(site.data_dir, name), target, replace=replace, dry_run=True)
-        if replace:
-            # The switch may replace what the target holds: the owner said so for this target.
-            switch.allow_replace(site.data_dir, target)
-        return dict(result, backup=name)
+        # The same dry run as --copy-database's (switch.try_copy).
+        return switch.try_copy(site.data_dir, target, replace=replace)
 
     def finish(job):
         if job.state == "done":

@@ -319,6 +319,46 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         connection.close()
 
 
+def database_command(args, data, settings):
+    """--copy-database URL [--replace] and --database-state: the Server tab's Copy (its dry run, the same counts and
+    words) and the switch's state, printed; 0, or 2 with the refusal in one line."""
+    from opendmt3.server.db import config as dbconfig
+    from opendmt3.server.web import strings
+    w = strings.words("en")
+    if args.database_state:
+        found = switch.state(data, settings)
+        last = found["in_use"]
+        print("serves from: %s" % ("%s %s" % (last["kind"], last["address"]) if last else "nothing yet"))
+        print("next start:  %s %s" % (found["next"]["kind"] or "", found["next"]["address"]))
+        print("switches:    %s" % ("yes, copying the data first" if found["switches"] else "no"))
+        if found["failed"]:
+            print(w("settings.switch_failed", to=found["failed"]["to"], why=found["failed"]["why"]))
+        if found["replace_for"]:
+            print("replace allowed for: %s" % found["replace_for"])
+        return 0
+    try:
+        target = dbconfig.parse(args.copy_database, password=os.environ.get("OPENDMT3_DB_PASSWORD"))
+        if not os.path.isfile(switch.sqlite_file(data)):
+            raise dbconfig.ConfigError("there is no database in %s to copy" % data)
+        result = switch.try_copy(data, target, replace=args.replace)
+    except Exception as e:  # noqa: BLE001 - every refusal is said in one line, as the page's job says it
+        held = getattr(e, "held", None)
+        print("refused: %s" % e, file=sys.stderr)
+        if held:
+            for name, rows in held.items():
+                if rows:
+                    print("  %-24s %10s rows there" % (name, "{:,}".format(rows)), file=sys.stderr)
+        return 2
+    print(w("job.done.copy_database", rows=result["rows"], target=target.shown()))
+    print("  %-24s %10s %10s" % (w("settings.copy.table"), w("settings.copy.rows_from"), w("settings.copy.rows_to")))
+    for table in result["tables"]:
+        print("  %-24s %10s %10s" % (table["name"], "{:,}".format(table["source"]), "{:,}".format(table["target"])))
+    print("backed up as %s" % result["backup"])
+    if args.replace:
+        print("the switch may replace what %s holds" % target.shown())
+    return 0
+
+
 def open_database_for(data, settings):
     """(the db.config.Config this start opens, the start's words about a switch or None). Without the run's settings
     (a test's serve()), the data folder's SQLite file."""
@@ -485,6 +525,17 @@ def parser():
     p.add_argument("--backups", action="store_true", help="list the backups and exit")
     p.add_argument("--restore", metavar="NAME", help="put the database back to a backup (the current one is backed up "
                                                     "first) and exit")
+    # The Server tab's Copy the data and the switch's state, on the command line (switch.py).
+    p.add_argument("--copy-database", metavar="URL",
+                   help="try the copy the start that switches makes: the data folder's database backed up, its rows "
+                        "put into the database at URL (postgresql://, mysql://, mariadb://; its password from "
+                        "OPENDMT3_DB_PASSWORD) and counted on both sides, then none of them kept; print the counts "
+                        "and exit")
+    p.add_argument("--replace", action="store_true",
+                   help="with --copy-database: let the switch replace what that database holds")
+    p.add_argument("--database-state", action="store_true",
+                   help="print the database the last run served from, the one the next start opens, whether that "
+                        "start switches and why the last one did not, then exit")
     p.add_argument("--setup-only", action="store_true", help="do --catalog and --add-player, then exit without serving")
     return p
 
@@ -547,6 +598,10 @@ def main(argv=None):
             print(tr("refused: %s") % refusal(e), file=sys.stderr)
             return 2
         return 0
+    if args.copy_database or args.database_state:
+        return database_command(args, data, run_settings)
+    if args.replace:
+        p.error("--replace goes with --copy-database URL")
     if args.add_player or args.setup_only:
         # An account made from the command line ends the run, like --setup-only: the server is started on its own.
         return 0

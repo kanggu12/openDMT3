@@ -132,5 +132,85 @@ class StartTest(unittest.TestCase):
         self.assertIs(settings.opened, opened)
 
 
+class CommandTest(unittest.TestCase):
+    """The command-line twin: --copy-database URL [--replace] as the page's dry run (its counts and words), and
+    --database-state."""
+
+    def setUp(self):
+        self.data = tempfile.mkdtemp()
+        seed(switch.sqlite_file(self.data))
+        self.target = os.path.join(self.data, "elsewhere", "openDMT3.sqlite")
+
+    def tearDown(self):
+        shutil.rmtree(self.data)
+
+    def run_main(self, *words):
+        import contextlib
+        import io
+        from opendmt3.server import __main__ as main
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = main.main(["--data", self.data] + list(words))
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_copy_database_is_the_pages_dry_run_with_its_counts_and_words(self):
+        # SWITCH-05
+        from opendmt3.server.web import strings
+        code, out, err = self.run_main("--copy-database", "sqlite:///" + self.target)
+        self.assertEqual(code, 0, err)
+        rows = dbcopy.holds(dbconfig.Config("sqlite", path=self.target))
+        self.assertEqual(rows["rows"], 0)
+        first = out.splitlines()[0]
+        self.assertTrue(first.startswith("The copy works: "), out)
+        # The page's own line, word for word.
+        total = int(first.split(": ", 1)[1].split(" rows", 1)[0].replace(",", ""))
+        self.assertEqual(first, strings.words("en")("job.done.copy_database", rows=total,
+                                                    target=dbconfig.Config("sqlite", path=self.target).shown()))
+        self.assertIn("accounts", out)
+        self.assertIn("backed up as", out)
+
+    def test_a_target_holding_data_is_refused_with_its_rows_until_replace(self):
+        # SWITCH-06
+        target = dbconfig.Config("sqlite", path=self.target)
+        name = backups.make(switch.sqlite_file(self.data), self.data)
+        dbcopy.copy(backups.path_of(self.data, name), target)
+        code, out, err = self.run_main("--copy-database", "sqlite:///" + self.target)
+        self.assertEqual(code, 2)
+        self.assertIn("refused: the target holds openDMT3's data already", err)
+        self.assertIn("rows there", err)
+        code, out, err = self.run_main("--copy-database", "sqlite:///" + self.target, "--replace")
+        self.assertEqual(code, 0, err)
+        self.assertIn("the switch may replace what", out)
+        code, out, err = self.run_main("--database-state")
+        self.assertEqual(code, 0, err)
+        self.assertIn("replace allowed for: %s" % self.target, out)
+
+    def test_database_state_says_where_it_serves_from_and_what_the_next_start_does(self):
+        # SWITCH-07
+        code, out, err = self.run_main("--database-state")
+        self.assertEqual(code, 0, err)
+        self.assertIn("serves from: sqlite %s" % switch.sqlite_file(self.data), out)
+        self.assertIn("switches:    no", out)
+        switch._write(self.data, switch.FAILED, {"to": "postgresql://u@db:5432/n", "why": "it did not answer",
+                                                 "at": 1})
+        with mock.patch.object(switch.settings_mod, "database_config",
+                               lambda settings: dbconfig.Config("postgresql", host="db", name="n", user="u")):
+            code, out, err = self.run_main("--database-state")
+        self.assertIn("next start:  postgresql postgresql://u@db:5432/n", out)
+        self.assertIn("switches:    yes, copying the data first", out)
+        self.assertIn("The last start did not switch to postgresql://u@db:5432/n: it did not answer", out)
+
+    def test_replace_alone_and_an_address_that_cannot_be_read_are_refused(self):
+        code, out, err = self.run_main("--replace")
+        self.assertEqual(code, 2)
+        self.assertIn("--replace goes with --copy-database", err)
+        code, out, err = self.run_main("--copy-database", "ftp://nowhere")
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("refused: "), err)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -552,7 +552,9 @@ restart the server. The start that switches makes the copy for good before it se
 the try is copied too; then it runs on the server database, and the SQLite file stays as it was. When that copy
 fails (the server database does not answer, or holds openDMT3's data and **Replace what it holds at the switch** was
 not ticked), the server starts on the SQLite file and the **Server** tab says why; the next start tries again.
-`POST /api/v1/server/settings/copy` is the try's twin ([api.md](api.md)).
+`POST /api/v1/server/settings/copy` is the try's twin ([api.md](api.md)), and on the command line
+`--copy-database URL [--replace]` (the same try, its counts printed); `--database-state` says where the server serves
+from, what the next start opens and why the last one did not switch.
 
 ## Backups
 
@@ -784,6 +786,8 @@ openDMT3 makes these files readable by their owner only (on Linux and macOS).
 | `--site-address URL` | The site's address as the players reach it, for the message to send a player, the invite and the admin pages' links to the players' site (`OPENDMT3_SITE_ADDRESS`; in Docker, `SITE_ADDRESS`); without it, the host the admin's browser used, on the site's port |
 | `--add-player ID [--password P] [--dj NAME] [--admin]` | Makes an account, prints it (its password only when made here), and exits |
 | `--backup`, `--backups`, `--restore NAME` | Backs up now, lists the backups, puts the database back to one |
+| `--copy-database URL [--replace]` | The **Server** tab's Try the copy: the database backed up, its rows put into the database at `URL` (`postgresql://USER@HOST/NAME`, `mysql://...`, `mariadb://...`; its password from `OPENDMT3_DB_PASSWORD`) and counted on both sides, then none of them kept; prints each table's rows. `--replace` lets the switch replace what that database holds ([Settings](#settings)) |
+| `--database-state` | The database the last run served from, the one the next start opens, whether that start switches (copying the data first) and why the last one did not |
 | `--proxy ADDRESS` | The reverse proxy in front of the site and the admin pages, by the address its connections come from (several with commas): its forwarded headers are believed from there alone |
 | `--webhook URL` | The chat webhook for new first places |
 | `--setup-only` | Does `--catalog` and `--add-player`, then exits without serving |
