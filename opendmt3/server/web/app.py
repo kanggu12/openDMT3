@@ -57,6 +57,8 @@ from opendmt3.server.services import machine
 from opendmt3.server.services import maintenance
 from opendmt3.server.services import notice
 from opendmt3.server.services import requestlog
+# A directory person's wrong passwords, kept for every door of the site (Site.guesses).
+from opendmt3.server.services import signin as signin_mod
 from opendmt3.server.services import sources
 # The areas: each builds its own routes for a Site, and create_app joins them into one table.
 from opendmt3.server.web import admin, api, pages, player_pages
@@ -234,6 +236,9 @@ class Site:
         # hold back the admin door, and the other way (an outsider's guesses at the players' port kept the owner out of
         # the admin site).
         self.players_door, self.admin_door = Door(), Door()
+        # A directory person's wrong passwords through this server, at every door (services/signin.py Guesses): past a
+        # few, their directory is not asked for that name, so guesses sent here never lock them out there.
+        self.guesses = signin_mod.Guesses()
         # Each door's (the event loop, a semaphore on it) for its password work (gate, hashed()), by whether it is the
         # admin site's: made on the loop that first needs it.
         self._gates = {}

@@ -44,6 +44,16 @@ wrong passwords from elsewhere, and a banned account's right password is never c
 counts its own: the players' site's (its sign-in page, and the API on its port) apart from the admin site's (its
 sign-in page, and the API on the admin port), which holds back none of the visits only the server PC makes.
 
+**Sign-in providers.** A server may also sign people in through OpenID Connect providers (Keycloak, Authentik, Entra
+ID, ...) and LDAP directories (Active Directory, OpenLDAP, ...), its admins' Sign-in tab and its calls below. A
+directory that serves the launcher's door takes `POST /api/v1/session` too: the `login_id` is then the openDMT3 ID of
+an account linked to the directory, or the person's name there (up to 256 characters: `alice`, `alice@corp.example`,
+`CORP\alice`), with the directory's password. Each try checks one password against its own owner: an account's own
+password first, then each directory link the account or the name has, then each directory that makes accounts for new
+people. A directory is asked at most 3 times in 30 minutes for one person's wrong passwords, so guesses sent to this
+server never lock anyone out of the directory; past those, a wrong password answers `401` without asking it. Every
+way counts toward the limits above as one try.
+
 ```sh
 TOKEN=$(curl -s -X POST http://SERVER:4730/api/v1/session -H 'Content-Type: application/json' \
   -d '{"login_id": "NOVA", "password": "pass1234"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
@@ -99,10 +109,10 @@ caller's ID, as the same change on the site does.
 | Call | Who | Takes | Answers | Errors | The page |
 |---|---|---|---|---|---|
 | `GET /health` | anyone | | `{"ok": true, "version", "run"}` (`run` a mark of this run of the server, new at each start), or `503` with `{"ok": false, "version", "reason"}` while the database cannot be opened or written (what the Docker image's health check reads); never kept on the way (`Cache-Control: no-store`) | | (none) |
-| `GET /api/v1/status` | anyone | | `{"server": "openDMT3", "version", "game_port", "updates"}`; `updates` is whether `/updates/` hands out the launcher's update packages | | (the launcher's server check) |
+| `GET /api/v1/status` | anyone | | `{"server": "openDMT3", "version", "game_port", "updates", "sign_in"}`; `updates` is whether `/updates/` hands out the launcher's update packages; `sign_in`, the ways a launcher may sign in: `{"password": true, "directory_names", "browser", "code", "providers": [{"key", "name", "kind"}]}`, `directory_names` whether the password form takes a directory's names (a directory serves the launcher), `providers` the sign-in providers that serve the launcher, in their order (below) | | (the launcher's server check) |
 | `GET /api/v1/openapi.json` | anyone | | the OpenAPI 3.1 document of every call under `/api/v1/` (below) | | (programs that read OpenAPI) |
 | `GET /updates/{name}` | anyone | | one file of the launcher's update feed in `data/updates/`: `releases.win.json`, a `.nupkg` or its `.sig` | `404` (as text) for any other name | (the launcher's updates) |
-| `POST /api/v1/session` | anyone | `{"login_id", "password"}` | the account and a token (above) | `400 bad_request`, `401 wrong_sign_in`, `403 banned` (the right password of a banned account: the error has the ban's `reason` beside its `message`, which says it too: `this account is banned: <reason>`), `429 too_many_tries` | Sign in |
+| `POST /api/v1/session` | anyone | `{"login_id", "password"}`: an ID, or a name one of the server's directories signs in (below) | the account and a token (above) | `400 bad_request`, `401 wrong_sign_in`, `403 banned` (the right password of a banned account: the error has the ban's `reason` beside its `message`, which says it too: `this account is banned: <reason>`), `403 held` (the right directory password of a person whose account waits for an admin to let them in), `403 outside` (the right directory password of a person in none of the groups the server takes), `429 too_many_tries`, `503 provider_unreachable` (no directory that could sign the person in answered; `Retry-After`) | Sign in |
 | `DELETE /api/v1/session` | signed in | | `{"signed_out": true}`: the token sent no longer works (a named token is revoked, a read-only one too); the account's other tokens and its sign-ins on the site go on | | Sign out |
 | `GET /api/v1/licenses` | anyone | `?lang=` | `{"own": {"name", "text"}, "parts": [{"part", "used_for", "license"}], "licenses": [{"name", "faces", "text"}]}`: openDMT3's own license (its text `null` when the server has no `LICENSE` beside the package), the parts the server and the launcher it hands out are made with, each with what it is used for and its license, and the fonts the site serves, each license with the faces it covers and its text in full | | Licenses |
 

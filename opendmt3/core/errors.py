@@ -185,6 +185,8 @@ TEXT = {
     "error.signin.gone": ("the invitation is for an account that is gone", "초대받은 계정이 없어졌습니다."),
     "error.signin.used": ("the invitation has been used", "이미 쓴 초대입니다."),
     "error.signin.linked": ("you have an account on this server already", "이 서버에 이미 계정이 있습니다."),
+    "error.signin.unreachable": ("the directory is not answering: try again in a minute",
+                                 "디렉터리가 응답하지 않습니다. 1분 뒤에 다시 시도하세요."),
     # What a path on the server PC is, and the archives it opens (server/services/sources.py, SourceError).
     "error.source.nothing": ("This is not a folder or an archive holding client data.",
                              "클라이언트 데이터가 든 폴더나 압축 파일이 아닙니다."),

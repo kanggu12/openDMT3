@@ -36,6 +36,8 @@ from opendmt3.server.web.work import long, threaded
 from opendmt3.server.web import control
 # The crews' answers the pages show (Home's crew, a DJ's crew, Rankings' CREWS): crew_views.py, the API's too.
 from opendmt3.server.web import crew_views
+# The sign-in providers that serve each door, and what they decide (outside.Refused).
+from opendmt3.server.web import outside
 from opendmt3.server.web import session as sess
 from opendmt3.server.web import strings
 # The cookies' names and the helpers the admin pages and the API use too (common.py).
@@ -105,6 +107,9 @@ def routes(site):
         response = site.render(request, "signin.html", status=status, user=None, target=target, error=error,
                                field=field, banned=banned, signin_token=token, login_id=login_id or made or "",
                                made=made,
+                               # A directory serves this door: its people's names (alice@corp.example, CORP\\alice)
+                               # and passwords are longer than an ID's and typed as they are.
+                               directory=outside.directories(site, outside.door_of(request)),
                                # Right after a player deleted their own account (the account page sends them here).
                                gone=request.query_params.get("gone") == "1" and not error)
         response.set_cookie(names.signin, token, max_age=3600, httponly=True, samesite="strict",
@@ -160,10 +165,18 @@ def routes(site):
                                   w("signin.missing.id" if not login_id else "signin.missing.password"), login_id,
                                   "id" if not login_id else "password")
         try:
-            row, held = await _check_password(site, request, login_id, form.get("password", ""))
+            row, held = await _check_password(site, request, login_id, form.get("password", ""),
+                                              way=outside.door_of(request))
         except DB_ERRORS:
             log.exception("a sign-in could not be checked")
             return await threaded(_signin_page, request, target, 503, w("signin.down"), login_id)
+        except outside.Refused as e:
+            # A sign-in provider's decision (held for an admin, outside its groups) or a directory not answering,
+            # said for the whole form.
+            response = await threaded(_signin_page, request, target, e.status, w.error(e.error), login_id)
+            if e.retry:
+                response.headers["Retry-After"] = str(e.retry)
+            return response
         if held:
             response = await threaded(_signin_page, request, target, 429, w(held[0]), login_id)
             # How long the limit holds this address or ID back, in seconds, as every 429 says it.

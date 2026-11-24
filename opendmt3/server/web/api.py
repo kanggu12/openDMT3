@@ -36,7 +36,7 @@ from opendmt3.server.services import songlist, sources
 from opendmt3.server.services import tokens as tok
 # The worker threads a handler hands its work to, its processor time counted (work.py).
 from opendmt3.server.web.work import long, threaded
-from opendmt3.server.web import calls, control, launchers, player_pages, upload
+from opendmt3.server.web import calls, control, launchers, outside, player_pages, upload
 # The account's crew and invites in its answer (crew_views.py, the crews' pages' own).
 from opendmt3.server.web import crew_views
 from opendmt3.server.web import session as sess
@@ -184,6 +184,13 @@ def _words(request):
     return strings.words("ko" if request.query_params.get("lang") == "ko" else "en")
 
 
+def _refused(refused):
+    """The answer of a sign-in a provider decided against (outside.Refused): its status and code, its English
+    sentence, and when to try again where it says."""
+    headers = {"Retry-After": str(refused.retry)} if refused.retry else None
+    return _error(refused.status, refused.code, str(refused.error), headers=headers)
+
+
 def _waited(held):
     """The 429 of a sign-in the limits hold back (common._check_password's why): its message, and when to try again."""
     return _error(429, "too_many_tries", held[1], headers={"Retry-After": str(held[2])})
@@ -322,7 +329,9 @@ def routes(site):
         it hands out the launcher's updates (/updates/)."""
         _heard(request)
         return JSONResponse({"server": "openDMT3", "version": __version__, "game_port": site.game_port,
-                             "updates": os.path.isfile(os.path.join(site.updates, "releases.win.json"))})
+                             "updates": os.path.isfile(os.path.join(site.updates, "releases.win.json")),
+                             # The ways in a launcher may offer (the providers that serve its door).
+                             "sign_in": outside.sign_in_view(site)})
 
     def update_file(request):
         """One file of the launcher's update feed (data/updates/), for the connected launchers' Velopack, which
@@ -358,7 +367,11 @@ def routes(site):
         login_id, password = _text(body, "login_id").strip(), _text(body, "password")
         # Checked after the body is read and right before the password, which counts as wrong until it is checked:
         # tries sent at once cannot all slip under the limit (_check_password).
-        row, held = await _check_password(site, request, login_id, password)
+        try:
+            row, held = await _check_password(site, request, login_id, password, way="launcher")
+        except outside.Refused as e:
+            # What a sign-in provider decided (held for an admin, outside its groups) or a directory not answering.
+            return _refused(e)
         if held:
             return _waited(held)
         if row is None:

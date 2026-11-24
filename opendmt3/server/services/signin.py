@@ -123,8 +123,11 @@ def _signed_in(connection, configured, who, identity, now):
         # Made by a first sign-in that waits for an admin, who has not let the person in yet.
         raise SignInRefused("an admin of this server lets you in first", "error.signin.held", "held")
     if account["disabled"]:
-        # Disabled or banned here (a ban's own reason is the site's to say, as for a password's sign-in).
-        raise SignInRefused("this account is disabled on this server", "error.signin.disabled", "disabled")
+        # Disabled or banned here: a ban's own reason goes with the refusal, for the door to say to its person as it
+        # says a local account's.
+        refused = SignInRefused("this account is disabled on this server", "error.signin.disabled", "disabled")
+        refused.ban_reason = account["ban_reason"]
+        raise refused
     identities.apply_rights(identity.account_id, configured.key, who.admin)
     identities.signed_in(identity, name=who.name, dn=who.dn, refresh=who.refresh, now=now)
     return connection.execute("SELECT * FROM accounts WHERE id = ?", (identity.account_id,)).fetchone()
@@ -219,7 +222,7 @@ def by_password(connection, providers, typed, password, door, guesses, now=None)
         tries += [(i, i.name) for i in identities.of_account(account["id"]) if i.provider_key in by_key]
     # A directory name a link holds (another account's link may answer to the same name).
     tries += [(i, i.name) for i in identities.by_name(typed) if i.provider_key in by_key and (i, i.name) not in tries]
-    unreachable = False
+    unreachable, outside = False, None
     for identity, name in tries:
         configured = by_key[identity.provider_key]
         if not guesses.allowed(configured.key, name or typed):
@@ -233,6 +236,12 @@ def by_password(connection, providers, typed, password, door, guesses, now=None)
             elif why == "provider":
                 # The right password of a person the directory has disabled: their standing ends here too.
                 Identities(connection).block(identity.account_id, configured.key, "disabled in the directory")
+            elif why == "outside":
+                # The right password of a person taken out of every group the server takes: blocked as the standing
+                # check blocks them, and told so (they proved who they are).
+                Identities(connection).block(identity.account_id, configured.key,
+                                             "in none of the groups this server takes")
+                outside = outside or configured
             continue
         who = who_from_directory(configured, person)
         return Tried(_signed_in(connection, configured, who, identity, now), None, None)
@@ -245,6 +254,8 @@ def by_password(connection, providers, typed, password, door, guesses, now=None)
             unreachable = unreachable or why == "unreachable"
             if why == "wrong":
                 guesses.wrong(configured.key, typed)
+            elif why == "outside":
+                outside = outside or configured
             continue
         who = who_from_directory(configured, person)
         found = identities.find(configured.key, who.subject)
@@ -253,16 +264,20 @@ def by_password(connection, providers, typed, password, door, guesses, now=None)
             return Tried(_signed_in(connection, configured, who, found, now), None, None)
         outcome = through(connection, configured, who, door, page=False, now=now)
         return Tried(outcome.account, outcome.pending, None)
+    if outside is not None:
+        raise SignInRefused("%s has you in none of the groups this server takes" % outside.name,
+                            "error.signin.outside", "outside", provider=outside.name)
     return Tried(None, None, "unreachable" if unreachable else "wrong")
 
 
 def _bind(configured, attempt):
-    """(Person, None), or (None, why): "wrong" (no such person, several, a wrong password, outside the groups: the
-    one answer), "provider" (the right password of a person the directory has disabled), "unreachable"."""
+    """(Person, None), or (None, why): "wrong" (no such person, several, a wrong password: the one answer),
+    "provider" (the right password of a person the directory has disabled), "outside" (the right password of a person
+    in none of the groups the server takes), "unreachable"."""
     from opendmt3.server.services.directory import DirectoryError
     try:
         return attempt(), None
     except DirectoryError as e:
-        return None, "provider" if e.reason == "disabled" else "wrong"
+        return None, {"disabled": "provider", "outside": "outside"}.get(e.reason, "wrong")
     except Unreachable:
         return None, "unreachable"

@@ -272,7 +272,7 @@ def _health(site):
     return 200, {"ok": True, "version": __version__, "run": site.run}
 
 
-async def _check_password(site, request, login_id, password):
+async def _check_password(site, request, login_id, password, way=None):
     """(the account, None) for a right ID and password, (None, None) for a wrong one, or (None, why) when the try
     must wait: why is (the page's words, the API's message, the seconds to wait: a 429's Retry-After). The check
     runs on a worker thread (Site.gate), once: a banned account's own password is no wrong one, and its ban's reason
@@ -288,7 +288,12 @@ async def _check_password(site, request, login_id, password):
 
     Each site's door counts its own (Site.door): an outsider's guesses at the players' door never hold back the admin
     door. The admin door holds back none of this PC's own visits for wrong passwords (_admin_own_pc): only the owner
-    makes them, so nobody can keep the owner out of their admin site; a wrong password there is still no sign-in."""
+    makes them, so nobody can keep the owner out of their admin site; a wrong password there is still no sign-in.
+
+    `way` (the door's name, "site", "admin" or "launcher": outside.door_of) is given by the doors that sign people in: there, a password
+    that is not the account's own is tried in the directories that serve the door (outside.by_password), outside the
+    gate (a directory's answer takes the network's time, not this PC's), counted as wrong until it is right; what a
+    directory decided against is raised as outside.Refused, after the counts."""
     address, local = _address(request), _local(request)
     door = site.door(request)
     # The admin door's visits that only this PC can make: nothing but the sign-ins a minute holds them back.
@@ -311,7 +316,15 @@ async def _check_password(site, request, login_id, password):
         # The check and its look into the database on a thread of the long work's own (the request's connection opened
         # there too): the site's own threads go on meanwhile.
         row, banned = await long(_password_matches, site, login_id, password)
-    if row is not None or banned is not None:
+    refused = None
+    if row is None and banned is None and way is not None:
+        from opendmt3.server.web import outside
+        if outside.directories(site, way):
+            try:
+                row, banned = await long(outside.by_password, site, way, login_id, password)
+            except outside.Refused as e:
+                refused = e
+    if row is not None or banned is not None or (refused is not None and refused.proven):
         # The right password: an enabled account's, or a banned account's own (its reason is said to whoever knows it,
         # so it tells nothing a guess could use): never counted as a wrong one.
         door.forgive(marks)
@@ -322,6 +335,8 @@ async def _check_password(site, request, login_id, password):
     if work is not None:
         # What this check found of a ban, for control.ban_note: the password is never checked a second time.
         work.banned = (login_id, banned) if banned is not None else None
+    if refused is not None:
+        raise refused
     return row, None
 
 
