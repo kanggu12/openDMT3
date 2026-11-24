@@ -8,10 +8,13 @@ Refused, which the sign-in page and the API both turn into their own answer: the
 """
 
 import logging
+import os
+import threading
+import time
 
 from opendmt3.core.errors import Worded
 from opendmt3.server.services import providers as pv
-from opendmt3.server.services import signin
+from opendmt3.server.services import signin, standing
 from opendmt3.server.web.common import admin_side
 
 log = logging.getLogger("opendmt3.server.web")
@@ -91,3 +94,54 @@ def sign_in_view(site, door="launcher"):
     return {"password": True, "directory_names": any(p.kind == "ldap" for p in found), "browser": True,
             "code": True, "providers": [{"key": p.key, "name": p.name, "kind": p.kind} for p in found]}
 
+
+
+class StandingRunner:
+    """Each provider's standing check (services/standing.py), every check_minutes, on a thread of its own (a daemon: it
+    ends with the server), for the providers whose standing is checked (a directory's search, an OpenID Connect
+    provider's offline refresh). The first run of each comes check_minutes after the server starts; the admin's Check
+    now runs one at once (signin_tab.check). In the split this is the lease holder's alone."""
+
+    # How often the thread looks for a provider whose check is due (seconds); the shortest check it runs (minutes).
+    EVERY, SHORTEST = 60, 5
+
+    def __init__(self, site, clock=time.time):
+        self.site, self.clock = site, clock
+        self.started, self.last = clock(), {}
+        self._thread = None
+        self._lock = threading.Lock()
+
+    def start(self):
+        with self._lock:
+            if self._thread is not None:
+                return
+            self._thread = threading.Thread(target=self._run, name="opendmt3-standing", daemon=True)
+            self._thread.start()
+
+    def _run(self):
+        # Until its data folder goes (a test's, removed).
+        while os.path.isdir(self.site.data_dir):
+            time.sleep(self.EVERY)
+            try:
+                self.run_due()
+            except Exception:
+                # A provider's trouble never ends the thread: the next look tries again.
+                log.exception("the standing check could not run")
+
+    def run_due(self):
+        """Every provider whose check is due, one after another; what each did goes to the log."""
+        now = self.clock()
+        for provider in configured(self.site):
+            if provider.client is None or not provider.enabled or provider.policy["standing"] not in ("offline",
+                                                                                                    "check"):
+                continue
+            every = 60 * max(self.SHORTEST, provider.policy.get("check_minutes") or 60)
+            if now - self.last.get(provider.key, self.started) < every:
+                continue
+            self.last[provider.key] = now
+            connection = self.site.connect()
+            try:
+                ran = standing.check(connection, provider, self.site.sealer)
+            finally:
+                connection.close()
+            log.info("the standing check of %s: %s", provider.key, dict(ran._asdict()))

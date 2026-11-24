@@ -65,6 +65,8 @@ from opendmt3.server.web import admin, api, launcher_pages, oidc_pages, pages, p
 # The players' crews (CREW and a crew's page): the players' site's alone, never the admin site's; the admin's crews
 # (CREWS and a crew of the admin's): the admin pages'.
 from opendmt3.server.web import crew_admin, crew_pages
+# The sign-in providers' standing check, run on a thread of its own.
+from opendmt3.server.web import outside as outside_mod
 from opendmt3.server.web import launchers as launchers_mod
 # The lists made from everyone's plays, kept until the plays change.
 from opendmt3.server.web import cache
@@ -245,6 +247,8 @@ class Site:
         self.code_guesses = limits.Recent(CODE_WINDOW, lambda: ADDRESSES_KEPT)
         # What seals the providers' refresh tokens and a sign-in on its way (services/seal.py), made at its first use.
         self._sealer = None
+        # The providers' standing check every so often (outside.StandingRunner), started with the first request.
+        self.standing = outside_mod.StandingRunner(self)
         # Each door's (the event loop, a semaphore on it) for its password work (gate, hashed()), by whether it is the
         # admin site's: made on the loop that first needs it.
         self._gates = {}
@@ -1081,8 +1085,9 @@ class Logged:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        # The sampler's thread, once per data folder (a look at a flag after that).
+        # The sampler's thread, once per data folder (a look at a flag after that), and the providers' standing check.
         self.site.machine.start()
+        self.site.standing.start()
         path = scope["path"]
         if free(path) or path.startswith(UNLOGGED):
             await self.app(scope, receive, send)

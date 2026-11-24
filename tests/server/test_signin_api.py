@@ -129,7 +129,7 @@ class MadeUpProvidersTest(ApiBase):
 
     def test_the_standing_check_now(self):
         fake = FakeStanding()
-        self.providers[0] = configured("corp-ad", "ldap", fake)
+        self.providers[0] = configured("corp-ad", "ldap", fake, standing="check")
         from opendmt3.server.services import identities
         store = self.site.accounts()
         try:
@@ -140,6 +140,20 @@ class MadeUpProvidersTest(ApiBase):
         ran = self.call("POST", BASE + "/providers/corp-ad/check", self.admin).json()
         self.assertEqual((ran["blocked"], ran["ok"]), (1, 0))
         self.assertEqual(self.site.accounts().by_login("ALICE")["blocked_by"], "corp-ad")
+        # The server's own runs: none before the provider's minutes pass, then one, then none until they pass again.
+        from opendmt3.server.web import outside
+        now = [1000.0]
+        runner = outside.StandingRunner(self.site, clock=lambda: now[0])
+        fake.states["a1" * 16] = ("ok", False, "CN=Alice,DC=odt3,DC=test", "alice")
+        runner.run_due()
+        self.assertEqual(self.site.accounts().by_login("ALICE")["blocked_by"], "corp-ad")
+        now[0] += 60 * 60
+        runner.run_due()
+        self.assertIsNone(self.site.accounts().by_login("ALICE")["blocked_by"])
+        fake.states["a1" * 16] = ("disabled", None, None, None)
+        now[0] += 60
+        runner.run_due()
+        self.assertIsNone(self.site.accounts().by_login("ALICE")["blocked_by"])
 
 
     def test_ways_in_linked_by_their_owner_and_by_an_admin(self):
