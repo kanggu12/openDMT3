@@ -226,7 +226,7 @@ void native_attach(int refresh_hz, int own_clock, int motion)
         ingame_log("native: song states at %d Hz, a frame each refresh; every other state at 60", g_rate);
     } else if (!g_rate && (was || !said)) {
         ingame_log("native: every state at 60 (%s)", !own_clock ? "the client's own steps"
-                   : motion != MOTION_OFF ? "the CRT beam or black frames"
+                   : motion == MOTION_CRT || motion == MOTION_BFI ? "the CRT beam or black frames"
                    : !rate ? "the display at 60, or its rate not known"
                    : "the game's code is not as measured");
     }

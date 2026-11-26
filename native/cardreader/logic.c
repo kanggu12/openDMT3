@@ -2347,8 +2347,9 @@ int native_rate(int refresh_hz, int own_clock, int motion)
     /* The client's own steps (its limiter in): its 60, as before. */
     if (!own_clock)
         return 0;
-    /* The CRT beam and black frames show 60 a second frames over several refreshes: theirs to keep. */
-    if (motion != MOTION_OFF)
+    /* The CRT beam and black frames show 60 a second frames over several refreshes: theirs to keep (any other motion
+     * choice leaves the songs to the native rate). */
+    if (motion == MOTION_CRT || motion == MOTION_BFI)
         return 0;
     /* A display at 60 (or one that says no rate) has no more refreshes to fill; past the highest, none. */
     if (refresh_hz <= 61 || refresh_hz > NATIVE_HIGHEST)

@@ -261,8 +261,8 @@ is read as late as the frame's own work allows.
   beam** lights the picture row by row from the top down, as a CRT's beam did, so its lower rows show later in the frame
   (the bottom about 12.5 ms after the top at 240 Hz); **Black frames** lights the whole of it at once for a part of the
   frame. Each pixel stays lit for less of the frame the darker it is, so moving notes smear less, and the picture keeps
-  less of its light (half at 120 Hz, 70 % from 240 Hz). It needs VSync on. The game itself stays at 60 frames a second
-  at any refresh rate (it runs its logic once a frame); a faster screen shows each of them over more refreshes. The row
+  less of its light (half at 120 Hz, 70 % from 240 Hz). It needs VSync on. With either, the game stays at 60 frames a
+  second, its songs too (it runs its logic once a frame); a faster screen shows each of them over more refreshes. The row
   says when Windows keeps it off: a screen set below its highest rate (choose that rate in Windows' display settings),
   or Windows 11's **Dynamic** refresh rate, which gives programs 60 Hz while the monitor runs faster (choose the rate
   itself, 120 Hz say, in place of **Dynamic**). The in-game log names each screen's rate now, its highest and whether it

@@ -294,6 +294,9 @@ static void test_native_rate(void)
               native_rate(144, 1, MOTION_CRT) == 0 && native_rate(144, 1, MOTION_BFI) == 0 &&
               native_rate(NATIVE_HIGHEST + 1, 1, MOTION_OFF) == 0,
           "native: none at 60, with the client's own steps, the CRT beam or black frames");
+    /* A motion choice of another kind (the next after black frames: the smooth line's, where there is one) leaves the
+     * songs to the native rate. */
+    check(native_rate(144, 1, MOTION_BFI + 1) == 144, "native: another motion choice leaves the songs at the refresh");
     /* The 60 Hz ticks by the frames' times (the frame clock's ticks, as the pacer gives them on a 10 MHz counter): on
      * time, 60 a second at every rate, never two in a frame, each tick in the frame nearest it. */
     const int64_t hz = 10000000;

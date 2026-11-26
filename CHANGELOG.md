@@ -35,8 +35,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   display (120, 144, 180, 240 Hz), VSync on or off: the notes, the judgement line and the judging move at its rate and
   a touch is read that often, and the game's animations (the judgement words, the rings, the combo, the HUD's effects)
   keep their own pace while they move each refresh too, their pictures changing 60 times a second as they were made.
-  Every song ends, judges and scores as it does at 60. The menus, the song select and the results stay at 60. With **Frame pacing** set to the game's own, or with the CRT beam or black frames, every
-  state stays at 60.
+  Every song ends, judges and scores as it does at 60. The menus, the song select and the results stay at 60. With
+  **Frame pacing** set to the game's own, or with the CRT beam or black frames, every state stays at 60.
 
 ## [0.4.2] - 2026-11-26
 
