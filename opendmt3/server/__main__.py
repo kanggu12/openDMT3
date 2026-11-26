@@ -804,9 +804,10 @@ def main(argv=None):
     p = parser()
     given = list(sys.argv[1:] if argv is None else argv)
     if given[:1] == ["sign-in"]:
-        # The Sign-in tab's twin on the command line (signin_cli.py): the providers and the players' ways in.
+        # The Sign-in tab's twin on the command line (signin_cli.py): the providers and the players' ways in, on the
+        # database the server serves from (database_now), as --add-player's.
         from opendmt3.server import signin_cli
-        return signin_cli.main(given[1:])
+        return signin_cli.main(given[1:], database_now)
     args = p.parse_args(given)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")

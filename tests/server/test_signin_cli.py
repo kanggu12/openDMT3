@@ -99,6 +99,36 @@ class SignInCommandTest(unittest.TestCase):
         self.assertEqual((code, out.splitlines()[0]), (0, "ALICE: password none, home provider none"))
         self.assertEqual(self.run_command("identities", "NOBODY")[0], 2)
 
+    def test_the_ways_in_are_changed_in_the_database_the_server_serves_from(self):
+        # SIGN-53
+        from opendmt3.server import __main__ as server_main
+        from opendmt3.server import db
+        from opendmt3.server.services import accounts
+        # Another database than the data folder's file stands for the server's (a PostgreSQL the start served from):
+        # ALICE is there alone.
+        served = os.path.join(self.tmp, "served.sqlite")
+        connection = db.connect(served)
+        try:
+            accounts.Accounts(connection).create_outside("ALICE", "Alice", "corp-ad", held=True)
+        finally:
+            connection.close()
+        asked = []
+
+        def database_now(data, settings):
+            asked.append(data)
+            return db.SQLiteDatabase(served)
+
+        with mock.patch.object(server_main, "database_now", database_now):
+            self.assertEqual(self.run_command("let-in", "alice")[0], 0)
+        self.assertEqual(asked, [self.tmp])
+        connection = db.connect(served)
+        try:
+            self.assertEqual(connection.execute("SELECT held FROM accounts WHERE login_key = 'alice'").fetchone()[0], 0)
+        finally:
+            connection.close()
+        # The data folder's own file never had her.
+        self.assertEqual(self.run_command("let-in", "alice")[0], 2)
+
     @unittest.skipUnless(LIBS, "needs ldap3, PyJWT and cryptography")
     def test_a_directory_person_tried_with_the_password_from_stdin(self):
         fake = FakeDirectory({"alice": ("Dir-Pass-1", "a1" * 16, False)})

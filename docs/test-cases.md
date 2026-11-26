@@ -763,6 +763,7 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SIGN-50 | A client certificate on the command line | `set KEY tls_cert=@FILE tls_key=@FILE` reads them from files (one that cannot be read refused, exit status 2); `export` names the certificate's variable and its file twin with its facts, never a PEM | `tests/server/test_signin_cli.py#test_a_client_certificate_from_files_exported_by_its_variable` | unit |
 | SIGN-51 | Keycloak on https with an internal CA | Through the settings model: refused by the system's authorities alone, then (trusted on the Server tab's list) asked for a client certificate, then answered with one; its own file instead; another name said with it | `tests/server/test_oidc.py#KeycloakTlsTest` | e2e (`tests/e2e/auth/run.sh`) |
 | SIGN-52 | A real directory through the settings model | OpenLDAP on LDAPS and StartTLS with its own authority file, refused without it, answered again once its authority is a trusted one | `tests/server/test_directory.py#test_through_the_settings_model_its_own_file_or_the_trusted_authorities` | e2e (`tests/e2e/auth/run.sh`) |
+| SIGN-53 | The command line's sign-in on a server database | The ways in changed in the database the server serves from (the start's own choice of it), never in the data folder's file beside it | `tests/server/test_signin_cli.py#test_the_ways_in_are_changed_in_the_database_the_server_serves_from` | unit |
 
 ## TS-SITE: the site and the API
 

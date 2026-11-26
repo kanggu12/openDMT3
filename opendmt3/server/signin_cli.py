@@ -111,11 +111,11 @@ def _password():
     return getpass.getpass("password: ")
 
 
-def _site(data, address=None):
-    """The site's model over the data folder (the web layer's Site: its database, its secret, its providers)."""
+def _site(data, address=None, database=None):
+    """The site's model over the data folder (the web layer's Site: its secret, its providers) and the database the
+    server serves from (`database`; None: the data folder's SQLite file)."""
     from opendmt3.server.web.app import Site
-    site = Site(data, address=address)
-    return site
+    return Site(data, address=address, database=database)
 
 
 def _say(args, answer, lines):
@@ -132,10 +132,10 @@ def _provider_lines(p):
     return "%-16s %-5s %-20s %-30s %d linked" % (p["key"], p["kind"] or "?", p["name"], state[p["state"]], p["people"])
 
 
-def run(args):
+def run(args, database=None):
     from opendmt3.server.web import signin_tab
     data = os.path.abspath(args.data)
-    site = _site(data, getattr(args, "address", None))
+    site = _site(data, getattr(args, "address", None), database)
     c = args.command
     if c == "providers":
         model = signin_tab.model(site)
@@ -246,14 +246,25 @@ def run(args):
     return 0
 
 
-def main(argv):
+def main(argv, database_now=None):
+    """The command; `database_now(data, settings)` opens the database the server serves from (the server's
+    __main__.database_now: a server's once a start served from it), else the data folder's SQLite file is used."""
     from opendmt3.core.errors import Worded
     from opendmt3.server import settings as settings_mod
     from opendmt3.server.web import signin_tab
     args = parser().parse_args(argv)
+    database = None
     try:
-        return run(args)
+        if database_now is not None:
+            # The settings as a start reads them from the environment and the data folder (not this command's own
+            # words): the database they name, when the server serves from it.
+            data = os.path.abspath(args.data)
+            database = database_now(data, settings_mod.Settings(data, argv=(), environ=os.environ))
+        return run(args, database)
     except (settings_mod.SettingsError, signin_tab.NotFound, signin_tab.Refused, signin_tab.Linked, ValueError,
             Worded) as e:
         print("refused: %s" % e, file=sys.stderr)
         return 2
+    finally:
+        if database is not None:
+            database.close()
