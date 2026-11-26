@@ -840,6 +840,7 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SITE-280 | `opendmt3-server start` whose second listener cannot listen (the admin pages on the site's own port) | The listener named with its address, port and the system's reason, and the setup that moves it; nothing left running or holding a port | `tests/server/test_standalone.py#test_a_start_whose_second_listener_cannot_bind_says_which_and_leaves_nothing` | unit |
 | SITE-281 | The tests' free ports | One port never handed out twice in a process, even when the system gives the one just let go | `tests/server/test_standalone.py#test_one_port_is_never_handed_out_twice_in_a_process` | unit |
 | SITE-282 | A first visit, the owner's first-run page too, from a Korean browser and from others, before and after the language switch | The browser's language first (Accept-Language by its weights; Korean when the browser puts it before English, English for any language the site does not have), the switch's choice from then on whatever the browser says; each page varies by Cookie and Accept-Language | `tests/server/test_first_run.py#BrowserLanguageTest`, `tests/server/test_first_run.py#FirstVisitLanguageTest` | unit |
+| SITE-283 | A long folder on the admin pages: the Status tab's line of the installer to hand out, the Server tab's data folder | Each breaks after its separators and nowhere inside a name (a phone's page no wider than the phone); the API's line keeps the folder plain | `tests/server/test_first_run.py#PathLinesTest` | unit |
 
 ## TS-TEXT: the words
 

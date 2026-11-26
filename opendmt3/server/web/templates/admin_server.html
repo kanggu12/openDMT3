@@ -20,7 +20,7 @@
     <h3>{{ w("server.title") }}</h3>
     <p class="server-runner">{{ w("server.runner." + runner.kind) }}</p>
     <div class="rows">
-      <div class="row"><p class="row-label">{{ w("server.data.label") }}</p><p class="row-value"><code class="path">{{ data_dir }}</code></p></div>
+      <div class="row"><p class="row-label">{{ w("server.data.label") }}</p><p class="row-value"><code class="path">{{ data_dir|path }}</code></p></div>
       {% for key in ("start", "stop", "restart") %}
       {% if key == "restart" and runner.can("restart") %}
       <div class="row ctl">

@@ -28,7 +28,7 @@ from opendmt3.server.web.common import (ACCOUNT_FIELDS, LOG_DAYS, _accounts_call
                                  _log_counts, _message, _new_password, _not_found, _plays_file, _plays_log, _plays_wanted,
                                  _redirect, _reset_plays, _set_maintenance, _set_notice, _status, _to_look_at,
                                  _upload_backup, not_found, _song_list_state, _song_list_found,
-                                 _upload_song_list, _look_text, _message_local, _start_import, _import_outcome,
+                                 _upload_song_list, _look_html, _message_local, _start_import, _import_outcome,
                                  _invite)
 # The use of the server the pages show beside those (the machine, when people play, the requests log, the players' last
 # two weeks), stopping the server, and the long jobs (insights.py).
@@ -227,8 +227,9 @@ def routes(site):
                 else:
                     done = w("notice.saved" if shown else "notice.cleared")
         # The numbers as the API gives them, and above them what may want a look (each line only when it is so).
-        # Each line to look at in the page's words (common._look_text, as the API's twin gives it).
-        look = [dict(item, text=_look_text(w, item)) for item in _to_look_at(site, user)]
+        # Each line to look at in the page's words (common._look_text's, as the API's twin gives it), as HTML whose
+        # folders and files break after their separators (common._look_html).
+        look = [dict(item, html=_look_html(w, item)) for item in _to_look_at(site, user)]
         return site.render(request, "admin_status.html", user=user, server=_status(site),
                            look=look, notice=done, error=error, data=_song_list_state(site, w),
                            kept=notice.read(site.data_dir), notice_max=notice.MOST,

@@ -457,8 +457,9 @@ class LookTest(SiteBase):
         self.assertIn('href="/admin/backups"', lines[0])
         self.assertIn("No song list", lines[1])
         self.assertIn('href="/admin/song_list"', lines[1])
+        # The folder breaks after its separators on the page (tests/server/test_first_run.py PathLinesTest).
         self.assertIn("put opendmt3-launcher-&lt;version&gt;-windows-x64-installer.exe in " + self.site.downloads,
-                      lines[2])
+                      lines[2].replace("<wbr>", ""))
         # A backup eight days old is still too old; one now is not.
         backups.make(self.site.db_path, self.tmp, "manual", now=time.time() - 8 * 86400)
         self.assertIn("No backup", self.looks()[0])

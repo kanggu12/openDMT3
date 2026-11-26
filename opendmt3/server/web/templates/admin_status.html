@@ -20,7 +20,7 @@
       {# What may want a look, each line only when it is so, with where to fix it (amber: the site's colour for "look"):
          the head's own lines, read with its figures. #}
       {% for item in look %}
-      <p class="alert look">{{ item.text }}{% if item.href %} <a href="{{ item.href }}">{{ w("status.look." + item.key + ".fix") }}</a>{% endif %}</p>
+      <p class="alert look">{{ item.html }}{% if item.href %} <a href="{{ item.href }}">{{ w("status.look." + item.key + ".fix") }}</a>{% endif %}</p>
       {% endfor %}
     </div>
   </div>

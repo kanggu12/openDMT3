@@ -14,12 +14,14 @@ import datetime
 import io
 import logging
 import os
+import re
 import secrets
 import sqlite3
 import tempfile
 import time
 import urllib.parse
 
+from markupsafe import Markup, escape
 from starlette.responses import RedirectResponse, StreamingResponse
 
 from opendmt3 import __version__
@@ -843,6 +845,24 @@ def _look_text(w, item):
     if item["key"] == "installer" and sources.in_container():
         return w("status.look.installer.command")
     return w("status.look." + item["key"], **item["values"])
+
+
+def breakable_path(path):
+    """A path (or a file's name) as HTML a line may break after each of its separators and never inside a name: on a
+    phone a long folder takes the lines it needs, each ending at a / or a \\ (the launcher's rule for its paths), where
+    one unbroken run of letters made the page wider than the phone. Its words escaped; only <wbr> added."""
+    return Markup("<wbr>").join(escape(part) for part in re.split(r"(?<=[/\\])", str(path)) if part)
+
+
+def _look_html(w, item):
+    """_look_text's line for the page itself, as HTML: the same words, each of its values (a folder, a file) breakable
+    after its separators (breakable_path). The API's twin keeps the plain line."""
+    if item["key"] == "installer" and sources.in_container():
+        return escape(w("status.look.installer.command"))
+    values = {name: breakable_path(value) if isinstance(value, str) else value for name, value in item["values"].items()}
+    # The words escaped as any text is, the values put in as the HTML they are.
+    return Markup(escape(w("status.look." + item["key"]))).format(**values) if values else \
+        escape(w("status.look." + item["key"]))
 
 
 def _log(site, limit=100):

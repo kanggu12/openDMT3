@@ -76,8 +76,8 @@ from opendmt3.server.web.api import BadField, _error, api_unknown, bad_field
 # Site reads the cookies the pages set, so their names come from common.py, where all the cookies' names are; the
 # wall's redirect, the 404 handler's error page, a 405's Allow and the health check come from there too.
 from opendmt3.server.web.common import (FORWARDED, LANG_COOKIE, LANGUAGES, SIDE_KEY, SIGN_IN_DAYS, _allowed,
-                                        _asks_as_this_pc, _health, _rail, _redirect, admin_side, browser_language,
-                                        cookies, not_found, players_base)
+                                        _asks_as_this_pc, _health, _rail, _redirect, admin_side, breakable_path,
+                                        browser_language, cookies, not_found, players_base)
 # The stage behind the players' pages' heads (core/stage.py's one composition, as SVG).
 from opendmt3.server.web import stage
 
@@ -244,6 +244,8 @@ class Site:
         # How far a DJ card's experience has come through its level, in whole per cent (cards.share): the level's
         # gauge on the member card and on My account.
         self.templates.filters["share"] = cards.share
+        # A folder's path (or a file's name) a line breaks after its separators, never inside a name (breakable_path).
+        self.templates.filters["path"] = breakable_path
         # The stage behind the players' pages' heads (stage.py: core/stage.py's one composition, as SVG).
         self.templates.globals["stage"] = stage.svg
         # The lists made from everyone's plays, kept until the plays change (cache.py).

@@ -1,6 +1,7 @@
 """A server's first run as a first-time person meets it: the owner's first-run page and every first visit in the
 browser's own language, the empty server's pages saying their state, and the first steps on the Status tab."""
 
+import re
 import unittest
 
 from tests.server.test_web import WEB, WebBase
@@ -67,3 +68,41 @@ class FirstVisitLanguageTest(WebBase):
         self.client.get("/lang/ko", follow_redirects=False)
         page = self.client.get("/signin", headers={"Accept-Language": ENGLISH})
         self.assertIn('<html lang="ko">', page.text)
+
+
+def broken_at_separators(path):
+    """A path as the pages give it: escaped, with a place to break after each / or \\ and nowhere else."""
+    from markupsafe import escape
+    return "<wbr>".join(str(escape(part)) for part in re.split(r"(?<=[/\\])", path) if part)
+
+
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class PathLinesTest(WebBase):
+    """A folder on the admin pages breaks after its separators (on a phone a long one took the page wider than the
+    screen, or broke inside a name); the API's twin keeps its plain line."""
+
+    def test_the_status_tabs_installer_line_breaks_its_folder_after_each_separator(self):
+        from unittest import mock
+        from opendmt3.server.services import sources
+        self.make("BOSS", admin=True)
+        self.sign_in(self.client, "BOSS")
+        # A server run as a program (in a container the line names a command instead): no installer to hand out.
+        with mock.patch.object(sources, "in_container", lambda: False):
+            page = self.client.get("/admin/status").text
+            token = self.client.post("/api/v1/session", json={"login_id": "BOSS", "password": "pass1234"}).json()["token"]
+            server = self.client.get("/api/v1/server", headers={"Authorization": "Bearer " + token}).json()
+        line = page.split('<p class="alert look">No installer', 1)[1].split("</p>", 1)[0]
+        self.assertIn(broken_at_separators(self.site.downloads), line)
+        # Nowhere else: the file's name whole (escaped), the folder's names whole.
+        self.assertIn("opendmt3-launcher-&lt;version&gt;-windows-x64-installer.exe in ", line)
+        self.assertEqual(line.count("<wbr>"), len(re.findall(r"[/\\](?=.)", self.site.downloads)))
+        # The API's line as plain words, the folder as it is.
+        [installer] = [item for item in server["look"] if item["key"] == "installer"]
+        self.assertIn(" in " + self.site.downloads + ".", installer["text"])
+        self.assertNotIn("<wbr>", installer["text"])
+
+    def test_the_server_tabs_data_folder_breaks_after_each_separator(self):
+        self.make("BOSS", admin=True)
+        self.sign_in(self.client, "BOSS")
+        page = self.client.get("/admin/server").text
+        self.assertIn('<code class="path">%s</code>' % broken_at_separators(self.site.data_dir), page)
