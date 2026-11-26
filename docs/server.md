@@ -628,18 +628,27 @@ the groups come in, required groups and admin groups. With `standing` `offline` 
 person's offline refresh token, sealed with a key made from its own secret, and renews it at each check: Keycloak's
 people need the `offline_access` role for it.
 
-**A directory** needs its addresses (`ldaps://dc1.corp.example`, several tried in order), TLS (`ldaps`, `starttls`,
-or `none` where the directory takes passwords as they are), a CA file when its certificate is the company's own, a
-service account and its password, and the base its people are under. The form at each door it serves then takes its
-people's names there (`alice`, `alice@corp.example`, `CORP\alice`) and their directory password. The directory is
-asked at most 3 times in 30 minutes for one person's wrong passwords, below Active Directory's lockout, so guesses
-sent to this server never lock anyone out of their company account.
+**A directory** needs its addresses (`ldaps://dc1.corp.example` for LDAPS, `ldap://dc1.corp.example` for StartTLS,
+several tried in order), a service account and its password, and the base its people are under. The form at each door
+it serves then takes its people's names there (`alice`, `alice@corp.example`, `CORP\alice`) and their directory
+password. The directory is asked at most 3 times in 30 minutes for one person's wrong passwords, below Active
+Directory's lockout, so guesses sent to this server never lock anyone out of their company account.
 
 The environment can give providers too (the Helm chart's values, compose's `.env`): `OPENDMT3_SIGNIN_PROVIDERS` names
 them in their order, and each field is `OPENDMT3_SIGNIN_<KEY>_<FIELD>` (the key in capitals, dashes as underscores:
-`OPENDMT3_SIGNIN_CORP_AD_URLS`), a secret also as `..._FILE`. What the environment gives is fixed on the tab, as every
-setting is. `sign-in export` prints a data folder's providers in this form, a secret's variable named but never its
-value.
+`OPENDMT3_SIGNIN_CORP_AD_URLS`), a secret and a client certificate also as `..._FILE`. What the environment gives is
+fixed on the tab, as every setting is. `sign-in export` prints a data folder's providers in this form, a secret's
+variable named but never its value.
+
+Each provider's TLS is every connection's ([Trusted authorities](#trusted-authorities)), under its page's **More**:
+`verify` (the default) checks its certificate against the system's authorities, the server's trusted ones and its
+own authority's file when it names one (`tls_ca`: a company's own CA); `on` takes the certificate as it comes;
+`prefer` is StartTLS on an `ldap://` address when the directory offers it; `off` is a directory's plain LDAP, where it
+takes passwords as they are (never an `ldaps://` or `https://` address). A provider that asks for a client
+certificate gets one pasted there with its key (`OPENDMT3_SIGNIN_<KEY>_TLS_CERT` and `_TLS_KEY`, each with a `_FILE`
+twin). Its Connection row says what it checks the certificate against and whether it sends one, and why its last
+connection failed: an authority the server does not trust, an expired certificate, one for another name, a client
+certificate asked for. A change to the trusted authorities or to its own file takes effect at once.
 
 The launcher signs in through any of them in the browser (it opens the site's page and gets its card back through
 this PC's loopback address) or with a code it shows (opened on a phone, by its QR code); the old launchers' ID and
@@ -774,7 +783,7 @@ of the library that reads certificates will not read it, so replace it with your
 
 The deployment may give them too, fixed there: `OPENDMT3_TRUST_CA` (the PEM text, one certificate or several) or
 `OPENDMT3_TRUST_CA_FILE` (a file of them: a Docker or Kubernetes secret mounted). A connection's own authority file
-(`OPENDMT3_DB_TLS_CA` for the database) still works, and the tab shows it beside them.
+(`OPENDMT3_DB_TLS_CA` for the database, a sign-in provider's `tls_ca`) still works, and the tab shows it beside them.
 
 The database's TLS is `off`, `prefer` (TLS when the server offers it, its certificate as it comes, the default: a
 MariaDB before 11.4 offers none as installed), `on`

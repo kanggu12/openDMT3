@@ -124,7 +124,7 @@ SIGN_IN_FIELDS = {"fixed_by": "string|null", "providers": "array"}
 PROVIDER_FIELDS = {"key": "string", "kind": "string|null", "name": "string", "enabled": "boolean", "state": "string",
                    "problem": "string|null", "missing": "array", "fields": "array", "people": "integer",
                    "last_sign_in": "integer|null", "waiting": "integer", "last_check": "object|null",
-                   "addresses?": "object"}
+                   "tls": "object", "addresses?": "object"}
 INVITATION_FIELDS = {"id": "string", "provider": "string|null", "player": "integer|null", "note": "string|null",
                      "made_by": "string", "made_at": "integer", "expires_at": "integer", "used_at": "integer|null"}
 
@@ -618,9 +618,10 @@ CALLS = [
          errors=((404, "unknown_provider"), (409, "fixed"))),
     Call("POST", "/api/v1/server/sign_in/providers/{key}/test", "admin", SIGN_IN,
          "What the provider says of itself now: its discovery and keys, or the directory's address, TLS and service "
-         "account; or why it cannot be used.",
+         "account; or why it cannot be used (a TLS failure with its code, db/tls.py's, and the name connected to).",
          params=(path("key", "string", "The provider's key."),),
-         answer={"ok": "boolean", "ms?": "integer", "said?": "object", "error?": "string", "reason?": "string"},
+         answer={"ok": "boolean", "ms?": "integer", "said?": "object", "error?": "string", "reason?": "string",
+                 "tls_problem?": "string", "host?": "string"},
          errors=((404, "unknown_provider"),)),
     Call("POST", "/api/v1/server/sign_in/providers/{key}/test_person", "admin", SIGN_IN,
          "A directory person tried with their password, nothing made: what signing in would make of them.",
@@ -648,10 +649,12 @@ CALLS = [
          answer={"groups": "array"},
          errors=((400, "bad_request"), (400, "refused"), (404, "unknown_provider"), (503, "provider_unreachable"))),
     Call("POST", "/api/v1/server/sign_in/test", "admin", SIGN_IN,
-         "A provider not kept yet tried with the fields given: what it says of itself, or why it cannot be used.",
+         "A provider not kept yet tried with the fields given (its client certificate and key among them, written "
+         "for the try alone): what it says of itself, or why it cannot be used.",
          params=(body("kind", "string", "oidc or ldap.", required=True, enum=("oidc", "ldap")),
                  body("fields", "object", "{field: value}: any of the kind's fields.")),
-         answer={"ok": "boolean", "ms?": "integer", "said?": "object", "error?": "string", "reason?": "string"},
+         answer={"ok": "boolean", "ms?": "integer", "said?": "object", "error?": "string", "reason?": "string",
+                 "tls_problem?": "string", "host?": "string"},
          errors=((400, "bad_request"), (400, "refused"))),
     Call("GET", "/api/v1/server/invitations", "admin", SIGN_IN,
          "Every invitation, the newest first: open, used and past.", answer={"invitations": "array"}),

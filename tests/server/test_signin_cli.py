@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.server import tls_fixtures as fx
 from tests.server.test_web import WEB
 
 try:
@@ -57,6 +58,24 @@ class SignInCommandTest(unittest.TestCase):
         self.assertEqual(self.run_command("add", "corp-ad", "oidc")[0], 2)
         self.assertEqual(self.run_command("order", "nobody")[0], 2)
         self.assertEqual(self.run_command("remove", "corp-ad"), (0, "removed corp-ad\n", ""))
+
+    @unittest.skipUnless(fx.HAVE, "needs the cryptography package")
+    def test_a_client_certificate_from_files_exported_by_its_variable(self):
+        # SIGN-50
+        where = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, where)
+        client = fx.signed(where, fx.authority(where), common="odt3-client", client=True, name="client")
+        self.run_command("add", "corp-ad", "ldap", "urls=ldaps://dc1.odt3.test", "base=dc=odt3,dc=test")
+        code, _, err = self.run_command("set", "corp-ad", "tls_cert=@" + client.cert_file,
+                                        "tls_key=@" + client.key_file, "tls=verify")
+        self.assertEqual((code, err), (0, ""))
+        code, out, _ = self.run_command("export")
+        # The certificate's variable and its file twin named with its facts; neither PEM printed.
+        self.assertIn("# OPENDMT3_SIGNIN_CORP_AD_TLS_CERT_FILE (or OPENDMT3_SIGNIN_CORP_AD_TLS_CERT)", out)
+        self.assertIn("odt3-client, valid until", out)
+        self.assertIn("# OPENDMT3_SIGNIN_CORP_AD_TLS_KEY (or OPENDMT3_SIGNIN_CORP_AD_TLS_KEY_FILE)", out)
+        self.assertNotIn("BEGIN", out)
+        self.assertEqual(self.run_command("set", "corp-ad", "tls_key=@/nowhere/client.key")[0], 2)
 
     def test_invitations_and_a_players_ways_in(self):
         code, out, _ = self.run_command("invite", "--note", "for alice", "--address", "http://192.0.2.10:4730")

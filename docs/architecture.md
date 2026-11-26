@@ -1489,9 +1489,11 @@ valid now; a bundle refused whole when one of it is not), and the deployment's `
 `OPENDMT3_TRUST_CA_FILE`, fixed there. `trust.bundle()` is their PEM text for the contexts; `trust.authorities()`
 their facts (subject, issuer, valid until with its state, amber in its last 30 days, the fingerprint);
 `trust.own_authorities()` the connections' own files beside them, from the readers each part registers
-(`trust.own_authority`: the database's `database.tls_ca`). A connection's client certificate and key are settings of
-the PEM kind and a secret (`database.tls_cert`, `database.tls_key`), written to files of `certs/client/` (the key its
-owner's alone) by `trust.client_files()`, checked together first by `trust.check_pair()`.
+(`trust.own_authority`: the database's `database.tls_ca`, each sign-in provider's `signin.<key>.tls_ca` by the
+provider's name). A connection's client certificate and key are settings of the PEM kind and a secret
+(`database.tls_cert`, `database.tls_key`; a provider's `signin.<key>.tls_cert`, `signin.<key>.tls_key`), written to
+files of `certs/client/` (the key its owner's alone) by `trust.client_files()`, checked together first by
+`trust.check_pair()`.
 
 ## The game's spool
 

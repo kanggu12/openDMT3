@@ -7,8 +7,10 @@ checks the password, and the DN is always the one the search gave, never one mad
 names its people by their display name, so a made-up DN fails like a wrong password). Every value put into a filter
 is escaped, a referral is never followed (it could carry the person's password to another server), an empty password
 is never sent (an empty simple bind is an unauthenticated one, which some servers answer with success), a person's
-bind is always a simple bind with their password, and TLS (LDAPS or StartTLS) is checked against the system's
-authorities and the one the settings give, with the host name.
+bind is always a simple bind with their password. TLS is every outgoing connection's (db/tls.py): LDAPS on an ldaps://
+address, StartTLS on an ldap:// one, nothing on an ldap:// one with TLS off; in verify mode the directory's certificate
+is checked against the system's authorities, the server's trusted ones and the provider's own file, with its name; a
+client certificate goes to a directory that asks for one. A failure says which in words (tls.explain()).
 
 The person's groups come by Active Directory's chain rule (LDAP_MATCHING_RULE_IN_CHAIN: every group through nesting),
 by `memberOf`, or from the groups that list them; the settings' required groups decide whether they may sign in and the
@@ -32,7 +34,8 @@ from ldap3.core import exceptions as ldap_errors
 from ldap3.utils.conv import escape_bytes, escape_filter_chars
 from ldap3.utils.dn import parse_dn
 
-from opendmt3.server.services.reach import Breaker, Gate, Unreachable
+from opendmt3.server.db import tls as tlsmod
+from opendmt3.server.services.reach import REACH, Breaker, Gate, Unreachable
 
 # Active Directory's rule that follows nested groups (LDAP_MATCHING_RULE_IN_CHAIN), which Samba has too.
 CHAIN = "1.2.840.113556.1.4.1941"
@@ -84,8 +87,11 @@ class Settings:
     urls          the directory's addresses, tried in order: ldaps://dc1.example:636 (LDAPS) or ldap://...:389
     base          where people are searched
     kind          "ad" or "ldap": the defaults for the fields below that are not given
-    tls           "ldaps" (the addresses are ldaps://), "starttls" or "none" (both ldap://)
-    ca            an authority's certificate (PEM text) beside the system's
+    tls           the TLS mode (db/tls.py): off (ldap:// addresses only), prefer, on or verify; an ldaps://
+                  address is LDAPS, an ldap:// one StartTLS (prefer: when the directory offers it)
+    ca            an authority's certificate (PEM text) beside the system's, for a context made here
+    context       the TLS context the settings model made (tls.context(): the trusted authorities, the provider's
+                  own file, its client certificate); None: one made here from `tls` and `ca`
     bind, password  the service account (a DN, a UPN or DOMAIN\\name) and its password; None for an anonymous search
     people        the filter every person matches
     names         the attributes a typed name is looked up in
@@ -98,15 +104,15 @@ class Settings:
     id_from, dj_from  the attributes the openDMT3 ID and the DJ name are made from
     """
 
-    def __init__(self, urls, base, kind="ad", tls="ldaps", ca=None, bind=None, password=None, required=(), admins=(),
-                 group_base=None, connect_timeout=3, answer_timeout=5, connections=4, **fields):
+    def __init__(self, urls, base, kind="ad", tls="verify", ca=None, bind=None, password=None, required=(), admins=(),
+                 group_base=None, connect_timeout=3, answer_timeout=5, connections=4, context=None, **fields):
         preset = dict(PRESETS[kind])
         unknown = set(fields) - set(preset)
         if unknown:
             raise TypeError("unknown directory settings: %s" % ", ".join(sorted(unknown)))
         preset.update(fields)
         self.urls = [urls] if isinstance(urls, str) else list(urls)
-        self.base, self.kind, self.tls, self.ca = base, kind, tls, ca
+        self.base, self.kind, self.tls, self.ca, self.context = base, kind, tls, ca, context
         self.bind, self.password = bind, password
         self.people, self.names, self.stable = preset["people"], tuple(preset["names"]), preset["stable"]
         self.groups, self.disabled = preset["groups"], preset["disabled"]
@@ -116,11 +122,13 @@ class Settings:
         self.connect_timeout, self.answer_timeout, self.connections = connect_timeout, answer_timeout, connections
         if self.groups not in GROUP_WAYS:
             raise ValueError("groups are read by %s, not %r" % (", ".join(GROUP_WAYS), self.groups))
-        # The addresses' scheme goes with the TLS setting: LDAPS on ldaps://, StartTLS or nothing on ldap://.
-        wanted = "ldaps" if tls == "ldaps" else "ldap"
+        if tls not in tlsmod.MODES:
+            raise ValueError("the TLS mode is one of %s, not %r" % (", ".join(tlsmod.MODES), tls))
         for url in self.urls:
-            if not url.lower().startswith(wanted + "://"):
-                raise ValueError("%s is not an %s:// address, as TLS %r needs" % (url, wanted, tls))
+            # An ldaps:// address is TLS from its first byte: TLS off cannot reach it.
+            if tls == "off" and url.lower().startswith("ldaps://"):
+                raise ValueError("%s is an ldaps:// address, which is always TLS: its TLS is prefer, on or verify, "
+                                 "not off" % url)
 
 
 class DirectoryError(Exception):
@@ -229,6 +237,30 @@ class _Pool:
             _close(connection)
 
 
+class _ContextTls(ldap3.Tls):
+    """ldap3's TLS on the context the server made (db/tls.py: the system's authorities, the server's trusted ones, the
+    provider's own file, its client certificate). ldap3's own Tls makes a context of its own from files, and drops the
+    system's authorities once it is given any: this one wraps with the server's context alone, sends the directory's
+    name (SNI) and has it checked in the handshake when the mode verifies. The ssl error a handshake meets stays on
+    the connection (`tls_error`), as ldap3 raises it again without OpenSSL's code."""
+
+    def __init__(self, context):
+        # ldap3 reads validate (CERT_REQUIRED in verify mode, CERT_NONE otherwise); it never makes a context here.
+        super().__init__(validate=context.verify_mode)
+        self.context = context
+
+    def wrap_socket(self, connection, do_handshake=False):
+        try:
+            # The address's name for SNI and the context's name check (an IP address is checked as one).
+            connection.socket = self.context.wrap_socket(connection.socket, server_side=False,
+                                                         do_handshake_on_connect=do_handshake,
+                                                         server_hostname=connection.server.host)
+        except ssl.SSLError as e:
+            # The original, with its verify_code, for tls.explain() (ldap3's own exception carries only its words).
+            connection.tls_error = e
+            raise
+
+
 def _close(connection):
     """Close a connection whatever state it is in (a failed one may not close cleanly)."""
     try:
@@ -248,13 +280,19 @@ class Directory:
         self.strategy = strategy
         # The time accountExpires is compared with (tests move it).
         self.clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
-        # TLS checked always: CERT_REQUIRED (ldap3's own default is not to check), the settings' authority beside the
-        # system's, and the host name (ldap3 checks it against the address).
-        self._tls = ldap3.Tls(validate=ssl.CERT_REQUIRED, version=ssl.PROTOCOL_TLS_CLIENT,
-                              ca_certs_data=settings.ca or None)
-        # No schema read (Active Directory's is megabytes): values come raw and are read here.
-        self._servers = [ldap3.Server(url, tls=self._tls if settings.tls != "none" else None, get_info=ldap3.NONE,
+        # TLS as the settings' mode says (db/tls.py's context): made by the settings model with the trusted
+        # authorities, the provider's own file and its client certificate, or here from the mode and `ca` alone.
+        context = settings.context
+        if context is None and settings.tls != "off":
+            context = tlsmod.context(settings.tls, cadata=settings.ca)
+        self._tls = _ContextTls(context) if context is not None else None
+        # No schema read (Active Directory's is megabytes): values come raw and are read here. An ldaps:// address is
+        # wrapped as it opens; an ldap:// one starts TLS after (_open).
+        self._servers = [ldap3.Server(url, tls=self._tls, get_info=ldap3.NONE,
                                       connect_timeout=settings.connect_timeout) for url in settings.urls]
+        # The last failure to reach the directory (time.time(), Unreachable), for the provider's Connection row; None
+        # once a call goes through again.
+        self.failure = None
         # The service account's connections (searches) and the people's (binds), never mixed: a connection bound as a
         # person is never used to search.
         self._service = _Pool(lambda: self._open(self.settings.bind, self.settings.password), settings.connections)
@@ -282,8 +320,11 @@ class Directory:
                 check_names=False, return_empty_attributes=False)
             try:
                 connection.open()
-                if self.settings.tls == "starttls" and not connection.start_tls():
-                    raise ldap_errors.LDAPStartTLSError(_said(connection))
+                if self._tls is not None and not server.ssl and not connection.start_tls():
+                    # StartTLS on an ldap:// address, refused by the directory: the connection is refused too, unless
+                    # the mode is prefer (TLS when the directory offers it), which goes on as it is.
+                    if self.settings.tls != "prefer":
+                        raise ldap_errors.LDAPStartTLSError(_said(connection))
                 if user is not None and not connection.bind(read_server_info=False):
                     said = _said(connection)
                     _close(connection)
@@ -292,7 +333,7 @@ class Directory:
                 return connection
             except ldap_errors.LDAPException as e:
                 _close(connection)
-                last = _unreachable(server.host, e)
+                last = _unreachable(server.host, e, getattr(connection, "tls_error", None))
         raise last or Unreachable("no address to reach", reason="network")
 
     def _with(self, pool, work):
@@ -300,6 +341,18 @@ class Directory:
         under the work is closed and the work tried once more on a new one (a directory that dropped an idle
         connection); a refusal the directory answers (Unreachable("answer") from the work) gives the healthy
         connection back. Only failures to reach the directory count toward the breaker."""
+        try:
+            result = self._with_once(pool, work)
+        except Unreachable as e:
+            if e.reason in REACH:
+                # The directory as configured cannot be reached: its Connection row says so, until a call goes through.
+                self.failure = (time.time(), e)
+            raise
+        self.failure = None
+        return result
+
+    def _with_once(self, pool, work):
+        """_with()'s call itself."""
         self.breaker.check()
         with pool.gate:
             for attempt in (1, 2):
@@ -315,7 +368,7 @@ class Directory:
                     _close(connection)
                     if attempt == 2:
                         self.breaker.failed()
-                        raise _unreachable(connection.server.host, e) from None
+                        raise _unreachable(connection.server.host, e, getattr(connection, "tls_error", None)) from None
                     continue
                 except BaseException:
                     pool.give_back(connection)
@@ -601,17 +654,20 @@ def _said(connection):
     return " ".join(text.split())[:200]
 
 
-def _unreachable(host, error):
+def _unreachable(host, error, original=None):
     """ldap3's failure to reach a directory as Unreachable: "network" when it did not answer in time (a TLS handshake
-    that times out included: the directory is not there for this purpose), "tls" when its certificate or the TLS
-    handshake failed, "network" otherwise."""
+    that times out included: the directory is not there for this purpose); "tls" when its certificate or the TLS
+    handshake failed, with tls.explain()'s code, read from the ssl error the handshake met (`original`, which the
+    connection kept) when there is one; "network" otherwise."""
     text = " ".join(str(error).split())[:300]
     lower = text.lower()
     if "timed out" in lower or "timeout" in lower:
-        kind = "network"
-    elif isinstance(error, ldap_errors.LDAPStartTLSError) or any(
+        return Unreachable("%s: %s" % (host, text), reason="network")
+    explained = tlsmod.explain(original if original is not None else error, host)
+    if explained is not None:
+        return Unreachable("%s: %s" % (host, explained[1]), reason="tls", code=explained[0], host=host)
+    if isinstance(error, ldap_errors.LDAPStartTLSError) or any(
             word in lower for word in ("ssl", "certificate", "tls", "doesn't match")):
-        kind = "tls"
-    else:
-        kind = "network"
-    return Unreachable("%s: %s" % (host, text), reason=kind)
+        # A TLS failure ldap3 says in words alone (StartTLS refused by the directory, say).
+        return Unreachable("%s: %s" % (host, tlsmod.WORDS["other"] % text), reason="tls", code="other", host=host)
+    return Unreachable("%s: %s" % (host, text), reason="network")

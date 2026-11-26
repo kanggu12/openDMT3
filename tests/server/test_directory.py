@@ -56,7 +56,7 @@ class MockBase(unittest.TestCase):
     """A Directory on ldap3's mock, with the made-up people and groups in it."""
 
     def make(self, **settings):
-        values = dict(urls="ldap://mock.odt3.test", base=BASE, kind="ldap", tls="none", bind=SERVICE,
+        values = dict(urls="ldap://mock.odt3.test", base=BASE, kind="ldap", tls="off", bind=SERVICE,
                       password=SERVICE_PASSWORD, required=(PLAYERS,), admins=(ADMINS,))
         values.update(settings)
         directory = d.Directory(d.Settings(**values), strategy=ldap3.MOCK_SYNC)
@@ -244,17 +244,20 @@ class PartsTest(unittest.TestCase):
             self.assertFalse(d._expired(never, now))
 
     def test_settings_refuse_what_cannot_work(self):
+        # A TLS mode is one of the four (the address says LDAPS or StartTLS), and an ldaps:// address is never TLS off.
         with self.assertRaises(ValueError):
             d.Settings("ldap://dc1.odt3.test:389", BASE, tls="ldaps")
         with self.assertRaises(ValueError):
-            d.Settings("ldaps://dc1.odt3.test:636", BASE, tls="starttls")
+            d.Settings(["ldap://dc1.odt3.test:389", "ldaps://dc2.odt3.test:636"], BASE, tls="off")
+        for mode in ("prefer", "on", "verify"):
+            d.Settings(["ldap://dc1.odt3.test:389", "ldaps://dc2.odt3.test:636"], BASE, tls=mode)
         with self.assertRaises(TypeError):
             d.Settings("ldaps://dc1.odt3.test:636", BASE, colour="blue")
         with self.assertRaises(ValueError):
             d.Settings("ldaps://dc1.odt3.test:636", BASE, groups="by magic")
 
     def test_a_directory_that_keeps_failing_is_paused(self):
-        directory = d.Directory(d.Settings("ldap://mock.odt3.test", BASE, kind="ldap", tls="none", bind=SERVICE,
+        directory = d.Directory(d.Settings("ldap://mock.odt3.test", BASE, kind="ldap", tls="off", bind=SERVICE,
                                            password=SERVICE_PASSWORD), strategy=ldap3.MOCK_SYNC)
         calls = []
 
@@ -309,7 +312,7 @@ class OpenLdapTest(unittest.TestCase):
     """Against a real OpenLDAP 2.6 (tests/e2e/auth/run.sh): LDAPS and StartTLS by the run's authority, memberOf by the
     overlay, groupOfNames and posixGroup, entryUUID, a person the password policy locked, and its refusals."""
 
-    def make(self, url=None, tls="ldaps", **settings):
+    def make(self, url=None, tls="verify", **settings):
         values = dict(kind="ldap", tls=tls, ca=read(os.environ["OPENDMT3_TEST_LDAP_CA"]), bind="cn=svc," + BASE,
                       password=password("LDAP_SVC"), required=(PLAYERS,),
                       admins=(ADMINS,))
@@ -319,9 +322,10 @@ class OpenLdapTest(unittest.TestCase):
         return directory
 
     def test_it_answers_over_ldaps_and_starttls(self):
-        for url, tls in (("ldaps://%s:636" % OPENLDAP, "ldaps"), ("ldap://%s:389" % OPENLDAP, "starttls")):
-            with self.subTest(tls=tls):
-                seen = self.make(url, tls).describe()
+        # The address says which: LDAPS on ldaps://, StartTLS on ldap://, both checked in verify mode.
+        for url in ("ldaps://%s:636" % OPENLDAP, "ldap://%s:389" % OPENLDAP):
+            with self.subTest(url=url):
+                seen = self.make(url).describe()
                 self.assertTrue(seen["tls"].startswith("TLSv1."), seen)
                 self.assertEqual(seen["people"], 4)
 
@@ -370,21 +374,61 @@ class OpenLdapTest(unittest.TestCase):
         self.assertEqual(seen[gone].state, "gone")
 
     def test_tls_that_does_not_check_out_is_refused(self):
-        # Another name for the same server, which its certificate does not carry; the system's authorities alone.
-        for directory in (self.make("ldaps://ldap-other.odt3.test:636"), self.make(ca=None)):
+        # Another name for the same server, which its certificate does not carry; the system's authorities alone;
+        # each said as db/tls.py's code (the page's words), on LDAPS and on StartTLS alike.
+        for directory, code in ((self.make("ldaps://ldap-other.odt3.test:636"), "name_mismatch"),
+                                (self.make("ldap://ldap-other.odt3.test:389"), "name_mismatch"),
+                                (self.make(ca=None), "unknown_authority"),
+                                (self.make("ldap://%s:389" % OPENLDAP, ca=None), "unknown_authority")):
             with self.assertRaises(reach.Unreachable) as caught:
                 directory.authenticate("alice", password("LDAP_ALICE"))
-            self.assertEqual(caught.exception.reason, "tls", caught.exception)
+            self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", code), caught.exception)
         listener = TlsListener(os.environ["OPENDMT3_TEST_EXPIRED"])
         self.addCleanup(listener.close)
         with self.assertRaises(reach.Unreachable) as caught:
             self.make("ldaps://localhost:%d" % listener.port).authenticate("alice", password("LDAP_ALICE"))
-        self.assertEqual(caught.exception.reason, "tls", caught.exception)
+        self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", "expired"), caught.exception)
         self.assertIn("expired", str(caught.exception))
+        # The certificate taken as it comes (on): another name and an unknown authority both answer.
+        for directory in (self.make("ldaps://ldap-other.odt3.test:636", "on"), self.make(tls="on", ca=None)):
+            self.assertEqual(directory.authenticate("alice", password("LDAP_ALICE")).names["uid"], "alice")
+
+    def test_through_the_settings_model_its_own_file_or_the_trusted_authorities(self):
+        # SIGN-52: as the server makes its providers (services/providers.py), LDAPS and StartTLS by the address.
+        import json
+        import shutil
+        import tempfile
+        from opendmt3.server import trust
+        from opendmt3.server.services import providers as pv
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data)
+        for url in ("ldaps://%s:636" % OPENLDAP, "ldap://%s:389" % OPENLDAP):
+            with self.subTest(url=url):
+                fields = {"urls": url, "base": BASE, "directory": "ldap", "bind": "cn=svc," + BASE,
+                          "bind_password": password("LDAP_SVC"), "required": json.dumps([PLAYERS]),
+                          "tls_ca": os.environ["OPENDMT3_TEST_LDAP_CA"]}
+                pv.add(data, "corp", "ldap", fields, environ={})
+                made = {p.key: p for p in pv.load(data, environ={})}["corp"].client
+                self.addCleanup(made.close)
+                self.assertEqual(made.authenticate("alice", password("LDAP_ALICE")).names["uid"], "alice")
+                # The run's authority as the server's trusted one instead of the provider's file.
+                pv.change(data, "corp", {"tls_ca": None}, environ={})
+                made = {p.key: p for p in pv.load(data, environ={})}["corp"].client
+                with self.assertRaises(reach.Unreachable) as caught:
+                    made.authenticate("alice", password("LDAP_ALICE"))
+                self.assertEqual(caught.exception.code, "unknown_authority")
+                trust.add(data, read(os.environ["OPENDMT3_TEST_LDAP_CA"]))
+                made = {p.key: p for p in pv.load(data, environ={})}["corp"].client
+                self.addCleanup(made.close)
+                self.assertEqual(made.authenticate("alice", password("LDAP_ALICE")).names["uid"], "alice")
+                for name in os.listdir(trust.folder(data)):
+                    if name.endswith(".pem"):
+                        os.remove(os.path.join(trust.folder(data), name))
+                pv.remove(data, "corp", environ={})
 
     def test_without_tls_the_directory_takes_no_password(self):
         with self.assertRaises(reach.Unreachable) as caught:
-            self.make("ldap://%s:389" % OPENLDAP, "none").authenticate("alice", password("LDAP_ALICE"))
+            self.make("ldap://%s:389" % OPENLDAP, "off").authenticate("alice", password("LDAP_ALICE"))
         self.assertEqual(caught.exception.reason, "answer", caught.exception)
 
 
@@ -399,7 +443,7 @@ class SambaAdTest(unittest.TestCase):
     DOMAIN\\name, nested groups by the chain rule, objectGUID, its reasons (disabled, expired, a new password asked) and
     the standing check while an admin changes people there."""
 
-    def make(self, url=None, tls="ldaps", **settings):
+    def make(self, url=None, tls="verify", **settings):
         values = dict(kind="ad", tls=tls, ca=read(os.environ["OPENDMT3_TEST_AD_CA"]), bind="svc-odt3@odt3.test",
                       password=password("AD_SVC"), required=(AD_PLAYERS,), admins=(AD_ADMINS,))
         values.update(settings)
@@ -417,9 +461,9 @@ class SambaAdTest(unittest.TestCase):
         return connection
 
     def test_it_answers_over_ldaps_and_starttls(self):
-        for url, tls in (("ldaps://%s:636" % AD, "ldaps"), ("ldap://%s:389" % AD, "starttls")):
-            with self.subTest(tls=tls):
-                seen = self.make(url, tls).describe()
+        for url in ("ldaps://%s:636" % AD, "ldap://%s:389" % AD):
+            with self.subTest(url=url):
+                seen = self.make(url).describe()
                 self.assertEqual(seen["root"]["defaultNamingContext"], [AD_BASE])
                 self.assertGreaterEqual(seen["people"], 8)
 
@@ -483,13 +527,14 @@ class SambaAdTest(unittest.TestCase):
         self.assertEqual(directory.standing([frank.stable])[frank.stable].state, "gone")
 
     def test_tls_that_does_not_check_out_and_no_tls_are_refused(self):
-        for directory in (self.make("ldaps://dc-other.odt3.test:636"), self.make(ca=None)):
+        for directory, code in ((self.make("ldaps://dc-other.odt3.test:636"), "name_mismatch"),
+                                (self.make(ca=None), "unknown_authority")):
             with self.assertRaises(reach.Unreachable) as caught:
                 directory.authenticate("alice", password("AD_ALICE"))
-            self.assertEqual(caught.exception.reason, "tls", caught.exception)
+            self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", code), caught.exception)
         # Samba takes no simple bind without TLS (strongerAuthRequired): the service account's own sign-in fails.
         with self.assertRaises(reach.Unreachable) as caught:
-            self.make("ldap://%s:389" % AD, "none").authenticate("alice", password("AD_ALICE"))
+            self.make("ldap://%s:389" % AD, "off").authenticate("alice", password("AD_ALICE"))
         self.assertEqual(caught.exception.reason, "answer")
         self.assertIn("strongerAuthRequired", str(caught.exception))
 

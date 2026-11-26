@@ -63,9 +63,14 @@ docker run -d --name "$N-dc" --cpus 2 --memory 1g --network "$NET" --network-ali
   -e AD_BOB_PASSWORD="$AD_BOB" -e AD_CAROL_PASSWORD="$AD_CAROL" -e AD_DAVE_PASSWORD="$AD_DAVE" \
   -e AD_ERIN_PASSWORD="$AD_ERIN" -e AD_FRANK_PASSWORD="$AD_FRANK" -e AD_LONG_PASSWORD="$AD_LONG" \
   "$N-samba:local" >/dev/null || fail "Samba did not start"
+# Keycloak on http (the sign-in flows) and on https with the run's authority, asking every https client for a
+# certificate the run's clients authority signed (the providers' TLS: tests/server/test_oidc.py KeycloakTlsTest).
 docker run -d --name "$N-kc" --cpus 2 --memory 1536m --network "$NET" --network-alias kc.odt3.test \
+  --network-alias kc-other.odt3.test -v "$OUT/certs:/certs:ro" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=e2eadmin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_ADMIN" \
-  -v "$OUT/realm:/opt/keycloak/data/import:ro" "$KEYCLOAK" start-dev --import-realm >/dev/null \
+  -v "$OUT/realm:/opt/keycloak/data/import:ro" "$KEYCLOAK" start-dev --import-realm \
+  --https-port=8443 --https-certificate-file=/certs/kc.pem --https-certificate-key-file=/certs/kc.key \
+  --https-client-auth=required --truststore-paths=/certs/clients-ca.pem >/dev/null \
   || fail "Keycloak did not start"
 
 # ---- each answers (OpenLDAP says so in its log; Samba's LDAPS is asked; Keycloak says it listens)
@@ -96,6 +101,7 @@ done
 # ---- the tests, with the servers' addresses and the run's passwords (one list for every run of the tester)
 ENV=(-e PYTHONDONTWRITEBYTECODE=1
   -e OPENDMT3_TEST_KEYCLOAK=http://kc.odt3.test:8080/realms/odt3 -e OPENDMT3_TEST_KEYCLOAK_ADMIN="$KC_ADMIN"
+  -e OPENDMT3_TEST_KEYCLOAK_TLS=https://kc.odt3.test:8443/realms/odt3 -e OPENDMT3_TEST_CLIENT_CERT=/certs/client
   -e OPENDMT3_TEST_KEYCLOAK_ALICE="$KC_ALICE" -e OPENDMT3_TEST_KEYCLOAK_BOB="$KC_BOB"
   -e OPENDMT3_TEST_KEYCLOAK_SECRET="$KC_SECRET" -e OPENDMT3_TEST_KEYCLOAK_OTHER="$KC_OTHER"
   -e OPENDMT3_TEST_LDAP=ldap.odt3.test -e OPENDMT3_TEST_LDAP_CA=/certs/ca.pem
@@ -116,7 +122,7 @@ tester python -m unittest -v tests.server.test_oidc tests.server.test_directory 
 STATUS=$?
 tail -n 3 "$OUT/tests.txt"
 # Every real-server class must have passed tests: a skip there means the run checked nothing of that server.
-for class in KeycloakTest OpenLdapTest SambaAdTest; do
+for class in KeycloakTest KeycloakTlsTest OpenLdapTest SambaAdTest; do
   grep -q "\.$class\.test_.*\.\.\. ok$" "$OUT/tests.txt" || fail "no test of $class passed"
   if grep "\.$class\." "$OUT/tests.txt" | grep -q "skipped"; then fail "$class was skipped"; fi
 done

@@ -13,8 +13,10 @@ refresh() renews an offline refresh token (the standing check: a person disabled
 there, and a new ID token carries the groups as they are now); check_logout() reads a back-channel logout token.
 
 Nothing here knows about pages, cookies or the database. Calls to the provider go through a Gate and a Breaker
-(reach.py): a few at once, never a redirect, at most a megabyte an answer, a time limit each; TLS is always checked,
-against the system's authorities and the one the provider's settings give.
+(reach.py): a few at once, never a redirect, at most a megabyte an answer, a time limit each. TLS is every outgoing
+connection's (db/tls.py): an https:// issuer in verify mode (the default) has its certificate checked against the
+system's authorities, the server's trusted ones and the provider's own file, with its name; on (or prefer) takes it as
+it comes; a client certificate goes to a provider that asks for one. A failure says which in words (tls.explain()).
 """
 
 import base64
@@ -34,7 +36,8 @@ import urllib.request
 import jwt
 
 from opendmt3 import __version__
-from opendmt3.server.services.reach import Breaker, Gate, Unreachable
+from opendmt3.server.db import tls as tlsmod
+from opendmt3.server.services.reach import REACH, Breaker, Gate, Unreachable
 
 # PyJWT 2.4.0 closed an algorithm confusion (CVE-2022-29217), and 2.10.0 alone compared issuers by a part of them
 # (CVE-2024-53861, closed in 2.10.1): an older PyJWT, or that one, never checks a provider's tokens here. The server's
@@ -101,19 +104,30 @@ class Settings:
     offline        ask for an offline refresh token ("offline_access"), for the standing check
     groups_claim   where the groups are in the claims: a dotted path ("groups", "realm_access.roles")
     userinfo       "auto" (read it when the ID token lacks the groups), "always" or "never"
-    ca             an authority's certificate (PEM text) to trust beside the system's, for an internal provider
+    ca             an authority's certificate (PEM text) to trust beside the system's, for a context made here
     skew           the clocks' allowance in seconds
     auth           how the client signs in at the token endpoint: "basic", "post" or "auto" (the provider's first)
+    tls            the TLS mode of an https:// issuer (db/tls.py): verify, on or prefer (taken as on); off only for
+                   an http:// one, which has no TLS whatever the mode
+    context        the TLS context the settings model made (tls.context(): the trusted authorities, the provider's own
+                   file, its client certificate); None: one made here from `tls` and `ca`
     """
 
     def __init__(self, issuer, client_id, client_secret=None, scopes=SCOPES[1:], offline=False, groups_claim="groups",
-                 userinfo="auto", ca=None, skew=SKEW, auth="auto"):
+                 userinfo="auto", ca=None, skew=SKEW, auth="auto", tls="verify", context=None):
         self.issuer, self.client_id, self.client_secret = issuer, client_id, client_secret
         # "openid" first and once, whatever the settings list; offline_access only while the standing check asks it.
         names = ["openid"] + [s for s in scopes if s and s != "openid"]
         self.scopes = names + (["offline_access"] if offline and "offline_access" not in names else [])
         self.offline, self.groups_claim, self.userinfo = offline, groups_claim, userinfo
         self.ca, self.skew, self.auth = ca, skew, auth
+        if tls not in tlsmod.MODES:
+            raise ValueError("the TLS mode is one of %s, not %r" % (", ".join(tlsmod.MODES), tls))
+        if tls == "off" and (issuer or "").lower().startswith("https://"):
+            # An https:// address is TLS from its first byte: TLS off cannot reach it.
+            raise ValueError("%s is an https:// address, which is always TLS: its TLS is prefer, on or verify, not off"
+                             % issuer)
+        self.tls, self.context = tls, context
 
 
 class SignInError(Exception):
@@ -150,6 +164,11 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _host(url):
+    """An address's host, as a certificate names it (tls.explain()'s words for another name)."""
+    return urllib.parse.urlsplit(url).hostname or url
+
+
 def _dig(claims, path):
     """The value at a dotted path in the claims ("realm_access.roles"), or None."""
     value = claims
@@ -181,12 +200,15 @@ class Provider:
         self.clock = clock
         # A few calls at once, and a pause after failures in a row (reach.py).
         self.gate, self.breaker = gate or Gate(), breaker or Breaker()
-        # The opener of every call: TLS checked against the system's authorities and the settings' own, no redirects.
-        context = ssl.create_default_context()
-        if settings.ca:
-            # An internal provider's authority, beside the system's (never instead of checking).
-            context.load_verify_locations(cadata=settings.ca)
+        # The opener of every call: TLS as the settings' mode says (the settings model's context, or one made here from
+        # the mode and the settings' own authority beside the system's), no redirects.
+        context = settings.context
+        if context is None and settings.tls != "off":
+            context = tlsmod.context(settings.tls, cadata=settings.ca)
         self._opener = urllib.request.build_opener(_NoRedirects, urllib.request.HTTPSHandler(context=context))
+        # The last failure to reach the provider (time.time(), Unreachable), for its Connection row; None once a call
+        # goes through again.
+        self.failure = None
         # The discovery document and the keys with when each was read (monotonic seconds), each under a lock of its
         # own: one worker reads them while the others wait for what it found.
         self._doc, self._doc_at = None, 0.0
@@ -199,6 +221,18 @@ class Provider:
         """One call: GET, or POST of a form; (status, the JSON object it answered or None, its content type). An answer
         of 4xx with a JSON body is returned (the OAuth errors are such answers); a redirect, a 5xx, an answer that is
         too long, and every failure to connect or to check TLS raise Unreachable, and count toward the breaker."""
+        try:
+            found = self._call_once(url, form, bearer)
+        except Unreachable as e:
+            if e.reason in REACH:
+                # The provider as configured cannot be reached: its Connection row says so, until a call goes through.
+                self.failure = (time.time(), e)
+            raise
+        self.failure = None
+        return found
+
+    def _call_once(self, url, form, bearer):
+        """_call()'s call itself."""
         self.breaker.check()
         data = urllib.parse.urlencode(form).encode("ascii") if form is not None else None
         request = urllib.request.Request(url, data=data, method="POST" if form is not None else "GET")
@@ -229,18 +263,22 @@ class Provider:
                 # The provider's own failure: not an answer about the person.
                 self.breaker.failed()
                 raise Unreachable("%s answered %d" % (url, status), reason="answer")
-        except ssl.SSLCertVerificationError as e:
-            self.breaker.failed()
-            raise Unreachable("%s: its certificate does not check out (%s)" % (url, e.verify_message), reason="tls")
         except urllib.error.URLError as e:
+            # Connecting failed (urllib wraps the error it met: an ssl one for TLS).
             self.breaker.failed()
-            if isinstance(e.reason, ssl.SSLCertVerificationError):
-                raise Unreachable("%s: its certificate does not check out (%s)" % (url, e.reason.verify_message),
-                                  reason="tls") from None
+            explained = tlsmod.explain(e.reason if isinstance(e.reason, BaseException) else e, _host(url))
+            if explained is not None:
+                raise Unreachable("%s: %s" % (url, explained[1]), reason="tls", code=explained[0],
+                                  host=_host(url)) from None
             raise Unreachable("%s cannot be reached: %s" % (url, e.reason), reason="network") from None
         except (OSError, http.client.HTTPException) as e:
-            # A reset connection, a time limit (TimeoutError is an OSError), an answer that is no HTTP.
+            # A TLS failure after the handshake (a client certificate the provider asked for, TLS 1.3 says so on the
+            # first read), a reset connection, a time limit (TimeoutError is an OSError), an answer that is no HTTP.
             self.breaker.failed()
+            explained = tlsmod.explain(e, _host(url)) if isinstance(e, ssl.SSLError) else None
+            if explained is not None:
+                raise Unreachable("%s: %s" % (url, explained[1]), reason="tls", code=explained[0],
+                                  host=_host(url)) from None
             raise Unreachable("%s did not answer: %s" % (url, e.__class__.__name__), reason="network") from None
         if len(raw) > ANSWER_MOST:
             self.breaker.failed()

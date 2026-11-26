@@ -42,8 +42,10 @@ try:
 except ImportError:
     LIBS = False
 
-# A real Keycloak's realm (tests/e2e/auth/run.sh starts one and gives its address and the run's passwords).
+# A real Keycloak's realm (tests/e2e/auth/run.sh starts one and gives its address and the run's passwords), and its
+# https address (the run's own authority, a client certificate asked for).
 KEYCLOAK = os.environ.get("OPENDMT3_TEST_KEYCLOAK")
+KEYCLOAK_TLS = os.environ.get("OPENDMT3_TEST_KEYCLOAK_TLS")
 # The client this server is at the made-up provider, and its secret (made up; a colon and a plus sign in it, which
 # client_secret_basic form-encodes before base64).
 CLIENT, SECRET = "opendmt3", "made-up:secret+1"
@@ -92,7 +94,7 @@ class FakeProvider:
     """An OpenID Connect provider on 127.0.0.1 (http, or https with a certificate made here), answering discovery,
     keys, the token endpoint and userinfo as Keycloak does. `self.change` holds what a test changes."""
 
-    def __init__(self, tls=None):
+    def __init__(self, tls=None, clients=None):
         self.keys = Made.keys()
         # The JWKS published: the signing key, Keycloak's encryption key beside it, an EC key and an Ed25519 key.
         # (RSA-OAEP is no signature algorithm of PyJWT's: the encryption key is written by the RSA writer, then named.)
@@ -130,9 +132,13 @@ class FakeProvider:
         self.server = QuietServer(("127.0.0.1", 0), Handler)
         scheme = "http"
         if tls is not None:
-            # tls: (certificate file, key file) for the server's side.
+            # tls: (certificate file, key file) for the server's side; clients: an authority's file whose client
+            # certificates it asks for (mTLS).
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(*tls)
+            if clients is not None:
+                context.verify_mode = ssl.CERT_REQUIRED
+                context.load_verify_locations(cafile=clients)
             self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
             scheme = "https"
         host = "localhost" if tls is not None else "127.0.0.1"
@@ -690,18 +696,31 @@ class TlsTest(unittest.TestCase):
         fake, ca = self.serve()
         self.assertEqual(oidc.Provider(oidc.Settings(fake.issuer, CLIENT, SECRET, ca=ca)).discovery()["issuer"],
                          fake.issuer)
-        # Without it, the system's authorities do not know the made-up one.
+        # Without it, the system's authorities do not know the made-up one: said as db/tls.py's code.
         with self.assertRaises(reach.Unreachable) as caught:
             oidc.Provider(oidc.Settings(fake.issuer, CLIENT, SECRET)).discovery()
-        self.assertEqual(caught.exception.reason, "tls")
+        self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", "unknown_authority"))
+        # Mode on takes the certificate as it comes.
+        provider = oidc.Provider(oidc.Settings(fake.issuer, CLIENT, SECRET, tls="on"))
+        self.assertEqual(provider.discovery()["issuer"], fake.issuer)
 
     def test_an_expired_certificate_or_another_name_is_refused(self):
-        for certificate in ({"expired": True}, {"names": ("other.example.test",)}):
+        for certificate, code in (({"expired": True}, "expired"), ({"names": ("other.example.test",)},
+                                                                    "name_mismatch")):
             with self.subTest(certificate=certificate):
                 fake, ca = self.serve(**certificate)
                 with self.assertRaises(reach.Unreachable) as caught:
                     oidc.Provider(oidc.Settings(fake.issuer, CLIENT, SECRET, ca=ca)).discovery()
-                self.assertEqual(caught.exception.reason, "tls")
+                self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", code))
+                self.assertEqual(caught.exception.host, "localhost")
+
+    def test_tls_off_is_never_an_https_issuer(self):
+        with self.assertRaises(ValueError):
+            oidc.Settings("https://sso.example.test/realms/odt3", CLIENT, SECRET, tls="off")
+        with self.assertRaises(ValueError):
+            oidc.Settings("https://sso.example.test/realms/odt3", CLIENT, SECRET, tls="sometimes")
+        # An http:// issuer has no TLS, whatever the mode.
+        oidc.Settings("http://127.0.0.1:8080/realms/odt3", CLIENT, SECRET, tls="off")
 
 
 @unittest.skipUnless(LIBS, "needs PyJWT 2.4.0 or newer and cryptography")
@@ -939,6 +958,65 @@ class KeycloakTest(unittest.TestCase):
         # Signed with the key rolled in (its priority is above the realm's own), which the keys read again hold.
         self.assertNotEqual(kid, old_kid)
         self.assertIn(kid, [k["kid"] for k in self.provider._keys])
+
+
+@unittest.skipUnless(LIBS and KEYCLOAK_TLS, "needs a Keycloak on https (tests/e2e/auth/run.sh)")
+class KeycloakTlsTest(unittest.TestCase):
+    """Keycloak on https with the run's own authority, asking every client for a certificate the run's other authority
+    signed (tests/e2e/auth/run.sh): reached as the server makes its providers, through the settings model (SIGN-51)."""
+
+    def setUp(self):
+        from opendmt3.server.services import providers as pv
+        self.pv = pv
+        self.data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.data)
+        with open(os.environ["OPENDMT3_TEST_LDAP_CA"], encoding="ascii") as f:
+            # The run's authority (it signed Keycloak's certificate and OpenLDAP's).
+            self.ca = f.read()
+        client = os.environ["OPENDMT3_TEST_CLIENT_CERT"]
+        with open(client + ".pem", encoding="ascii") as f, open(client + ".key", encoding="ascii") as g:
+            self.client = (f.read(), g.read())
+
+    def provider(self, **fields):
+        """The provider as load() makes it now, its fields kept first."""
+        if "kc" in [p.key for p in self.pv.load(self.data, environ={})]:
+            self.pv.change(self.data, "kc", fields, environ={})
+        else:
+            self.pv.add(self.data, "kc", "oidc", dict({"issuer": KEYCLOAK_TLS, "client_id": CLIENT,
+                                                       "client_secret": os.environ["OPENDMT3_TEST_KEYCLOAK_SECRET"]},
+                                                      **fields), environ={})
+        return {p.key: p for p in self.pv.load(self.data, environ={})}["kc"].client
+
+    def refused(self, client):
+        with self.assertRaises(reach.Unreachable) as caught:
+            client.discovery()
+        return caught.exception.reason, caught.exception.code
+
+    def test_the_trusted_authorities_its_own_file_and_a_client_certificate(self):
+        from opendmt3.server import trust
+        # The system's authorities alone do not know the run's.
+        self.assertEqual(self.refused(self.provider()), ("tls", "unknown_authority"))
+        # Trusted (the Server tab's), the certificate checks out; Keycloak then asks for a client certificate.
+        trust.add(self.data, self.ca)
+        self.assertEqual(self.refused(self.provider()), ("tls", "client_cert_required"))
+        # With the client certificate and its key, it answers as itself.
+        client = self.provider(tls_cert=self.client[0], tls_key=self.client[1])
+        self.assertEqual(client.discovery()["issuer"], KEYCLOAK_TLS)
+        # Its own file instead of the trusted ones: the same.
+        for name in os.listdir(trust.folder(self.data)):
+            if name.endswith(".pem"):
+                os.remove(os.path.join(trust.folder(self.data), name))
+        own = os.path.join(self.data, "run-ca.pem")
+        with open(own, "w", encoding="ascii") as f:
+            f.write(self.ca)
+        self.assertEqual(self.provider(tls_ca=own).discovery()["issuer"], KEYCLOAK_TLS)
+        # Another name for the same Keycloak, which its certificate does not carry: said with the name.
+        self.pv.change(self.data, "kc", {"issuer": KEYCLOAK_TLS.replace("kc.odt3.test", "kc-other.odt3.test")},
+                       environ={})
+        made = {p.key: p for p in self.pv.load(self.data, environ={})}["kc"].client
+        with self.assertRaises(reach.Unreachable) as caught:
+            made.discovery()
+        self.assertEqual((caught.exception.code, caught.exception.host), ("name_mismatch", "kc-other.odt3.test"))
 
 
 if __name__ == "__main__":

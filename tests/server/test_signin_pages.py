@@ -8,9 +8,12 @@ a new link and revoked; a player's and one's own ways in are a compact list.
 import json
 import os
 import re
+import shutil
+import tempfile
 import unittest
 from unittest import mock
 
+from tests.server import tls_fixtures as fx
 from tests.server.test_site_features import SiteBase
 from tests.server.test_web import WEB
 
@@ -65,14 +68,14 @@ class SignInTabTest(SiteBase):
         self.assertNotIn('name="names"', page)
         r = self.client.post("/admin/sign_in/corp-ad", data={
             "csrf": csrf(page), "action": "save", "row": "connection",
-            "urls": "ldaps://dc1.odt3.test\nldaps://dc2.odt3.test",
-            "tls": "ldaps", "bind": "svc@odt3.test", "bind_password": "Made-Up-Secret-3"})
+            "urls": "ldaps://dc1.odt3.test\nldaps://dc2.odt3.test", "bind": "svc@odt3.test",
+            "bind_password": "Made-Up-Secret-3"})
         self.assertIn("Kept. It takes effect now.", r.text)
         self.assertEqual(kept(self.tmp)["signin.corp-ad.urls"], "ldaps://dc1.odt3.test ldaps://dc2.odt3.test")
         self.assertNotIn("Made-Up-Secret-3", r.text)
         # The secret stays as it is when its box is left empty.
         self.client.post("/admin/sign_in/corp-ad", data={"csrf": csrf(r.text), "action": "save", "row": "connection",
-                                                         "urls": "ldaps://dc1.odt3.test", "tls": "ldaps", "bind": "",
+                                                         "urls": "ldaps://dc1.odt3.test", "bind": "",
                                                          "bind_password": ""})
         with open(os.path.join(self.tmp, "secrets.json")) as f:
             self.assertEqual(json.load(f)["signin.corp-ad.bind_password"], "Made-Up-Secret-3")
@@ -110,7 +113,11 @@ class SignInTabTest(SiteBase):
                 return self.client.post("/admin/sign_in/new", data=dict(data, csrf=csrf(page)), follow_redirects=False)
             self.assertIn("What do your people sign in with?", self.client.get("/admin/sign_in/new").text)
             self.assertIn("Pick one of the two.", step(move="next").text)
-            self.assertIn("Where is the provider?", step(move="next", kind="oidc").text)
+            connect = step(move="next", kind="oidc").text
+            self.assertIn("Where is the provider?", connect)
+            # TLS under the step's More, folded while nothing of it is given.
+            self.assertIn('<details class="fold">', connect)
+            self.assertIn('name="tls_ca"', connect)
             failed = step(move="next", issuer="https://sso.example.test/realms/arcade", client_id="opendmt3")
             self.assertIn("made-up: timed out", failed.text)
             self.assertIn("Where is the provider?", failed.text)
@@ -123,6 +130,106 @@ class SignInTabTest(SiteBase):
         self.assertEqual(r.headers["location"], "/admin/sign_in/arcade-sso?added=1")
         self.assertEqual(kept(self.tmp)["signin.arcade-sso.issuer"], "https://sso.example.test/realms/arcade")
         self.assertIn("Added Arcade SSO. It is in use now.", self.client.get(r.headers["location"]).text)
+
+    @unittest.skipUnless(fx.HAVE, "needs the cryptography package")
+    def test_tls_under_more_said_in_the_connection_row_with_its_failure(self):
+        # SIGN-47
+        where = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, where)
+        ca = fx.authority(where)
+        client = fx.signed(where, fx.authority(where, common="Made-up Clients CA", name="cca"), common="odt3-client",
+                           client=True, name="client")
+        page = self.client.get("/admin/sign_in/corp-ad").text
+        # In verify mode (the default): the system's authorities, no client certificate.
+        self.assertIn("Asks <b>ldaps://dc1.odt3.test</b> over LDAPS.", page)
+        self.assertIn("It checks the certificate against the system&#39;s authorities.", page)
+        self.assertIn("It sends no client certificate.", page)
+        # More's TLS row: the mode in the Server tab's words, a file, a certificate and its key pasted whole.
+        page = self.client.get("/admin/sign_in/corp-ad?open=tls").text
+        self.assertIn("<span>If offered</span>", page)
+        self.assertIn('<textarea id="f-tls_cert" name="tls_cert" class="pem"', page)
+        self.assertIn('<textarea id="f-tls_key" name="tls_key" class="pem"', page)
+        r = self.client.post("/admin/sign_in/corp-ad", data={
+            "csrf": csrf(page), "action": "save", "row": "tls", "tls": "verify", "tls_ca": ca.cert_file,
+            "tls_cert": client.cert_pem, "tls_key": client.key_pem})
+        self.assertIn("Kept. It takes effect now.", r.text)
+        self.assertIn("It checks the certificate against the system&#39;s authorities, <code>%s</code>." % ca.cert_file,
+                      r.text)
+        # (Names and days are kept whole: a word joiner after each dash.)
+        self.assertIn("It sends a client certificate: <b>odt3-client</b>, valid until", r.text.replace("\u2060", ""))
+        # Its own authority's file on the Server tab, beside the trusted authorities.
+        self.assertIn("The Corp AD provider&#39;s authority · %s" % ca.cert_file, self.client.get("/admin/server").text)
+        self.assertNotIn("BEGIN", r.text.split('id="more"')[1].split("</details>")[0])
+        # Taken away together.
+        page = self.client.get("/admin/sign_in/corp-ad?open=tls").text
+        self.assertIn("Kept: odt3-client, valid until", page.replace("\u2060", ""))
+        r = self.client.post("/admin/sign_in/corp-ad", data={"csrf": csrf(page), "action": "save", "row": "tls",
+                                                             "tls": "verify", "tls_ca": ca.cert_file,
+                                                             "client_remove": "on"})
+        self.assertIn("It sends no client certificate.", r.text)
+        # A file that cannot be read: said in the Connection row (where it is mended), not in the head.
+        page = self.client.get("/admin/sign_in/corp-ad?open=tls").text
+        r = self.client.post("/admin/sign_in/corp-ad", data={"csrf": csrf(page), "action": "save", "row": "tls",
+                                                             "tls": "verify", "tls_ca": "/nowhere/corp-ca.pem"})
+        self.assertIn('<p class="row-error">a certificate or key file cannot be read: /nowhere/corp-ca.pem', r.text)
+        self.assertNotIn('class="head-why"', r.text)
+        # Mode on says it takes the certificate as it comes.
+        page = self.client.get("/admin/sign_in/corp-ad?open=tls").text
+        r = self.client.post("/admin/sign_in/corp-ad", data={"csrf": csrf(page), "action": "save", "row": "tls",
+                                                             "tls": "on", "tls_ca": ""})
+        self.assertIn("It takes the certificate as it comes.", r.text)
+
+    @unittest.skipUnless(fx.HAVE, "needs the cryptography package")
+    def test_a_new_providers_client_certificate_waits_as_files_then_goes_with_it(self):
+        # SIGN-49
+        from opendmt3.server import trust
+        from opendmt3.server.web import signin_tab
+        where = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, where)
+        client = fx.signed(where, fx.authority(where), common="odt3-client", client=True, name="client")
+        tried = []
+
+        def answer(site, kind, fields):
+            tried.append(fields)
+            return {"ok": True, "ms": 3, "said": {"issuer": "x", "keys": [1], "algorithms": ["RS256"]}}
+
+        def step(**data):
+            page = self.client.get("/admin/sign_in/new").text
+            return self.client.post("/admin/sign_in/new", data=dict(data, csrf=csrf(page)), follow_redirects=False)
+        with mock.patch.object(signin_tab, "test_draft", answer):
+            step(move="next", kind="oidc")
+            # A certificate without its key is refused; the pair is tried with the connection.
+            refused = step(move="next", issuer="https://sso.example.test/realms/arcade", client_id="opendmt3",
+                           tls_cert=client.cert_pem)
+            self.assertIn("A client certificate needs its key, and a key its certificate.", refused.text)
+            step(move="next", issuer="https://sso.example.test/realms/arcade", client_id="opendmt3",
+                 tls_cert=client.cert_pem, tls_key=client.key_pem)
+            self.assertEqual(tried[-1]["tls_cert"].strip(), client.cert_pem.strip())
+            # Kept as files of the data folder between the steps (a cookie could not hold them).
+            folder = os.path.join(trust.folder(self.tmp), trust.CLIENT)
+            self.assertEqual(len([n for n in os.listdir(folder) if n.startswith("draft-")]), 2)
+            step(move="next", name="Arcade SSO", provisioning="first", site="on")
+            step(move="next")
+        self.assertIn("-----BEGIN CERTIFICATE-----", kept(self.tmp)["signin.arcade-sso.tls_cert"])
+        self.assertEqual([n for n in os.listdir(folder) if n.startswith("draft-")], [])
+
+    @unittest.skipUnless(LIBS, "needs PyJWT, cryptography and ldap3")
+    def test_a_tls_failure_is_said_by_its_code(self):
+        # SIGN-48
+        from opendmt3.server.services import directory, reach
+        failure = reach.Unreachable("dc1.odt3.test: made-up", reason="tls", code="unknown_authority",
+                                    host="dc1.odt3.test")
+
+        def fails(self):
+            self.failure = (1700000000, failure)
+            raise failure
+        with mock.patch.object(directory.Directory, "describe", fails):
+            page = self.client.get("/admin/sign_in/corp-ad").text
+            r = self.client.post("/admin/sign_in/corp-ad", data={"csrf": csrf(page), "action": "test"})
+        self.assertIn("the server&#39;s certificate is signed by an authority this server does not trust", r.text)
+        # The last failure stays in the Connection row, with when.
+        page = self.client.get("/admin/sign_in/corp-ad").text
+        self.assertIn('<p class="row-error">Could not connect at', page)
 
     def test_a_provider_moved_up_in_the_order(self):
         from opendmt3.server.services import providers

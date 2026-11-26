@@ -5,7 +5,8 @@ on the data folder, with or without the server running.
   sign-in providers                         the providers in their order, each with its state and its people
   sign-in show KEY                          one provider's fields, each with where its value comes from
   sign-in add KEY KIND [FIELD=VALUE ...]    a new provider (oidc or ldap) at the end of the list
-  sign-in set KEY FIELD=VALUE ...           its fields kept (FIELD= takes one back to its default)
+  sign-in set KEY FIELD=VALUE ...           its fields kept (FIELD= takes one back to its default; tls_cert=@FILE
+                                            and tls_key=@FILE read a client certificate and its key from files)
   sign-in order KEY ...                     the providers in this order
   sign-in remove KEY                        a provider taken out (its people's links stay)
   sign-in test KEY                          what the provider says of itself now
@@ -80,14 +81,26 @@ def parser():
     return p
 
 
+# The fields whose value may be a file's (@FILE): a client certificate and its key, many lines of PEM each.
+FROM_FILES = ("tls_cert", "tls_key")
+
+
 def _pairs(given):
-    """FIELD=VALUE pairs as {field: value} (an empty value: None, the default again)."""
+    """FIELD=VALUE pairs as {field: value} (an empty value: None, the default again; @FILE for a client certificate or
+    its key: that file's text)."""
     out = {}
     for pair in given:
         name, sep, value = pair.partition("=")
         if not sep or not name:
             raise ValueError("%s is not FIELD=VALUE" % pair)
-        out[name.strip()] = value if value != "" else None
+        name = name.strip()
+        if name in FROM_FILES and value.startswith("@"):
+            try:
+                with open(value[1:], encoding="utf-8") as f:
+                    value = f.read()
+            except OSError as e:
+                raise ValueError("%s cannot be read (%s)" % (value[1:], e.strerror)) from None
+        out[name] = value if value != "" else None
     return out
 
 
@@ -183,6 +196,11 @@ def run(args):
                 if f.get("value") is None or f.get("source") == "default":
                     continue
                 name = pv.env_name(p["key"], f["key"].rsplit(".", 1)[1])
+                if f.get("kind") == "pem":
+                    # A certificate is many lines: its variable named with its file twin, and its facts.
+                    lines.append("# %s_FILE (or %s): the client certificate in this data folder's settings.json (%s)"
+                                 % (name, name, f["value"]))
+                    continue
                 lines.append("%s=%s" % (name, f["value"] if not isinstance(f["value"], bool) else
                                         ("true" if f["value"] else "false")))
         keys = " ".join(p["key"] for p in signin_tab.model(site)["providers"])

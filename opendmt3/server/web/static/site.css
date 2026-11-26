@@ -2197,6 +2197,16 @@ body.lang-ko .part-line h2 { font: 700 15px/1 var(--text-face); letter-spacing: 
                                   overflow-wrap: normal; }
 .provider-head .head-why { grid-column: 1 / -1; margin: 0; padding-top: 14px; border-top: 1px solid var(--seam);
                            font-size: 14px; line-height: 1.5; color: var(--pink); overflow-wrap: anywhere; }
+/* A connection's failure in its row (TLS that cannot be made, its last failure to reach the provider): the pink of
+   its lamp, on its own line under the row's sentences. */
+.row-value .row-error { margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: var(--pink);
+                        overflow-wrap: anywhere; }
+/* A certificate or a key pasted whole: the code face, small, a few lines that grow as it is pasted. */
+.fact-form textarea.pem { font: 12px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+/* The new provider's More (its TLS): a quiet line that opens the fields under it, in the step's column. */
+.fact-form details.fold > summary { min-height: 40px; color: var(--ash); font-weight: 600; }
+.fact-form details.fold > summary:hover, .fact-form details.fold[open] > summary { color: var(--chalk); }
+.fact-form details.fold > .fold-fields { display: grid; gap: 16px; padding: 8px 0 0 18px; }
 /* A setting as a sentence: its words in the ash, the values in the chalk; its Change at the row's right end. */
 .rows > .row.fact { grid-template-columns: var(--row-label, 176px) minmax(0, 1fr) auto; align-items: baseline; }
 .row.fact > .row-value { color: var(--ash); }

@@ -34,11 +34,21 @@
         <div class="field"><label class="label" for="n-secret">{{ w("signin.new.secret") }}<span class="opt">{{ w("form.optional") }}</span></label><input id="n-secret" name="client_secret" type="password" autocomplete="new-password" placeholder="{{ w('signin.page.set') if f.client_secret else '' }}"><p class="field-hint">{{ w("signin.new.secret.hint") }}</p></div>
         {% else %}
         <div class="field"><label class="label" for="n-urls">{{ w("signin.new.urls") }}</label><textarea id="n-urls" name="urls" class="list" rows="2" spellcheck="false" placeholder="ldaps://dc1.corp.example">{{ (f.urls or '').split()|join('\n') }}</textarea><p class="field-hint">{{ w("signin.page.one_a_line") }}</p></div>
-        <div class="field"><span class="label" id="l-tls">{{ w("signin.new.tls") }}</span><div class="segmented" role="radiogroup" aria-labelledby="l-tls">{% for c in ("ldaps", "starttls", "none") %}<label><input type="radio" name="tls" value="{{ c }}"{% if c == (f.tls or "ldaps") %} checked{% endif %}><span>{{ w("signin.choice.tls." + c) }}</span></label>{% endfor %}</div></div>
         <div class="field"><label class="label" for="n-bind">{{ w("signin.new.bind") }}</label><input id="n-bind" name="bind" value="{{ f.bind or '' }}" spellcheck="false" placeholder="svc-opendmt3@corp.example"></div>
         <div class="field"><label class="label" for="n-password">{{ w("signin.new.bind_password") }}</label><input id="n-password" name="bind_password" type="password" autocomplete="new-password" placeholder="{{ w('signin.page.set') if f.bind_password else '' }}"></div>
         <div class="field"><label class="label" for="n-base">{{ w("signin.new.base") }}</label><input id="n-base" name="base" value="{{ f.base or '' }}" spellcheck="false" placeholder="OU=Staff,DC=corp,DC=example"></div>
         {% endif %}
+        {# TLS under More, as on a provider's page: open when it was given, or when the test failed on it. #}
+        <details class="fold"{% if (draft.tested and draft.tested.tls) or f.tls or f.tls_ca or draft.client %} open{% endif %}>
+          <summary>{{ w("signin.row.more") }} · TLS</summary>
+          <div class="fold-fields">
+            <div class="field"><span class="label" id="l-tls">TLS</span><div class="segmented" role="radiogroup" aria-labelledby="l-tls">{% for c in ("off", "prefer", "on", "verify") %}<label><input type="radio" name="tls" value="{{ c }}"{% if c == (f.tls or "verify") %} checked{% endif %}><span>{{ w("settings.tls_short." + c) }}</span></label>{% endfor %}</div></div>
+            <div class="field"><label class="label" for="n-ca">{{ w("signin.new.ca") }}<span class="opt">{{ w("form.optional") }}</span></label><input id="n-ca" name="tls_ca" value="{{ f.tls_ca or '' }}" spellcheck="false" placeholder="/etc/opendmt3/corp-ca.pem"><p class="field-hint">{{ w("signin.new.ca.hint") }}</p></div>
+            <div class="field"><label class="label" for="n-cert">{{ w("settings.field.database_tls_cert") }}<span class="opt">{{ w("form.optional") }}</span></label><textarea id="n-cert" name="tls_cert" class="pem" rows="3" spellcheck="false" autocomplete="off" placeholder="-----BEGIN CERTIFICATE-----"></textarea><p class="field-hint">{{ w("settings.pem.kept", facts=client_words) if draft.client else w("settings.pem.none") }}</p></div>
+            <div class="field"><label class="label" for="n-key">{{ w("settings.field.database_tls_key") }}<span class="opt">{{ w("form.optional") }}</span></label><textarea id="n-key" name="tls_key" class="pem" rows="3" spellcheck="false" autocomplete="off" placeholder="-----BEGIN PRIVATE KEY-----"></textarea><p class="field-hint">{{ w("settings.key.set") if draft.client else w("settings.key.none") }}</p></div>
+            {% if draft.client %}<label class="check"><input type="checkbox" name="client_remove">{{ w("signin.tls.client_remove") }}</label>{% endif %}
+          </div>
+        </details>
         {% if draft.tested and draft.tested.ok %}<p class="said"><span class="dot on" aria-hidden="true"></span>{{ draft.tested.words }}</p>{% endif %}
         {% if step_error %}<p class="field-error" role="alert">{{ step_error }}</p>{% endif %}
       </div>
@@ -63,7 +73,7 @@
       <h2 class="question">{{ w("signin.new.done.ask", name=f.name) }}</h2>
       <p class="question-line">{{ w("signin.new.done.line", provider=key_made) }}</p>
       <div class="rows">
-        <div class="row fact"><p class="row-label">{{ w("signin.row.connection") }}</p><div class="row-value"><p>{% if draft.kind == "oidc" %}<b>{{ f.issuer }}</b> · <b>{{ f.client_id }}</b>{% else %}<b>{{ (f.urls or '').split()|join(', ') }}</b> · {{ w("signin.choice.tls." + (f.tls or "ldaps")) }}{% endif %}</p>{% if draft.tested %}<p class="said"><span class="dot on" aria-hidden="true"></span>{{ draft.tested.words }}</p>{% endif %}</div></div>
+        <div class="row fact"><p class="row-label">{{ w("signin.row.connection") }}</p><div class="row-value"><p>{% if draft.kind == "oidc" %}<b>{{ f.issuer }}</b> · <b>{{ f.client_id }}</b>{% else %}<b>{{ (f.urls or '').split()|join(', ') }}</b> · {{ w("signin.how." + draft_how) }}{% endif %}</p>{% if draft.tested %}<p class="said"><span class="dot on" aria-hidden="true"></span>{{ draft.tested.words }}</p>{% endif %}</div></div>
         <div class="row fact"><p class="row-label">{{ w("signin.row.new") }}</p><div class="row-value"><p>{{ w("signin.new.effect." + ("first" if f.provisioning == "held" else f.provisioning) + (".held" if f.provisioning == "held" else "")) }}</p></div></div>
         <div class="row fact"><p class="row-label">{{ w("signin.row.doors") }}</p><div class="row-value"><ul class="chips-line">{% for door in ("site", "admin", "launcher") if f[door] %}<li class="door-chip">{{ w("signin.chip." + door) }}</li>{% endfor %}</ul></div></div>
         {% if addresses %}

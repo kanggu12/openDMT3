@@ -19,7 +19,9 @@ sealed in a cookie of that path until the last step keeps them.
 
 import hmac
 import json
+import os
 import re
+import secrets
 import time
 import urllib.parse
 
@@ -27,6 +29,8 @@ from markupsafe import Markup
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from opendmt3.server import trust
+from opendmt3.server.db import tls as tlsmod
 from opendmt3.server.services import invitations as inv
 from opendmt3.server.services import providers as pv
 from opendmt3.server.services.reach import Unreachable
@@ -37,15 +41,18 @@ from opendmt3.server.web.work import long
 # A provider's settings, by the row of its page that holds them (a field of the other kind is left out). The rows
 # that open in place hold a few each; what is rarely changed is in More's rows.
 ROWS = {
-    "connection": ("issuer", "client_id", "client_secret", "urls", "tls", "bind", "bind_password"),
+    "connection": ("issuer", "client_id", "client_secret", "urls", "bind", "bind_password"),
     "standing": ("standing", "check_minutes", "local_passwords", "signout"),
 }
+# TLS (db/tls.py) under More, as the Server tab keeps the database's: the mode, the provider's own authority's file, a
+# client certificate and its key; the Connection row says what they make of the connection.
+TLS = ("tls", "tls_ca", "tls_cert", "tls_key")
 MORE = {
-    "ldap": (("page", ("name",)), ("names", ("people", "names", "stable")), ("made", ("id_from", "dj_from")),
-             ("groups", ("groups", "group_base", "disabled")), ("trust", ("directory", "ca_file")),
+    "ldap": (("page", ("name",)), ("names", ("directory", "people", "names", "stable")),
+             ("made", ("id_from", "dj_from")), ("groups", ("groups", "group_base", "disabled")), ("tls", TLS),
              ("time", ("connect_timeout", "answer_timeout", "connections"))),
     "oidc": (("page", ("name",)), ("claims", ("scopes", "groups_claim", "userinfo")), ("made", ("id_from", "dj_from")),
-             ("trust", ("ca_file", "skew"))),
+             ("tls", TLS), ("time", ("skew",))),
 }
 # A list field (groups) is shown and kept one item a line; the addresses with spaces between them.
 LISTS = ("required", "admins")
@@ -59,12 +66,12 @@ DRAFT_SECONDS, DRAFT_PLACE, DRAFT_COOKIE = 1800, "new provider", "opendmt3_admin
 STEPS = ("kind", "connect", "who", "done")
 
 
-# Why a provider cannot be used, as the settings model says it (in English, the API's), and its words on the pages.
+# Why a provider cannot be used, as the settings model says it (in English, the API's), and its words on the pages
+# (TLS that cannot be made has its code: tls_words()).
 PROBLEMS = (
-    (re.compile(r"^the certificate authority's file (?P<path>.+?) cannot be read"), "signin.problem.ca"),
     (re.compile(r"^this server cannot sign in through (?P<kind>\w+) providers"), "signin.problem.library"),
     (re.compile(r"^a \w+ provider's standing is"), "signin.problem.standing"),
-    (re.compile(r"^(?P<url>\S+) is not an? (?P<wanted>\w+):// address"), "signin.problem.scheme"),
+    (re.compile(r"^(?P<url>\S+) is an? \w+:// address, which is always TLS"), "signin.problem.always_tls"),
 )
 
 
@@ -75,6 +82,28 @@ def problem_words(language, problem):
         if found:
             return strings.words(language)(key, **found.groupdict())
     return problem
+
+
+def _why(code, said):
+    """The part of a TLS failure's English words that is its own (a file and why it cannot be read, OpenSSL's
+    reason), after the words tls.explain() puts before it; the whole when they are not there."""
+    head = tlsmod.WORDS.get(code, "").split("%s")[0]
+    at = (said or "").find(head) if head and "%s" in tlsmod.WORDS.get(code, "") else -1
+    return said[at + len(head):] if at >= 0 else (said or "")
+
+
+def tls_words(language, code, said="", host=""):
+    """A TLS failure in the page's language: db/tls.py's code as its words (strings.py's tls.<code>), the name
+    connected to and its own part of the English words in them."""
+    return strings.words(language)("tls." + code, host=host or "", why=_why(code, said))
+
+
+def provider_problem(language, provider):
+    """Why a provider cannot be used, as its pages say it: its TLS's words by their code, else problem_words()."""
+    tls = provider.get("tls") or {}
+    if tls.get("problem"):
+        return tls_words(language, tls["problem"]["code"], tls["problem"]["error"])
+    return problem_words(language, provider.get("problem"))
 
 
 def _values(provider):
@@ -129,6 +158,13 @@ def _field_views(provider, names, language):
         # As a fact: the value, or the default (said so), or nothing set.
         if f["kind"] == "secret":
             view["shown"], view["is_default"] = w("signin.more.set") if f.get("set") else w("signin.more.unset"), False
+        elif f["kind"] == "pem":
+            # A certificate as its facts (never its text, which the field never takes back either).
+            view["typed"], view["is_default"] = "", False
+            view["shown"] = _client_words(w, (provider.get("tls") or {}).get("client"))
+        elif name == "tls":
+            # The TLS modes in the Server tab's words (every outgoing connection's).
+            view["shown"], view["is_default"] = w("settings.tls." + (typed or "verify")), not typed
         elif f["kind"] == "choice" and (typed or default):
             view["shown"] = w("signin.choice.%s.%s" % (name, typed or default))
             view["is_default"] = not typed
@@ -141,16 +177,36 @@ def _field_views(provider, names, language):
     return out
 
 
+def _client_words(w, client):
+    """A client certificate's facts in words (its subject and last day), why it cannot be read, or none."""
+    if not client:
+        return w("signin.more.none")
+    if client.get("error"):
+        return client["error"]
+    return w("signin.tls.client", subject=_whole(client["subject"]), day=_day(client["not_after"]))
+
+
+def _day(moment):
+    """A certificate's day as the pages write it (UTC: certificates end at a moment of it), never broken at its dashes
+    (a word joiner after each, as the site's moments are)."""
+    return _whole(time.strftime("%Y-%m-%d", time.gmtime(moment)))
+
+
+def _whole(text):
+    """A name or a day kept on one line where it has dashes (opendmt3-arcade, 2027-11-26): a word joiner after each."""
+    return (text or "").replace("-", "-\u2060")
+
+
 def _from_form(provider, names, form):
-    """The fields of one row a page sent, as the model keeps them: a secret only when one is typed, a switch from its
-    tick, a list one item a line; a field the deployment gives is never sent."""
+    """The fields of one row a page sent, as the model keeps them: a secret or a certificate only when one is typed
+    (pasted), a switch from its tick, a list one item a line; a field the deployment gives is never sent."""
     changes = {}
     for f in _field_views(provider, names, "en"):
         if not f["editable"]:
             continue
         name = f["name"]
-        if f["kind"] == "secret":
-            if form.get(name):
+        if f["kind"] in ("secret", "pem"):
+            if form.get(name, "").strip():
                 changes[name] = form[name]
             continue
         if f["kind"] == "bool":
@@ -190,6 +246,10 @@ def said(language, key, **values):
 def test_words(language, tested):
     """What a provider's test said, in one line of words."""
     w = strings.words(language)
+    if not tested["ok"] and tested.get("tls_problem"):
+        # A certificate that does not check out, a client certificate asked for: its own words, the host named.
+        return w("signin.tested.no", why=tls_words(language, tested["tls_problem"], tested.get("reason"),
+                                                   tested.get("host")))
     if not tested["ok"]:
         return w("signin.tested.no", why=tested.get("reason") or tested.get("error"))
     seen = tested.get("said") or {}
@@ -288,7 +348,7 @@ def routes(site):
         model = signin_tab.model(site, request)
         language = site.language(request)
         for p in model["providers"]:
-            p["problem_said"] = problem_words(language, p["problem"])
+            p["problem_said"] = provider_problem(language, p)
         listed = signin_tab.invitations(site)
         return site.render(request, "admin_sign_in.html", user=user, model=model, notice=notice, error=error,
                            made=made, invite_error=invite_error, invitations=listed, now=int(time.time()),
@@ -353,7 +413,7 @@ def routes(site):
                 except signin_tab.Refused as e:
                     error = str(e)
             one = signin_tab.one(site, request, key)
-        one["problem_said"] = problem_words(language, one["problem"])
+        one["problem_said"] = provider_problem(language, one)
         return site.render(request, "admin_sign_in_provider.html", **dict(
             _provider_page(one, language), user=user, provider=one, notice=notice, error=error, open=open_row,
             tested=tested, tested_words=test_words(language, tested) if tested else None, person=person,
@@ -379,7 +439,11 @@ def routes(site):
         names = ROWS.get(row) or dict(MORE.get(one["kind"], ())).get(row)
         if names is None:
             raise signin_tab.Refused("there is no row %s" % row)
-        return _from_form(one, names, form)
+        changes = _from_form(one, names, form)
+        if row == "tls" and form.get("client_remove") == "on":
+            # The client certificate and its key go together (a certificate alone is never kept).
+            changes.update(tls_cert=None, tls_key=None)
+        return changes
 
     def _provider_page(one, language):
         """What a provider's page shows of its settings: its values, its rows' fields, its groups, how new people come
@@ -394,11 +458,10 @@ def routes(site):
             facts["connection"] = said(language, "signin.fact.oidc", issuer=values.get("issuer") or "-",
                                        client=values.get("client_id") or "-")
         else:
-            tls = values.get("tls") or "ldaps"
             facts["connection"] = said(language, "signin.fact.ldap", urls=", ".join(urls) or "-",
-                                       tls=strings.words(language)("signin.tls.none" if tls == "none" else
-                                                                   "signin.choice.tls." + tls))
+                                       how=strings.words(language)("signin.how." + one["tls"]["how"]))
             facts["bind"] = said(language, "signin.fact.bind", bind=values["bind"]) if values.get("bind") else None
+        facts["tls"], facts["failure"] = _tls_facts(one, language), _failure_words(one, language)
         facts["standing"] = said(language, "signin.standing." + standing, minutes=values.get("check_minutes") or 60,
                                  provider=one["name"])
         secret = next((f for f in one["fields"] if f["key"].endswith((".client_secret", ".bind_password"))), None)
@@ -410,6 +473,50 @@ def routes(site):
                 "groups": _groups(one), "new_way": "first" if way == "held" else way, "held": way == "held",
                 "standing_way": standing, "fixed": fixed, "more": more, "more_rows": [name for name, _ in more],
                 "position": keys.index(one["key"]) + 1 if one["key"] in keys else 0, "total": len(keys)}
+
+    def _tls_facts(one, language):
+        """What the provider's TLS makes of its connection, in sentences: what it checks the certificate against (the
+        system's authorities, the server's trusted ones, its own file) or that it takes it as it comes, and whether it
+        sends a client certificate; none for a connection without TLS but the sentence saying so."""
+        w = strings.words(language)
+        tls = one["tls"]
+        if tls["how"] == "plain":
+            # A directory's sentence says it already (its address "without TLS"); an OpenID Connect provider's here.
+            return [said(language, "signin.fact.tls.plain")] if one["kind"] == "oidc" else []
+        out = []
+        if tls["mode"] == "verify":
+            trusted = [w("signin.fact.tls.system")]
+            if tls["trusted"]:
+                trusted.append(w("signin.fact.tls.trusted", n=tls["trusted"]))
+            if tls["ca_file"]:
+                trusted.append(Markup("<code>%s</code>") % tls["ca_file"])
+            listed = Markup(", ").join(trusted)
+            out.append(said(language, "signin.fact.tls.verify", trusted=listed))
+        else:
+            out.append(said(language, "signin.fact.tls.unchecked"))
+        client = tls["client"]
+        if client and client.get("error"):
+            out.append(said(language, "signin.fact.client_unreadable", why=client["error"]))
+        elif client:
+            out.append(said(language, "signin.fact.client", subject=_whole(client["subject"]),
+                            day=_day(client["not_after"])))
+        else:
+            out.append(said(language, "signin.fact.no_client"))
+        return out
+
+    def _failure_words(one, language):
+        """Why the provider's connection fails, for its row: its TLS that cannot be made, or its last failure to reach
+        it (a TLS failure by its code), with when; None while it answers."""
+        tls = one["tls"]
+        if tls["problem"]:
+            return tls_words(language, tls["problem"]["code"], tls["problem"]["error"])
+        failure = tls["failure"]
+        if not failure:
+            return None
+        why = tls_words(language, failure["code"], failure["error"], failure["host"]) if failure["code"] else \
+            failure["error"]
+        return strings.words(language)("signin.failure", at=time.strftime("%H:%M", time.localtime(failure["at"])),
+                                       why=why)
 
     def groups(request):
         """GET /admin/sign_in/{key}/groups?q=: a directory's groups for the page's picker, as JSON."""
@@ -440,12 +547,75 @@ def routes(site):
                 return draft
         return {"made": int(time.time()), "step": "kind", "kind": None, "fields": {}, "tested": None}
 
+    def _draft_files(draft):
+        """The draft's client certificate and key files (the data folder's certs/client/draft-<id>.*), kept there
+        between the steps: a cookie could not hold them."""
+        name = os.path.join(trust.folder(site.data_dir), trust.CLIENT, "draft-%s" % draft.get("id", "none"))
+        return name + ".crt", name + ".key"
+
+    def _draft_client(draft):
+        """{"tls_cert", "tls_key"} of the draft (their PEM texts), or {} without them."""
+        if not draft.get("client"):
+            return {}
+        texts = {}
+        for name, path in zip(("tls_cert", "tls_key"), _draft_files(draft)):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    texts[name] = f.read()
+            except OSError:
+                return {}
+        return texts
+
+    def _forget_client(draft):
+        """The draft's client files removed (taken away, kept with the provider, or the draft's time over)."""
+        for path in _draft_files(draft):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        draft["client"] = False
+
+    def _forget_old_drafts():
+        """Every draft's client files older than a draft lives: a step never finished leaves nothing behind."""
+        folder = os.path.join(trust.folder(site.data_dir), trust.CLIENT)
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return
+        for name in names:
+            path = os.path.join(folder, name)
+            try:
+                if name.startswith("draft-") and time.time() - os.stat(path).st_mtime > DRAFT_SECONDS:
+                    os.remove(path)
+            except OSError:
+                pass
+
+    def _keep_client(draft, form, w):
+        """The client certificate and key the connect step was given, checked as a pair and written as the draft's
+        files; None, or the words of why they are not kept."""
+        if form.get("client_remove") == "on":
+            _forget_client(draft)
+        cert, private = form.get("tls_cert", "").strip(), form.get("tls_key", "").strip()
+        if not (cert or private):
+            return None
+        if not (cert and private):
+            return w("signin.tls.pair")
+        try:
+            trust.check_pair(cert, private)
+        except trust.TrustError as e:
+            return w("trust.key_mismatch") if e.code == "key_mismatch" else w("trust.unreadable_pem", why=str(e))
+        draft.setdefault("id", secrets.token_hex(8))
+        trust.client_files(site.data_dir, "draft-%s" % draft["id"], cert, private)
+        draft["client"] = True
+        return None
+
     def _new(request, form):
         user = admin_user(request)
         if user is None:
             return _not_found(site, request)
         language = site.language(request)
         w = strings.words(language)
+        _forget_old_drafts()
         draft = _draft(request)
         error = None
         if form is not None:
@@ -465,18 +635,23 @@ def routes(site):
                     else:
                         error = w("signin.new.pick")
                 elif step == "connect":
-                    for name in ROWS["connection"] + ("ca_file", "base"):
+                    for name in ROWS["connection"] + ("base", "tls", "tls_ca"):
                         if name in form:
                             value = form.get(name, "")
                             if pv.BY_NAME[name].kind == "secret" and not value:
                                 continue
                             draft["fields"][name] = " ".join(value.split()) if name in SPACED else value.strip()
-                    tested = signin_tab.test_draft(site, draft["kind"], draft["fields"])
-                    draft["tested"] = {"ok": tested["ok"], "words": test_words(language, tested)}
-                    if tested["ok"]:
-                        draft["step"] = "who"
-                    else:
-                        error = draft["tested"]["words"]
+                    error = _keep_client(draft, form, w)
+                    if error is None:
+                        tested = signin_tab.test_draft(site, draft["kind"], dict(draft["fields"],
+                                                                                 **_draft_client(draft)))
+                        # A TLS failure opens the step's More, where TLS is.
+                        draft["tested"] = {"ok": tested["ok"], "words": test_words(language, tested),
+                                           "tls": bool(tested.get("tls_problem"))}
+                        if tested["ok"]:
+                            draft["step"] = "who"
+                        else:
+                            error = draft["tested"]["words"]
                 elif step == "who":
                     name = form.get("name", "").strip()
                     if not name:
@@ -493,10 +668,13 @@ def routes(site):
                     taken = signin_tab.provider_keys(site)
                     key = _key_from(draft["fields"].get("name"), taken)
                     try:
-                        signin_tab.add(site, key, draft["kind"], dict(draft["fields"], enabled=True))
+                        signin_tab.add(site, key, draft["kind"], dict(draft["fields"], enabled=True,
+                                                                      **_draft_client(draft)))
                     except signin_tab.SettingsError as e:
                         error = str(e)
                     else:
+                        # Kept with the provider (its own files now): the draft's go.
+                        _forget_client(draft)
                         response = _redirect("/admin/sign_in/%s?added=1" % urllib.parse.quote(key))
                         response.delete_cookie(DRAFT_COOKIE, path="/admin/sign_in/new")
                         return response
@@ -511,7 +689,9 @@ def routes(site):
                                    [draft["fields"].get("name") or w("signin.kind.ldap.ad")]
                                    if draft.get("kind") == "ldap" and draft["fields"].get("site", True) else []),
                                key_made=_key_from(draft["fields"].get("name"), signin_tab.provider_keys(site)),
-                               required_list=json.loads(draft["fields"].get("required") or "[]"))
+                               required_list=json.loads(draft["fields"].get("required") or "[]"),
+                               draft_how=signin_tab.how_of(draft.get("kind"), draft["fields"]),
+                               client_words=_client_words(w, pv.pem_facts(_draft_client(draft).get("tls_cert"))))
         response.set_cookie(DRAFT_COOKIE, site.sealer.seal(json.dumps(draft), DRAFT_PLACE), max_age=DRAFT_SECONDS,
                             path="/admin/sign_in/new", httponly=True, samesite="strict",
                             secure=request.url.scheme == "https")

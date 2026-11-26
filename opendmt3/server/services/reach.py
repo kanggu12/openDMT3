@@ -26,12 +26,21 @@ PAUSE = 30.0
 class Unreachable(Exception):
     """The provider did not answer, answered with an error of its own (not a refusal of the person), is busy, or the
     breaker is holding calls back. `reason` names which, for the log and the admin's view: "busy", "paused",
-    "network", "tls", "answer" (an answer that is not the protocol's)."""
+    "network", "tls", "answer" (an answer that is not the protocol's); a TLS failure's `code` says which it was
+    (db/tls.py's explain(): unknown_authority, expired, name_mismatch, client_cert_required, ...)."""
 
-    def __init__(self, message, reason="network"):
+    def __init__(self, message, reason="network", code=None, host=None):
         super().__init__(message)
         # What kind of failure it was: the provider's row on the admin pages says it in words.
         self.reason = reason
+        # A TLS failure's code, for the page's words in its reader's language (None for any other failure), and the
+        # name connected to (a certificate for another name is said with it).
+        self.code, self.host = code, host
+
+
+# The failures that say the provider cannot be reached as configured (its Connection row shows the last of them);
+# "busy" and "paused" are this server's own holding back, never news of the provider.
+REACH = ("network", "tls", "answer")
 
 
 class Gate:

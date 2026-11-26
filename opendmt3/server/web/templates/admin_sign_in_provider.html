@@ -10,7 +10,18 @@
   <label class="check"><input type="checkbox" name="{{ f.name }}"{% if f.typed %} checked{% endif %}>{{ f.words }}</label>
   {% elif f.kind == "choice" %}
   <span class="label" id="l-{{ f.name }}">{{ f.words }}</span>
-  <div class="segmented" role="radiogroup" aria-labelledby="l-{{ f.name }}">{% for c in f.choices %}<label><input type="radio" name="{{ f.name }}" value="{{ c }}"{% if c == (f.typed or f.default) %} checked{% endif %}><span>{{ w("signin.choice." ~ f.name ~ "." ~ c) }}</span></label>{% endfor %}</div>
+  {# TLS's modes in the Server tab's words (every outgoing connection's), the others in their own. #}
+  <div class="segmented" role="radiogroup" aria-labelledby="l-{{ f.name }}">{% for c in f.choices %}<label><input type="radio" name="{{ f.name }}" value="{{ c }}"{% if c == (f.typed or f.default) %} checked{% endif %}><span>{{ w("settings.tls_short." ~ c) if f.name == "tls" else w("signin.choice." ~ f.name ~ "." ~ c) }}</span></label>{% endfor %}</div>
+  {% elif f.kind == "pem" %}
+  {# A certificate is pasted whole; what is kept is said as its facts, never typed back. #}
+  <label class="label" for="f-{{ f.name }}">{{ f.words }}</label>
+  <textarea id="f-{{ f.name }}" name="{{ f.name }}" class="pem" rows="4" spellcheck="false" autocomplete="off" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+  <p class="field-hint">{{ w("settings.pem.kept", facts=f.shown) if provider.tls.client else w("settings.pem.none") }}</p>
+  {% elif f.kind == "secret" and f.name == "tls_key" %}
+  {# A key is pasted whole too, and never shown: left empty, the one set stays. #}
+  <label class="label" for="f-{{ f.name }}">{{ f.words }}</label>
+  <textarea id="f-{{ f.name }}" name="{{ f.name }}" class="pem" rows="4" spellcheck="false" autocomplete="off" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+  <p class="field-hint">{{ w("settings.key.set") if f.get("set") else w("settings.key.none") }}</p>
   {% elif f.kind == "secret" %}
   <label class="label" for="f-{{ f.name }}">{{ f.words }}</label>
   <input id="f-{{ f.name }}" name="{{ f.name }}" type="password" autocomplete="new-password" placeholder="{{ w('signin.page.set') if f.get('set') else '' }}">
@@ -54,7 +65,8 @@
         {% if standing_way in ("offline", "check") %}<div class="hf"><span class="value words">{{ provider.last_check.at|when if provider.last_check else "-" }}</span><span class="label">{{ w("signin.page.checked", ok=provider.last_check.ran.ok, blocked=provider.last_check.ran.blocked) if provider.last_check else w("signin.page.not_checked") }}</span></div>{% endif %}
         {% if provider.waiting %}<div class="hf"><span class="value look">{{ provider.waiting }}</span><span class="label">{{ w("signin.tab.waiting") }}</span></div>{% endif %}
       </div>
-      {% if provider.state != "ready" %}<p class="head-why">{{ w("signin.tab.needs", what=provider.missing|join(", ")) if provider.state == "missing" else provider.problem_said }}</p>{% endif %}
+      {# TLS that cannot be made is said in the Connection row, where it is mended. #}
+      {% if provider.state != "ready" and not provider.tls.problem %}<p class="head-why">{{ w("signin.tab.needs", what=provider.missing|join(", ")) if provider.state == "missing" else provider.problem_said }}</p>{% endif %}
     </div>
   </div>
   {# Its settings as rows read as sentences: where it is and how this server signs in there, who may sign in, how new
@@ -81,6 +93,9 @@
           {% else %}
           <p>{{ facts.connection }} {{ facts.bind if facts.bind else w("signin.fact.anonymous") }}{% if secret_set %} {{ w("signin.fact.password_set") }}{% endif %}</p>
           {% endif %}
+          {# Its TLS: what it checks the certificate against, its client certificate (set under More); then why it fails. #}
+          {% if facts.tls %}<p>{{ facts.tls|join(" ") }}</p>{% endif %}
+          {% if facts.failure and not tested %}<p class="row-error">{{ facts.failure }}</p>{% endif %}
           {% if tested %}<p class="said"><span class="dot {{ 'on' if tested.ok else 'bad' }}" aria-hidden="true"></span>{{ tested_words }}</p>{% endif %}
           {% endif %}
         </div>
@@ -199,6 +214,7 @@
             <form method="post" action="/admin/sign_in/{{ provider.key }}#{{ name }}" class="fact-form" novalidate>
               <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save"><input type="hidden" name="row" value="{{ name }}">
               {% for f in fields %}{{ field(f) }}{% endfor %}
+              {% if name == "tls" and provider.tls.client %}<label class="check"><input type="checkbox" name="client_remove">{{ w("signin.tls.client_remove") }}</label>{% endif %}
               {{ keys(name) }}
             </form>
             {% else %}

@@ -533,6 +533,134 @@ def tab_walk(start, count):
     return walk
 
 
+def signin_ways_check(app, out, tag, problems):
+    """ONLINE's sign-in where the server offers its other ways in (its status says so: made up here, no network, and
+    no browser opened): In the browser and With a code beside Sign in; the browser way waiting, Cancel in the form's
+    line stopping it; the code's dialog with the address and its QR code (dark on white), Cancel closing it and the
+    form back. Each shot and measured (SIGN-32, SIGN-33)."""
+    import webbrowser
+    from opendmt3.client import dialogs, signing_in
+    w = app.words
+    kept = (app.state.mode, app.state.server_url, app.state.remote)
+    real = (signing_in.BrowserWay, signing_in.CodeWay, webbrowser.open)
+    base = "http://192.168.0.10:4730"
+    opened, waited = [], []
+
+    class Browser:
+        """The browser way made up: its address given, the wait held until Cancel."""
+
+        def __init__(self, url, language="en"):
+            pass
+
+        def start(self):
+            return base + "/signin/launcher?state=made-up"
+
+        def wait(self, cancelled=None, **_):
+            waited.append("browser")
+            cancelled.wait(30)
+            raise signing_in.Cancelled()
+
+    class Code:
+        """The code way made up: a code a person types on another device, the wait held until Cancel."""
+
+        def __init__(self, url):
+            pass
+
+        def start(self):
+            return {"user_code": "BCDF-GHJK", "address": base + "/code",
+                    "address_with_code": base + "/code?code=BCDFGHJK", "interval": 5, "expires_in": 600}
+
+        def wait(self, cancelled=None, **_):
+            waited.append("code")
+            cancelled.wait(30)
+            raise signing_in.Cancelled()
+
+    def sign_in_form():
+        made = [x for x in widgets_of(app.root) if isinstance(x, widgets.Form) and "online.id" in x.fields
+                and "online.dj" not in x.fields and x.winfo_ismapped()]
+        return made[0] if made else None
+
+    def key(words):
+        found = [x for x in widgets_of(app.root) if isinstance(x, widgets.Button) and x.winfo_ismapped()
+                 and x.words == words]
+        return found[0] if found else None
+
+    try:
+        signing_in.BrowserWay, signing_in.CodeWay = Browser, Code
+        # A browser never opens from the run: the address is noted instead.
+        webbrowser.open = lambda address, *a, **k: opened.append(address) or True
+        app.state.mode, app.state.server_url = "server", base
+        app.state.remote = {"game": "192.168.0.10:4725", "version": "0.7.0",
+                            "sign_in": {"browser": True, "code": True}}
+        app.state.save()
+        app.refresh_checks()
+        app.go("online")
+        settle(app)
+        label = "%s_online-signin-ways" % tag
+        form = sign_in_form()
+        browser_key, code_key = key(w("online.signin.browser")), key(w("online.signin.code"))
+        if form is None or browser_key is None or code_key is None:
+            problems.append("%s: no In the browser and With a code beside Sign in where the server offers them"
+                            % label)
+            return
+        shot(app, out, label)
+        measure(app, label, problems)
+        sign_in_card_whole(form, label, problems)
+        # The browser way: the address handed to the system's browser, the form waiting with Cancel in its line.
+        label = "%s_online-signin-browser" % tag
+        browser_key.press()
+        end = time.time() + 5
+        while time.time() < end and "browser" not in waited:
+            app.root.update()
+            time.sleep(0.02)
+        wait_out(app, 0.4)
+        shot(app, out, label)
+        measure(app, label, problems)
+        form = sign_in_form()
+        if not opened or form is None or form.line.text != w("online.browser.waiting") or form.line.link is None:
+            problems.append("%s: the browser way does not open the address and wait with Cancel in the form's line "
+                            "(%r)" % (label, form.line.text if form is not None else None))
+        else:
+            form.line.link.event_generate("<Button-1>")
+            wait_out(app, 0.6)
+            if form.line.winfo_ismapped() or form.fields["online.id"].enabled is False:
+                problems.append("%s: Cancel does not give the form back" % label)
+        # The code way: its dialog shot as it opens, then Cancel.
+        label = "%s_online-signin-code" % tag
+        seen = {}
+
+        def look(left=100):
+            dialog = app.dialog
+            if not isinstance(dialog, dialogs.CodeDialog):
+                if left:
+                    app.root.after(100, lambda: look(left - 1))
+                else:
+                    problems.append("%s: With a code opened no dialog" % label)
+                return
+            seen["dialog"] = dialog
+            dialog.canvas.event_generate("<Motion>", x=2, y=2, warp=True)
+            wait_out(app, 0.4)
+            shot(app, out, label)
+            problems.extend("%s: %s" % (label, p) for p in dialog.layout_problems())
+            click_button(dialog, 0)
+
+        app.root.after(300, look)
+        key(w("online.signin.code")).press()
+        end = time.time() + 15
+        while time.time() < end and "dialog" not in seen:
+            app.root.update()
+            time.sleep(0.02)
+        wait_out(app, 0.6)
+        form = sign_in_form()
+        if "dialog" in seen and (app.dialog is not None or form is None or not form.fields["online.id"].enabled):
+            problems.append("%s: Cancel does not close the code's dialog and give the form back" % label)
+    finally:
+        signing_in.BrowserWay, signing_in.CodeWay, webbrowser.open = real
+        app.state.mode, app.state.server_url, app.state.remote = kept
+        app.state.save()
+        app.refresh_checks()
+
+
 def signin_states_check(app, out, tag, problems):
     """ONLINE's sign-in card as a server answers it (remote.sign_in made up here: no network), in each state a person
     meets: the key busy while the server is asked, a wrong ID or password, a server that does not answer, too many
@@ -3438,6 +3566,8 @@ def main():
             measure(app, "%s_%s-%s" % (tag, page, name), problems)
     # ---- the sign-in on another server in each state a person meets (the server made up: no network)
     signin_states_check(app, args.out, tag, problems)
+    # ---- the server's other ways in: the browser and a code (its dialog with the QR code)
+    signin_ways_check(app, args.out, tag, problems)
     # ---- the connection test on ONLINE, against made-up servers on this machine: each outcome's card
     server_test_check(app, args.out, tag, problems)
     # ---- TS-LAUNCHER-21: PLAY on another server that does not answer (no network here) stops, saying why

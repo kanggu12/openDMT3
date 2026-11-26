@@ -7,9 +7,12 @@ directory person, find people to link, run the standing check now, and the admin
 One model for the page and its API twin, as server_tab.py is the Server tab's.
 """
 
+import os
+import tempfile
 import time
 
 from opendmt3.server import settings as settings_mod
+from opendmt3.server import trust
 from opendmt3.server.services import identities as ids
 from opendmt3.server.services import invitations as inv
 from opendmt3.server.services import providers as pv
@@ -59,16 +62,54 @@ def last_check(site, key):
     return {"at": int(found[0]), "ran": found[1]} if found else None
 
 
-def provider_view(site, request, view, configured, counts):
+def trusted_count(site):
+    """How many authorities the server trusts beside the system's (the Server tab's: server/trust.py)."""
+    from opendmt3.server.web import server_tab
+    return len(trust.authorities(site.data_dir, server_tab.settings_of(site)))
+
+
+def tls_view(site, view, configured, trusted):
+    """How a provider's connection uses TLS, for its Connection row and the API: {"mode", "how" (an OpenID Connect
+    provider's https or plain; a directory's ldaps, starttls, starttls_offered or plain, by its first address),
+    "trusted" (the server's trusted authorities, a count), "ca_file", "client" (the client certificate's {"subject",
+    "not_after"}, or None), "problem" (TLS that cannot be made: {"code", "error"}), "failure" (the last failure to
+    reach it: {"at", "reason", "code", "host", "error"})}."""
+    values = {f["key"].rsplit(".", 1)[1]: f.get("value") for f in view["fields"]}
+    mode = values.get("tls") or "verify"
+    out = {"mode": mode, "how": how_of(view["kind"], values), "trusted": trusted, "ca_file": values.get("tls_ca"),
+           "client": pv.client_facts(site.data_dir, view["key"]), "problem": None, "failure": None}
+    if configured is not None and configured.tls_code:
+        out["problem"] = {"code": configured.tls_code, "error": configured.problem}
+    failure = getattr(configured.client, "failure", None) if configured is not None else None
+    if failure:
+        at, error = failure
+        out["failure"] = {"at": int(at), "reason": error.reason, "code": error.code, "host": error.host,
+                          "error": str(error)}
+    return out
+
+
+def how_of(kind, values):
+    """How a provider's connection uses TLS, by its address and mode: an OpenID Connect provider's "https" or
+    "plain"; a directory's "ldaps", "starttls", "starttls_offered" (prefer) or "plain" (its first address's)."""
+    mode = values.get("tls") or "verify"
+    if kind == "ldap":
+        first = ((values.get("urls") or "").split() or [""])[0].lower()
+        return "ldaps" if first.startswith("ldaps://") else (
+            "plain" if mode == "off" else "starttls_offered" if mode == "prefer" else "starttls")
+    return "https" if (values.get("issuer") or "").lower().startswith("https://") else "plain"
+
+
+def provider_view(site, request, view, configured, counts, trusted=0):
     """One provider as the tab shows it: its settings' view, its state (ready, the fields it still needs, or why its
-    client could not be made), its people and last sign-in, and the addresses it needs from this server."""
+    client could not be made), its people and last sign-in, the addresses it needs from this server, and its TLS."""
     people, last, waiting = counts.get(view["key"], (0, None, 0))
     state = "ready" if configured is not None and configured.client is not None else (
         "missing" if view["missing"] else "problem")
     out = dict(view, name=configured.name if configured else view["key"],
                enabled=bool(configured and configured.enabled), state=state,
                problem=configured.problem if configured else None, people=people, last_sign_in=last,
-               waiting=waiting, last_check=last_check(site, view["key"]))
+               waiting=waiting, last_check=last_check(site, view["key"]),
+               tls=tls_view(site, view, configured, trusted))
     if view["kind"] == "oidc" and request is not None:
         # Where the provider sends the browser back and its logouts: the client's settings there list them.
         out["addresses"] = {"back": oidc_pages.back_address(site, request, view["key"]),
@@ -81,8 +122,10 @@ def model(site, request=None):
     view = pv.view(site.data_dir)
     made = {p.key: p for p in outside.configured(site)}
     counts = _counts(site)
+    trusted = trusted_count(site)
     return {"fixed_by": view["fixed_by"],
-            "providers": [provider_view(site, request, v, made.get(v["key"]), counts) for v in view["providers"]]}
+            "providers": [provider_view(site, request, v, made.get(v["key"]), counts, trusted)
+                          for v in view["providers"]]}
 
 
 def one(site, request, key):
@@ -124,14 +167,32 @@ def test(site, key):
     "reason"} when it is not ready or does not answer."""
     configured = _configured(site, key)
     if configured.client is None:
-        return {"ok": False, "error": "missing" if configured.missing else "problem",
-                "reason": configured.problem or "fields still needed: %s" % ", ".join(configured.missing)}
+        return _not_made(configured)
     started = time.monotonic()
     try:
         said = configured.client.describe()
     except Unreachable as e:
-        return {"ok": False, "error": e.reason, "reason": str(e)}
+        return _failed(e)
     return dict({"ok": True, "ms": int((time.monotonic() - started) * 1000)}, said=said)
+
+
+def _not_made(configured):
+    """A Test's answer for a provider whose client could not be made: the fields it needs, or why (with its TLS code
+    when it is its TLS)."""
+    out = {"ok": False, "error": "missing" if configured.missing else "problem",
+           "reason": configured.problem or "fields still needed: %s" % ", ".join(configured.missing)}
+    if configured.tls_code:
+        out["tls_problem"] = configured.tls_code
+    return out
+
+
+def _failed(error):
+    """A Test's answer for a provider that did not answer: why, and a TLS failure's code and the name connected to
+    (db/tls.py: the pages say it in words)."""
+    out = {"ok": False, "error": error.reason, "reason": str(error)}
+    if error.code:
+        out["tls_problem"], out["host"] = error.code, error.host
+    return out
 
 
 def _decision(site, configured, person):
@@ -314,22 +375,24 @@ def find_groups(site, key, name):
 
 def test_draft(site, kind, fields):
     """A provider not kept yet (the new provider's steps) tried with these fields: test()'s answer. Nothing is kept;
-    a directory's connections are closed after."""
+    its client certificate is written to a folder of its own for the try, removed after with the directory's
+    connections closed. The server's trusted authorities count, as for a provider kept."""
     if kind not in pv.KINDS:
         raise Refused("a provider is oidc or ldap")
     values = {f.name: fields.get(f.name, f.default) for f in pv.FIELDS if kind in f.kinds}
-    configured = pv._configure("draft", kind, dict(values, kind=kind))
-    if configured.client is None:
-        return {"ok": False, "error": "missing" if configured.missing else "problem",
-                "reason": configured.problem or "fields still needed: %s" % ", ".join(configured.missing)}
-    started = time.monotonic()
-    try:
-        said = configured.client.describe()
-    except Unreachable as e:
-        return {"ok": False, "error": e.reason, "reason": str(e)}
-    finally:
-        if hasattr(configured.client, "close"):
-            configured.client.close()
+    with tempfile.TemporaryDirectory() as scratch:
+        configured = pv._configure("draft", kind, dict(values, kind=kind), data=scratch,
+                                   trusted=pv._trusted(site.data_dir, dict(os.environ)))
+        if configured.client is None:
+            return _not_made(configured)
+        started = time.monotonic()
+        try:
+            said = configured.client.describe()
+        except Unreachable as e:
+            return _failed(e)
+        finally:
+            if hasattr(configured.client, "close"):
+                configured.client.close()
     return {"ok": True, "ms": int((time.monotonic() - started) * 1000), "said": said}
 
 
