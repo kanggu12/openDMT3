@@ -258,7 +258,7 @@ BUSY_SECONDS = 15.0
 # alone (no server database is older), and each step after it lists its statements for every backend, as a dict
 # {"sqlite": [...], "postgresql": [...], "mysql": [...]} (a "mariadb" list where MariaDB differs from MySQL). When the
 # release that first takes server databases ships, this is fixed at its last step, never moved again.
-SERVER_FIRST = 11
+SERVER_FIRST = 13
 # The backends a step after SERVER_FIRST must name (MariaDB takes MySQL's unless it has its own).
 DIALECTS = ("sqlite", "postgresql", "mysql")
 
