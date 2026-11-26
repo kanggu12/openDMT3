@@ -86,9 +86,10 @@ def make(data, plays=300000, players=1000, secret=None, seed=42, crews=CREWS, me
         connection.execute("BEGIN")
         first = connection.execute("SELECT COALESCE(MAX(id), 0) FROM accounts").fetchone()[0] + 1
         connection.executemany(
-            "INSERT INTO accounts (login_id, password, dj_name, card, created_at, last_login)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            [("H%04d" % i, secret, "DJ H%04d" % i, "9%019d" % i, start, now - rng.randrange(7 * 86400))
+            "INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card, created_at, last_login)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [("H%04d" % i, "h%04d" % i, secret, "DJ H%04d" % i, "dj h%04d" % i, "9%019d" % i, start,
+              now - rng.randrange(7 * 86400))
              for i in range(players)])
         hosts = ["10.1.%d.%d" % (c // 200, c % 200 + 10) for c in range(CABINETS)]
         connection.executemany(

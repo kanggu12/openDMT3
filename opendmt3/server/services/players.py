@@ -218,7 +218,8 @@ class Players:
         self.accounts.set_disabled(login_id, True, who=who)
         # Whoever shares the account's sign-ins (a card passed round, a token copied) keeps nothing of them.
         self.accounts.end_all_sign_ins(login_id)
-        self.db.execute("UPDATE accounts SET ban_reason = ? WHERE login_id = ?", (reason, login_id))
+        # By the ID's key, as every lookup of an account (accounts.fold).
+        self.db.execute("UPDATE accounts SET ban_reason = ? WHERE login_key = ?", (reason, acc.fold(login_id)))
         self.accounts._log(who, "banned %s: %s" % (login_id, reason), login_id)
         return reason
 

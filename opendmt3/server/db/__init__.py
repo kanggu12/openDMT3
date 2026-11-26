@@ -248,6 +248,27 @@ STEPS = [
         "ALTER TABLE changes ADD COLUMN crew_id INTEGER",
         "CREATE INDEX changes_by_crew ON changes (crew_id, id)",
     ],
+    # 14: the keys the program folds (DESIGN 3), as crews.name_key is: a login ID's and a DJ name's ASCII letters
+    # lowered (accounts.fold: SQLite's NOCASE and lower() exactly), written by the program beside the value they fold,
+    # so every backend finds, compares and orders names alike (a server's own case-blind collations fold more letters
+    # than SQLite does, and would make two of SQLite's names one); the login key unique as the login ID is. And the
+    # server's rows of state: a counter or a line by its name, with when and by whom it last changed (the change
+    # count the site keeps its lists by on a server database, which has no data_version of SQLite's).
+    [
+        "ALTER TABLE accounts ADD COLUMN login_key TEXT",
+        "UPDATE accounts SET login_key = lower(login_id)",
+        "CREATE UNIQUE INDEX accounts_by_login_key ON accounts (login_key)",
+        "ALTER TABLE accounts ADD COLUMN dj_key TEXT",
+        "UPDATE accounts SET dj_key = lower(dj_name)",
+        "CREATE INDEX accounts_by_dj_key ON accounts (dj_key, id)",
+        """CREATE TABLE server_state (
+               name TEXT PRIMARY KEY,
+               value INTEGER NOT NULL DEFAULT 0,
+               note TEXT,
+               at INTEGER,
+               who TEXT
+           )""",
+    ],
 ]
 VERSION = len(STEPS)
 # How long a statement waits for another connection's write to end before it gives up with "database is locked", in
@@ -258,7 +279,7 @@ BUSY_SECONDS = 15.0
 # alone (no server database is older), and each step after it lists its statements for every backend, as a dict
 # {"sqlite": [...], "postgresql": [...], "mysql": [...]} (a "mariadb" list where MariaDB differs from MySQL). When the
 # release that first takes server databases ships, this is fixed at its last step, never moved again.
-SERVER_FIRST = 13
+SERVER_FIRST = 14
 # The backends a step after SERVER_FIRST must name (MariaDB takes MySQL's unless it has its own).
 DIALECTS = ("sqlite", "postgresql", "mysql")
 
@@ -485,6 +506,24 @@ class SQLiteDialect:
     def idiv(self, a, b):
         # An integer divided by an integer is a whole number toward zero in SQLite already.
         return "(%s) / (%s)" % (a, b)
+
+    def insert_new(self, sql, key):
+        # SQLite's upsert, nothing done on a key already there (INSERT OR IGNORE's way for a key; SQLite 3.24 or later).
+        return sql + " ON CONFLICT DO NOTHING"
+
+    def temp_table(self, name, columns):
+        # The connection's own table, no row number of its own (WITHOUT ROWID: its key is all it needs).
+        return "CREATE TEMP TABLE IF NOT EXISTS %s (%s) WITHOUT ROWID" % (name, columns)
+
+
+# SQLite's dialect, the one a plain sqlite3 connection speaks.
+SQLITE = SQLiteDialect()
+
+
+def dialect_of(connection):
+    """The words `connection`'s backend uses where SQLite's differ (SQLITE, or a server's servers.Dialect): a service's
+    statements put its fragments in their text."""
+    return getattr(connection, "dialect", SQLITE)
 
 
 class SQLiteDatabase:

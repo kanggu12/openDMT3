@@ -227,6 +227,22 @@ class Cases:
         with self.assertRaises(errors.Duplicate):
             self.account("DUP")
 
+    def test_a_key_inserted_again_leaves_its_row_and_a_temp_table_is_the_connections(self):
+        # DB-14: db.dialect_of(connection)'s words: SQLite's INSERT OR IGNORE for a key (insert_new), and the
+        # connection's own temporary table (temp_table), made twice, filled and read, named without a schema.
+        dialect = db.dialect_of(self.connection)
+        identity = self.account("IGN")
+        insert = dialect.insert_new("INSERT INTO revoked_tokens (id, account_id, expires) VALUES (?, ?, ?)", "id")
+        self.connection.execute(insert, ("tok", identity, 5))
+        self.connection.execute(insert, ("tok", identity, 9))
+        self.assertEqual([tuple(r) for r in self.connection.execute("SELECT id, expires FROM revoked_tokens")],
+                         [("tok", 5)])
+        for _ in range(2):
+            self.connection.execute(dialect.temp_table("opendmt3_probe", "k INTEGER, v INTEGER, PRIMARY KEY (k)"))
+        self.connection.execute("DELETE FROM opendmt3_probe")
+        self.connection.executemany("INSERT INTO opendmt3_probe VALUES (?, ?)", [(1, 10), (2, 20)])
+        self.assertEqual(self.connection.execute("SELECT SUM(v) FROM opendmt3_probe").fetchone()[0], 30)
+
     # --------------------------------------------------------------------------------------- the write lock
 
     def test_one_writer_at_a_time(self):

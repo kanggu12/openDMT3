@@ -79,8 +79,9 @@ class AccountsTest(unittest.TestCase):
         with self.assertRaises(accounts.AccountError):
             self.accounts.set_password("NOVA", "abc12")
         # An account made when four letters were enough (its hash as that version stored it) keeps signing in.
-        self.db.execute("INSERT INTO accounts (login_id, password, dj_name, card, created_at) VALUES (?, ?, ?, ?, ?)",
-                        ("OLDIE", accounts._hash(accounts.game_digest("abcd")), "OLDIE", "1" * 20, 1))
+        self.db.execute("INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card, created_at)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?)", ("OLDIE", "oldie", accounts._hash(accounts.game_digest("abcd")),
+                                                          "OLDIE", "oldie", "1" * 20, 1))
         self.assertIsNotNone(self.accounts.check_web("OLDIE", "abcd"))
 
     def test_the_stored_secret_is_not_the_password_or_its_md5(self):
@@ -102,6 +103,19 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(len(a["card"]), accounts.CARD_DIGITS)
         self.assertNotEqual(a["card"], b["card"])
         self.assertEqual(self.accounts.by_card(b["card"])["login_id"], "B1")
+
+    def test_every_write_of_a_name_writes_its_key_beside_it(self):
+        # DB-13: the keys every backend compares and orders by (step 14) are the names' ASCII letters lowered and
+        # nothing else, after each write of a login ID or a DJ name: É stays É (SQLite's own lower() is the check).
+        self.accounts.create("NoVa", "pass1234", "Été DJ")
+        self.accounts.create("RIO", "pass1234")
+        self.accounts.set_dj_name("RIO", "Rio Mk2")
+        self.accounts.set_password("NoVa", "pass5678")
+        self.assertEqual([tuple(r) for r in self.db.execute("SELECT login_key, dj_key FROM accounts ORDER BY id")],
+                         [("nova", "Été dj"), ("rio", "rio mk2")])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM accounts WHERE login_key IS NOT lower(login_id)"
+                                         " OR dj_key IS NOT lower(dj_name)").fetchone()[0], 0)
+        self.assertEqual(accounts.fold("ÉtÉ ABC 가"), "ÉtÉ abc 가")
 
     def test_dj_names_fit_the_games_field(self):
         # Eight places in UTF-16: an emoji takes two, so four of them fill it; control characters never fit.

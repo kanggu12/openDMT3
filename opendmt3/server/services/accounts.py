@@ -15,6 +15,7 @@ import hmac
 import os
 import re
 import secrets
+import string
 import threading
 import time
 
@@ -25,6 +26,17 @@ from opendmt3.server import db
 from opendmt3.server.services.records import changed
 
 # The game's ID field (in its ID login) is 8 bytes of letters and digits.
+# A name's key (accounts.login_key and dj_key, step 14; crews.name_key the same rule): its ASCII letters lowered and
+# nothing else, as SQLite's NOCASE compares and its lower() folds, so every backend finds, compares and orders names as
+# SQLite does (a server's case-blind collations fold letters beyond ASCII too). Hangul has no case; É and é stay two.
+ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def fold(name):
+    """A login ID's or a DJ name's key, written beside it and compared in its place (None stays None)."""
+    return None if name is None else name.translate(ASCII_LOWER)
+
+
 ID_MAX = 8
 ID_PATTERN = re.compile(r"^[A-Za-z0-9]{1,%d}$" % ID_MAX)
 # A new password: at least as long as the sister project OpenDMTQ asks for (6), at most what the game's keypad
@@ -125,7 +137,8 @@ class Accounts:
         """A line of the change log; `login_id` names the account it was made to, so the admin's page of that player
         lists it (the account's number is kept, found by its ID: NULL once the account is gone)."""
         self.db.execute("INSERT INTO changes (at, who, what, account_id) VALUES (?, ?, ?,"
-                        " (SELECT id FROM accounts WHERE login_id = ?))", (int(time.time()), who, what, login_id))
+                        " (SELECT id FROM accounts WHERE login_key = ?))", (int(time.time()), who, what,
+                                                                            fold(login_id)))
 
     def _new_card(self):
         """A card number no account has and none ever had (a retired one is never dealt again), of random digits."""
@@ -144,12 +157,17 @@ class Accounts:
         if not row["card"]:
             # An account without a card (none in this release, kept for a database put back by hand).
             return
-        self.db.execute("INSERT OR IGNORE INTO cards_retired (hash, account_id, card_end, since, retired_at, why, who)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (card_hash(row["card"]), row["id"], row["card"][-4:], row["card_since"], now, why, who))
+        # A number retired once stays retired once (its hash unique): a second retiring leaves the first row as it is
+        # (each backend's words for it: db.dialect_of).
+        self.db.execute(db.dialect_of(self.db).insert_new(
+            "INSERT INTO cards_retired (hash, account_id, card_end, since, retired_at, why, who)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)", "hash"),
+            (card_hash(row["card"]), row["id"], row["card"][-4:], row["card_since"], now, why, who))
         # The newest RETIRED_KEPT of this account's stay (in one second, the last retired: the rows' own order).
-        self.db.execute("DELETE FROM cards_retired WHERE account_id = ? AND id NOT IN (SELECT id FROM cards_retired"
-                        " WHERE account_id = ? ORDER BY retired_at DESC, id DESC LIMIT ?)",
+        # The kept ones read through a table of their own: MySQL takes no LIMIT in an IN (1235) and no DELETE that
+        # reads its own table (1093); every backend takes this form.
+        self.db.execute("DELETE FROM cards_retired WHERE account_id = ? AND id NOT IN (SELECT id FROM (SELECT id FROM"
+                        " cards_retired WHERE account_id = ? ORDER BY retired_at DESC, id DESC LIMIT ?) AS kept)",
                         (row["id"], row["id"], RETIRED_KEPT))
 
     def move_card(self, login_id, why="moved", who="system", now=None):
@@ -214,23 +232,26 @@ class Accounts:
                 raise AccountError("the ID %s is taken" % login_id, "error.account.taken", login_id=login_id)
             now = int(time.time())
             # The card is dealt as the account is made: it dates from then.
+            # Each name with its key beside it (fold): the keys are what every backend compares and orders by.
             self.db.execute(
-                "INSERT INTO accounts (login_id, password, dj_name, card, is_admin, created_at, card_since)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (login_id, secret, name, self._new_card(), int(bool(is_admin)), now, now))
+                "INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card, is_admin, created_at,"
+                " card_since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (login_id, fold(login_id), secret, name, fold(name), self._new_card(), int(bool(is_admin)), now, now))
             self._log(who, "made the account %s" % login_id, login_id)
         # A new player in the lists of every player (the API's players with their cards).
         changed()
         return self.by_login(login_id)
 
     def by_login(self, login_id):
-        return self.db.execute("SELECT * FROM accounts WHERE login_id = ?", (login_id,)).fetchone()
+        # By its key: an ID in any letter case is that account's, on every backend (fold).
+        return self.db.execute("SELECT * FROM accounts WHERE login_key = ?", (fold(login_id),)).fetchone()
 
     def by_card(self, card):
         return self.db.execute("SELECT * FROM accounts WHERE card = ?", (card,)).fetchone()
 
     def all(self):
-        return self.db.execute("SELECT * FROM accounts ORDER BY login_id").fetchall()
+        # In the IDs' order without their case, as SQLite's NOCASE column gave it (the key is unique: no ties).
+        return self.db.execute("SELECT * FROM accounts ORDER BY login_key").fetchall()
 
     def has_any(self):
         """True once the server has an account: a look at one row, where all() reads every one (the sign-in page asks
@@ -282,12 +303,12 @@ class Accounts:
             row = self.by_login(login_id)
             if row is not None:
                 self._retire(row, "password", who, now)
-            self.db.execute("UPDATE accounts SET password = ?, card = ?, card_since = ? WHERE login_id = ?",
-                            (secret, self._new_card(), now, login_id))
+            self.db.execute("UPDATE accounts SET password = ?, card = ?, card_since = ? WHERE login_key = ?",
+                            (secret, self._new_card(), now, fold(login_id)))
         # The account's named API tokens end with it too, as its sign-ins and sign-in tokens do (services/tokens.py):
         # whoever made one with the old password keeps nothing.
-        self.db.execute("DELETE FROM api_tokens WHERE account_id IN (SELECT id FROM accounts WHERE login_id = ?)",
-                        (login_id,))
+        self.db.execute("DELETE FROM api_tokens WHERE account_id IN (SELECT id FROM accounts WHERE login_key = ?)",
+                        (fold(login_id),))
         self._log(who, "set a new password (and card) for %s" % login_id, login_id)
 
     def end_sign_ins(self, account_id):
@@ -301,10 +322,10 @@ class Accounts:
         round it was made in) and its named API tokens. Its password and its card stay, and nothing of what ended comes
         back once the ban is lifted: the player signs in anew."""
         self.db.execute("UPDATE accounts SET session_generation = session_generation + 1,"
-                        " token_generation = token_generation + 1 WHERE login_id = ?", (login_id,))
+                        " token_generation = token_generation + 1 WHERE login_key = ?", (fold(login_id),))
         # The named tokens go for good, as a new password takes them (set_password).
-        self.db.execute("DELETE FROM api_tokens WHERE account_id IN (SELECT id FROM accounts WHERE login_id = ?)",
-                        (login_id,))
+        self.db.execute("DELETE FROM api_tokens WHERE account_id IN (SELECT id FROM accounts WHERE login_key = ?)",
+                        (fold(login_id),))
 
     def end_token(self, token_id, account_id, expires, now=None):
         """End one API token before its time (DELETE /api/v1/session: the launcher's Sign out), and no other: the
@@ -316,8 +337,10 @@ class Accounts:
         # past it: within its last second the token's age still lets it through, so its id stays until then.
         self.db.execute("DELETE FROM revoked_tokens WHERE expires < ?", (now,))
         # The same token ended twice (a sign-out sent again) keeps its one row.
-        self.db.execute("INSERT OR IGNORE INTO revoked_tokens (id, account_id, expires) VALUES (?, ?, ?)",
-                        (token_id, account_id, int(expires)))
+        # Ended once is enough: a second ending of the same token leaves its row (db.dialect_of's words).
+        self.db.execute(db.dialect_of(self.db).insert_new(
+            "INSERT INTO revoked_tokens (id, account_id, expires) VALUES (?, ?, ?)", "id"),
+            (token_id, account_id, int(expires)))
 
     def token_ended(self, token_id):
         """True when the API token of this id was ended before its time (end_token)."""
@@ -326,7 +349,9 @@ class Accounts:
     def set_dj_name(self, login_id, dj_name, who="system"):
         """The name the game shows on the DJ card and the site shows everywhere."""
         check_dj_name(dj_name)
-        self.db.execute("UPDATE accounts SET dj_name = ? WHERE login_id = ?", (dj_name, login_id))
+        # The name and its key together (fold).
+        self.db.execute("UPDATE accounts SET dj_name = ?, dj_key = ? WHERE login_key = ?",
+                        (dj_name, fold(dj_name), fold(login_id)))
         # The rankings and the boards show the name.
         changed()
         self._log(who, "named %s %s" % (login_id, dj_name), login_id)
@@ -342,8 +367,8 @@ class Accounts:
         if not fields:
             return
         # Column names from the fixed list above, values as parameters.
-        self.db.execute("UPDATE accounts SET %s WHERE login_id = ?" % ", ".join("%s = ?" % k for k in fields),
-                        list(fields.values()) + [login_id])
+        self.db.execute("UPDATE accounts SET %s WHERE login_key = ?" % ", ".join("%s = ?" % k for k in fields),
+                        list(fields.values()) + [fold(login_id)])
         # The DJ page shows the card.
         changed()
         self._log(who, "changed the DJ card of %s (%s)" % (login_id, ", ".join(sorted(fields))), login_id)
@@ -363,11 +388,15 @@ class Accounts:
         AccountError then, and nothing changes. True once done; False for an ID no account has."""
         if not is_admin and self.leaves_no_admin(login_id):
             raise _last_admin(login_id)
-        # The guard again in the change itself, so two admins taking each other's rights at once cannot both win.
-        cursor = self.db.execute(
-            "UPDATE accounts SET is_admin = ? WHERE login_id = ? AND (? OR disabled = 1 OR is_admin = 0 OR EXISTS ("
-            " SELECT 1 FROM accounts AS other WHERE other.is_admin = 1 AND other.disabled = 0"
-            " AND other.id != accounts.id))", (int(bool(is_admin)), login_id, int(bool(is_admin))))
+        # The guard again in the change itself, so two admins taking each other's rights at once cannot both win:
+        # under the writers' lock (db.immediate: SQLite's one writer, a server's database-wide lock, as a server's own
+        # isolation lets two such changes pass each other), the other enabled admins read through a table of their own
+        # (MySQL refuses an UPDATE that reads its own table, 1093), the number compared (PostgreSQL types it).
+        with db.immediate(self.db):
+            cursor = self.db.execute(
+                "UPDATE accounts SET is_admin = ? WHERE login_key = ? AND (? = 1 OR disabled = 1 OR is_admin = 0 OR"
+                " EXISTS (SELECT 1 FROM (SELECT id FROM accounts WHERE is_admin = 1 AND disabled = 0) AS other"
+                " WHERE other.id != accounts.id))", (int(bool(is_admin)), fold(login_id), int(bool(is_admin))))
         if not cursor.rowcount:
             if self.by_login(login_id) is not None:
                 # The account is there: the other admin's change took the last other rights in the meantime.
@@ -385,11 +414,13 @@ class Accounts:
         # The guard again in the change itself, as in set_admin: two admins disabling each other at once cannot both
         # win. Enabling, or disabling an account that is not an enabled admin, always goes through.
         # Enabling lifts a ban too: its reason goes with it (services/players.py).
-        cursor = self.db.execute(
-            "UPDATE accounts SET disabled = ?, ban_reason = CASE WHEN ? = 0 THEN NULL ELSE ban_reason END"
-            " WHERE login_id = ? AND (? = 0 OR is_admin = 0 OR disabled = 1 OR EXISTS ("
-            " SELECT 1 FROM accounts AS other WHERE other.is_admin = 1 AND other.disabled = 0"
-            " AND other.id != accounts.id))", (int(bool(disabled)), int(bool(disabled)), login_id, int(bool(disabled))))
+        # Under the writers' lock, the other admins through a table of their own (set_admin).
+        with db.immediate(self.db):
+            cursor = self.db.execute(
+                "UPDATE accounts SET disabled = ?, ban_reason = CASE WHEN ? = 0 THEN NULL ELSE ban_reason END"
+                " WHERE login_key = ? AND (? = 0 OR is_admin = 0 OR disabled = 1 OR EXISTS (SELECT 1 FROM"
+                " (SELECT id FROM accounts WHERE is_admin = 1 AND disabled = 0) AS other WHERE other.id != accounts.id))",
+                (int(bool(disabled)), int(bool(disabled)), fold(login_id), int(bool(disabled))))
         if not cursor.rowcount:
             if self.by_login(login_id) is not None:
                 # The account is there: it became the last enabled admin in the meantime.
@@ -410,6 +441,6 @@ class Accounts:
                 crews.Crews(self.db).on_account_deleted(row["id"], who)
             # Logged first, while the account is there to name: its page's history keeps the line under its number.
             self._log(who, "deleted the account %s" % login_id, login_id)
-            self.db.execute("DELETE FROM accounts WHERE login_id = ?", (login_id,))
+            self.db.execute("DELETE FROM accounts WHERE login_key = ?", (fold(login_id),))
         # Its plays go with it (ON DELETE CASCADE).
         changed()

@@ -166,6 +166,15 @@ class Dialect(servers.Dialect):
         # MySQL's / gives a decimal (0.0083 for 0, measured); DIV is the whole number toward zero.
         return "(%s) DIV (%s)" % (a, b)
 
+    def insert_new(self, sql, key):
+        # No ON CONFLICT: the key set to itself on a duplicate (INSERT IGNORE would also pass a foreign key's refusal
+        # by as a warning, probed). The connection counts found rows (CLIENT.FOUND_ROWS), so a duplicate counts 1.
+        return "%s ON DUPLICATE KEY UPDATE %s = %s" % (sql, key, key)
+
+    def temp_table(self, name, columns):
+        # MySQL's and MariaDB's word for it.
+        return "CREATE TEMPORARY TABLE IF NOT EXISTS %s (%s)" % (name, columns)
+
     def server(self, connection):
         """(flavor, version, words, the default collation's character set) of the server behind a Connection."""
         row = connection.execute("SELECT VERSION(), @@character_set_database").fetchone()

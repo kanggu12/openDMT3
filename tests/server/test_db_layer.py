@@ -2,6 +2,7 @@
 literal, rows read as sqlite3.Row's, the database's address and its password kept out of every word, the pool's
 bounds, the steps' form, the servers' tables made from SQLite's, and write()'s tries."""
 
+import os
 import random
 import sqlite3
 import string
@@ -228,6 +229,33 @@ class PoolTest(unittest.TestCase):
         self.assertEqual(self.closed, [a, b])
         with self.assertRaises(errors.Gone):
             pool.get()
+
+
+class SQLiteWordsTest(unittest.TestCase):
+    """SQLite's words where the servers' differ (db.dialect_of: SQLITE for a plain connection), as the services put
+    them in their statements; the servers' own in test_db_servers.py."""
+
+    def test_a_key_inserted_again_leaves_its_row_and_a_temp_table_is_the_connections(self):
+        # DB-14
+        import shutil
+        import tempfile
+        made = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, made)
+        connection = db.connect(os.path.join(made, "openDMT3.sqlite"))
+        self.addCleanup(connection.close)
+        dialect = db.dialect_of(connection)
+        self.assertIs(dialect, db.SQLITE)
+        connection.execute("INSERT INTO accounts (login_id, password, dj_name, created_at) VALUES ('A', 'x', 'A', 1)")
+        insert = dialect.insert_new("INSERT INTO revoked_tokens (id, account_id, expires) VALUES (?, ?, ?)", "id")
+        connection.execute(insert, ("tok", 1, 5))
+        self.assertEqual(connection.execute(insert, ("tok", 1, 9)).rowcount, 0)
+        self.assertEqual([tuple(r) for r in connection.execute("SELECT id, expires FROM revoked_tokens")], [("tok", 5)])
+        for _ in range(2):
+            connection.execute(dialect.temp_table("opendmt3_probe", "k INTEGER, v INTEGER, PRIMARY KEY (k)"))
+        connection.executemany("INSERT INTO opendmt3_probe VALUES (?, ?)", [(1, 10), (2, 20)])
+        self.assertEqual(connection.execute("SELECT SUM(v) FROM opendmt3_probe").fetchone()[0], 30)
+        # The temporary table is the connection's: the file has none.
+        self.assertIsNone(connection.execute("SELECT name FROM sqlite_master WHERE name = 'opendmt3_probe'").fetchone())
 
 
 class StepsTest(unittest.TestCase):

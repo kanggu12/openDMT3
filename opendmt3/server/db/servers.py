@@ -66,6 +66,17 @@ class Dialect:
         """Whole-number division as SQLite's `/` of two integers: rounds toward zero."""
         raise NotImplementedError
 
+    def insert_new(self, sql, key):
+        """An INSERT (`sql`, its VALUES) that leaves a row already holding its key as it is, as SQLite's INSERT OR
+        IGNORE does for a key (PostgreSQL's and SQLite's upsert, nothing done; `key` names the conflicting column for
+        a backend that needs one)."""
+        return sql + " ON CONFLICT DO NOTHING"
+
+    def temp_table(self, name, columns):
+        """The statement that makes this connection's own temporary table `name` (columns: its definition) when it has
+        none yet; it is named without a schema everywhere (SQLite finds its temp table first)."""
+        return "CREATE TEMP TABLE IF NOT EXISTS %s (%s)" % (name, columns)
+
 
 class Cursor:
     """A statement's answer with sqlite3.Cursor's surface."""

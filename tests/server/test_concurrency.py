@@ -164,8 +164,9 @@ class Together(unittest.IsolatedAsyncioTestCase):
         # The players share one hash (made once) and get cards of their own: made in milliseconds.
         secret = self.boss["password"]
         for n in range(PLAYERS):
-            self.db.execute("INSERT INTO accounts (login_id, password, dj_name, card, created_at) VALUES (?, ?, ?, ?, ?)",
-                            ("P%02d" % n, secret, "DJ %02d" % n, "%020d" % (n + 1), 0))
+            self.db.execute("INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card, created_at)"
+                            " VALUES (?, ?, ?, ?, ?, ?, ?)", ("P%02d" % n, "p%02d" % n, secret, "DJ %02d" % n,
+                                                               "dj %02d" % n, "%020d" % (n + 1), 0))
         self.players = self.db.execute("SELECT * FROM accounts WHERE login_id LIKE 'P%' ORDER BY id").fetchall()
         with open(os.path.join(self.tmp, "catalog.json"), "w") as f:
             json.dump({"songs": [{"number": n, "title": "Song %d" % n} for n in (1, 2, 3)]}, f)

@@ -1033,7 +1033,8 @@ def _plays_log(site, wanted, now=None):
                                     lambda: store.log_totals(account, None, songs))
         else:
             totals = store.log_totals(account, since, songs)
-        people = store.db.execute("SELECT id, login_id, dj_name FROM accounts ORDER BY login_id").fetchall()
+        # In the IDs' order without their case (the key: SQLite's NOCASE order on every backend).
+        people = store.db.execute("SELECT id, login_id, dj_name FROM accounts ORDER BY login_key").fetchall()
     finally:
         store.db.close()
     catalog = cat.load(site.data_dir)
@@ -1516,7 +1517,7 @@ def _dj_cards(site, rows):
         # The accounts read again inside, after the state the cards are kept under (Lists.get reads that first): a
         # card changed between the caller's look and that state never goes in under the newer state.
         made = site.lists.get(store.db, ("dj_cards", tables), lambda: profile.dj_cards(
-            store.db, site.data_dir, store.db.execute("SELECT * FROM accounts ORDER BY login_id").fetchall()))
+            store.db, site.data_dir, store.db.execute("SELECT * FROM accounts ORDER BY login_key").fetchall()))
     finally:
         store.db.close()
     if any(r["id"] not in made for r in rows):

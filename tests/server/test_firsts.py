@@ -42,8 +42,9 @@ class FirstPlacesTest(unittest.TestCase):
         self.players = [self.accounts.create("P0", "pass1234", "DJ 0")]
         secret = self.players[0]["password"]
         for n in range(1, 12):
-            self.db.execute("INSERT INTO accounts (login_id, password, dj_name, card, created_at) VALUES (?, ?, ?, ?, ?)",
-                            ("P%d" % n, secret, "DJ %d" % n, "%020d" % n, 0))
+            self.db.execute("INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card, created_at)"
+                            " VALUES (?, ?, ?, ?, ?, ?, ?)", ("P%d" % n, "p%d" % n, secret, "DJ %d" % n, "dj %d" % n,
+                                                               "%020d" % n, 0))
         self.players = self.db.execute("SELECT * FROM accounts ORDER BY id").fetchall()
 
     def tearDown(self):
@@ -122,8 +123,9 @@ class FirstPlacesTest(unittest.TestCase):
                     else:
                         site.delete(who)
                         # A deleted player is made again, so the history goes on with twelve.
-                        other.execute("INSERT INTO accounts (login_id, password, dj_name, card, created_at)"
-                                      " VALUES (?, 'x', ?, ?, 0)", (who, "NEW " + who, "%020d" % (1000 + step)))
+                        other.execute("INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card,"
+                                      " created_at) VALUES (?, ?, 'x', ?, ?, ?, 0)",
+                                      (who, who.lower(), "NEW " + who, "new " + who.lower(), "%020d" % (1000 + step)))
                     self.players = self.db.execute("SELECT * FROM accounts ORDER BY id").fetchall()
                 self.assertEqual(self.kept(table.places()), self.window(), "after step %d (%s)" % (step, change))
         finally:

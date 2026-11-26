@@ -19,6 +19,7 @@ import os
 from opendmt3.core import game as g
 from opendmt3.core.errors import Worded
 from opendmt3.core.formats import pak as P
+from opendmt3.server import db
 from opendmt3.server.services import files, pictures
 
 log = logging.getLogger("opendmt3.cards")
@@ -386,16 +387,18 @@ def experience_by_account(connection, tables, catalog):
               for mode, column in ((0, "star"), (1, "pop"), (2, "pop"))
               for pattern, lv in enumerate(song.get(column) or [], start=1) if lv]
     # The connection's own temporary table (nothing of the database file itself changes), made again each time.
-    connection.execute("CREATE TEMP TABLE IF NOT EXISTS opendmt3_chart_points (mode INTEGER, song INTEGER,"
-                       " pattern INTEGER, points INTEGER, PRIMARY KEY (mode, song, pattern)) WITHOUT ROWID")
-    connection.execute("DELETE FROM temp.opendmt3_chart_points")
-    connection.executemany("INSERT INTO temp.opendmt3_chart_points VALUES (?, ?, ?, ?)", charts)
+    # Each backend's words for it (db.dialect_of), named without a schema (SQLite finds its temp table first).
+    connection.execute(db.dialect_of(connection).temp_table(
+        "opendmt3_chart_points", "mode INTEGER, song INTEGER, pattern INTEGER, points INTEGER,"
+        " PRIMARY KEY (mode, song, pattern)"))
+    connection.execute("DELETE FROM opendmt3_chart_points")
+    connection.executemany("INSERT INTO opendmt3_chart_points VALUES (?, ?, ?, ?)", charts)
     # Each account's clears per chart (the index plays_best holds all of it), times the chart's points, added up; a
     # chart the table has no row for counts as level 1.
     return dict(connection.execute(
         "SELECT g.account_id, SUM(g.times * COALESCE(c.points, ?)) FROM (SELECT account_id, mode, song, pattern,"
         " COUNT(*) AS times FROM plays GROUP BY account_id, mode, song, pattern) AS g"
-        " LEFT JOIN temp.opendmt3_chart_points AS c ON c.mode = g.mode AND c.song = g.song AND c.pattern = g.pattern"
+        " LEFT JOIN opendmt3_chart_points AS c ON c.mode = g.mode AND c.song = g.song AND c.pattern = g.pattern"
         " WHERE g.account_id IS NOT NULL GROUP BY g.account_id", (points.get(min(1, top), 0),)).fetchall())
 
 
