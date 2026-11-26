@@ -147,7 +147,7 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         # The file answers: its lamp lit; no backup yet, said as a fact.
         self.assertRegex(page, r'<i class="dot on" aria-hidden="true"></i><span><strong>SQLite</strong>')
         self.assertIn("No backup yet", page)
-        self.assertIn('href="/admin/server?edit=database#database">Change</a>', page)
+        self.assertIn('href="/admin/server?edit=database#sheet">Change</a>', page)
         # No Test for a file, no Copy while the next start opens the same database, no line of what waits.
         self.assertNotIn('value="settings_test_kept"', page)
         self.assertNotIn("Copy the data", page)
@@ -158,7 +158,7 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn("<code>127.0.0.1:4729</code>", page)
         self.assertIn("<strong>Metrics</strong> Off", page)
         self.assertIn('value="settings_metrics">Turn on</button>', page)
-        self.assertIn('href="/admin/server?edit=listeners#serves">Change the ports</a>', page)
+        self.assertIn('href="/admin/server?edit=listeners#sheet">Change the ports</a>', page)
         # At first sight, no field at all: only what the admin asks to change opens one.
         self.assertEqual(self.fields(page), [])
         # The metrics on: their address on one listener's; on every address (a container's 0.0.0.0) the port and the
@@ -172,6 +172,17 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         sheet = self.page("/admin/server?edit=database")
         for key in ('value="settings_metrics"', "edit=listeners", "edit=trust", "edit=copy"):
             self.assertNotIn(key, sheet)
+        # The sheet is a card of its own under the pair (after both groups), titled by what opened it, the row that
+        # opened it marked; on one column it follows that row's card (of-where).
+        self.assertRegex(sheet, r'<div class="row acts open" id="database">')
+        self.assertLess(sheet.index('id="serves"'), sheet.index('<div class="setting-slot of-where" id="sheet">'))
+        self.assertIn("<h3>Change the database</h3>", sheet)
+        self.assertIn('<form method="post" action="/admin/server#sheet" class="form setting-form database-sheet">',
+                      sheet)
+        ports = self.page("/admin/server?edit=listeners")
+        self.assertIn('<div class="setting-slot of-serves" id="sheet">', ports)
+        self.assertIn("<h3>Change the ports</h3>", ports)
+        self.assertEqual(ports.count('<div class="row open">'), 3)
         # Korean, the same rows.
         self.client.get("/lang/ko")
         page = self.page()
@@ -233,7 +244,7 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         # It still runs on its file until then; Test tries the kept server, Copy tries the move to it.
         self.assertIn("<strong>SQLite</strong> in the file", page)
         self.assertIn('value="settings_test_kept"', page)
-        self.assertIn('href="/admin/server?edit=copy#database">Copy the data</a>', page)
+        self.assertIn('href="/admin/server?edit=copy#sheet">Copy the data</a>', page)
         self.assertNotIn("Pw-Kept-6", page)
         self.assertNotIn("Pw-Kept-6", " ".join(self.changes()))
         # The sheet again: the kept values in it, the password said to be set, never shown.
@@ -363,9 +374,11 @@ class CopySheetTest(ApiBase):
                 client.get("/admin/jobs/" + job_id)
                 time.sleep(0.05)
             self.assertTrue(any("tried the copy to" in line for line in self.changes()))
-            # A dry run: the target took none of it, and the sheet says so again.
+            # A dry run: the target took no row of it (an empty one keeps the tables it was given), and the sheet says
+            # so: its tables alone, no Replace.
             sheet = client.get("/admin/server?edit=copy").text
-            self.assertIn("It holds no openDMT3 data yet", sheet)
+            self.assertIn("It holds openDMT3&#39;s tables of version", sheet)
+            self.assertIn("no rows yet: the copy fills them.", sheet)
             self.assertNotIn('name="replace"', sheet)
 
     def test_a_target_that_does_not_answer_or_none_at_all(self):

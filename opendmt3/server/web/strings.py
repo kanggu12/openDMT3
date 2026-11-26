@@ -918,6 +918,9 @@ TEXT = {
     "settings.test": ("Test", "시험"),
     "settings.change": ("Change", "바꾸기"),
     "settings.copy": ("Copy the data", "데이터 복사"),
+    # The titles of the sheets that open under the pair (the others take their key's words).
+    "settings.sheet.database": ("Change the database", "데이터베이스 바꾸기"),
+    "settings.sheet.metrics": ("The metrics' token", "메트릭 토큰"),
     "settings.cancel": ("Cancel", "취소"),
     "settings.keep": ("Keep for the next start", "다음 시작에 쓰기"),
     "settings.where_group": ("Where", "위치"),
@@ -1055,12 +1058,14 @@ TEXT = {
                             "openDMT3 데이터(버전 {version})가 있습니다: {rows}행."),
     "settings.copy.empty": ("It holds no openDMT3 data yet: the copy makes its tables.",
                             "아직 openDMT3 데이터가 없습니다. 복사하면서 표를 만듭니다."),
+    "settings.copy.tables_only": ("It holds openDMT3's tables of version {version}, no rows yet: the copy fills them.",
+                                  "openDMT3 표(버전 {version})만 있고 행은 아직 없습니다. 복사가 채웁니다."),
     "settings.copy.unreachable": ("It does not answer: {reason}", "응답하지 않습니다: {reason}"),
     "settings.copy.replace": ("Replace what it holds at the switch", "전환할 때 있는 데이터를 바꾸기"),
     "settings.copy.how": ("The copy is made for good by the start that switches, before anything is served; trying it "
-                          "here keeps nothing in the target.",
-                          "실제 복사는 전환하는 시작에서 아무것도 열기 전에 합니다. 여기서 시험하면 대상에 아무것도 남지 "
-                          "않습니다."),
+                          "here keeps no row in the target (an empty one keeps the tables it is given).",
+                          "실제 복사는 전환하는 시작에서 아무것도 열기 전에 합니다. 여기서 시험하면 대상에 행은 하나도 "
+                          "남지 않습니다(빈 대상에는 만든 표만 남습니다)."),
     "settings.switch_failed": ("The last start did not switch to {to}: {why}", "지난 시작에서 전환하지 못했습니다: {to}, {why}"),
     "settings.copy.go": ("Try the copy", "복사 시험"),
     "settings.copy.done": ("The copy works: all {rows:,} rows went in, then were rolled back. The next start copies "

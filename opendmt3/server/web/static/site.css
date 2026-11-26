@@ -1701,11 +1701,47 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 .setting-test { margin: 10px 0 0; padding-left: 12px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .setting-test.ok { box-shadow: inset 2px 0 0 var(--lime); color: var(--chalk); }
 .setting-test.bad { box-shadow: inset 2px 0 0 var(--pink); color: var(--bad-ink); }
-/* A sheet, in place: under its row across the whole card (or at the top of its group), a hairline above it; the
-   other group of the pair keeps its own height while one is open. */
-.setting-sheet { grid-column: 1 / -1; margin-top: 16px; padding-top: 18px; border-top: 1px solid var(--seam); }
-.card > .setting-sheet { margin: 0 0 18px; padding: 0 0 18px; border-top: 0; border-bottom: 1px solid var(--seam); }
-.server-settings:has(.setting-sheet) { align-items: start; }
+/* A sheet at the top of its group (the trusted authorities' Add), a hairline under it over the group's rows. */
+.card > .setting-sheet { margin: 0 0 18px; padding: 0 0 18px; border-bottom: 1px solid var(--seam); }
+/* A sheet of the pair: a card of its own under the pair, across both columns, so the pair keeps its one line and no
+   column stands empty beside a tall sheet; its form as wide as its fields need (48rem). Copy's before and after in
+   two columns: what it is and its key at the left, each table's counts at the right (a filler row under them takes
+   what the table is taller by). The row that opened it has its name in the accent while it is open. On one column
+   (a phone, a narrow window) it follows the card of that row, and Copy's parts follow one another. */
+.server-settings > .setting-slot { grid-column: 1 / -1; }
+.setting-slot > .card { margin-bottom: 0; }
+.setting-card > .setting-form { max-width: 48rem; }
+/* The database's sheet takes the card's width: the server's five fields on two lines where it is wide (where, port,
+   database, user; then the password), its More's line on one. */
+.setting-card > .database-sheet { max-width: none; }
+@media (min-width: 1001px) {
+  .database-sheet > .sheet-fields.server-only { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr)
+                                                                       minmax(0, 2fr); }
+}
+.setting-card > .copy-sheet, .setting-card > .copied-sheet { max-width: none; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+                                                              column-gap: 40px; align-items: start; }
+.setting-card > .copied-sheet { display: grid; gap: 16px 40px; }
+.copy-sheet { grid-template-areas: "ends counts" "how counts" "replace counts" "keys counts" ". counts";
+              grid-template-rows: auto auto auto auto 1fr; }
+.copy-sheet > .copy-ends { grid-area: ends; }
+.copy-sheet > .copy-counts, .copied-sheet > .copy-counts { grid-area: counts; margin-top: 0; }
+.copy-sheet > .copy-how { grid-area: how; margin: 0; }
+.copy-sheet > .check { grid-area: replace; }
+.copy-sheet > .form-actions { grid-area: keys; margin-top: 0; }
+.copied-sheet { grid-template-areas: "said counts" ". counts"; grid-template-rows: auto 1fr; }
+.copied-sheet > .fact { grid-area: said; }
+.rows > .row.open > .row-label { color: var(--accent); }
+@media (max-width: 1000px) {
+  .server-settings > .server-where { order: 1; }
+  .server-settings > .setting-slot.of-where { order: 2; }
+  .server-settings > .server-serves { order: 3; }
+  .server-settings > .setting-slot.of-serves { order: 4; }
+  .setting-card > .copy-sheet, .setting-card > .copied-sheet { grid-template-columns: minmax(0, 1fr);
+                                                                grid-template-areas: none; grid-template-rows: none; }
+  /* Each part back in the flow, by the same selectors as its area (as heavy, later): one after another. */
+  .copy-sheet > .copy-ends, .copy-sheet > .copy-counts, .copy-sheet > .copy-how, .copy-sheet > .check,
+  .copy-sheet > .form-actions, .copied-sheet > .fact, .copied-sheet > .copy-counts { grid-area: auto; }
+}
 .sheet-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
 .sheet-fields.ports { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .sheet-fields > .field[role="radiogroup"] { grid-column: 1 / -1; }
@@ -1734,11 +1770,10 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 .copy-end strong { margin-right: 4px; color: var(--chalk); }
 .copy-ends > .copy-holds { margin: 2px 0 0 68px; }
 .table.copy-counts { margin-top: 4px; }
-/* The try's sentence over its counts: a step between the two. */
-.setting-sheet > .fact + .table.copy-counts { margin-top: 14px; }
+
 .table.copy-counts td, .table.copy-counts th { padding-top: 6px; padding-bottom: 6px; }
 .table.copy-counts td.num, .table.copy-counts th.num { text-align: right; font-variant-numeric: tabular-nums; }
-.setting-sheet > .card.job { margin: 0; }
+.setting-slot > .card.job { margin: 0; }
 @media (max-width: 760px) {
   .rows > .row.acts { grid-template-columns: minmax(0, 1fr); }
   .row-actions { justify-content: flex-start; }

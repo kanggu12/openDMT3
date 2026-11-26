@@ -230,8 +230,11 @@ def copy_view(site, w):
         held = dbcopy.holds(next_config(site))
         there = held["tables"]
         view["rows"] = held["rows"]
+        # Rows of openDMT3's there; its tables alone (a try leaves an empty target's tables: no row of it is kept);
+        # nothing of openDMT3's yet.
         view["holds"] = (w("settings.copy.holds", rows="{:,}".format(held["rows"]), version=held["version"])
-                         if held["rows"] else w("settings.copy.empty"))
+                         if held["rows"] else w("settings.copy.tables_only", version=held["version"])
+                         if held.get("version") else w("settings.copy.empty"))
     except (errors.Error, OSError) as e:
         view["error"] = w("settings.copy.unreachable", reason=str(e))
     view["tables"] = [{"name": name, "here": rows, "there": there.get(name)} for name, rows in here.items()]

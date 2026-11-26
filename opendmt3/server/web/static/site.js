@@ -436,8 +436,9 @@
       .then(function (answer) { return answer.ok ? answer.json() : null; })
       .then(function (job) {
         if (job && job.state !== "running") {
-          // Ended: the page at its own address says how.
-          window.location.replace(window.location.pathname + "?job=" + encodeURIComponent(card.dataset.job));
+          // Ended: the page at its own address says how, at the place it was followed at (the Server tab's sheet).
+          window.location.replace(window.location.pathname + "?job=" + encodeURIComponent(card.dataset.job) +
+                                  window.location.hash);
           return;
         }
         if (job) { show(job); }

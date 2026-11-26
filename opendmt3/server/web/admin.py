@@ -302,7 +302,7 @@ def routes(site):
                 request, "admin_server.html", user=user, error=why, runner=site.runner, server=_status(site),
                 data_dir=os.path.abspath(site.data_dir), kept=insights.last_copy(site),
                 settings=server_tab.page(site, w)))
-        return _redirect("/admin/server?job=%s#database" % job.id)
+        return _redirect("/admin/server?job=%s#sheet" % job.id)
 
     def _server_page(request, form, uploaded=None):
         """admin_server on a worker thread: a request posted, then the page (or the page of a server going)."""
