@@ -16,6 +16,7 @@ import time
 from markupsafe import Markup, escape
 from starlette.responses import StreamingResponse
 
+from opendmt3.server import db
 from opendmt3.server.services import backups as bak
 from opendmt3.server.services import catalog as cat
 from opendmt3.server.services import cards, machine, requestlog
@@ -150,11 +151,18 @@ def play_hours(site, now=None):
     connection = site.connect()
     try:
         def make():
-            # SQLite's own day of the week (0 is Sunday) and hour, on the server's clock.
-            return [dict(r) for r in connection.execute(
-                "SELECT CAST(strftime('%w', played_at, 'unixepoch', 'localtime') AS INTEGER) AS day,"
-                " CAST(strftime('%H', played_at, 'unixepoch', 'localtime') AS INTEGER) AS hour, COUNT(*) AS n"
-                " FROM plays WHERE played_at >= ? GROUP BY day, hour", (since,))]
+            # The plays of each quarter of an hour, counted by the database (its whole division in each backend's
+            # words: no backend's own clock functions), each quarter then put on the server's clock here: its day of
+            # the week (0 is Sunday, as SQLite numbered them) and hour, summer time and the zones a half or a quarter
+            # of an hour off included (no quarter of an hour crosses an hour of any of them).
+            counts = {}
+            for quarter, n in connection.execute(
+                    "SELECT %s AS q, COUNT(*) FROM plays WHERE played_at >= ? GROUP BY q"
+                    % db.dialect_of(connection).idiv("played_at", "900"), (since,)):
+                local = time.localtime(quarter * 900)
+                key = ((local.tm_wday + 1) % 7, local.tm_hour)
+                counts[key] = counts.get(key, 0) + n
+            return [{"day": day, "hour": hour, "n": n} for (day, hour), n in sorted(counts.items())]
         rows = site.lists.get(connection, ("play_hours", since), make)
     finally:
         connection.close()

@@ -171,10 +171,10 @@ class Crews:
             if self._name_taken(name):
                 raise CrewError("the name %s is taken" % name, "error.crew.taken", name=name)
             # The basic plate and pattern (the game's first after "no crew") until the leader picks.
-            crew_id = self.db.execute("INSERT INTO crews (name, name_key, plate, pattern, members_most, created_at)"
-                                      " VALUES (?, ?, ?, ?, ?, ?)",
-                                      (name, name_key(name), cards.CREW_PLATE, cards.CREW_PATTERN, MEMBERS_MOST,
-                                       now)).lastrowid
+            # The crew's number on every backend (db.insert_id).
+            crew_id = db.insert_id(self.db, "INSERT INTO crews (name, name_key, plate, pattern, members_most,"
+                                            " created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                                   (name, name_key(name), cards.CREW_PLATE, cards.CREW_PATTERN, MEMBERS_MOST, now))
             self.db.execute("INSERT INTO crew_members (account_id, crew_id, role, joined_at) VALUES (?, ?, ?, ?)",
                             (account_id, crew_id, LEADER, now))
             # Invites to other crews are moot now: a player in a crew is invited by none.

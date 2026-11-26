@@ -79,6 +79,12 @@ class Dialect:
         none yet; it is named without a schema everywhere (SQLite finds its temp table first)."""
         return "CREATE TEMP TABLE IF NOT EXISTS %s (%s)" % (name, columns)
 
+    def upsert(self, sql, key, columns):
+        """An INSERT (`sql`) whose row, when one with its `key` is there already, gives that row the new values of
+        `columns` instead (PostgreSQL's ON CONFLICT, as SQLite's)."""
+        return "%s ON CONFLICT(%s) DO UPDATE SET %s" % (sql, key, ", ".join("%s = excluded.%s" % (c, c)
+                                                                             for c in columns))
+
 
 class Cursor:
     """A statement's answer with sqlite3.Cursor's surface."""

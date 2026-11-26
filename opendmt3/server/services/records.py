@@ -94,12 +94,14 @@ class Records:
         the play's number and the moment it was kept, which the game server's first places take it by
         (services/firsts.py)."""
         moment = int(at or time.time())
-        cursor = self.db.execute(
+        # The play's number on every backend (db.insert_id).
+        play_id = db.insert_id(
+            self.db,
             "INSERT INTO plays (account_id, cabinet, mode, song, pattern, score, counts, record, played_at, session_id)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (account_id, cabinet, mode, record["song"], record["pattern"], record["score"],
              ",".join(str(c) for c in record["counts"]), record["raw"], moment, session_id))
-        return cursor.lastrowid, moment
+        return play_id, moment
 
     def recent(self, account_id=None, limit=10, since=None, before=False):
         """The newest plays, of one player or of everyone (disabled accounts left out), optionally only after a

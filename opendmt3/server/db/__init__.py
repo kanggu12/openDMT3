@@ -515,9 +515,22 @@ class SQLiteDialect:
         # The connection's own table, no row number of its own (WITHOUT ROWID: its key is all it needs).
         return "CREATE TEMP TABLE IF NOT EXISTS %s (%s) WITHOUT ROWID" % (name, columns)
 
+    def upsert(self, sql, key, columns):
+        # SQLite's upsert: the row with `key` already there takes the new values of `columns`.
+        return "%s ON CONFLICT(%s) DO UPDATE SET %s" % (sql, key, ", ".join("%s = excluded.%s" % (c, c)
+                                                                             for c in columns))
+
 
 # SQLite's dialect, the one a plain sqlite3 connection speaks.
 SQLITE = SQLiteDialect()
+
+
+def insert_id(connection, sql, parameters=()):
+    """Run an INSERT and give the id of the row it made, on every backend: sqlite3's lastrowid, or a server
+    connection's insert_id (RETURNING id on PostgreSQL, whose drivers give no lastrowid)."""
+    if isinstance(connection, sqlite3.Connection):
+        return connection.execute(sql, parameters).lastrowid
+    return connection.insert_id(sql, parameters)
 
 
 def dialect_of(connection):

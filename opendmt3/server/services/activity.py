@@ -9,6 +9,8 @@ Times are seconds since the epoch; "today" and the weeks follow the server's clo
 
 import time
 
+from opendmt3.server import db
+
 DAY = 86400
 WEEK = 7 * DAY
 
@@ -32,16 +34,16 @@ class Activity:
     def seen(self, host, version, address, at=None):
         """A cabinet came online (or is still there): remember it by its address, keep the name it was given."""
         at = int(at or time.time())
-        self.db.execute(
-            "INSERT INTO cabinets (machine_key, version, address, first_seen, last_seen) VALUES (?, ?, ?, ?, ?)"
-            " ON CONFLICT(machine_key) DO UPDATE SET version = excluded.version, address = excluded.address,"
-            " last_seen = excluded.last_seen", (host, version, address, at, at))
+        # A cabinet seen before keeps its first sighting and takes the rest anew (each backend's upsert).
+        self.db.execute(db.dialect_of(self.db).upsert(
+            "INSERT INTO cabinets (machine_key, version, address, first_seen, last_seen) VALUES (?, ?, ?, ?, ?)",
+            "machine_key", ("version", "address", "last_seen")), (host, version, address, at, at))
 
     def start(self, host, account_id, at=None):
         """A card login on a cabinet: a new session; returns its id."""
-        cursor = self.db.execute("INSERT INTO sessions (cabinet, account_id, started_at) VALUES (?, ?, ?)",
-                                 (host, account_id, int(at or time.time())))
-        return cursor.lastrowid
+        # The new session's number on every backend (db.insert_id: PostgreSQL's drivers give no lastrowid).
+        return db.insert_id(self.db, "INSERT INTO sessions (cabinet, account_id, started_at) VALUES (?, ?, ?)",
+                            (host, account_id, int(at or time.time())))
 
     def end(self, session_id, host=None, at=None):
         """The session's end (the link closed, or another card logged in), and the cabinet's last sighting."""

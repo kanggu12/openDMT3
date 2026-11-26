@@ -175,6 +175,11 @@ class Dialect(servers.Dialect):
         # MySQL's and MariaDB's word for it.
         return "CREATE TEMPORARY TABLE IF NOT EXISTS %s (%s)" % (name, columns)
 
+    def upsert(self, sql, key, columns):
+        # VALUES(c), the new row's value: MariaDB refuses MySQL's row alias (probed), and MySQL 8 still takes VALUES()
+        # (a mysql:// address may name either flavor). The key is the table's own unique one.
+        return "%s ON DUPLICATE KEY UPDATE %s" % (sql, ", ".join("%s = VALUES(%s)" % (c, c) for c in columns))
+
     def server(self, connection):
         """(flavor, version, words, the default collation's character set) of the server behind a Connection."""
         row = connection.execute("SELECT VERSION(), @@character_set_database").fetchone()

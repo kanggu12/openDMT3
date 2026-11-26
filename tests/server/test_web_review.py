@@ -33,6 +33,26 @@ class StepsTest(SiteBase):
     def drawn(self, html):
         return {int(n) for n in re.findall(r'class="h(\d+)"', html)}
 
+    def test_the_play_hours_put_each_play_on_the_servers_clock(self):
+        # SITE-286: counted by quarter hours in the database (no backend's clock functions), placed here on the
+        # server's clock: two plays in one hour of a Monday, one in the last minute of a Sunday, one too old.
+        from opendmt3.server.web import insights
+        store = self.site.accounts()
+        try:
+            account = store.create("NOVA", "pass1234", "NOVA")
+        finally:
+            store.db.close()
+
+        def local(*when):
+            return int(time.mktime(when + (0, 0, -1)))
+        now = local(2026, 11, 25, 12, 0, 0)
+        for at in (local(2026, 11, 23, 10, 20, 0), local(2026, 11, 23, 10, 59, 59), local(2026, 11, 22, 23, 59, 0),
+                   local(2026, 9, 1, 10, 0, 0)):
+            self.play(account, 1, 1, 900000, at=at)
+        hours = insights.play_hours(self.site, now)
+        self.assertEqual((hours["grid"][0][10], hours["grid"][6][23], hours["most"]), (2, 1, 2))
+        self.assertEqual(sum(map(sum, hours["grid"])), 3)
+
     def test_the_play_hours_map_and_the_players_days_draw_only_steps_with_a_colour(self):
         from opendmt3.server.web import strings
         charts = self.site.templates.get_template("_charts.html").module
