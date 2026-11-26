@@ -864,9 +864,32 @@ def admin_link_check(app, out, tag, problems):
                 problems.append("%s: an admin site that opened was said as %r (%s)"
                                 % (label, app.status_text, app.status_tone))
             return
-        if not opened or app.status_text != w("online.admin.opened"):
+        # The first opening makes the player who plays here the server's admin and says so, once (app.open_admin:
+        # never a silent change); the pages open either way. This check once took that first word for a failure.
+        made = w("online.admin.made", login_id=(app.state.player or "").upper())
+        if not opened or app.status_text not in (w("online.admin.opened"), made):
             problems.append("%s: Admin pages opened nothing (%r, %s)" % (label, app.status_text, app.status_tone))
             return
+        if app.status_text == made:
+            # Said once: the next opening says the pages are open, and opens them again (the key found anew: the
+            # page may have been drawn again since).
+            first = list(opened)
+            keys = [x for x in widgets_of(app.root) if isinstance(x, widgets.Button) and x.winfo_ismapped()
+                    and x.words == w("online.admin")]
+            if not keys:
+                problems.append("%s: no Admin pages after the first opening" % label)
+                return
+            keys[0].press()
+            end = time.time() + 30
+            while time.time() < end and len(opened) == len(first) and app.status_tone != "bad":
+                app.root.update()
+                time.sleep(0.05)
+            settle(app)
+            if len(opened) == len(first) or app.status_text != w("online.admin.opened"):
+                problems.append("%s: the second opening said %r (%s), not that the pages are open"
+                                % (label, app.status_text, app.status_tone))
+                return
+            opened[:] = opened[len(first):]
         admin = app.host.admin_url
         if not admin or admin == app.host.web_url or not opened[0].startswith(admin + "signin/once/"):
             problems.append("%s: the link %r is not the admin site's one-time sign-in (admin site %r, site %r)"
