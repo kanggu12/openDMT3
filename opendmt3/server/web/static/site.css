@@ -1799,3 +1799,254 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
                font-size: 13px; text-align: center; padding: 0 16px; pointer-events: none; }
 /* Its words on a strip of the card's own colour, over the guide that runs through the plot's middle. */
 .trend-empty span { background: var(--deck); padding: 2px 10px; }
+
+/* ---------------------------------------------------------------------- the Server tab's tiles and the change sheet */
+/* The drawn icons (_icons.html): straight strokes on a 48 grid, square ends, mitred joins; the part that means
+   something in the section's colour. Sizes by their place. */
+.icon { display: block; flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4;
+        stroke-linecap: square; stroke-linejoin: miter; }
+.icon .hi { stroke: var(--accent); }
+.icon.sm { width: 16px; height: 16px; stroke-width: 3.6; }
+.icon.tile-icon { width: 44px; height: 44px; stroke-width: 2.2; color: var(--ash); }
+.icon.choice-icon { width: 40px; height: 40px; stroke-width: 2.2; color: var(--ash); }
+.icon.cert-icon { width: 40px; height: 40px; stroke-width: 2.2; color: var(--ash); }
+/* The lamps' two more states: amber for what waits or is to be decided, dark for what is off or not tried. */
+.dot.wait { background: var(--lamp-amber); box-shadow: var(--lamp-light); }
+.dot.bad { background: var(--lamp-pink); box-shadow: var(--lamp-light); }
+.dot.quiet { background: var(--lamp-quiet); box-shadow: none; }
+
+/* The four areas, two a row (one on a phone), each a card of its own: its icon beside its name and lamp, the sentence
+   of what is in use read first, two facts under it, its key and Details at its foot (the foot at the card's bottom, so
+   the two of a row end on one line). A tile whose Details are open takes the whole row, its rows in two columns. */
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; }
+.tiles > * { order: var(--d); }
+.tile { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 22px 24px 18px; }
+.tile-head { display: flex; align-items: center; gap: 16px; }
+.tile-head h3 { display: flex; align-items: center; gap: 10px; margin: 0; font: 700 15px/1.2 var(--text-face);
+                color: var(--chalk); letter-spacing: 0; }
+.tile-sentence { margin: 0; font: 600 17px/1.4 var(--text-face); color: var(--chalk); overflow-wrap: anywhere; }
+.tile-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; margin: 0; }
+.tile-facts > div { min-width: 0; }
+.tile-facts dt { margin: 0 0 3px; font: 600 12px/1.3 var(--text-face); color: var(--hint); }
+.tile-facts dd { margin: 0; font: 400 14px/1.4 var(--text-face); color: var(--ash); overflow-wrap: anywhere; }
+.tile-facts dd code.path { font-size: 13px; color: var(--ash); }
+.tile-fixed { margin: 0; }
+/* The foot at the card's bottom (the two of a row end on one line): its key, then Details with the site's own
+   disclosure mark (turned down while its rows are open). */
+.tile-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: auto; padding-top: 6px; }
+.tile-more-key { display: inline-flex; align-items: center; gap: 8px; height: var(--ctl); font: 600 14px/1 var(--text-face);
+                 color: var(--ash); text-decoration: none; }
+.tile-more-key::before { content: ""; flex: none; width: 10px; height: 10px; rotate: -90deg; transition: rotate var(--quick);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23aab4bf' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat center / 10px 7px; }
+.tile-more-key.open::before, .tile-more-key[aria-expanded="true"]::before { rotate: 0deg; }
+.tile-more-key:hover { color: var(--chalk); text-decoration: none; }
+.tile-more-key:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.tile-more-key.open, .tile-more-key[aria-expanded="true"] { color: var(--chalk); }
+/* A tile's rows, open: a card across the row under the tile's row. */
+.tile-rows { grid-column: 1 / -1; margin: 0; padding: 6px 24px 18px; }
+/* The card's rows from its top, a seam between two; on a wide window two columns of them, the first row of each
+   column without the seam over it, each column's label as narrow as its words need. */
+.tile-rows { --row-label: 132px; }
+.tile-rows > .rows > .row:first-child { padding-top: 12px; }
+@media (min-width: 900px) {
+  .tile-rows > .rows { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+  .tile-rows > .rows > .row:nth-child(2) { border-top: 0; padding-top: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .tile-more-key::before { transition: none; } }
+@media (max-width: 760px) {
+  .tiles { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .tiles > * { order: var(--p); }
+  .tile { padding: 18px 18px 14px; }
+  .tile-facts { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Keys a little raised where the changes are made (the tiles, the sheet): a light along their top, a shade along
+   their foot, drawn inside the cut shape (an outside shadow would be cut off with it). */
+.tile .btn, .wizard-sheet .btn { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -2px 0 rgba(0, 0, 0, 0.38); }
+.tile .btn:active, .wizard-sheet .btn:active { box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.45); }
+.wizard-sheet .btn .icon.sm { margin-left: -4px; }
+.wizard-sheet .btn:disabled { filter: none; color: var(--faint); background: var(--rail); box-shadow: none; cursor: not-allowed; }
+
+/* The sheet a change is made in, docked to the window's right edge from under the bar to its foot: frosted glass, one
+   edge (its left), a light along its top; over the page behind it a dark scrim. Its head and foot stay; its page,
+   the opaque reading surface with the cut corner, scrolls between them. On a phone it takes the whole width. */
+.sheet-scrim { position: fixed; inset: var(--bar-h, 57px) 0 0 0; z-index: 8; background: rgba(4, 6, 9, 0.66); }
+.wizard-sheet { position: fixed; top: var(--bar-h, 57px); right: 0; bottom: 0; z-index: 9; width: min(580px, 100vw);
+                display: flex; background: var(--glass-sheen), var(--glass); backdrop-filter: var(--frost);
+                -webkit-backdrop-filter: var(--frost); box-shadow: var(--float-rim), -1px 0 0 rgba(255, 255, 255, 0.09),
+                -30px 0 60px -30px rgba(0, 0, 0, 0.9); }
+.sheet-frame { display: flex; flex-direction: column; width: 100%; min-height: 0; margin: 0; }
+.sheet-head { flex: none; padding: 18px 24px 14px; }
+.sheet-title-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.sheet-title { margin: 0; font: 700 20px/1.25 var(--text-face); color: var(--chalk); }
+.sheet-close { flex: none; }
+/* The steps, a column each across the head: its mark (its number, a tick once done) joined to the next by a line, its
+   name under it; the one now in the section's colour, those done ticked, the rest dim; on a phone only the name of
+   the one now. */
+.wizard-steps { display: grid; grid-template-columns: repeat(var(--steps, 4), minmax(0, 1fr)); margin: 16px 0 0;
+                padding: 0; list-style: none; }
+.wizard-steps > li { position: relative; display: grid; justify-items: start; gap: 7px; min-width: 0; padding-right: 8px;
+                     color: var(--faint); font: 600 12px/1.3 var(--text-face); }
+.wizard-steps > li:not(:last-child)::after { content: ""; position: absolute; left: 32px; right: 8px; top: 12px; height: 1px;
+                                             background: var(--rail-up); }
+.wizard-steps > li.done:not(:last-child)::after { background: var(--accent-fill); }
+.wizard-steps .step-mark { position: relative; display: inline-grid; place-items: center; flex: none; width: 24px;
+                           height: 24px; font: 700 12px/1 var(--text-face); color: var(--faint); background: var(--well);
+                           clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%); }
+.wizard-steps .step-mark::after { content: ""; position: absolute; inset: 0; pointer-events: none; --t: 1px;
+  background: var(--mark-rim, var(--rail-up));
+  clip-path: polygon(evenodd, 0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%, 0 0,
+                     var(--t) var(--t), var(--t) calc(100% - var(--t)), calc(100% - var(--t)) calc(100% - var(--t)),
+                     calc(100% - var(--t)) calc(6px + var(--t) * 0.4142), calc(100% - 6px - var(--t) * 0.4142) var(--t),
+                     var(--t) var(--t)); }
+.wizard-steps .step-mark .icon { width: 14px; height: 14px; stroke-width: 5; color: var(--accent-ink); }
+.wizard-steps .step-name { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wizard-steps > li.done { color: var(--ash); }
+.wizard-steps > li.done .step-mark { background: var(--accent-fill); --mark-rim: transparent; }
+.wizard-steps > li.now { color: var(--chalk); }
+.wizard-steps > li.now .step-mark { color: var(--accent); background: var(--well); --mark-rim: var(--accent); }
+.wizard-steps > li.now .step-mark::after { --t: 2px; }
+.step-question:focus { outline: none; }
+.sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px; overscroll-behavior: contain; }
+.sheet-page { position: relative; padding: 22px 24px 24px; margin-bottom: 16px; background: var(--plate-sheen), var(--plate);
+              clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%); }
+.sheet-page::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--rim);
+  clip-path: polygon(evenodd, 0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%, 0 0,
+                     1px 1px, 1px calc(100% - 1px), calc(100% - 1px) calc(100% - 1px),
+                     calc(100% - 1px) calc(var(--cut) + 0.4142px), calc(100% - var(--cut) - 0.4142px) 1px, 1px 1px); }
+.step-count { margin: 0 0 6px; font: 600 12px/1.3 var(--text-face); color: var(--hint); }
+.step-question { margin: 0 0 18px; font: 700 24px/1.3 var(--text-face); color: var(--chalk); }
+.step-lead { margin: -10px 0 18px; color: var(--ash); }
+.sheet-page > .form-error { margin-top: 16px; }
+.sheet-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 24px 18px;
+              border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.sheet-foot > .btn.primary { margin-left: auto; min-width: 136px; }
+html.sheet-open, html.sheet-open body { overflow: hidden; }
+
+/* Big choice cards: a raised plate each, its icon, its name (and In use), its fact and what it needs; the chosen one
+   with the section's edge and its tick lit in the corner; one that cannot be chosen quieter. The radio inside is the
+   control (keys, a screen reader), unseen. */
+.choice-cards { display: grid; gap: 12px; }
+.choice-card { position: relative; display: block; cursor: pointer; }
+.choice-card > input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.choice-face { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) 24px; align-items: center;
+               gap: 16px; padding: 16px 18px; color: var(--chalk);
+               background: linear-gradient(180deg, var(--deck-top), var(--deck));
+               box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -2px 0 rgba(0, 0, 0, 0.35);
+               clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+               transition: box-shadow var(--quick), background var(--quick); }
+/* Its rim, drawn by the same cut shape less the one --t inside it (even-odd), so it runs down the cut too: a hairline,
+   the section's colour and two pixels once chosen. */
+.choice-face::after { content: ""; position: absolute; inset: 0; pointer-events: none; --t: 1px;
+  background: var(--choice-rim, rgba(255, 255, 255, 0.1));
+  clip-path: polygon(evenodd, 0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 0,
+                     var(--t) var(--t), var(--t) calc(100% - var(--t)), calc(100% - var(--t)) calc(100% - var(--t)),
+                     calc(100% - var(--t)) calc(10px + var(--t) * 0.4142), calc(100% - 10px - var(--t) * 0.4142) var(--t),
+                     var(--t) var(--t)); }
+.choice-card:hover .choice-face { background: linear-gradient(180deg, var(--rail), var(--deck-top)); }
+.choice-words { display: grid; gap: 4px; min-width: 0; }
+.choice-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font: 700 17px/1.3 var(--text-face); }
+.choice-title .tag.now { font: 600 11px/1 var(--text-face); padding: 4px 6px; color: var(--ash); background: var(--well);
+                         box-shadow: inset 0 0 0 1px var(--rail-up); }
+.choice-fact { font: 400 14px/1.4 var(--text-face); color: var(--ash); }
+.choice-needs { font: 400 13px/1.4 var(--text-face); color: var(--hint); }
+.choice-tick { display: grid; place-items: center; width: 24px; height: 24px; background: var(--well);
+               box-shadow: inset 0 0 0 1px var(--rail-up); }
+.choice-tick .icon { width: 16px; height: 16px; stroke-width: 5; color: transparent; }
+.choice-card > input:checked + .choice-face { background: linear-gradient(180deg, #24304a, #1b2333);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1); --choice-rim: var(--accent); }
+.choice-card > input:checked + .choice-face::after { --t: 2px; }
+.choice-card > input:checked + .choice-face .choice-icon { color: var(--chalk); }
+.choice-card > input:checked + .choice-face .choice-tick { background: var(--accent-fill); box-shadow: none; }
+.choice-card > input:checked + .choice-face .choice-tick .icon { color: var(--accent-ink); }
+.choice-card > input:focus-visible + .choice-face { outline: 2px solid var(--cyan); outline-offset: -4px; }
+.choice-card.off { cursor: default; }
+.choice-card.off .choice-face { background: var(--deck); box-shadow: none; --choice-rim: var(--seam); }
+.choice-card.off .choice-tick { visibility: hidden; }
+.choice-with { margin-top: 14px; }
+.choice-with[hidden] { display: none; }
+
+/* A step's fields: rows of them, a port's slot as wide as a port; in the sheet a field's slot sunk deeper. */
+.step-fields { display: grid; gap: 16px; }
+.field-row { display: flex; flex-wrap: wrap; gap: 16px; }
+.field-row > .field { flex: 1 1 200px; }
+.field-row > .field.w-port { flex: 0 0 112px; }
+.step-fields > .field.w-port { max-width: 112px; }
+.wizard-sheet :is(input, textarea):where(:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"])) {
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.04); }
+.wizard-sheet :is(input, textarea):where(:not([type="checkbox"], [type="radio"], [type="file"])):focus {
+  box-shadow: inset 0 0 0 1px var(--cyan); }
+/* What is folded until it is needed (Advanced, another way to give the same), its line naming what it holds. */
+:is(.step-advanced, .step-other) { margin-top: 18px; border-top: 1px solid var(--seam); }
+:is(.step-advanced, .step-other) > summary { display: flex; align-items: center; gap: 10px; padding: 14px 0 4px;
+                                             cursor: pointer; list-style: none; font: 600 14px/1.3 var(--text-face);
+                                             color: var(--ash); }
+:is(.step-advanced, .step-other) > summary::-webkit-details-marker { display: none; }
+:is(.step-advanced, .step-other) > summary:hover { color: var(--chalk); }
+:is(.step-advanced, .step-other) > summary .more-facts { font-weight: 400; color: var(--hint); }
+:is(.step-advanced, .step-other) > .step-fields { padding-top: 12px; }
+.step-drop { margin-top: 4px; }
+
+/* The checks: a row each, its lamp, its name, its words; under them only what a failed one asks for. */
+.checklist { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--seam); }
+.check-row { display: grid; grid-template-columns: 14px 96px minmax(0, 1fr); align-items: baseline; gap: 12px;
+             padding: 12px 2px; border-bottom: 1px solid var(--seam); }
+.check-row .dot { transform: translateY(-1px) skewX(-24deg); }
+.check-name { font: 600 14px/1.4 var(--text-face); color: var(--chalk); }
+.check-words { font: 400 14px/1.45 var(--text-face); color: var(--ash); overflow-wrap: anywhere; }
+.check-row.bad .check-words { color: var(--bad-ink); }
+.check-row.quiet .check-name, .check-row.quiet .check-words { color: var(--faint); }
+.check-ask { margin-top: 16px; }
+.step-replace { margin-top: 16px; }
+.step-keys { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 0; }
+.step-fact { margin: 0 0 14px; }
+.step-fact.done > span { font: 600 17px/1.4 var(--text-face); color: var(--chalk); }
+
+/* What will happen, in order: when, then a numbered line each, its number in the section's colour, then what it does
+   to the cabinets connected (amber: a moment they drop). */
+.will-at { margin: 0 0 12px; font: 600 14px/1.4 var(--text-face); color: var(--ash); }
+.will > li:only-child { padding-left: 0; }
+.will > li:only-child::before { content: none; }
+.will-note { margin: 16px 0 0; }
+.will { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: will; }
+.will > li { position: relative; padding-left: 34px; counter-increment: will; font: 400 15px/1.5 var(--text-face); color: var(--chalk); }
+.will > li::before { content: counter(will); position: absolute; left: 0; top: 1px; display: grid; place-items: center;
+                     width: 22px; height: 22px; font: 700 12px/1 var(--text-face); color: var(--accent-ink);
+                     background: var(--accent-fill);
+                     clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%); }
+/* A certificate, as its card: its seal, its name read first, who signed it, its end as a bar of the time left. */
+.cert-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 16px; margin-bottom: 18px; padding: 16px 18px;
+             background: var(--well); box-shadow: inset 0 0 0 1px var(--seam); }
+.cert-words { display: grid; gap: 4px; min-width: 0; }
+.cert-subject { margin: 0; font: 700 17px/1.3 var(--text-face); color: var(--chalk); overflow-wrap: anywhere; }
+.cert-line { margin: 0; font: 400 13px/1.45 var(--text-face); color: var(--ash); overflow-wrap: anywhere; }
+.cert-line.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--hint); }
+.cert-bar { display: block; height: 6px; margin: 4px 0; background: var(--deck); box-shadow: var(--sink); }
+.cert-bar > i { display: block; height: 100%; background: var(--lamp-net); }
+.cert-card.soon .cert-bar > i { background: var(--lamp-amber); }
+/* An example to copy (a scrape's settings): sunk, in the code's letters, its copy key under it. */
+.code-box { display: grid; gap: 8px; margin-top: 18px; }
+.code-box > .label { margin: 0; font: 600 13px/18px var(--text-face); color: var(--ash); }
+.code-box > textarea.code { height: auto; padding: 12px 14px; resize: none; overflow-x: auto; white-space: pre;
+                            font: 400 13px/1.55 ui-monospace, Consolas, monospace; color: var(--chalk); }
+.code-box > .btn { justify-self: start; }
+
+@media (max-width: 760px) {
+  .wizard-sheet { width: 100vw; }
+  .sheet-head { padding: 14px 16px 12px; }
+  .sheet-body { padding: 0 8px; }
+  .sheet-page { padding: 18px 16px 20px; }
+  .sheet-foot { padding: 12px 16px 16px; }
+  .step-question { font-size: 20px; }
+  .wizard-steps > li:not(.now) .step-name { visibility: hidden; }
+  .choice-face { grid-template-columns: 32px minmax(0, 1fr) 22px; gap: 12px; padding: 14px; }
+  .icon.choice-icon { width: 32px; height: 32px; }
+  .check-row { grid-template-columns: 14px minmax(0, 1fr); }
+  .check-row .check-words { grid-column: 2; }
+}
+/* A job followed inside a step (the copy's try): its bar and steps on the step's own surface, no card of its own (the
+   step's question names it). */
+.wizard-sheet .card.job { margin: 0; padding: 0; background: none; clip-path: none; }
+.wizard-sheet .card.job::after { content: none; }
+.wizard-sheet .card.job > h3 { display: none; }
+

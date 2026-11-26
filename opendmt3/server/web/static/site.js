@@ -436,9 +436,15 @@
       .then(function (answer) { return answer.ok ? answer.json() : null; })
       .then(function (job) {
         if (job && job.state !== "running") {
-          // Ended: the page at its own address says how, at the place it was followed at (the Server tab's sheet).
-          window.location.replace(window.location.pathname + "?job=" + encodeURIComponent(card.dataset.job) +
-                                  window.location.hash);
+          // Ended: the page at its own address says how, at the place it was followed at; a change's sheet follows
+          // its job at its step's own address (the step then says how it ended): loaded again, since going to the
+          // same address with its #sheet only moves to the anchor.
+          if (card.closest(".wizard-sheet")) {
+            window.location.reload();
+          } else {
+            window.location.replace(window.location.pathname + "?job=" + encodeURIComponent(card.dataset.job) +
+                                    window.location.hash);
+          }
           return;
         }
         if (job) { show(job); }
@@ -651,3 +657,80 @@
   card.classList.add("shine");
   card.addEventListener("animationend", function () { card.classList.remove("shine"); }, { once: true });
 }());
+
+// The sheet a change is made in (_wizard.html), docked to the window's edge: while it is open the page behind it does
+// not scroll, the focus is inside it (the step's first field, else its question) and stays there (Tab goes round its
+// keys), and Esc or a press on the scrim closes it (the page without it). A choice that needs a field of its own shows
+// it only while chosen (data-with: "name:value"). Without the script the sheet is a part of the page like any other.
+(function () {
+  "use strict";
+  var sheet = document.querySelector(".wizard-sheet");
+  if (!sheet) { return; }
+  var close = sheet.dataset.close || window.location.pathname;
+  document.documentElement.classList.add("sheet-open");
+  function keys() {
+    return Array.prototype.filter.call(sheet.querySelectorAll(
+      "a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), textarea, select, summary"),
+    function (el) { return el.offsetParent !== null || el === document.activeElement; });
+  }
+  var first = sheet.querySelector(".sheet-page :is(input:not([type=hidden]):not([type=radio]):not([disabled]), " +
+                                  "textarea:not([readonly]))") ||
+              sheet.querySelector(".choice-card input:checked:not([disabled])") || sheet.querySelector(".step-question");
+  if (first) {
+    if (first.classList.contains("step-question")) { first.setAttribute("tabindex", "-1"); }
+    first.focus({ preventScroll: true });
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      window.location.assign(close);
+    } else if (event.key === "Tab") {
+      var all = keys();
+      if (!all.length) { return; }
+      var at = all.indexOf(document.activeElement);
+      if (event.shiftKey && (at <= 0)) { event.preventDefault(); all[all.length - 1].focus(); }
+      else if (!event.shiftKey && at === all.length - 1) { event.preventDefault(); all[0].focus(); }
+      else if (at === -1) { event.preventDefault(); all[0].focus(); }
+    }
+  });
+  var scrim = document.querySelector("[data-sheet-scrim]");
+  if (scrim) { scrim.addEventListener("click", function () { window.location.assign(close); }); }
+  sheet.querySelectorAll("[data-with]").forEach(function (part) {
+    var pair = part.dataset.with.split(":");
+    var radios = sheet.querySelectorAll('input[type=radio][name="' + pair[0] + '"]');
+    function show() {
+      var chosen = sheet.querySelector('input[type=radio][name="' + pair[0] + '"]:checked');
+      part.hidden = !(chosen && chosen.value === pair[1]);
+    }
+    radios.forEach(function (radio) { radio.addEventListener("change", show); });
+    show();
+  });
+}());
+
+// The Server tab's tiles: Details opens the tile's rows in their card under its row (one at a time) and closes them,
+// in place; the address keeps which is open (?more=), as the link does without the script.
+(function () {
+  "use strict";
+  var keys = document.querySelectorAll("a[data-more]");
+  if (!keys.length) { return; }
+  function set(key, open) {
+    var panel = document.getElementById("more-" + key.dataset.more);
+    if (!panel) { return; }
+    panel.hidden = !open;
+    key.setAttribute("aria-expanded", open ? "true" : "false");
+    key.classList.toggle("open", open);
+  }
+  keys.forEach(function (key) {
+    key.addEventListener("click", function (event) {
+      event.preventDefault();
+      var opening = key.getAttribute("aria-expanded") !== "true";
+      keys.forEach(function (other) { set(other, false); });
+      set(key, opening);
+      var url = new URL(window.location.href);
+      if (opening) { url.searchParams.set("more", key.dataset.more); } else { url.searchParams.delete("more"); }
+      url.hash = "";
+      window.history.replaceState(null, "", url.toString());
+    });
+  });
+}());
+

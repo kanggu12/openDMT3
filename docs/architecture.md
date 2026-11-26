@@ -1426,8 +1426,18 @@ the program works out itself (every address for the game, the site behind the pr
 every setting by group, the database as it runs (its address without its password, SQLite's file and its size), and
 the Test of a database server with the settings a change would keep (it signs in, answers, makes and drops a table
 under a name of its own; the server's words when it refuses, never the password). The page itself is the
-`admin_server.html` part under the head: the line naming what waits for the next start with its Restart, the database's
-row as a sentence with Test, Change and Copy, its Change sheet under it (no dialog), the listeners and the metrics.
+`admin_server.html` part under the head: the line naming what waits for the next start with its Restart, then the
+four areas as tiles (`server_tab.overview`: an icon, a lamp, a sentence, two facts, the key that changes it), each
+tile's rows of facts in a card under its row behind Details.
+
+Each change is a flow of `server/web/wizard.py` (`server/web/server_flows.py`: the database, the ports, the
+monitoring, a trusted authority) in a sheet docked to the window's right edge (`_wizard.html`): a flow is steps, each
+a kind the template draws (big choice cards, a few fields with Advanced folded, checks run when the step opens, a
+job followed, what will happen, done) and the flow's functions for its content and its answer; an answer is checked
+on the server and the next step opens, or the same one with what was wrong. What was typed is kept between the steps
+in a draft of the admin's own (`Site.drafts`, half an hour from its last use; a secret is never written back into a
+page). The steps add no change of their own: they call what the API's twins call (`server_tab.change`, the Test,
+`insights.start_copy` with the typed database, `trust.add`). The same component serves any admin page's change.
 
 `server/db/copy.py` is the Server tab's **Copy the data**: a backup of the database (the backup format, an SQLite
 file of this project's tables, which the Backups list keeps) put into the database the next start opens. The target

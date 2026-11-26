@@ -485,7 +485,7 @@ def page(site, w, typed=None, tested=None, edit=None):
         restart = restart[:1].upper() + restart[1:]
     if edit == "database" and locked:
         edit = None
-    return {"database": database, "main": main, "more": more, "database_more": database_more,
+    out = {"database": database, "main": main, "more": more, "database_more": database_more,
             "test": _tested(w, tested) if tested is not None else None, "edit": edit if edit in SHEETS else None,
             "listeners": listeners, "ports": ports, "addresses": addresses,
             "listeners_more": w("settings.more.listeners", hosts=", ".join(hosts)), "metrics": metrics,
@@ -493,6 +493,97 @@ def page(site, w, typed=None, tested=None, edit=None):
             "copying": copy_view(site, w) if edit == "copy" else None, "trust": trust_view(site, w),
             # Kept for the API's and the older tests' readers: the database's sheet as one list.
             "fields": main + more}
+    out["tiles"] = overview(w, out, running, coming, values)
+    return out
+
+
+def overview(w, p, running, coming, values):
+    """The tab's first screen: an area a tile (the data, the network, the monitoring, the trusted authorities), each
+    its icon, its lamp, one sentence of what is in use in plain words, two facts and the one key that changes it
+    (opening its flow in the sheet: server_flows), the rows of facts behind its Details."""
+    from opendmt3.server.web import wizard
+    tiles = []
+    # The data: what holds it, how big or where, its last backup and its folder; a change waiting, amber.
+    d = p["database"]
+    if running["kind"] == "sqlite":
+        sentence = w("tile.data.sqlite", size=_size(running.get("bytes") or 0))
+    else:
+        sentence = w("tile.data.server", kind=w("settings.kind." + running["kind"]), host=running.get("host", ""),
+                     port=running.get("port") or "", name=running.get("name") or "")
+    # A fact: its name and its value (a moment the page says in its own way: when; the data folder: path).
+    facts = [{"name": w("tile.data.backup"), "when": d["last_backup"], "value": None if d["last_backup"] else
+              w("tile.none")}]
+    lamp = "on" if d["answers"] is not False else "bad"
+    if coming is not None and "error" not in coming:
+        coming_kind, _ = _sentence(w, coming)
+        facts.append({"name": w("tile.data.next"), "value": "%s %s" % (coming_kind, coming.get("host") or
+                                                                         coming.get("path") or "")})
+        lamp = "bad" if p["look"] else "wait"
+    else:
+        facts.append({"name": w("tile.data.folder"), "path": True})
+    key = None
+    if not d["locked"]:
+        key = (w("tile.data.move") if running["kind"] == "sqlite" else w("tile.data.connect"),
+               wizard.address("/admin/server", "database"))
+    tiles.append({"key": "data", "icon": "data", "title": w("tile.data"), "lamp": lamp, "sentence": sentence,
+                  "facts": facts, "go": key, "fixed": d["notes"][0] if d["locked"] and d["notes"] else None})
+    # The network: each listener's port, who reaches the site and the admin pages.
+    listeners = {l["key"]: l for l in p["listeners"]}
+    shown = [l for l in p["listeners"] if l["lamp"] != "off" or l["key"] != "ops"]
+    ports = " · ".join("%s %s" % (w("tile.network." + l["key"]), l["where"].rsplit(":", 1)[-1]) for l in shown)
+    lamps = [l["lamp"] for l in p["listeners"] if l["lamp"] is not None and l["where"] != w("settings.listen.off")]
+    fixed = all(f.get("fixed_by") for f in p["ports"])
+    facts = [{"name": w("tile.network.reach_site"), "value": listeners["site"]["reach"] or "-"},
+             {"name": w("tile.network.reach_admin"), "value": listeners["admin"]["reach"] or "-"}]
+    # A change waiting for the next start: the lamp amber, the second fact what comes (each port that changes).
+    coming = []
+    for key, host_key, port_key in LISTENERS:
+        for k in (port_key, host_key):
+            if "next_start" in values[k]:
+                coming.append("%s %s" % (w("tile.network." + key), values[k]["next_start"] if values[k]["next_start"]
+                                         not in (None, "") else "-"))
+    if coming:
+        facts[1] = {"name": w("tile.data.next"), "value": " · ".join(coming)}
+    tiles.append({"key": "network", "icon": "network", "title": w("tile.network"),
+                  "lamp": "bad" if "off" in lamps else ("wait" if coming else "on"), "sentence": ports,
+                  "facts": facts,
+                  "go": None if fixed else (w("settings.change_ports"), wizard.address("/admin/server", "ports")),
+                  "fixed": None})
+    # The monitoring: on or off, where it is read, its token, when it was last read.
+    m = p["metrics"]
+    facts = [{"name": w("tile.monitoring.token"), "value": m["token"]},
+             {"name": w("tile.monitoring.read"), "when": m["last_read"],
+              "value": None if m["last_read"] else w("settings.metrics.not_read")}]
+    # On or off waiting for the next start: the lamp amber, the second fact what comes.
+    waiting = "next_start" in values["metrics.enabled"] or "next_start" in values["metrics.token"]
+    if waiting:
+        facts[1] = {"name": w("tile.data.next"), "value": w("tile.monitoring.on") if (
+            values["metrics.enabled"]["next_start"] if "next_start" in values["metrics.enabled"] else m["on"]) else
+            w("tile.monitoring.off")}
+    tiles.append({"key": "monitoring", "icon": "gauge" if m["on"] else "gauge-off", "title": w("tile.monitoring"),
+                  "lamp": "wait" if waiting else ("on" if m["on"] and m["lamp"] == "on" else
+                                                  ("wait" if m["on"] else "quiet")),
+                  "sentence": m["text"] if m["on"] else w("tile.monitoring.off"),
+                  "facts": facts,
+                  "go": (w("tile.monitoring.change") if m["on"] else w("tile.monitoring.turn_on"),
+                         wizard.address("/admin/server", "metrics")) if m["can_change"] else None,
+                  "fixed": None})
+    # The trusted authorities: how many beside the system's, the one that ends first, the connections' own.
+    t = p["trust"]
+    states = [r["lamp"] for r in t["rows"] + t["own"]]
+    lamp = "bad" if "bad" in states else ("wait" if "wait" in states else ("on" if states else "quiet"))
+    ending = sorted((r for r in t.get("entries", [])), key=lambda e: e["not_after"])
+    first = ending[0] if ending else None
+    tiles.append({"key": "trust", "icon": "trust", "title": w("tile.trust"), "lamp": lamp,
+                  "sentence": w("tile.trust.some", n=len(t["rows"])) if t["rows"] else w("tile.trust.none"),
+                  "facts": [{"name": w("tile.trust.first_end"), "value": w(
+                      "tile.trust.day", day=clock_day(first["not_after"]), n=max(first.get("days_left", 0), 0))
+                      if first else w("tile.none")},
+                      {"name": w("tile.trust.own"), "value": w("tile.trust.own.n", n=len(t["own"])) if t["own"] else
+                       w("tile.none")}],
+                  "go": (w("tile.trust.add"), wizard.address("/admin/server", "trust")) if t["readable"] else None,
+                  "fixed": None})
+    return tiles
 
 
 def trust_view(site, w):
@@ -503,21 +594,25 @@ def trust_view(site, w):
     import time as clock
     from opendmt3.server import trust
     settings = settings_of(site)
-    rows = []
+    rows, entries = [], []
     for entry in trust.authorities(site.data_dir, settings):
         rows.append(_authority_row(w, entry, clock.time()))
+        if not entry.get("error"):
+            entries.append(entry)
     own = []
     for entry in trust.own_authorities(settings):
         row = _authority_row(w, entry, clock.time())
         row["what"] = _own_words(w, entry)
         own.append(row)
+        if not entry.get("error"):
+            entries.append(entry)
     try:
         trust._x509()
         readable = True
     except trust.TrustError:
         readable = False
     # The most a file of authorities may hold (the Add sheet's upload box says a bigger one before sending it).
-    return {"rows": rows, "own": own, "readable": readable, "most": trust.MOST_BYTES}
+    return {"rows": rows, "own": own, "readable": readable, "most": trust.MOST_BYTES, "entries": entries}
 
 
 def _own_words(w, entry):

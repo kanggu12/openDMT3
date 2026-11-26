@@ -541,6 +541,12 @@ Each of the server's settings has one value, taken from the first of these that 
    change;
 4. its default.
 
+The **Server** tab shows the settings as four tiles: **Data** (the database and the data folder), **Network** (the
+ports the server listens on and who reaches them), **Monitoring** (the metrics) and **Trust** (the authorities the
+server's encrypted connections trust). Each says what is in use in a sentence with two facts, its rows of facts behind
+**Details**, and one key that changes it; a change opens in a sheet at the window's right edge, a question a step,
+with Back and the step's own key, and the checks a step needs run by themselves.
+
 A setting the command line or the environment gives is fixed there: the **Server** tab shows it with the flag or the
 variable that sets it and nothing to change, and the API refuses a change of it (`409 fixed`). A secret (a password, a
 token, the chat webhook's address) is never shown or answered back, only whether it is set, and never written to a log;
@@ -550,10 +556,12 @@ the tab shows the value it runs with and the one the next start takes, side by s
 `GET /api/v1/server/settings` gives every setting with where its value comes from ([api.md](api.md)).
 
 To move the server's data from its SQLite file to a PostgreSQL, MySQL or MariaDB server, in the **Server** tab:
-**Change** the database (its kind, server, database, user and password), **Test** it, **Keep for the next start**,
-then **Copy the data**, **Try the copy**: a backup of the database (kept in the Backups list), every row put into the
-server database and counted on both sides, then none of it kept, so you see that it works and what it holds. Then
-restart the server. The start that switches makes the copy for good before it serves anything, so a play made after
+**Move the database**, then a step at a time: the kind of server; where it is (its address and port, the database,
+the user and the password; the encryption under Advanced, or a whole address pasted); its checks (the server
+reached, the encryption, the sign-in, a table made, what it holds, its version), with the authority's file to drop
+when its certificate is signed by one this server does not trust yet; the copy's try: a backup of the database (kept
+in the Backups list), every row put into the server database and counted on both sides, then none of it kept, so you
+see that it works and what it holds; what will happen; **Move at the next start**. Then restart the server. The start that switches makes the copy for good before it serves anything, so a play made after
 the try is copied too; then it runs on the server database, and the SQLite file stays as it was. When that copy
 fails (the server database does not answer, or holds openDMT3's data and **Replace what it holds at the switch** was
 not ticked), the server starts on the SQLite file and the **Server** tab says why; the next start tries again.

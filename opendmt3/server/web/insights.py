@@ -418,16 +418,17 @@ def start_restore(site, who, name):
     return site.jobs.start("restore", who, work, details={"name": name}, finish=finish)
 
 
-def start_copy(site, who, replace=False):
+def start_copy(site, who, replace=False, target=None):
     """The Server tab's Copy the data as a job: the dry run of the copy the start that switches makes (switch.py): a
     backup of the database (the backup format: an SQLite file of this project's tables, kept in the Backups list),
     its rows put into the database the next start opens and counted, then none of them kept (db/copy.py). replace:
     the owner lets the switch replace what that database holds (kept for the start). The change log's line once it is
     done. ValueError at once when the next start opens the database running now or another copy runs. Returns the
-    job; on the event loop."""
+    job; on the event loop. target: the database to try it on (a db.config.Config: the Server tab's flow gives the one
+    its steps were answered with, before it is kept), else the one the next start opens."""
     from opendmt3.server import switch
     from opendmt3.server.web import server_tab
-    target = server_tab.next_config(site)
+    target = target or server_tab.next_config(site)
     if target is None:
         raise ValueError("the next start opens the database running now: change it first")
     if site.jobs.running("copy_database"):

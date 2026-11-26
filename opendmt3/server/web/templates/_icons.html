@@ -1,0 +1,54 @@
+{# The admin pages' drawn icons, in the site's own hand: straight 2 px strokes with square ends on a 48 grid, the game's
+   cut corner on every plate, the part that means something in the section's colour (.hi) and a lamp where a state is
+   meant (.lamp). No product's logo: a server is a server, whichever kind. icon(name, cls): an inline SVG, aria-hidden
+   (the words beside it say what it is). #}
+{% macro icon(name, cls="") %}
+<svg class="icon {{ cls }}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+{% if name == "data" %}
+  {# Three plates of a store stacked, each with its lamp: the data. #}
+  <path d="M9 9h26l4 4v6H9z"/><path d="M9 21h30v8H9z"/><path d="M9 31h30v8H9z"/>
+  <path class="hi" d="M13 14h4M13 25h4M13 35h4"/><path d="M22 14h12M22 25h12M22 35h12"/>
+{% elif name == "network" %}
+  {# A socket's plate with its three ports and the link out of it. #}
+  <path d="M7 15h30l4 4v16H7z"/><path d="M13 22h6v7h-6zM21 22h6v7h-6zM29 22h6v7h-6z"/>
+  <path class="hi" d="M24 15V7M18 7h12"/>
+{% elif name == "gauge" %}
+  {# A meter's dial, its needle up. #}
+  <path d="M8 34a16 16 0 0 1 32 0"/><path d="M8 34h32"/><path d="M12.5 22.5l2.8 2.8M24 18v4M35.5 22.5l-2.8 2.8"/>
+  <path class="hi" d="M24 34l7-10"/>
+{% elif name == "gauge-off" %}
+  {# The dial, its needle down and dark. #}
+  <path d="M8 34a16 16 0 0 1 32 0"/><path d="M8 34h32"/><path d="M12.5 22.5l2.8 2.8M24 18v4M35.5 22.5l-2.8 2.8"/>
+  <path d="M24 34l-9-3"/>
+{% elif name == "trust" %}
+  {# A shield cut at its top right, a tick in it. #}
+  <path d="M10 9h24l4 4v11c0 8-6 13-14 16-8-3-14-8-14-16z"/><path class="hi" d="M17 24l5 5 9-10"/>
+{% elif name == "file" %}
+  {# A page of this PC, its corner cut, a disc of data on it. #}
+  <path d="M12 6h17l7 7v29H12z"/><path d="M29 6v7h7"/><path class="hi" d="M18 24h12v4H18zM18 31h12v4H18z"/>
+{% elif name == "server" %}
+  {# A server: two plates of a rack, each with its lamp. #}
+  <path d="M8 10h28l4 4v8H8z"/><path d="M8 26h32v12H8z"/>
+  <path class="hi" d="M13 16h3M13 32h3"/><path d="M21 16h14M21 32h14"/>
+{% elif name == "key" or name == "key-new" or name == "key-own" or name == "key-none" %}
+  {# A key: its bow, its blade and two teeth; made new (a spark), one's own (a cursor), none (struck out). #}
+  <path d="M8 20h12v12H8z"/><path d="M20 26h20M34 26v6M28 26v4"/>
+  {% if name == "key-new" %}<path class="hi" d="M36 8v8M32 12h8"/>{% endif %}
+  {% if name == "key-own" %}<path class="hi" d="M30 9h8M34 9v10M30 19h8"/>{% endif %}
+  {% if name == "key-none" %}<path class="hi" d="M8 40L40 8"/>{% endif %}
+  {% if name == "key" %}<path class="hi" d="M12 24h4v4h-4z"/>{% endif %}
+{% elif name == "seal" %}
+  {# A certificate: its sheet, two lines of it, and its seal with ribbons. #}
+  <path d="M6 9h30l4 4v19H6z"/><path d="M11 16h18M11 22h12"/><path class="hi" d="M31 27a5 5 0 1 0 0.1 0z"/>
+  <path class="hi" d="M28 35l-2 7 5-2 5 2-2-7"/>
+{% elif name == "close" %}
+  <path d="M14 14l20 20M34 14L14 34"/>
+{% elif name == "tick" %}
+  <path d="M11 25l9 9 17-19"/>
+{% elif name == "back" %}
+  <path d="M28 12L16 24l12 12"/>
+{% elif name == "copy" %}
+  <path d="M16 16h20v22H16z"/><path d="M12 32V10h18"/>
+{% endif %}
+</svg>
+{% endmacro %}

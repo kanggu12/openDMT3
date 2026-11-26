@@ -1,0 +1,208 @@
+{# A change a step at a time (web/wizard.py: the sheet's model `v`), in a sheet docked to the window's right edge under
+   the bar: frosted glass, its reading surface opaque; over the page a dark scrim. Its head: the change's name, Close,
+   and the steps (the done ones ticked, the one now lit, the rest dim). Its page: which step of how many, the step's one
+   question, then the step itself by its kind (choose, fields, checks, job, review, done) and what was wrong. Its foot:
+   Back at the left, the step's one main key at the right (its words say what it does; off while the step waits).
+   Without the script it is a page's part like any other: the links and the keys work; with it, Esc and the scrim
+   close it, and the focus moves into it and back (site.js). Imported with context (w, csrf). #}
+{% from "_icons.html" import icon %}
+{% from "_upload.html" import drop with context %}
+
+{# One field of a step: its label over its slot, then what was wrong with it or a fact it needs; a port's slot as wide
+   as a port; a secret never typed back (Show beside it); a PEM text pasted; a choice of a few as segments. #}
+{% macro field(f) %}
+{% set id = "w-" ~ (f.key|replace(".", "-")) %}
+{% if f.fixed_by %}
+<div class="field"><span class="label">{{ f.words }}</span><p class="field-fixed">{{ w("settings.set_by", by=f.fixed_by) }}</p></div>
+{% elif f.kind == "choice" %}
+<div class="field wide" role="radiogroup" aria-labelledby="{{ id }}-label">
+  <span class="label" id="{{ id }}-label">{{ f.words }}</span>
+  <span class="segments">{% for c in f.choices %}<label class="choice"><input type="radio" name="{{ f.key }}" value="{{ c.value }}"{% if c.value == f.value %} checked{% endif %}><span>{{ c.words }}</span></label>{% endfor %}</span>
+</div>
+{% elif f.kind == "pem" %}
+<div class="field wide">
+  <label class="label" for="{{ id }}">{{ f.words }}</label>
+  <textarea id="{{ id }}" name="{{ f.key }}" rows="4" autocomplete="off" spellcheck="false"{% if f.placeholder %} placeholder="{{ f.placeholder }}"{% endif %}{% if f.error %} aria-invalid="true" aria-describedby="{{ id }}-said"{% elif f.hint %} aria-describedby="{{ id }}-said"{% endif %}></textarea>
+  {% if f.error %}<p class="field-error" id="{{ id }}-said">{{ f.error }}</p>{% elif f.hint %}<p class="field-hint" id="{{ id }}-said">{{ f.hint }}</p>{% endif %}
+</div>
+{% elif f.kind == "secret" %}
+<div class="field">
+  <label class="label" for="{{ id }}">{{ f.words }}</label>
+  <span class="field-slot keyed"><input id="{{ id }}" name="{{ f.key }}" type="password" autocomplete="new-password"{% if f.error %} aria-invalid="true" aria-describedby="{{ id }}-said"{% elif f.hint %} aria-describedby="{{ id }}-said"{% endif %}><button type="button" class="slot-key" data-reveal="{{ id }}" data-show="{{ w('me.password.show') }}" data-hide="{{ w('me.password.hide') }}" aria-pressed="false" aria-label="{{ w('me.password.show') }}: {{ f.words }}" hidden>{{ w("me.password.show") }}</button></span>
+  {% if f.error %}<p class="field-error" id="{{ id }}-said">{{ f.error }}</p>{% elif f.hint %}<p class="field-hint" id="{{ id }}-said">{{ f.hint }}</p>{% endif %}
+</div>
+{% else %}
+<div class="field{{ ' w-port' if f.width == 'port' }}">
+  <label class="label" for="{{ id }}">{{ f.words }}</label>
+  <input id="{{ id }}" type="text" name="{{ f.key }}" value="{{ f.value }}"{% if f.kind == "int" %} inputmode="numeric"{% endif %}{% if f.placeholder %} placeholder="{{ f.placeholder }}"{% endif %} autocomplete="off" spellcheck="false"{% if f.error %} aria-invalid="true" aria-describedby="{{ id }}-said"{% elif f.hint %} aria-describedby="{{ id }}-said"{% endif %}>
+  {% if f.error %}<p class="field-error" id="{{ id }}-said">{{ f.error }}</p>{% elif f.hint %}<p class="field-hint" id="{{ id }}-said">{{ f.hint }}</p>{% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{# The big cards one is chosen of: each its drawn icon, its name, one fact and what it needs; the chosen one with the
+   section's edge and its tick; the one in use marked Now (and not chosen again when it cannot be). #}
+{% macro choices(s) %}
+<div class="choice-cards" role="radiogroup" aria-labelledby="sheet-question">
+  {% for c in s.choices %}
+  <label class="choice-card{{ ' off' if c.off }}{{ ' current' if c.current }}">
+    <input type="radio" name="{{ s.field }}" value="{{ c.value }}"{% if c.chosen %} checked{% endif %}{% if c.off %} disabled{% endif %}>
+    <span class="choice-face">
+      {{ icon(c.icon, "choice-icon") }}
+      <span class="choice-words">
+        <span class="choice-title">{{ c.title }}{% if c.current %}<span class="tag now">{{ w("wizard.now") }}</span>{% endif %}</span>
+        <span class="choice-fact">{{ c.fact }}</span>
+        {% if c.needs %}<span class="choice-needs">{{ c.needs }}</span>{% endif %}
+      </span>
+      <span class="choice-tick">{{ icon("tick") }}</span>
+    </span>
+  </label>
+  {% endfor %}
+</div>
+{% if s.with %}<div class="choice-with" data-with="{{ s.field }}:own">{{ field(s.with) }}</div>{% endif %}
+{% endmacro %}
+
+{% macro fields(s) %}
+<div class="step-fields">
+  {% for group in s.groups %}<div class="field-row">{% for f in group %}{{ field(f) }}{% endfor %}</div>{% endfor %}
+</div>
+{% if s.drop %}
+<div class="step-drop" data-upload-most="{{ s.drop.most }}">{{ drop(s.drop.id, s.drop.title, accept=s.drop.accept, required=False) }}</div>
+{% endif %}
+{% if s.paste %}
+<details class="step-other"{% if s.paste_open %} open{% endif %}><summary>{{ s.paste_said }}</summary><div class="step-fields">{{ field(s.paste) }}</div></details>
+{% endif %}
+{% if s.address %}
+<details class="step-other"{% if s.address.error %} open{% endif %}><summary>{{ w("flow.db.address.open") }}</summary><div class="step-fields">{{ field(s.address) }}</div></details>
+{% endif %}
+{% if s.advanced %}
+<details class="step-advanced"{% if s.advanced_open %} open{% endif %}>
+  <summary><span class="more-name">{{ w("wizard.advanced") }}</span><span class="more-facts">{{ s.advanced_said }}</span></summary>
+  <div class="step-fields">{% for f in s.advanced %}{{ field(f) }}{% endfor %}</div>
+</details>
+{% endif %}
+{% endmacro %}
+
+{# The checks, a row each: its lamp (lit when it passed, pink when it failed, amber for what to decide, dark when not
+   tried), its name and its words; under them only what a failed one asks for. #}
+{% macro checks(s) %}
+<ul class="checklist" role="status" aria-live="polite">
+  {% for c in s.checks %}<li class="check-row {{ c.state }}"><i class="dot {{ c.state }}" aria-hidden="true"></i><span class="check-name">{{ c.name }}</span><span class="check-words">{{ c.words }}</span></li>{% endfor %}
+</ul>
+{% if s.ask_authority %}
+<div class="check-ask step-drop" data-upload-most="262144">{{ drop("w-authority", w("flow.check.authority"), accept=".pem,.crt,.cer,application/x-pem-file", required=False) }}</div>
+{% endif %}
+{% if s.replace %}
+<label class="check step-replace"><input type="checkbox" name="replace" value="on"{% if s.replace.checked %} checked{% endif %}> {{ w("flow.check.replace", rows=s.replace.rows) }}</label>
+{% if s.replace.error %}<p class="field-error">{{ s.replace.error }}</p>{% endif %}
+{% endif %}
+{% if not s.passed or s.ask_authority %}
+<p class="step-keys">{% if s.ask_client %}<a class="btn" href="{{ s.ask_client }}">{{ w("flow.check.client") }}</a>{% endif %}<button class="btn" name="go" value="again">{{ w("flow.check.authority.add") if s.ask_authority else s.again }}</button></p>
+{% endif %}
+{% endmacro %}
+
+{% macro job_step(s) %}
+{% if s.job %}{% set job = s.job %}{% set path = "/admin/server" %}{% include "_job.html" %}
+{% elif s.state == "done" %}
+<p class="fact step-fact"><i class="dot on" aria-hidden="true"></i><span>{{ s.said }}</span></p>
+{# Each table's rows on both sides, folded: the line above says the whole of it. #}
+<details class="step-other">
+  <summary><span class="more-name">{{ w("flow.try.tables") }}</span><span class="more-facts">{{ w("flow.try.tables.said", n=s.tables|length) }}</span></summary>
+  <table class="table copy-counts">
+    <thead><tr><th>{{ w("settings.copy.table") }}</th><th class="num">{{ w("settings.copy.rows_from") }}</th><th class="num">{{ w("settings.copy.rows_to") }}</th></tr></thead>
+    <tbody>{% for t in s.tables %}<tr><td><code>{{ t.name }}</code></td><td class="num" data-label="{{ w('settings.copy.rows_from') }}">{{ t.source }}</td><td class="num" data-label="{{ w('settings.copy.rows_to') }}">{{ t.target }}</td></tr>{% endfor %}</tbody>
+  </table>
+</details>
+{% elif s.state == "failed" %}
+<p class="fact step-fact"><i class="dot bad" aria-hidden="true"></i><span>{{ s.text }}</span></p>
+<p class="step-keys"><button class="btn" name="go" value="again">{{ w("flow.try.again") }}</button></p>
+{% endif %}
+{% endmacro %}
+
+{# What will happen, in order, each a fact; a certificate as its card (its end as a bar of the time left); a scrape's
+   example to copy. #}
+{% macro review(s) %}
+{% for c in s.certificates or [] %}
+<div class="cert-card{{ ' soon' if c.soon }}">
+  {{ icon("seal", "cert-icon") }}
+  <div class="cert-words">
+    <p class="cert-subject">{{ c.subject }}</p>
+    <p class="cert-line">{{ c.issuer }}</p>
+    <p class="cert-line">{{ c.until }} · {{ c.days }}</p>
+    <span class="cert-bar" role="img" aria-label="{{ c.days }}"><i style="width: {{ (c.left * 100)|round(1) }}%"></i></span>
+    <p class="cert-line mono">SHA-256 {{ c.fingerprint }}</p>
+  </div>
+</div>
+{% endfor %}
+{% if s.at %}<p class="will-at">{{ s.at }}</p>{% endif %}
+<ol class="will">{% for line in s.lines %}<li>{{ line }}</li>{% endfor %}</ol>
+{% if s.note %}<p class="fact will-note"><i class="dot wait" aria-hidden="true"></i><span>{{ s.note }}</span></p>{% endif %}
+{% if s.code %}{{ code_box(s) }}{% endif %}
+{% if s.tuning %}
+<details class="step-advanced"{% if s.tuning_open %} open{% endif %}>
+  <summary><span class="more-name">{{ w("flow.db.tuning") }}</span><span class="more-facts">{{ s.tuning_said }}</span></summary>
+  <div class="step-fields"><div class="field-row">{% for f in s.tuning %}{{ field(f) }}{% endfor %}</div></div>
+</details>
+{% endif %}
+{% endmacro %}
+
+{# An example to copy: a read-only box of its lines (all of them shown), Copy under it (site.js shows it). #}
+{% macro code_box(s) %}
+<div class="code-box">
+  <label class="label" for="sheet-code">{{ s.code_words }}</label>
+  <textarea id="sheet-code" class="code" readonly rows="{{ s.code.rstrip().count('\n') + 1 }}" spellcheck="false">{{ s.code.rstrip() }}</textarea>
+  <button type="button" class="btn small" data-copy="sheet-code" data-word="{{ w('wizard.copy') }}" data-done="{{ w('wizard.copied') }}" hidden>{{ w("wizard.copy") }}</button>
+</div>
+{% endmacro %}
+
+{% macro done(s) %}
+<p class="fact step-fact done"><i class="dot on" aria-hidden="true"></i><span>{{ s.fact }}</span></p>
+{% if s.code %}{{ code_box(s) }}{% endif %}
+{% endmacro %}
+
+{% macro sheet(v) %}
+<div class="sheet-scrim" data-sheet-scrim></div>
+<aside class="wizard-sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" data-close="{{ v.close }}">
+  <form method="post" action="{{ v.close }}" class="sheet-frame" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="wizard">
+    <input type="hidden" name="flow" value="{{ v.flow }}">
+    <input type="hidden" name="step" value="{{ v.step.key }}">
+    <input type="hidden" name="draft" value="{{ v.draft }}">
+    <header class="sheet-head">
+      <div class="sheet-title-row">
+        <h2 class="sheet-title" id="sheet-title">{{ v.title }}</h2>
+        <a class="btn quiet small sheet-close" href="{{ v.close }}" data-sheet-close>{{ icon("close", "sm") }}<span>{{ w("wizard.close") }}</span></a>
+      </div>
+      <ol class="wizard-steps" aria-label="{{ w('wizard.steps') }}" style="--steps: {{ v.of }}">
+        {% for s in v.steps %}<li class="{{ s.state }}"{% if s.state == "now" %} aria-current="step"{% endif %}><span class="step-mark">{% if s.state == "done" %}{{ icon("tick") }}{% else %}{{ s.n }}{% endif %}</span><span class="step-name">{{ s.name }}</span></li>{% endfor %}
+      </ol>
+    </header>
+    <div class="sheet-body">
+      <div class="sheet-page">
+        <p class="step-count">{{ w("wizard.count", now=v.now, of=v.of) }}</p>
+        <h3 class="step-question" id="sheet-question">{{ v.step.question }}</h3>
+        {% if v.step.lead %}<p class="step-lead">{{ v.step.lead }}</p>{% endif %}
+        {% set s = v.step %}
+        {% if s.kind == "choose" %}{{ choices(s) }}
+        {% elif s.kind == "fields" %}{{ fields(s) }}
+        {% elif s.kind == "checks" %}{{ checks(s) }}
+        {% elif s.kind == "job" %}{{ job_step(s) }}
+        {% elif s.kind == "review" %}{{ review(s) }}
+        {% elif s.kind == "done" %}{{ done(s) }}{% endif %}
+        {% if v.errors.base %}<p class="form-error" role="alert">{{ v.errors.base }}</p>{% endif %}
+      </div>
+    </div>
+    <footer class="sheet-foot">
+      {% if v.back %}<a class="btn quiet" href="{{ v.back }}">{{ icon("back", "sm") }}<span>{{ w("wizard.back") }}</span></a>{% endif %}
+      {% if v.step.kind == "done" %}
+      {# Restart: the server's row's own form, which asks first (the change waits for the next start). #}
+      {% if v.step.restart %}<button class="btn" form="server-restart">{{ w("server.restart") }}</button>{% endif %}
+      <a class="btn primary" href="{{ v.close }}">{{ v.main }}</a>
+      {% else %}
+      <button class="btn primary" name="go" value="next"{% if v.waiting %} disabled{% endif %}>{{ v.main }}</button>
+      {% endif %}
+    </footer>
+  </form>
+</aside>
+{% endmacro %}

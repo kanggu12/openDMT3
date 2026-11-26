@@ -66,6 +66,8 @@ from opendmt3.server.web import crew_admin, crew_pages
 from opendmt3.server.web import launchers as launchers_mod
 # The lists made from everyone's plays, kept until the plays change.
 from opendmt3.server.web import cache
+# The admins' changes made a step at a time keep what was typed between the steps (Site.drafts).
+from opendmt3.server.web import wizard
 # The admin pages' long jobs, and who started the server (how its Stop asks them).
 from opendmt3.server.web import jobs as jobs_mod
 from opendmt3.server.web import runner as runner_mod
@@ -259,6 +261,8 @@ class Site:
         self.templates.filters["nobreak"] = lambda text: str(text).replace(" ", "\u00a0") if text else text
         # The stage behind the players' pages' heads (stage.py: core/stage.py's one composition, as SVG).
         self.templates.globals["stage"] = stage.svg
+        # What admins typed into the changes they make a step at a time (web/wizard.py), between the steps.
+        self.drafts = wizard.Drafts()
         # The lists made from everyone's plays, kept until the plays change (cache.py); on a server database handed
         # out a little behind the plays, made again once an answer is sent.
         if getattr(self.database, "kind", "sqlite") != "sqlite":

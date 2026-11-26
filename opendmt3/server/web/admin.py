@@ -34,8 +34,12 @@ from opendmt3.server.web.common import (ACCOUNT_FIELDS, LOG_DAYS, _accounts_call
 # two weeks), stopping the server, and the long jobs (insights.py).
 from opendmt3.server.web import insights
 # The Server tab's settings (server_tab.py) and the model's refusals (server/settings.py).
-from opendmt3.server import settings as settings_mod, trust
+from opendmt3.server import trust
 from opendmt3.server.web import server_tab
+# The Server tab's changes, a step at a time in the docked sheet (web/wizard.py).
+from opendmt3.server.web import server_flows, wizard
+# The tab's older addresses of its changes (?edit=), and the flow each is now.
+EDIT_FLOWS = {"database": "database", "copy": "database", "listeners": "ports", "metrics": "metrics", "trust": "trust"}
 
 
 
@@ -255,102 +259,79 @@ def routes(site):
         commands for what it cannot be asked here. After a stop or a restart the page that answers says what happens
         next (the restart's page comes back here once the server answers again)."""
         form = await request.form() if request.method == "POST" else None
-        if form is not None and form.get("action") == "settings_copy":
-            # Copy the data: a job started on the loop, the page sent to follow it under the database's row.
-            started = await _copy_started(request, form)
-            if started is not None:
-                return started
-        # A database's Test signs in to a server (seconds at worst), and the Copy sheet asks the target what it holds:
-        # on a thread of the long work's, never one of the site's two.
-        slow = (form is not None and form.get("action") in ("settings_test", "settings_test_kept")) or (
-            form is None and request.query_params.get("edit") == "copy")
-        # An authority given as a file: read here, on the loop (its text is a few kilobytes, its limit trust's).
-        uploaded = None
-        if form is not None and form.get("action") == "trust_add":
-            given = form.get("file")
-            if given is not None and hasattr(given, "read"):
-                uploaded = (await given.read(trust.MOST_BYTES + 1)).decode("utf-8", "replace")
-        return await (long if slow else threaded)(_server_page, request, form, uploaded)
+        if form is not None and form.get("action") == "wizard":
+            # A step of a change (server_flows): its answer, then the next step's address or the step again.
+            return await _wizard_posted(request, form)
+        if form is None and request.query_params.get("edit") in EDIT_FLOWS:
+            # The tab's older addresses of its changes: their flow's first step now.
+            return _redirect(wizard.address("/admin/server", EDIT_FLOWS[request.query_params["edit"]]))
+        # A database's Test signs in to a server (seconds at worst), and so does a flow's step that checks one: on a
+        # thread of the long work's, never one of the site's two.
+        slow = (form is not None and form.get("action") == "settings_test_kept") or (
+            form is None and server_flows.slow(request.query_params.get("flow"), request.query_params.get("step")))
+        return await (long if slow else threaded)(_server_page, request, form)
 
-    def _pair_refused(given, w):
-        """The words why a client certificate and key the sheet sent do not go together (with the one kept when one
-        of them is not sent), or None."""
-        if not (given.get("database.tls_cert") or given.get("database.tls_key")):
-            return None
-        kept = server_tab._fresh(server_tab.settings_of(site))
-        cert = given.get("database.tls_cert") or kept.get("database.tls_cert")
-        key = given.get("database.tls_key") or kept.get("database.tls_key")
-        if not (cert and key):
-            return None
-        try:
-            trust.check_pair(cert, key)
-        except trust.TrustError as e:
-            return w("trust." + e.code) if e.code == "key_mismatch" else w("trust.unreadable_pem", why=str(e))
-        return None
+    async def _wizard_posted(request, form):
+        """A step's answer (server_flows.post_step) on a worker thread (a long work's when it signs in to a server), a
+        file it carries read here first; the copy's try it asked for started here, on the loop; then the next step's
+        address, or the page with the same step and what was wrong."""
+        given = {key: value for key, value in form.items() if key != "file"}
+        upload = form.get("file")
+        if upload is not None and hasattr(upload, "read"):
+            # An authority's file: its text is a few kilobytes, its limit trust's.
+            given["uploaded"] = (await upload.read(trust.MOST_BYTES + 1)).decode("utf-8", "replace")
+        slow = server_flows.slow(given.get("flow"), given.get("step"))
+        found = await (long if slow else threaded)(_wizard_answer, request, given)
+        if not isinstance(found, tuple):
+            return found
+        where, draft, who = found
+        if draft is not None:
+            server_flows.start_try(site, draft, who)
+        return _redirect(where)
 
-    async def _copy_started(request, form):
-        """Copy posted: the job (insights.start_copy) and a redirect to follow it, or None for the page to say why not
-        (not an admin, an expired form: _server_page says so; no target or a copy running: said here)."""
-        user = await threaded(site.account, request)
-        if not user["is_admin"] or not hmac.compare_digest(form.get("csrf", ""), site.csrf(request)):
-            return None
-        try:
-            job = insights.start_copy(site, user["login_id"], replace=form.get("replace") == "on")
-        except ValueError as e:
-            w, why = strings.words(site.language(request)), str(e)
-            return await threaded(lambda: site.render(
-                request, "admin_server.html", user=user, error=why, runner=site.runner, server=_status(site),
-                data_dir=os.path.abspath(site.data_dir), kept=insights.last_copy(site),
-                settings=server_tab.page(site, w)))
-        return _redirect("/admin/server?job=%s#sheet" % job.id)
-
-    def _server_page(request, form, uploaded=None):
-        """admin_server on a worker thread: a request posted, then the page (or the page of a server going)."""
+    def _wizard_answer(request, given):
+        """On a worker thread: (the address to go to, the draft, the admin's ID) once the step's answer is taken, else
+        the page itself (the same step with what was wrong, a form expired, a page for nobody)."""
         user = site.account(request)
         if not user["is_admin"]:
             return _not_found(site, request)
         w = strings.words(site.language(request))
-        error = None
-        # The settings part: which sheet is open (?edit=: server_tab.SHEETS), what a form held, a Test's answer, what
-        # a change did (notice: a toast) or why it did not (said on its sheet: field).
-        edit = request.query_params.get("edit") if request.query_params.get("edit") in server_tab.SHEETS else None
-        typed, tested, notice, field = None, None, None, None
-        database_keys = ["database." + n for n in server_tab.DATABASE_MAIN + server_tab.DATABASE_MORE]
-        listener_keys = [k for _, host, port in server_tab.LISTENERS for k in (port, host)]
+        if not hmac.compare_digest(given.get("csrf", ""), site.csrf(request)):
+            return _server_render(request, user, w, error=w("form.expired"))
+        where, errors, draft = server_flows.post_step(site, w, user, given)
+        if errors:
+            view = server_flows.open_view(site, w, user, given.get("flow"), given.get("step"), draft.id, errors)
+            return _server_render(request, user, w, wizard_view=view)
+        return where, draft, user["login_id"]
+
+    def _server_render(request, user, w, error=None, wizard_view=None):
+        """The Server tab as it is now, with the sheet of a change open when there is one."""
+        return site.render(request, "admin_server.html", user=user, error=error, notice=None,
+                           runner=site.runner, server=_status(site), data_dir=os.path.abspath(site.data_dir),
+                           kept=insights.last_copy(site),
+                           settings=server_tab.page(site, w), wizard=wizard_view, more=_more(request))
+
+    def _more(request):
+        """The tile whose rows are open (?more=), when it names one; the test of the database's row opens them too."""
+        found = request.query_params.get("more")
+        return found if found in ("data", "network", "monitoring", "trust") else None
+
+    def _server_page(request, form):
+        """admin_server on a worker thread: a request posted (the database row's Test, an authority removed, the
+        server stopped, restarted or removed), then the page (or the page of a server going). A change is made in its
+        flow's sheet (server_flows: _wizard_posted)."""
+        user = site.account(request)
+        if not user["is_admin"]:
+            return _not_found(site, request)
+        w = strings.words(site.language(request))
+        error, tested, notice = None, None, None
         if form is not None:
             action = form.get("action", "")
-
-            def sent(keys):
-                # A sheet's fields as it sent them (a field the deployment sets has none); a secret left empty keeps
-                # the one there, and is never typed back into the page.
-                found = {key: form.get(key) for key in keys if key in form}
-                return {key: value for key, value in found.items()
-                        if not (value == "" and settings_mod.REGISTRY[key].secret)}
-
-            def keep(changes, sheet):
-                nonlocal notice, field, error, edit
-                try:
-                    server_tab.change(site, changes)
-                    _log_change(site, user["login_id"], "changed the settings %s" % ", ".join(sorted(changes)))
-                    notice, edit = w("settings.kept"), None
-                    return True
-                except settings_mod.SettingsError as e:
-                    error, field, edit = str(e), sheet, sheet
-                    return False
             if not hmac.compare_digest(form.get("csrf", ""), site.csrf(request)):
                 error = w("form.expired")
             elif action == "settings_test_kept":
                 # The row's Test: the database the next start opens, as the settings keep it.
                 tested = server_tab.test_database(site, {})
-            elif action == "trust_add":
-                pem = (form.get("pem") or "").strip() or (uploaded or "").strip()
-                try:
-                    added = trust.add(site.data_dir, pem)
-                    _log_change(site, user["login_id"], "trusted the authority %s" % ", ".join(
-                        a["subject"] for a in added))
-                    notice = w("trust.added", subjects=", ".join(a["subject"] for a in added))
-                except trust.TrustError as e:
-                    error, field, edit = w("trust." + e.code, subject=e.subject or ""), "trust", "trust"
             elif action == "trust_remove":
                 try:
                     gone = trust.remove(site.data_dir, form.get("fingerprint", ""), server_tab.settings_of(site))
@@ -359,34 +340,6 @@ def routes(site):
                     notice = w("trust.removed", subject=gone.get("subject", gone.get("fingerprint", "")))
                 except trust.TrustError as e:
                     error = w("trust." + e.code, subject=e.subject or "")
-            elif action in ("settings_keep", "settings_test"):
-                given = sent(database_keys)
-                typed = {key: value for key, value in given.items() if not settings_mod.REGISTRY[key].secret}
-                edit = "database"
-                if action == "settings_test":
-                    tested = server_tab.test_database(site, {key.split(".", 1)[1]: value
-                                                             for key, value in given.items() if value != ""})
-                elif _pair_refused(given, w):
-                    error, field = _pair_refused(given, w), "database"
-                elif keep({key: (value if value != "" else None) for key, value in given.items()
-                           if not (value == "" and settings_mod.REGISTRY[key].kind == "pem")}, "database"):
-                    typed = None
-            elif action == "settings_listeners":
-                typed = sent(listener_keys)
-                if keep({key: (value if value != "" else None) for key, value in sent(listener_keys).items()},
-                        "listeners"):
-                    typed = None
-            elif action == "settings_token":
-                if form.get("metrics.token.remove") == "on":
-                    keep({"metrics.token": None}, "metrics")
-                else:
-                    token = sent(["metrics.token"])
-                    if token:
-                        keep(token, "metrics")
-            elif action == "settings_metrics":
-                keep({"metrics.enabled": form.get("metrics") == "on"}, "metrics")
-                if field is None:
-                    edit = None
             elif action in ("stop", "restart", "remove", "remove_data"):
                 # Asked of the one that started the server; the page says what happens next before it does.
                 if insights.ask_runner(site, user["login_id"], "remove" if action == "remove_data" else action,
@@ -395,23 +348,15 @@ def routes(site):
                                        runner=site.runner, run=site.run, data_dir=os.path.abspath(site.data_dir),
                                        kept=insights.last_copy(site))
                 error = w("server.not_asked")
-        # The copy the page follows (?job=): its card while it runs; once it ended, its line and each table's rows.
-        job = _followed(request, w)
-        if job is not None and job["kind"] != "copy_database":
-            job = None
-        if job is not None and job["state"] != "running" and form is None and job["state"] != "done":
-            # A try that failed says why on the page's line; one that worked says so in its sheet, as a fact kept
-            # beside its counts (a toast would go and leave the counts unsaid).
-            error = job["text"]
-        return site.render(request, "admin_server.html", user=user, error=error, field=field, notice=notice,
+        # The change open in the sheet (?flow=&step=&draft=: server_flows), its step's model.
+        wizard_view = None
+        if request.query_params.get("flow") in server_flows.FLOWS:
+            wizard_view = server_flows.open_view(site, w, user, request.query_params["flow"],
+                                                 request.query_params.get("step"), request.query_params.get("draft"))
+        return site.render(request, "admin_server.html", user=user, error=error, notice=notice,
                            runner=site.runner, server=_status(site), data_dir=os.path.abspath(site.data_dir),
-                           kept=insights.last_copy(site), job=job if job and job["state"] == "running" else None,
-                           copied=job["result"] if job and job["state"] == "done" else None,
-                           # The try's line in the page's words: the target is said above it (the sheet, the row's
-                           # note), so the line says only what the try found (the command line names the address).
-                           copied_said=w("settings.copy.done", rows=(job["result"] or {}).get("rows", 0))
-                           if job and job["state"] == "done" else None,
-                           settings=server_tab.page(site, w, typed=typed, tested=tested, edit=edit))
+                           kept=insights.last_copy(site), settings=server_tab.page(site, w, tested=tested),
+                           wizard=wizard_view, more=_more(request) or ("data" if tested is not None else None))
 
     async def admin_song_list(request):
         """The song list, in the shape of OpenDMTQ's setup page: what the server takes (the song list, with its jackets

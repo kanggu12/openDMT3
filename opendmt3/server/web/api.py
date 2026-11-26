@@ -60,6 +60,8 @@ from opendmt3.server.web.common import _first_steps, _first_step_text, _hide_fir
 from opendmt3.server.web import insights
 # The data copied to the next start's database (db/copy.py), the Server tab's Copy; the trusted authorities.
 from opendmt3.server.db import copy as dbcopy
+# A database's fields as the Test and the copy's try read them (a typed one that is no database: refused in words).
+from opendmt3.server.db import config as dbconfig
 from opendmt3.server import trust
 # The Server tab's settings (server_tab.py) and the model's refusals (server/settings.py).
 from opendmt3.server import settings as settings_mod
@@ -1219,7 +1221,23 @@ def routes(site):
         fields = body.get("database") if isinstance(body, dict) else None
         if not isinstance(fields, dict):
             return _error(400, "bad_request", "send JSON: {\"database\": {\"kind\", \"host\", ...}}")
-        return JSONResponse(server_tab.test_database(site, fields))
+        found = server_tab.test_database(site, fields)
+        # What the target holds once it answers, and the checks as the page's step shows them (server_flows), in the
+        # caller's words: the same answer the Server tab's flow reads.
+        holds = None
+        if found.get("ok"):
+            try:
+                holds = dbcopy.holds(server_tab._pending(server_tab.settings_of(site), fields))
+                found["holds"] = holds
+            except (dbcopy.errors.Error, OSError) as e:
+                holds = {"error": str(e)}
+                found["holds"] = None
+                found["holds_reason"] = str(e)
+        from opendmt3.server.web import server_flows
+        found["checks"] = [{"key": c["key"], "state": c["state"], "words": c["words"]}
+                           for c in server_flows.check_rows(strings.words(site.language(request)), found, holds,
+                                                            found.get("kind") or fields.get("kind", ""))]
+        return JSONResponse(found)
 
     async def api_settings_copy(request):
         """GET: what Copy the data would copy (the database running now, the one the next start opens, what that one
@@ -1234,8 +1252,19 @@ def routes(site):
         replace = body.get("replace", False) if isinstance(body, dict) else False
         if not isinstance(replace, bool):
             return _error(400, "bad_request", "send JSON: {\"replace\": true or false}")
+        given = body.get("database") if isinstance(body, dict) else None
+        target = None
+        if given is not None:
+            # A database not kept yet, as the Server tab's flow tries it: these fields over the settings a change
+            # would keep (the Test's).
+            if not isinstance(given, dict):
+                return _error(400, "bad_request", "send JSON: {\"database\": {\"kind\", \"host\", ...}}")
+            try:
+                target = server_tab._pending(server_tab.settings_of(site), given)
+            except (settings_mod.SettingsError, dbconfig.ConfigError) as e:
+                return _error(400, "bad_request", str(e))
         try:
-            job = insights.start_copy(site, row["who"], replace=replace)
+            job = insights.start_copy(site, row["who"], replace=replace, target=target)
         except ValueError as e:
             return _error(409, "not_now", str(e))
         if not _wait_asked(request):

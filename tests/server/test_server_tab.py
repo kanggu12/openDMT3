@@ -97,6 +97,40 @@ class SettingsCallsTest(ApiBase):
         self.assertFalse(r.json()["ok"])
         self.assertIn(r.json()["error"], ("gone", "unsupported"))
         self.assertNotIn("Pw-Secret-8", r.text)
+        # The checks as the Server tab's flow shows them: the server not reached, the rest not tried.
+        self.assertEqual([(c["key"], c["state"]) for c in r.json()["checks"]],
+                         [("reach", "bad"), ("encryption", "quiet"), ("sign_in", "quiet"), ("write", "quiet"),
+                          ("holds", "quiet")])
+
+    def test_the_tests_checks_and_the_copys_try_of_a_database_not_kept_yet(self):
+        # SET-27: the API's twins of the flow's steps: the Test answers with what the target holds and the checks as
+        # the step shows them; the copy's try takes the typed database, refusing what is none.
+        from unittest import mock
+        from opendmt3.server.db import copy as dbcopy
+        tried = {"ok": True, "kind": "postgresql", "address": "db", "ms": 3, "version": "17.6", "tls": True,
+                 "tables": True}
+        with mock.patch.object(server_tab, "test_database", lambda site, given: dict(tried)), \
+                mock.patch.object(dbcopy, "holds", lambda config: {"version": 14, "rows": 12, "tables": {"plays": 12}}):
+            r = self.call("POST", "/api/v1/server/settings/test", self.boss,
+                          json={"database": {"kind": "postgresql", "host": "db", "name": "n", "user": "u"}})
+        self.assertEqual(r.json()["holds"], {"version": 14, "rows": 12, "tables": {"plays": 12}})
+        self.assertEqual([(c["key"], c["state"]) for c in r.json()["checks"]],
+                         [("reach", "on"), ("encryption", "on"), ("sign_in", "on"), ("write", "on"), ("holds", "wait"),
+                          ("version", "on")])
+        self.assertIn("openDMT3's data already: 12 rows", [c["words"] for c in r.json()["checks"]])
+        # The copy's try: a database that is no object, or none the settings take (SQLite's file is the folder's).
+        for given in ("db", {"kind": "sqlite"}):
+            r = self.call("POST", "/api/v1/server/settings/copy", self.boss, json={"database": given})
+            self.assertEqual((r.status_code, r.json()["error"]["code"]), (400, "bad_request"), given)
+        # A typed one: tried there (an SQLite file of the test's in the place of the server).
+        from opendmt3.server.db import config as dbconfig
+        target = os.path.join(self.tmp, "typed", "openDMT3.sqlite")
+        with mock.patch.object(server_tab, "_pending", lambda settings, given: dbconfig.Config("sqlite", path=target)):
+            r = self.call("POST", "/api/v1/server/settings/copy", self.boss,
+                          json={"database": {"kind": "postgresql", "host": "db", "name": "n", "user": "u"}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()["dry_run"])
+        self.assertTrue(os.path.isfile(target))
 
 
 class PageHelpers:
@@ -122,6 +156,48 @@ class PageHelpers:
         """The fields a page shows (a hidden one is none: the form's token, a key's own value)."""
         return re.findall(r'<input (?![^>]*type="hidden")[^>]*name="([^"]+)"', page)
 
+    def flow(self, name, *answers, lang=None):
+        """A change's flow walked as a browser walks it: its sheet opened, then each answer posted in turn (a dict of
+        its fields; "go": "again" to check again); every page on the way, the first the sheet as it opened."""
+        pages = [self.page("/admin/server?flow=%s" % name)]
+        for fields in answers:
+            pages.append(self.step(pages[-1], fields))
+        return pages
+
+    def step(self, page, fields, files=None):
+        """The step open on `page` answered with `fields` (its redirect followed): the next page, or the same step
+        with what was wrong. As a browser sends it: the sheet's fields as the page fills them (a text's value, the
+        checked choice), `fields` over them."""
+        sheet = page[page.find('<aside class="wizard-sheet"'):]
+        sent = {}
+        for tag in re.findall(r"<input [^>]*>", sheet):
+            name = re.search(r'name="([^"]+)"', tag)
+            value = re.search(r'value="([^"]*)"', tag)
+            kind = re.search(r'type="(\w+)"', tag)
+            if not name or (kind and kind.group(1) in ("radio", "checkbox") and " checked" not in tag):
+                continue
+            if kind and kind.group(1) in ("file", "password"):
+                continue
+            sent[name.group(1)] = value.group(1).replace("&amp;", "&") if value else ""
+        sent.update(action="wizard", go="next")
+        sent.update(fields)
+        r = self.client.post("/admin/server", data=sent, files=files, follow_redirects=False)
+        if r.status_code == 303:
+            return self.client.get(r.headers["location"]).text
+        return r.text
+
+    def at(self, page):
+        """The step a page's sheet is at (None: no sheet)."""
+        found = re.search(r'<input type="hidden" name="step" value="([^"]*)"', page)
+        return found.group(1) if found else None
+
+    def shown(self, page):
+        """The fields a page shows at once to type into: those of its sheet's step outside a folded part (a closed
+        details), a choice's cards and a tick box none of them."""
+        open_parts = re.sub(r"<details(?![^>]* open)[^>]*>.*?</details>", "", page, flags=re.S)
+        return re.findall(r'<input (?![^>]*type="(?:hidden|radio|checkbox)")[^>]*name="([^"]+)"', open_parts) + \
+            re.findall(r'<textarea [^>]*name="([^"]+)"', open_parts)
+
     def database(self, **given):
         """The database sheet's form as a browser sends it, every field by its setting's key."""
         sent = {"database.kind": "sqlite", "database.host": "", "database.port": "", "database.name": "",
@@ -142,72 +218,78 @@ class ServerTabPageTest(PageHelpers, ApiBase):
     def test_sqlite_by_default_reads_as_facts_with_lamps_and_no_field(self):
         # SET-09
         page = self.page()
-        self.assertIn("<strong>SQLite</strong> in the file %s" % os.path.join(os.path.abspath(self.tmp),
-                                                                              "openDMT3.sqlite"), page)
-        # The file answers: its lamp lit; no backup yet, said as a fact.
-        self.assertRegex(page, r'<i class="dot on" aria-hidden="true"></i><span><strong>SQLite</strong>')
-        self.assertIn("No backup yet", page)
-        self.assertIn('href="/admin/server?edit=database#sheet">Change</a>', page)
-        # No Test for a file, no Copy while the next start opens the same database, no line of what waits.
-        self.assertNotIn('value="settings_test_kept"', page)
-        self.assertNotIn("Copy the data", page)
-        self.assertNotIn("settings-look", page)
-        for words in ("Game", "Site and API", "Admin pages", "Operations"):
-            self.assertIn('<p class="row-label">%s</p>' % words, page)
-        self.assertIn("<code>127.0.0.1:4725</code> <span class=\"reach\">", page)
-        self.assertIn("<code>127.0.0.1:4729</code>", page)
-        self.assertIn("<strong>Metrics</strong> Off", page)
-        self.assertIn('value="settings_metrics">Turn on</button>', page)
-        self.assertIn('href="/admin/server?edit=listeners#sheet">Change the ports</a>', page)
-        # At first sight, no field at all: only what the admin asks to change opens one.
+        # Four areas, a tile each: its lamp, its sentence of what is in use, two facts, the key that changes it.
+        self.assertRegex(page, r'<h3 id="tile-data"><i class="dot on" aria-hidden="true"></i><span>Data</span></h3>')
+        self.assertIn('<p class="tile-sentence">This PC&#39;s file (SQLite) · ', page)
+        self.assertIn("<dt>Last backup</dt><dd>None</dd>", page)
+        self.assertIn('<a class="btn tile-key" href="/admin/server?flow=database#sheet">Move the database</a>', page)
+        self.assertIn('<p class="tile-sentence">Game 4725 · Site 4730 · Admin 4731 · Operations 4729</p>', page)
+        self.assertIn('href="/admin/server?flow=ports#sheet">Change the ports</a>', page)
+        self.assertRegex(page, r'<h3 id="tile-monitoring"><i class="dot quiet" aria-hidden="true"></i>')
+        self.assertIn('<p class="tile-sentence">Off</p>', page)
+        self.assertIn('href="/admin/server?flow=metrics#sheet">Turn monitoring on</a>', page)
+        self.assertIn('<p class="tile-sentence">The system&#39;s authorities only</p>', page)
+        self.assertIn('href="/admin/server?flow=trust#sheet">Add an authority</a>', page)
+        # No TLS on the first screen, and no field at all: only a change asked for opens one.
+        first = re.sub(r'<section class="card tile-rows".*?</section>', "", page, flags=re.S)
+        self.assertNotIn("TLS", first)
         self.assertEqual(self.fields(page), [])
-        # The metrics on: their address on one listener's; on every address (a container's 0.0.0.0) the port and the
-        # path, no address to visit that is none.
+        # The rows of facts behind each tile's Details, a card under the tile's row (hidden until asked).
+        self.assertRegex(page, r'<section class="card tile-rows" id="more-data"[^>]* hidden>')
+        rows = self.page("/admin/server?more=data")
+        self.assertRegex(rows, r'<section class="card tile-rows" id="more-data"[^>]*">')
+        self.assertIn("<strong>SQLite</strong> in the file %s" % os.path.join(os.path.abspath(self.tmp),
+                                                                              "openDMT3.sqlite"), rows)
+        network = self.page("/admin/server?more=network")
+        for words in ("Game", "Site and API", "Admin pages", "Operations"):
+            self.assertIn('<p class="row-label">%s</p>' % words, network)
+        self.assertIn("<code>127.0.0.1:4725</code> <span class=\"reach\">", network)
+        # The metrics on: where they are read, in the tile's sentence.
         self.run_with({"OPENDMT3_METRICS": "1"})
-        self.assertIn("<strong>Metrics</strong> On at http://127.0.0.1:4729/metrics", self.page())
+        self.assertIn('<p class="tile-sentence">On at http://127.0.0.1:4729/metrics</p>', self.page())
         self.run_with({"OPENDMT3_METRICS": "1", "OPENDMT3_OPS_HOST": "0.0.0.0"})
-        self.assertIn("<strong>Metrics</strong> On at /metrics of port 4729", self.page())
-        # A sheet open, no other key on the page: the database's sheet hides the ports' and the metrics' keys.
+        self.assertIn('<p class="tile-sentence">On at /metrics of port 4729</p>', self.page())
+        # A change's sheet open: the tiles' keys go (one change at a time), the sheet docked over the page.
         self.run_with({})
-        sheet = self.page("/admin/server?edit=database")
-        for key in ('value="settings_metrics"', "edit=listeners", "edit=trust", "edit=copy"):
-            self.assertNotIn(key, sheet)
-        # The sheet is a card of its own under the pair (after both groups), titled by what opened it, the row that
-        # opened it marked; on one column it follows that row's card (of-where).
-        self.assertRegex(sheet, r'<div class="row acts open" id="database">')
-        self.assertLess(sheet.index('id="serves"'), sheet.index('<div class="setting-slot of-where" id="sheet">'))
-        self.assertIn("<h3>Change the database</h3>", sheet)
-        self.assertIn('<form method="post" action="/admin/server#sheet" class="form setting-form database-sheet">',
-                      sheet)
-        ports = self.page("/admin/server?edit=listeners")
-        self.assertIn('<div class="setting-slot of-serves" id="sheet">', ports)
-        self.assertIn("<h3>Change the ports</h3>", ports)
-        self.assertEqual(ports.count('<div class="row open">'), 3)
-        # Korean, the same rows.
+        sheet = self.page("/admin/server?flow=database")
+        self.assertNotIn('class="btn tile-key"', sheet)
+        self.assertIn('<aside class="wizard-sheet" id="sheet" role="dialog" aria-modal="true"', sheet)
+        self.assertIn("<h2 class=\"sheet-title\" id=\"sheet-title\">Move the database</h2>", sheet)
+        # The older addresses of the changes open their flows.
+        r = self.client.get("/admin/server?edit=listeners", follow_redirects=False)
+        self.assertEqual((r.status_code, r.headers["location"]), (303, "/admin/server?flow=ports#sheet"))
+        # Korean, the same tiles.
         self.client.get("/lang/ko")
         page = self.page()
-        self.assertIn("데이터가 있는 곳", page)
-        self.assertIn("<strong>SQLite</strong> 파일 ", page)
+        self.assertIn("이 PC의 파일(SQLite) · ", page)
+        self.assertIn(">데이터베이스 옮기기</a>", page)
+        self.assertIn(">인증 기관 추가</a>", page)
 
     def test_each_change_opens_only_its_few_fields_the_rest_folded_with_its_values_said(self):
         # SET-17
-        sheet = self.page("/admin/server?edit=database")
-        # The kind, then the server's five; More folded, its line saying TLS, the connections and the waits.
-        self.assertEqual(self.fields(sheet)[:6], ["database.kind"] * 4 + ["database.host", "database.port"])
-        self.assertEqual(self.fields(sheet)[6:9], ["database.name", "database.user", "database.password"])
-        self.assertRegex(sheet, r'<details class="sheet-more server-only">\s*<summary>')
-        self.assertIn("TLS when the server offers it, the system&#39;s authorities, no client certificate, 10 "
-                      "connections, 5 s to wait for one, 10 s for the server", sheet)
-        # The other groups' fields stay closed.
-        self.assertNotIn('name="game.port"', sheet)
-        self.assertNotIn('name="metrics.token"', sheet)
-        ports = self.page("/admin/server?edit=listeners")
-        self.assertEqual(self.fields(ports)[:4], ["game.port", "site.port", "admin.port", "ops.port"])
-        self.assertIn("Addresses: Game 127.0.0.1", ports)
-        self.assertNotIn('name="database.host"', ports)
-        token = self.page("/admin/server?edit=metrics")
-        self.assertEqual(self.fields(token), ["metrics.token"])
-        self.assertIn("None: read without one", token)
+        kind, where = self.flow("database", {"kind": "postgresql"})
+        # A question a step: the kind as three big cards (the file in use, not chosen again), then the server's five.
+        self.assertEqual(re.findall(r'<input type="radio" name="kind" value="(\w+)"', kind),
+                         ["sqlite", "postgresql", "mysql"])
+        self.assertIn('value="sqlite" disabled', kind)
+        self.assertEqual(self.shown(kind), [])
+        self.assertEqual(self.shown(where), ["database.host", "database.port", "database.name", "database.user",
+                                             "database.password"])
+        # The port is the kind's, the name and the user given; another way (a whole address) and the encryption
+        # folded, their line saying what they hold.
+        self.assertIn('name="database.port" value="5432"', where)
+        self.assertIn('name="database.name" value="opendmt3"', where)
+        self.assertRegex(where, r'<details class="step-other">\s*<summary>A whole address instead</summary>')
+        self.assertIn('<span class="more-facts">Encryption: when the server offers it</span>', where)
+        self.assertNotIn('name="game.port"', where)
+        # The connections and the waits on the last step, folded the same way.
+        ports = self.flow("ports")[0]
+        self.assertEqual(self.shown(ports), ["game.port", "site.port", "admin.port", "ops.port"])
+        self.assertIn('<span class="more-facts">The addresses each listens on</span>', ports)
+        turn, token = self.flow("metrics", {"on": "on"})
+        self.assertEqual((self.shown(turn), self.at(token)), ([], "token"))
+        self.assertEqual(re.findall(r'<input type="radio" name="token_way" value="(\w+)"', token),
+                         ["make", "own", "none"])
 
     def test_a_database_the_environment_sets_shows_its_variables_and_no_change(self):
         # SET-10
@@ -230,100 +312,163 @@ class ServerTabPageTest(PageHelpers, ApiBase):
 
     def test_a_kept_change_waits_for_the_next_start_in_one_line_with_copy(self):
         # SET-11
-        sheet = self.page("/admin/server?edit=database")
-        self.assertIn('name="database.kind" value="postgresql"', sheet)
-        r = self.post(dict(self.database(kind="postgresql", host="db.example", name="opendmt3", user="opendmt3",
-                                         password="Pw-Kept-6", tls="verify"), action="settings_keep"))
-        self.assertEqual(r.status_code, 200)
-        page = r.text
-        self.assertIn("Kept for the next start.", page)
+        from unittest import mock
+        tried = {"ok": True, "kind": "postgresql", "address": "db.example", "ms": 3, "version": "17.6", "tls": True,
+                 "tables": True}
+        from starlette.testclient import TestClient
+        with mock.patch.object(server_tab, "test_database", lambda site, given: tried), \
+                mock.patch("opendmt3.server.db.copy.holds", lambda config: {"version": None, "rows": 0, "tables": {}}), \
+                TestClient(self.app, client=("203.0.113.5", 50000)) as client:
+            # One loop for every request: the try's job outlives the request that started it.
+            self.sign_in(client, "BOSS")
+            self.client = client
+            pages = self.flow("database", {"kind": "postgresql"},
+                              {"database.host": "db.example", "database.name": "opendmt3", "database.user": "opendmt3",
+                               "database.password": "Pw-Kept-6", "database.tls": "verify"})
+            check = pages[-1]
+            self.assertEqual(self.at(check), "check")
+            self.assertIn("Signed in", check)
+            self.assertNotIn("Pw-Kept-6", "".join(pages))
+            # The try's job, as the switching start makes it (its own tests are test_copy.py's): done here at once.
+            from opendmt3.server import switch
+            with mock.patch.object(switch, "try_copy", lambda data, target, replace=False: {
+                    "rows": 8, "tables": [{"name": "accounts", "source": 2, "target": 2}], "backup": "b.sqlite",
+                    "dry_run": True}):
+                tried_page = self.step(check, {})
+                for _ in range(100):
+                    if "The copy works" in tried_page:
+                        break
+                    import time
+                    time.sleep(0.05)
+                    tried_page = self.page("/admin/server?flow=database&step=try&draft=%s" % re.search(
+                        r'name="draft" value="([^"]*)"', check).group(1))
+            self.assertIn("The copy works", tried_page)
+            review = self.step(tried_page, {})
+            self.assertEqual(self.at(review), "review")
+            self.assertIn("At the server&#39;s next start:", review)
+            self.assertIn("Its 8 rows copied into PostgreSQL db.example:5432/opendmt3", review)
+            done = self.step(review, {})
+            self.assertEqual(self.at(done), "done")
+            self.assertIn("The next start moves the data: PostgreSQL db.example:5432/opendmt3", done)
+        # Kept for the next start: the head's one line, the tile's lamp amber and what comes, the file still in use.
+        page = self.page()
         self.assertRegex(page, r'<p class="alert look settings-look"><span>Changes to the database take effect when '
                                r'the server starts again.</span>')
-        self.assertIn("At the next start: PostgreSQL at db.example:5432, database opendmt3, user opendmt3, TLS on,"
-                      " its certificate checked", page)
-        # It still runs on its file until then; Test tries the kept server, Copy tries the move to it.
-        self.assertIn("<strong>SQLite</strong> in the file", page)
-        self.assertIn('value="settings_test_kept"', page)
-        self.assertIn('href="/admin/server?edit=copy#sheet">Copy the data</a>', page)
+        self.assertRegex(page, r'<h3 id="tile-data"><i class="dot wait" aria-hidden="true"></i>')
+        self.assertIn("<dt>From the next start</dt><dd>PostgreSQL db.example</dd>", page)
+        self.assertIn('<p class="tile-sentence">This PC&#39;s file (SQLite) · ', page)
         self.assertNotIn("Pw-Kept-6", page)
         self.assertNotIn("Pw-Kept-6", " ".join(self.changes()))
-        # The sheet again: the kept values in it, the password said to be set, never shown.
-        sheet = self.page("/admin/server?edit=database")
-        self.assertIn('name="database.host" value="db.example"', sheet)
-        self.assertIn('value="verify" checked', sheet)
-        self.assertIn("Set: left empty, it stays", sheet)
-        self.assertNotIn("Pw-Kept-6", sheet)
-        # Kept with the password left empty: it stays.
-        self.post(dict(self.database(kind="postgresql", host="db.example", port="5433", name="opendmt3",
-                                     user="opendmt3", tls="on"), action="settings_keep"))
         with open(os.path.join(self.tmp, "secrets.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["database.password"], "Pw-Kept-6")
-        # The metrics turned on wait the same way, and the line names both.
-        page = self.post({"action": "settings_metrics", "metrics": "on"}).text
-        self.assertIn("Changes to the database and the metrics take effect when the server starts again.", page)
-        self.assertIn("At the next start: on", page)
-        self.assertIn('value="settings_metrics">Turn off</button>', page)
+        with open(os.path.join(self.tmp, "settings.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["database.tls"], "verify")
+        # The flow again: the kept values in it, the password said to be set, never shown; left empty, it stays.
+        where = self.flow("database", {"kind": "postgresql"})[-1]
+        self.assertIn('name="database.host" value="db.example"', where)
+        self.assertIn('value="verify" checked', where)
+        self.assertNotIn("Pw-Kept-6", where)
 
     def test_the_ports_and_the_token_are_kept_from_their_own_sheets(self):
         # SET-18
-        page = self.post({"action": "settings_listeners", "game.port": "4825", "site.port": "4730",
-                          "admin.port": "4731", "ops.port": "4829", "game.host": "127.0.0.1", "site.host": "",
-                          "admin.host": "127.0.0.1", "ops.host": "127.0.0.1"}).text
-        self.assertIn("Kept for the next start.", page)
-        self.assertIn("At the next start: port 4825", page)
-        refused = self.post({"action": "settings_listeners", "game.port": "99999"}).text
-        self.assertIn('class="form-error" role="alert">', refused)
-        self.assertIn("listeners-sheet", refused)
-        self.post({"action": "settings_token", "metrics.token": "Tok-Made-Up-4"})
+        ports, review, done = self.flow("ports", {"game.port": "4825", "ops.port": "4829"}, {})
+        self.assertIn("Game port: 4725 → 4825", review)
+        self.assertIn("Operations port: 4729 → 4829", review)
+        self.assertIn("The next start listens on the new ports.", done)
+        self.assertIn("At the next start: port 4825", self.page("/admin/server?more=network"))
+        # A port refused: the same step, the field marked, its words in the reader's language.
+        refused = self.flow("ports", {"game.port": "99999"})[-1]
+        self.assertEqual(self.at(refused), "ports")
+        self.assertIn('<p class="field-error" id="w-game-port-said">A whole number from 0 to 65535.</p>', refused)
+        self.client.get("/lang/ko")
+        refused = self.flow("ports", {"game.port": "abc"})[-1]
+        self.assertIn("0~65535 사이의 정수만 받습니다.", refused)
+        self.client.get("/lang/en")
+        # A token of one's own kept, never shown again; then none.
+        pages = self.flow("metrics", {"on": "on"}, {"token_way": "own", "metrics.token": "Tok-Made-Up-4"}, {})
+        self.assertIn('credentials: &#34;Tok-Made-Up-4&#34;', pages[-2])
         with open(os.path.join(self.tmp, "secrets.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["metrics.token"], "Tok-Made-Up-4")
-        token = self.page("/admin/server?edit=metrics")
+        token = self.flow("metrics", {"on": "on"})[-1]
         self.assertNotIn("Tok-Made-Up-4", token)
-        self.assertIn('name="metrics.token.remove"', token)
-        self.post({"action": "settings_token", "metrics.token": "", "metrics.token.remove": "on"})
+        self.assertIn('value="keep" checked', token)
+        self.flow("metrics", {"on": "on"}, {"token_way": "none"}, {})
         with open(os.path.join(self.tmp, "secrets.json"), encoding="utf-8") as f:
             self.assertNotIn("metrics.token", json.load(f))
+        # A token made here: shown in the example before it is kept and on the done step, kept as it was shown.
+        pages = self.flow("metrics", {"on": "on"}, {"token_way": "make"}, {})
+        made = re.search(r"credentials: &#34;([A-Za-z0-9_-]{20,})&#34;", pages[-2]).group(1)
+        self.assertIn(made, pages[-1])
+        with open(os.path.join(self.tmp, "secrets.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["metrics.token"], made)
+        self.assertNotIn(made, self.page())
 
     def test_a_failed_test_says_why_on_the_sheet_and_keeps_what_was_typed_but_the_password(self):
         # SET-12
-        page = self.post(dict(self.database(kind="mysql", host="127.0.0.1", port="9", name="opendmt3",
-                                            user="opendmt3", password="Pw-Typed-7", tls="off"),
-                              action="settings_test")).text
-        self.assertIn("database-sheet", page)
-        self.assertRegex(page, r'class="setting-test bad" role="status">(MySQL did not answer: |Not usable here: )')
-        self.assertIn('name="database.host" value="127.0.0.1"', page)
-        self.assertIn('name="database.port" value="9"', page)
-        self.assertIn('value="mysql" checked', page)
-        self.assertNotIn("Pw-Typed-7", page)
-        # Nothing kept by a Test.
+        pages = self.flow("database", {"kind": "mysql"},
+                          {"database.host": "127.0.0.1", "database.port": "9", "database.password": "Pw-Typed-7",
+                           "database.tls": "off"})
+        check = pages[-1]
+        self.assertEqual(self.at(check), "check")
+        # Its rows: the server not reached (or the driver missing), in words; the rest not tried; Next off.
+        self.assertRegex(check, r'<li class="check-row bad"><i class="dot bad" aria-hidden="true"></i>'
+                                r'<span class="check-name">Server</span><span class="check-words">No answer from '
+                                r'127.0.0.1:9: ')
+        self.assertIn('<span class="check-words">Not tried</span>', check)
+        self.assertIn('<button class="btn primary" name="go" value="next" disabled>', check)
+        self.assertIn('<button class="btn" name="go" value="again">Check again</button>', check)
+        # Back: what was typed is there, but the password.
+        back = self.page(re.search(r'<a class="btn quiet" href="([^"]*step=where[^"]*)"', check).group(1)
+                         .replace("&amp;", "&"))
+        self.assertIn('name="database.host" value="127.0.0.1"', back)
+        self.assertIn('name="database.port" value="9"', back)
+        self.assertNotIn("Pw-Typed-7", "".join(pages) + back)
+        # Nothing kept by a check.
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "settings.json")))
+
+    def test_no_step_shows_more_than_ten_fields_and_no_secret_is_written_back(self):
+        # SET-26: every step of each flow, its folded parts all open: ten fields at most; a secret typed (the database's
+        # password, a client key, a token of one's own) in no page after it.
+        from unittest import mock
+        tried = {"ok": True, "kind": "postgresql", "address": "db", "ms": 3, "version": "17.6", "tls": True,
+                 "tables": True}
+        secret = "Pw-Never-8"
+        pages = []
+        with mock.patch.object(server_tab, "test_database", lambda site, given: dict(tried)), \
+                mock.patch("opendmt3.server.db.copy.holds", lambda config: {"version": None, "rows": 0, "tables": {}}):
+            pages += self.flow("database", {"kind": "mysql"},
+                               {"database.host": "db", "database.password": secret})
+            pages += self.flow("ports", {}, {})
+            pages += self.flow("metrics", {"on": "on"}, {"token_way": "own", "metrics.token": "Tok-Never-9"})
+            pages += self.flow("trust")
+        for page in pages:
+            sheet = page[page.find('<aside class="wizard-sheet"'):]
+            every = re.findall(r'<input (?![^>]*type="(?:hidden|radio|checkbox)")[^>]*name="([^"]+)"', sheet) + \
+                re.findall(r'<textarea [^>]*name="([^"]+)"', sheet)
+            self.assertLessEqual(len(every), 10, (self.at(page), every))
+            self.assertNotIn(secret, page)
+        # The token of one's own is shown in the example of the step that keeps it (to copy), never on the tab.
+        self.assertNotIn("Tok-Never-9", self.page())
 
     def test_a_server_without_its_address_is_refused_on_the_sheet_and_nothing_is_kept(self):
         # SET-13
-        page = self.post(dict(self.database(kind="postgresql", name="n", user="u"), action="settings_keep")).text
-        self.assertIn('class="form-error" role="alert">a postgresql database needs its host', page)
-        self.assertIn("database-sheet", page)
+        where = self.flow("database", {"kind": "postgresql"}, {"database.host": ""})[-1]
+        self.assertEqual(self.at(where), "where")
+        self.assertIn('<p class="field-error" id="w-database-host-said">Server is empty.</p>', where)
+        self.assertIn('name="database.host" value="" ', where.replace('value="">', 'value="" >'))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "settings.json")))
         # A form without the page's token: nothing kept, and the page says why.
-        r = self.client.post("/admin/server", data=dict(self.database(kind="postgresql", host="h", name="n", user="u"),
-                                                        action="settings_keep", csrf="x"))
+        sent = dict(re.findall(r'<input type="hidden" name="(flow|step|draft)" value="([^"]*)"', where))
+        r = self.client.post("/admin/server", data=dict(sent, action="wizard", go="next", csrf="x",
+                                                        **{"database.host": "h"}))
         self.assertIn(strings.words("en")("form.expired"), r.text)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "settings.json")))
 
-
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
-class CopySheetTest(ApiBase):
+class CopySheetTest(PageHelpers, ApiBase):
     """The Copy sheet and its job on the page: what it copies from and to and what the target holds, the job started
     and followed, each table's rows on both sides once done; a target that does not answer, nothing to copy to."""
 
-    def setUp(self):
-        super().setUp()
-        self.admin()
-        self.site.settings = st.Settings(self.tmp, argv=(), environ={})
-
-    def post(self, data):
-        token = self.client.get("/admin/server").text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
-        return self.client.post("/admin/server", data=dict(data, csrf=token), follow_redirects=False)
 
     def keep_a_server(self):
         server_tab.change(self.site, {"database.kind": "postgresql", "database.host": "127.0.0.1",
@@ -335,61 +480,70 @@ class CopySheetTest(ApiBase):
         from unittest import mock
         from starlette.testclient import TestClient
         from opendmt3.server.db import config as dbconfig
-        self.keep_a_server()
         target = os.path.join(self.tmp, "copy-target", "openDMT3.sqlite")
+        tried = {"ok": True, "kind": "postgresql", "address": "db", "ms": 3, "version": "17.6", "tls": False,
+                 "tables": True}
         # An SQLite file of the test's in the place of the server (the copy to each server is test_copy.py's); one loop
         # for every request, as the job's task outlives the request that started it.
-        with mock.patch.object(server_tab, "next_config", lambda site: dbconfig.Config("sqlite", path=target)), \
+        with mock.patch.object(server_tab, "test_database", lambda site, given: tried), \
+                mock.patch.object(server_tab, "_pending", lambda settings, given: dbconfig.Config("sqlite", path=target)), \
                 TestClient(self.app, client=("203.0.113.5", 50000)) as client:
             self.sign_in(client, "BOSS")
-            sheet = client.get("/admin/server?edit=copy").text
-            self.assertIn("It holds no openDMT3 data yet: the copy makes its tables.", sheet)
-            self.assertIn('value="settings_copy">Try the copy</button>', sheet)
-            self.assertNotIn('name="replace"', sheet)
-            token = sheet.split('name="csrf" value="', 1)[1].split('"', 1)[0]
-            r = client.post("/admin/server", data={"csrf": token, "action": "settings_copy"}, follow_redirects=False)
-            self.assertEqual(r.status_code, 303)
-            self.assertIn("/admin/server?job=", r.headers["location"])
-            job_id = r.headers["location"].split("job=", 1)[1].split("#", 1)[0]
+            self.client = client
+            pages = self.flow("database", {"kind": "postgresql"},
+                              {"database.host": "db", "database.name": "opendmt3", "database.user": "opendmt3"})
+            check = pages[-1]
+            self.assertIn('<span class="check-words">Empty</span>', check)
+            self.assertNotIn('name="replace"', check)
+            running = self.step(check, {})
+            self.assertEqual(self.at(running), "try")
+            job_id = re.search(r'data-job="([0-9a-f]+)"', running).group(1)
             for _ in range(200):
                 job = client.get("/admin/jobs/" + job_id).json()
                 if job["state"] != "running":
                     break
                 time.sleep(0.05)
             self.assertEqual(job["state"], "done", job)
-            page = client.get(r.headers["location"]).text
-            # Its line kept in its sheet, with its lamp lit (no toast that goes): what the try found.
+            draft = re.search(r'name="draft" value="([^"]*)"', running).group(1)
+            page = self.page("/admin/server?flow=database&step=try&draft=%s" % draft)
+            # Its line with its lamp lit (no toast that goes), each table's rows folded under it.
             self.assertIn('<i class="dot on" aria-hidden="true"></i><span>The copy works: all %s rows went in, then '
                           'were rolled back.' % "{:,}".format(job["result"]["rows"]), page)
             self.assertIn('<table class="table copy-counts">', page)
             self.assertIn("<code>accounts</code>", page)
-            # On a phone a row is a block: each count says its column's name.
             self.assertIn('<td class="num" data-label="Rows it took">', page)
+            self.assertNotIn('value="next" disabled', page)
             # The copy's backup is in the Backups list; the change log says where it went.
             self.assertIn(job["result"]["backup"], os.listdir(os.path.join(self.tmp, "backups")))
-            # The change log's line is the job's last step, after its state says done: asked for a while.
             for _ in range(100):
                 if any("tried the copy to" in line for line in self.changes()):
                     break
                 client.get("/admin/jobs/" + job_id)
                 time.sleep(0.05)
             self.assertTrue(any("tried the copy to" in line for line in self.changes()))
-            # A dry run: the target took no row of it (an empty one keeps the tables it was given), and the sheet says
-            # so: its tables alone, no Replace.
-            sheet = client.get("/admin/server?edit=copy").text
-            self.assertIn("It holds openDMT3&#39;s tables of version", sheet)
-            self.assertIn("no rows yet: the copy fills them.", sheet)
-            self.assertNotIn('name="replace"', sheet)
 
     def test_a_target_that_does_not_answer_or_none_at_all(self):
         # SET-15
-        page = self.post({"action": "settings_copy"})
-        self.assertEqual(page.status_code, 200)
-        self.assertIn("the next start opens the database running now", page.text)
-        self.keep_a_server()
-        sheet = self.client.get("/admin/server?edit=copy").text
-        self.assertIn("It does not answer:", sheet)
-        self.assertIn('value="settings_copy" disabled', sheet)
+        from unittest import mock
+        from opendmt3.server.db import copy as dbcopy
+        tried = {"ok": True, "kind": "postgresql", "address": "db", "ms": 3, "version": "17.6", "tls": False,
+                 "tables": True}
+        given = {"database.host": "db", "database.name": "opendmt3", "database.user": "opendmt3"}
+        # A target that holds openDMT3's data: its rows said, and the move goes on only once its replace is ticked.
+        with mock.patch.object(server_tab, "test_database", lambda site, given: tried), \
+                mock.patch.object(dbcopy, "holds", lambda config: {"version": 14, "rows": 1234, "tables": {}}):
+            check = self.flow("database", {"kind": "postgresql"}, given)[-1]
+            self.assertIn("openDMT3&#39;s data already: 1,234 rows", check)
+            self.assertIn('<input type="checkbox" name="replace" value="on">', check)
+            again = self.step(check, {})
+            self.assertEqual(self.at(again), "check")
+            self.assertIn("That database holds openDMT3&#39;s data already.", again)
+        # A target whose holdings cannot be read: said in its row, Next off.
+        with mock.patch.object(server_tab, "test_database", lambda site, given: tried), \
+                mock.patch.object(dbcopy, "holds", mock.Mock(side_effect=OSError("it went away"))):
+            check = self.flow("database", {"kind": "postgresql"}, given)[-1]
+            self.assertIn('<span class="check-words">it went away</span>', check)
+            self.assertIn('value="next" disabled', check)
 
     def test_a_start_that_did_not_switch_says_why_on_the_database_row(self):
         # SET-16
@@ -421,46 +575,55 @@ class TrustGroupTest(PageHelpers, ApiBase):
     def test_an_authority_added_by_paste_or_file_reads_as_facts_and_goes_in_its_row(self):
         # SET-19
         page = self.page()
-        self.assertIn("Connections trust the system&#39;s authorities alone.", page)
-        self.assertIn('href="/admin/server?edit=trust#trust">Add</a>', page)
-        sheet = self.page("/admin/server?edit=trust")
-        self.assertEqual(self.fields(sheet), ["file"])
-        self.assertIn('<textarea id="trust-pem" name="pem"', sheet)
-        page = self.post({"action": "trust_add", "pem": self.ca.cert_pem}).text
-        self.assertIn("Trusted: Made-up Arcade Root CA.", page)
+        self.assertIn('<p class="tile-sentence">The system&#39;s authorities only</p>', page)
+        sheet = self.flow("trust")[0]
+        # A drop zone for the file (the browser's own field under it), the paste folded.
+        self.assertEqual(self.shown(sheet), ["file"])
+        self.assertIn('<textarea id="w-pem" name="pem"', sheet)
+        review = self.step(sheet, {"pem": self.ca.cert_pem})
+        self.assertEqual(self.at(review), "review")
+        self.assertIn('<p class="cert-subject">Made-up Arcade Root CA</p>', review)
+        self.assertIn("Self-signed", review)
+        self.assertRegex(review, r'<span class="cert-bar" role="img" aria-label="\d+ days left"><i style="width: ')
+        done = self.step(review, {})
+        self.assertIn("Trusted: Made-up Arcade Root CA.", done)
+        self.assertTrue(any("trusted the authority Made-up Arcade Root CA" in line for line in self.changes()))
+        page = self.page("/admin/server?more=trust")
+        self.assertIn('<p class="tile-sentence">The system&#39;s authorities and 1 added</p>', page)
         self.assertRegex(page, r'<p class="row-label">Made-up Arcade Root CA</p>\s*<div class="row-body">\s*'
                                r'<div class="row-value">\s*'
                                r'<p class="fact"><i class="dot on" aria-hidden="true"></i><span>Valid until ')
         self.assertIn("Self-signed · SHA-256 ", page)
         self.assertIn('value="trust_remove">Remove</button>', page)
-        self.assertTrue(any("trusted the authority Made-up Arcade Root CA" in line for line in self.changes()))
-        # The same one again, by a file: known already, said on the sheet.
-        token = self.form_token(self.client, "/admin/server")
-        again = self.client.post("/admin/server", data={"csrf": token, "action": "trust_add"},
-                                 files={"file": ("ca.pem", self.ca.cert_pem.encode(), "application/x-pem-file")}).text
+        # The same one again, by a file: known already, said on the step.
+        again = self.flow("trust")[0]
+        again = self.step(self.step(again, {}, files={"file": ("ca.pem", self.ca.cert_pem.encode(),
+                                                                "application/x-pem-file")}), {})
         self.assertIn("Made-up Arcade Root CA is trusted already.", again)
-        self.assertIn("trust-sheet", again)
         # Removed in its row.
         fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]{64})"', page).group(1)
         page = self.post({"action": "trust_remove", "fingerprint": fingerprint}).text
         self.assertIn("No longer trusted: Made-up Arcade Root CA.", page)
-        self.assertIn("Connections trust the system&#39;s authorities alone.", page)
+        self.assertIn('<p class="tile-sentence">The system&#39;s authorities only</p>', page)
 
     def test_what_is_no_authority_is_refused_on_the_sheet_in_the_readers_words(self):
         # SET-20
         leaf = self.fx.signed(self.made, self.ca)
-        page = self.post({"action": "trust_add", "pem": leaf.cert_pem}).text
+        page = self.flow("trust", {"pem": leaf.cert_pem})[-1]
+        self.assertEqual(self.at(page), "file")
         self.assertIn("localhost is a server&#39;s own certificate, not a certificate authority: add the authority "
                       "that signed it.", page)
-        self.assertIn("trust-sheet", page)
         self.client.get("/lang/ko")
-        page = self.post({"action": "trust_add", "pem": "hello"}).text
+        page = self.flow("trust", {"pem": "hello"})[-1]
         self.assertIn("인증서가 없습니다.", page)
+        page = self.flow("trust", {})[-1]
+        self.assertIn("파일도 텍스트도 없습니다.", page)
 
     def test_amber_in_its_last_days_the_deployments_fixed_and_the_databases_own_beside(self):
         # SET-21
         soon = self.fx.authority(self.made, "Ending Made-up CA", days=10, name="soon")
-        self.post({"action": "trust_add", "pem": soon.cert_pem})
+        from opendmt3.server import trust
+        trust.add(self.tmp, soon.cert_pem)
         given = os.path.join(self.made, "given.pem")
         with open(given, "w", encoding="ascii") as f:
             f.write(self.ca.cert_pem)
@@ -534,33 +697,61 @@ class TrustGroupTest(PageHelpers, ApiBase):
         from unittest import mock
         found = {"ok": False, "kind": "postgresql", "error": "refused", "tls_problem": "name_mismatch", "host": "db",
                  "reason": "the server's certificate is for another name than db"}
+        server = {"database.host": "db", "database.name": "n", "database.user": "u", "database.tls": "verify"}
         with mock.patch.object(server_tab, "test_database", lambda site, given: found):
-            page = self.post(dict(self.database(kind="postgresql", host="db", name="n", user="u", tls="verify"),
-                                  action="settings_test")).text
-            self.assertIn("PostgreSQL refused it: the server&#39;s certificate is for another name than db", page)
+            page = self.flow("database", {"kind": "postgresql"}, server)[-1]
+            self.assertRegex(page, r'<span class="check-name">Encryption</span><span class="check-words">the '
+                                   r'server&#39;s certificate is for another name than db</span>')
             self.client.get("/lang/ko")
-            page = self.post(dict(self.database(kind="postgresql", host="db", name="n", user="u", tls="verify"),
-                                  action="settings_test")).text
+            page = self.flow("database", {"kind": "postgresql"}, server)[-1]
             self.assertIn("서버 인증서가 db 이름의 것이 아닙니다", page)
 
     def test_a_client_certificate_is_kept_with_its_key_checked_and_never_shown(self):
         # SET-23
         client = self.fx.signed(self.made, self.ca, common="opendmt3", client=True, name="client")
         another = self.fx.signed(self.made, self.ca, common="another", client=True, name="another")
-        server = dict(kind="postgresql", host="db", name="n", user="u", tls="verify")
-        page = self.post(dict(self.database(tls_cert=client.cert_pem, tls_key=another.key_pem, **server),
-                              action="settings_keep")).text
-        self.assertIn("The client key does not match the client certificate.", page)
+        server = {"database.host": "db", "database.name": "n", "database.user": "u", "database.tls": "verify"}
+        where = self.flow("database", {"kind": "postgresql"},
+                          dict(server, **{"database.tls_cert": client.cert_pem, "database.tls_key": another.key_pem}))[-1]
+        self.assertEqual(self.at(where), "where")
+        self.assertIn("The client key does not match the client certificate.", where)
+        # Advanced opened at those fields, the key never written back.
+        self.assertRegex(where, r'<details class="step-advanced" open>')
+        self.assertNotIn("PRIVATE KEY", where)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "secrets.json")))
-        page = self.post(dict(self.database(tls_cert=client.cert_pem, tls_key=client.key_pem, **server),
-                              action="settings_keep")).text
-        self.assertIn("Kept for the next start.", page)
-        sheet = self.page("/admin/server?edit=database")
-        self.assertIn("client certificate opendmt3, valid until ", sheet)
-        self.assertIn("Kept: opendmt3, valid until ", sheet)
-        self.assertNotIn("PRIVATE KEY", sheet)
-        self.assertNotIn(client.cert_pem.splitlines()[1], sheet)
-
+        # Its own key: on to the checks (refused here: no server), then kept through the flow's last step.
+        from unittest import mock
+        tried = {"ok": True, "kind": "postgresql", "address": "db", "ms": 3, "version": "17.6", "tls": True,
+                 "tables": True}
+        from opendmt3.server import switch
+        from starlette.testclient import TestClient
+        with mock.patch.object(server_tab, "test_database", lambda site, given: tried), \
+                mock.patch("opendmt3.server.db.copy.holds", lambda config: {"version": None, "rows": 0, "tables": {}}), \
+                mock.patch.object(switch, "try_copy", lambda data, target, replace=False: {
+                    "rows": 1, "tables": [], "backup": "b.sqlite", "dry_run": True}), \
+                TestClient(self.app, client=("203.0.113.5", 50000)) as looping:
+            # One loop for every request: the try's job outlives the request that started it.
+            self.sign_in(looping, "BOSS")
+            self.client = looping
+            draft = re.search(r'name="draft" value="([^"]*)"', where).group(1)
+            where = self.page("/admin/server?flow=database&step=where&draft=%s" % draft)
+            check = self.step(where, {"database.tls_key": client.key_pem})
+            self.assertEqual(self.at(check), "check")
+            tried_page = self.step(check, {})
+            import time
+            for _ in range(100):
+                if "The copy works" in tried_page:
+                    break
+                time.sleep(0.05)
+                tried_page = self.page(re.sub(r"#.*", "", "/admin/server?flow=database&step=try&draft=" + re.search(
+                    r'name="draft" value="([^"]*)"', check).group(1)))
+            done = self.step(self.step(tried_page, {}), {})
+            self.assertEqual(self.at(done), "done")
+        with open(os.path.join(self.tmp, "secrets.json"), encoding="utf-8") as f:
+            self.assertIn("PRIVATE KEY", json.load(f)["database.tls_key"])
+        where = self.flow("database", {"kind": "postgresql"})[-1]
+        self.assertNotIn("PRIVATE KEY", where)
+        self.assertNotIn(client.cert_pem.splitlines()[1], where)
 
 class ServerTestOnServersTest(unittest.TestCase):
     """The Test of each server named in the environment: it signs in, answers, takes a table; a wrong password is

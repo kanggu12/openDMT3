@@ -464,7 +464,8 @@ CALLS = [
                                             "password not given is the one kept.", required=True),),
          answer={"ok": "boolean", "kind?": "string", "address?": "string", "ms?": "integer", "version?": "string",
                  "tls?": "boolean", "tables?": "boolean", "error?": "string", "reason?": "string",
-                 "tls_problem?": "string", "host?": "string"},
+                 "tls_problem?": "string", "host?": "string", "holds?": "object|null", "holds_reason?": "string",
+                 "checks": "array"},
          errors=((400, "bad_request"),)),
     Call("GET", "/api/v1/server/trust", "admin", ADMIN,
          "The trusted authorities every outgoing TLS connection trusts beside the system's (the ones added here, then "
@@ -495,7 +496,10 @@ CALLS = [
          "table's rows put into the database the next start opens and counted on both sides, then none of them kept "
          "(the target made at this version when empty). A job, followed to its end (?wait=0: its id at once).",
          params=(body("replace", "boolean", "Let the switch replace the data the target holds (false: the dry run and "
-                                            "the switch refuse a target that holds any)."), WAIT),
+                                            "the switch refuse a target that holds any)."),
+                 body("database", "object", "A database not kept yet to try it on, as the Test takes one (any of kind, "
+                                            "host, port, name, user, password, tls and tls_ca over the settings a "
+                                            "change would keep); without it, the one the next start opens."), WAIT),
          answer={"rows": "integer", "tables": "array", "backup": "string", "dry_run": "boolean"},
          errors=((400, "bad_request"), (400, "not_copied"), (409, "not_now"), (409, "holds_data"),
                  (502, "not_copied"))),
