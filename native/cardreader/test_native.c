@@ -489,6 +489,33 @@ static void test_native_rate(void)
         full_ok &= runs == 1 && first == 7;
     }
     check(full_ok && g.forgot > 0, "native: a full table forgets the oldest and goes on");
+    /* The display's exact rate: the cable's signal when it is the mode's (119.88 for 119, 143.98 for 144 or 143, 59.94
+     * for 59), the mode's whole hertz otherwise (Windows 11's dynamic rate: 60 given, 120 on the cable) or with none. */
+    check(display_rate_exact(119, 119.88) == 119.88 && display_rate_exact(144, 143.981) == 143.981 &&
+              display_rate_exact(143, 143.981) == 143.981 && display_rate_exact(59, 59.94) == 59.94 &&
+              display_rate_exact(240, 239.76) == 239.76 && display_rate_exact(165, 164.8) == 164.8 &&
+              display_rate_exact(60, 120.0) == 60.0 && display_rate_exact(175, 0.0) == 175.0 &&
+              display_rate_exact(0, 120.0) == 0.0,
+          "native: the display's exact rate from its cable where it is its mode's");
+    /* The periods: 10 MHz at 119.88 is 83 417 ticks (119 would be 84 034); none with no rate. */
+    check(rate_period(10000000, 119.88) == 83417 && rate_period(10000000, 119.0) == 84034 &&
+              rate_period(10000000, 240.0) == 41667 && rate_period(10000000, 0.0) == 0 && rate_period(0, 120.0) == 0,
+          "native: a frame's ticks at an exact rate, rounded");
+    /* The measuring display's refreshes: exact in whole numbers an hour on, and the phase through each refresh. */
+    int64_t pm = 83416750;   /* 119.88 Hz on a 10 MHz counter, in thousandths of ticks */
+    double ph0 = refresh_phase_at(1000, 1000, pm), ph_half = refresh_phase_at(1000 + 41708, 1000, pm);
+    int64_t an_hour = (int64_t)36000000000LL;   /* an hour of 10 MHz ticks */
+    int64_t refreshes = an_hour * 1000 / pm;
+    double ph_hour = refresh_phase_at(1000 + refreshes * pm / 1000, 1000, pm);
+    check(ph0 == 0.0 && fabs(ph_half - 0.5) < 1e-4 && ph_hour < 1e-3 && refresh_phase_at(5, 0, 0) == -1.0,
+          "native: the measuring display's refreshes at 119.88 Hz, whole an hour on");
+    /* The pacer's period set directly keeps its next tick. */
+    Pacer pp;
+    pacer_start(&pp, 10000000, 60);
+    pacer_wait(&pp, 500);
+    int64_t keep = pp.next;
+    pacer_period(&pp, rate_period(10000000, 143.981));
+    check(pp.next == keep && pp.period == 69454, "native: the pacer at an exact rate keeps its next tick");
     /* The pacer's new rate keeps its next tick. */
     Pacer p;
     pacer_start(&p, 10000000, 60);

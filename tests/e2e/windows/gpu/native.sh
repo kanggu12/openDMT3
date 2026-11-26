@@ -10,11 +10,12 @@
 # frame at a time in a song as long at RATE as at 60 within a frame of each, the song's end from its music's start the
 # same, its counts by level and longest combo the same, the judge's windows the same (every note at the same level or
 # at the one its own judged distance gives) and each press read no later after its time. RATES is "120" unless given
-# (empty: the run at 60 alone). RUN60, an earlier run's folder at 60, is judged against in place of a new one (a rate's
-# run made again). OPENDMT3_E2E_NOOP=1 on the CPU image (holds.sh) lets the game's own work, not llvmpipe's, set its
+# (empty: the run at 60 alone; a rate may be a display's exact one, 119.88, given to the virtual screen as a real one
+# gives it). RUN60, an earlier run's folder at 60, is judged against in place of a new one (a rate's run made again).
+# NATIVE_VARS, VAR=VALUE words for every run beyond these (OPENDMT3_VBLANK=wait, OPENDMT3_REFRESH_AT=300:144, ...). OPENDMT3_E2E_NOOP=1 on the CPU image (holds.sh) lets the game's own work, not llvmpipe's, set its
 # speed; VSYNC=off (holds.sh) runs every run with the game's own VSync off.
 #
-#   [RATES="120 144 240"] [RUN60=DIR] [VSYNC=off] [OPENDMT3_WINE_GPU=1] [OPENDMT3_E2E_NOOP=1]
+#   [RATES="120 144 240"] [RUN60=DIR] [NATIVE_VARS="VAR=VALUE ..."] [VSYNC=off] [OPENDMT3_WINE_GPU=1] [OPENDMT3_E2E_NOOP=1]
 #   [OPENDMT3_E2E_CPUS=N] [OPENDMT3_E2E_NAME=odt3-native]
 #     tests/e2e/windows/gpu/native.sh GAME_PARENT BUILD_DIR OUT_DIR [LINK_SOURCE] [WINE_DLLS]
 #
@@ -63,8 +64,11 @@ run() {
   shift
   echo "$(date +%T) native: the $name run"
   # Five seconds more after the song's music stops: its state ends half a second after it, its results then read.
+  # The caller's words for every run (NATIVE_VARS), each one a VAR=VALUE.
+  local extra=()
+  read -r -a extra <<< "${NATIVE_VARS:-}"
   if ! HOLDS= TUT_HOLDS= MINIMISE= AFTER_S=5 bash "$HERE/holds.sh" "$SRC" "$BUILD" "$OUT/$name" "$LINKS" "$DLLS" \
-      OPENDMT3_PRESS_LATE=0 'OPENDMT3_WATCH=Z:\out\watch.csv' "OPENDMT3_WATCH_ITEMS=$ITEMS" "$@" \
+      OPENDMT3_PRESS_LATE=0 'OPENDMT3_WATCH=Z:\out\watch.csv' "OPENDMT3_WATCH_ITEMS=$ITEMS" "${extra[@]}" "$@" \
       > "$OUT/$name.txt" 2>&1; then
     tail -5 "$OUT/$name.txt"
     echo "FAIL: the $name run did not play the tutorial and the song to their ends"

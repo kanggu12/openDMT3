@@ -97,6 +97,20 @@ void pacer_start(Pacer *p, int64_t frequency, int fps);
 /* The pacer at another rate from its next frame on (the native rate's switch between a song and the rest): its next
  * tick kept, so the frame now due goes on its time and the one after it a new period later (the carry starts again). */
 void pacer_rate(Pacer *p, int64_t frequency, int fps);
+/* The same with the period given in the counter's ticks (a display's exact rate: 119.88 Hz is 83 417 ticks of a 10 MHz
+ * counter, where 119 would be 84 034); 0 or less leaves none. */
+void pacer_period(Pacer *p, int64_t period);
+/* The counter's ticks a frame at `rate` frames a second, rounded (0 for no rate or counter). */
+int64_t rate_period(int64_t frequency, double rate);
+/* A display's exact rate: its mode's whole hertz (as Direct3D and Windows' modes give it: 119.88 Hz is 119, 59.94 is
+ * 59), unless the signal on its cable (QueryDisplayConfig's rational rate) is within 1 Hz of it, which is then the
+ * exact one (119.88, 143.98, 239.76); a signal further away (Windows 11's dynamic rate gives programs 60 while the cable
+ * carries 120) leaves the mode's. 0 with no mode rate. */
+double display_rate_exact(int mode_hz, double signal_hz);
+/* Where in its refresh a display is at `now` (0 at its start, below 1), for one whose refreshes began at `origin` and
+ * last `period_milli` thousandths of the counter's ticks each (the measuring runs' own display: OPENDMT3_VBLANK=wait on
+ * a virtual screen); whole numbers to the end, so hours on are as exact as the first second. -1 with no period. */
+double refresh_phase_at(int64_t now, int64_t origin, int64_t period_milli);
 /* At `now`, how many ticks to wait before this frame goes out (0: at once); the pacer moves on by one frame.
  * A frame late by more than one period starts the count again from now, so a long load never makes a burst. */
 int64_t pacer_wait(Pacer *p, int64_t now);

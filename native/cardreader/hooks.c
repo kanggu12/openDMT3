@@ -317,8 +317,10 @@ static LONG g_chip_frames;
 /* The client's own limiter was taken out (even pacing): openDMT3's clock holds the game at 60. */
 static int g_own_clock;
 /* The rate openDMT3's clock runs at now: 60, or with the native rate the display's refresh while a song state runs
- * (native.c native_frame). */
+ * (native.c native_frame), in whole hertz and as exactly as the display's signal gives it (119.88 where 119 is the
+ * mode's), the pacer's period and the music lock's frames from the exact one. */
 static int g_rate_now = GAME_FPS;
+static double g_rate_exact = GAME_FPS;
 /* The music lock over the game's songs: the song it follows (the frame its music started at), that song's own start
  * kept through resets, and the lock's readings (logic.c SongLock; at first as song_lock_start leaves it: no song). */
 static SongLock g_song = {-1, 0.0, 1, 0, {0.0, 0}, 0};
@@ -343,8 +345,13 @@ static IDirect3DQuery9 *g_skip_done;
 static LONGLONG g_refresh_ticks;
 static int g_refresh_hz, g_display_h, g_phase_ok;
 /* The display's refresh as its mode gives it with openDMT3's clock, VSync on or off (0: not known): the native rate's
- * (the clock paces the frames either way; only the display lock and what keeps to it need VSync). */
+ * (the clock paces the frames either way; only the display lock and what keeps to it need VSync); and as exactly as the
+ * signal on its cable gives it (logic.c display_rate_exact; the mode's whole hertz where none is read). */
 static int g_mode_hz;
+static double g_mode_exact;
+/* Measuring only: the rate OPENDMT3_REFRESH gave a virtual screen, its own refreshes' (OPENDMT3_VBLANK=wait) whatever the
+ * frames are paced at (OPENDMT3_REFRESH_EXACT=off paces them at its whole hertz, as before the exact rate). */
+static double g_virtual_hz;
 /* Where in their refresh the ticks fell over the counter's two seconds (the display lock's own reading, for its line). */
 static double g_phase_min = 2, g_phase_max = -1;
 /* At most one frame queued: an event query after each present, waited for before the next (OPENDMT3_QUEUE=deep,
@@ -430,7 +437,7 @@ static void catch_up_line(const char *what)
         snprintf(more + strlen(more), sizeof more - strlen(more), "; %d frames shown after all (the next would not "
                  "have been ready before their refresh)", g_catch.unfit);
     ingame_log("pacing: %s: %.1f ms behind the music, %d frames left unshown over %.2f s, %.1f ms behind after%s", what,
-               g_catch.from_ms, g_catch.skips, (double)g_catch.frames / g_rate_now, g_catch.to_ms, more);
+               g_catch.from_ms, g_catch.skips, (double)g_catch.frames / g_rate_exact, g_catch.to_ms, more);
 }
 
 /* The song's music stopped: a catch-up still running is cut short, said in its line, and nothing more is planned to be
@@ -455,6 +462,8 @@ static void take_parameters(const D3DPRESENT_PARAMETERS *pp)
     /* Even pacing: exactly 60 a second by openDMT3's clock (in a song state the native rate's), VSync on or off (the
      * game's logic runs once a frame). */
     pacer_start(&g_pacer, g_frequency.QuadPart, g_own_clock ? g_rate_now : 0);
+    if (g_own_clock)
+        pacer_period(&g_pacer, rate_period(g_frequency.QuadPart, g_rate_exact));
     /* Frames started just in time against that clock (none without it), its loading counted again after a reset. */
     jit_start(&g_jit, g_frequency.QuadPart, g_own_clock ? g_rate_now : 0);
     /* The frames' work and their chain's GPU time for the catch-up, learned again with the device's. */
@@ -503,9 +512,11 @@ typedef LONG(WINAPI *QueryConfigFn)(UINT32, UINT32 *, DISPLAYCONFIG_PATH_INFO *,
 typedef LONG(WINAPI *DeviceInfoFn)(DISPLAYCONFIG_DEVICE_INFO_HEADER *);
 
 /* The rate the cable carries to the monitor showing a screen (its GDI name, \\.\DISPLAY1): QueryDisplayConfig's
- * signal, in whole hertz rounded down as Windows gives modes (119.88 is 119); 0 where it cannot be read. */
-static int screen_signal_hz(const WCHAR *gdi_name)
+ * signal, in whole hertz rounded down as Windows gives modes (119.88 is 119), and exactly into *exact (0 where it
+ * cannot be read); 0 where it cannot be read. */
+static int screen_signal_hz(const WCHAR *gdi_name, double *exact)
 {
+    *exact = 0.0;
     static BufferSizesFn sizes;
     static QueryConfigFn query;
     static DeviceInfoFn info;
@@ -544,6 +555,7 @@ static int screen_signal_hz(const WCHAR *gdi_name)
                 modes[m].targetMode.targetVideoSignalInfo.vSyncFreq.Denominator)
                 r = modes[m].targetMode.targetVideoSignalInfo.vSyncFreq;
             hz = r.Denominator ? (int)(r.Numerator / r.Denominator) : 0;
+            *exact = r.Denominator ? (double)r.Numerator / (double)r.Denominator : 0.0;
         }
     }
     free(paths);
@@ -551,8 +563,10 @@ static int screen_signal_hz(const WCHAR *gdi_name)
     return hz;
 }
 
-/* The game's screen's rates (0: not known), as screens_said read them: what is said of motion clarity in the log. */
+/* The game's screen's rates (0: not known), as screens_said read them: what is said of motion clarity in the log; and
+ * its signal's exact rate (the native rate's pacing). */
 static int g_screen_current, g_screen_highest, g_screen_signal;
+static double g_screen_exact;
 
 /* Each screen's rates in the log, the game's screen marked (the 0.4.0 list's #9: a screen on Windows 11's dynamic
  * refresh rate gives programs 60 Hz while its monitor runs at 120 or more): the rate programs are given now, the
@@ -567,6 +581,7 @@ static void screens_said(void)
     if (mine && GetMonitorInfoW(mine, (MONITORINFO *)&mi))
         lstrcpynW(mine_name, mi.szDevice, CCHDEVICENAME);
     g_screen_current = g_screen_highest = g_screen_signal = 0;
+    g_screen_exact = 0.0;
     DISPLAY_DEVICEW dd;
     for (DWORD i = 0;; i++) {
         memset(&dd, 0, sizeof dd);
@@ -595,19 +610,21 @@ static void screens_said(void)
         }
         /* 0 and 1 stand for the hardware's default: no rate. */
         int current = now.dmDisplayFrequency > 1 ? (int)now.dmDisplayFrequency : 0;
-        int signal = screen_signal_hz(dd.DeviceName);
+        double exact;
+        int signal = screen_signal_hz(dd.DeviceName, &exact);
         int advice = refresh_advice(current, highest, signal);
         int game_screen = mine_name[0] && !lstrcmpiW(mine_name, dd.DeviceName);
         if (game_screen) {
             g_screen_current = current;
             g_screen_highest = highest;
             g_screen_signal = signal;
+            g_screen_exact = exact;
         }
         char name[64];
         WideCharToMultiByte(CP_UTF8, 0, dd.DeviceName, -1, name, sizeof name, NULL, NULL);
-        ingame_log("display: screen %s%s, %lux%lu: %d Hz now, %d Hz highest at this size, %d Hz on the cable, %s", name,
-                   game_screen ? " (the game's)" : "", now.dmPelsWidth, now.dmPelsHeight, current, highest, signal,
-                   advice == REFRESH_DYNAMIC ? "dynamic refresh rate (programs are given the rate now)" : "fixed");
+        ingame_log("display: screen %s%s, %lux%lu: %d Hz now, %d Hz highest at this size, %d Hz on the cable (%.3f), %s",
+                   name, game_screen ? " (the game's)" : "", now.dmPelsWidth, now.dmPelsHeight, current, highest, signal,
+                   exact, advice == REFRESH_DYNAMIC ? "dynamic refresh rate (programs are given the rate now)" : "fixed");
     }
 }
 
@@ -645,16 +662,26 @@ static void take_refresh_rate(IDirect3DDevice9 *dev)
     g_refresh_ticks = 0;
     g_refresh_hz = 0;
     g_mode_hz = 0;
+    g_mode_exact = 0.0;
     g_phase_ok = 0;
     if (!g_own_clock || FAILED(IDirect3DDevice9_GetDisplayMode(dev, 0, &mode)))
         return;
-    /* Measuring only (OPENDMT3_REFRESH): a rate for a display that reports none (a virtual screen under Wine). */
-    char v[8];
-    if (!mode.RefreshRate && GetEnvironmentVariableA("OPENDMT3_REFRESH", v, sizeof v) > 0)
-        mode.RefreshRate = (UINT)atoi(v);
-    /* The mode's rate for the native rate, VSync on or off; the display lock and what keeps to the display only with
-     * VSync (a present that does not wait for the refresh has no refresh to keep to). */
+    /* Measuring only (OPENDMT3_REFRESH, whole or not: 119.88): a rate for a display that reports none (a virtual
+     * screen under Wine), given as a real one gives it: its mode's whole hertz rounded down, the exact one on its cable;
+     * OPENDMT3_REFRESH_EXACT=off leaves the whole hertz alone (as before the exact rate). */
+    char v[16];
+    double given = 0.0;
+    if (!mode.RefreshRate && GetEnvironmentVariableA("OPENDMT3_REFRESH", v, sizeof v) > 0) {
+        given = atof(v);
+        mode.RefreshRate = given > 0.0 ? (UINT)given : 0;
+        g_virtual_hz = given;
+    }
+    /* The mode's rate for the native rate, VSync on or off, and the exact one from the cable's signal; the display lock
+     * and what keeps to the display only with VSync (a present that does not wait for the refresh has no refresh to
+     * keep to). */
     g_mode_hz = (int)mode.RefreshRate;
+    int whole = GetEnvironmentVariableA("OPENDMT3_REFRESH_EXACT", v, sizeof v) > 0 && !lstrcmpiA(v, "off");
+    g_mode_exact = whole ? (double)g_mode_hz : display_rate_exact(g_mode_hz, given > 0.0 ? given : g_screen_exact);
     if (!g_vsync)
         return;
     if (!mode.RefreshRate) {
@@ -663,11 +690,11 @@ static void take_refresh_rate(IDirect3DDevice9 *dev)
     }
     g_refresh_hz = (int)mode.RefreshRate;
     g_display_h = (int)mode.Height;
-    g_refresh_ticks = g_frequency.QuadPart / g_refresh_hz;
+    g_refresh_ticks = rate_period(g_frequency.QuadPart, g_mode_exact);
     /* Each 60 a second frame spans this many refreshes (4 at 240 Hz); a rate 60 does not divide still gets the lock,
      * the frames then alternate between two counts as they must. */
-    ingame_log("picture: display at %d Hz, %.2f refreshes a frame: ticks kept mid-refresh", g_refresh_hz,
-               g_refresh_hz / 60.0);
+    ingame_log("picture: display at %.2f Hz (its mode's %d), %.2f refreshes a frame: ticks kept mid-refresh",
+               g_mode_exact, g_refresh_hz, g_mode_exact / 60.0);
     /* Locked to the music on a display that shows no frame sooner than its refresh: said once a mode, since a stall's
      * distance is won back there by frames left unshown (logic.h catchup_display). */
     if (g_settings.music_lock && catchup_wanted() && catchup_display(g_vsync, g_refresh_hz))
@@ -675,9 +702,39 @@ static void take_refresh_rate(IDirect3DDevice9 *dev)
                    "music catch up by frames left unshown, one in %d at most", g_refresh_hz, CATCHUP_SPACING);
 }
 
-/* Where in its refresh the display is now (0 its start, 1 its end; the blank at the end counts as the end), or -1. */
+/* Measuring only (OPENDMT3_VBLANK=wait, with OPENDMT3_REFRESH on a virtual screen that shows each present at once):
+ * whether each present comes back at the display's next refresh (-1: not read yet), and that display's own refreshes,
+ * at the exact rate OPENDMT3_REFRESH gives (119.88 too): when its first began (0: not yet). */
+static int g_vblank_wait = -1;
+static LONGLONG g_vblank_origin;
+
+static int vblank_waits(void)
+{
+    if (g_vblank_wait < 0) {
+        char v[8] = "";
+        DWORD got = GetEnvironmentVariableA("OPENDMT3_VBLANK", v, sizeof v);
+        g_vblank_wait = got > 0 && got < sizeof v && !lstrcmpiA(v, "wait");
+        if (g_vblank_wait)
+            ingame_log("picture: each present comes back at the display's next refresh (measuring)");
+    }
+    return g_vblank_wait > 0;
+}
+
+/* Where in its refresh the display is now (0 its start, 1 its end; the blank at the end counts as the end), or -1;
+ * measuring (OPENDMT3_VBLANK=wait), the virtual screen's own refreshes at the rate OPENDMT3_REFRESH gave it. */
 static double refresh_phase(IDirect3DDevice9 *dev)
 {
+    double hz = g_virtual_hz > 0.0 ? g_virtual_hz : g_mode_exact;
+    if (vblank_waits() && hz > 0.0) {
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        if (!g_vblank_origin)
+            g_vblank_origin = now.QuadPart;
+        /* The refresh's length in thousandths of the counter's ticks (whole numbers: logic.c refresh_phase_at), at the
+         * virtual screen's own rate. */
+        int64_t period_milli = (int64_t)((double)g_frequency.QuadPart * 1000.0 / hz + 0.5);
+        return refresh_phase_at(now.QuadPart, g_vblank_origin, period_milli);
+    }
     D3DRASTER_STATUS rs;
     if (!g_refresh_ticks || g_display_h <= 0 || FAILED(IDirect3DDevice9_GetRasterStatus(dev, 0, &rs)))
         return -1;
@@ -685,6 +742,73 @@ static double refresh_phase(IDirect3DDevice9 *dev)
         return 1.0;
     double phase = (double)rs.ScanLine / (double)g_display_h;
     return phase > 1.0 ? 1.0 : phase;
+}
+
+/* The game's screen's rate followed during a game (with the counter's lines, every two seconds): a window moved to
+ * another screen, or a mode changed with no reset of the device, gives the native rate and the display lock the new rate
+ * from the next frame on; a screen that reports no rate (a virtual one) leaves it as it is. Measuring only
+ * (OPENDMT3_REFRESH_AT=SECONDS:HZ, HZ whole or not): from that many seconds after the first of these lines, the rate a
+ * screen whose rate changed would report. */
+static void follow_display(void)
+{
+    static int at_read;
+    static double at_s = -1.0, at_hz;
+    static LONGLONG first;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if (!first)
+        first = now.QuadPart;
+    if (!at_read) {
+        at_read = 1;
+        char v[32];
+        if (GetEnvironmentVariableA("OPENDMT3_REFRESH_AT", v, sizeof v) > 0 && strchr(v, ':')) {
+            at_s = atof(v);
+            at_hz = atof(strchr(v, ':') + 1);
+        }
+    }
+    if (!g_own_clock)
+        return;
+    int hz = 0;
+    double exact = 0.0;
+    if (at_s >= 0.0 && at_hz > 0.0) {
+        /* Measuring: the changed rate once its time has come (as it is until then). */
+        if ((double)(now.QuadPart - first) < at_s * (double)g_frequency.QuadPart)
+            return;
+        hz = (int)at_hz;
+        exact = at_hz;
+    } else {
+        HWND game = layer_window();
+        HMONITOR m = game ? MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST) : NULL;
+        MONITORINFOEXW mi;
+        mi.cbSize = sizeof mi;
+        DEVMODEW dm;
+        memset(&dm, 0, sizeof dm);
+        dm.dmSize = sizeof dm;
+        if (!m || !GetMonitorInfoW(m, (MONITORINFO *)&mi) || !EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm))
+            return;
+        /* 0 and 1 stand for the hardware's default: no rate, nothing to follow. */
+        hz = dm.dmDisplayFrequency > 1 ? (int)dm.dmDisplayFrequency : 0;
+        if (!hz || hz == g_mode_hz)
+            return;
+        /* A new whole rate: its exact one from the cable (read only then: the display configuration's calls are not
+         * free). */
+        double signal;
+        screen_signal_hz(mi.szDevice, &signal);
+        exact = display_rate_exact(hz, signal);
+    }
+    if (hz == g_mode_hz && exact - g_mode_exact < 0.005 && g_mode_exact - exact < 0.005)
+        return;
+    ingame_log("display: the game's screen now at %.2f Hz (was %.2f): the native rate and the display lock follow", exact,
+               g_mode_exact);
+    g_mode_hz = hz;
+    g_mode_exact = exact;
+    if (g_vsync) {
+        g_refresh_hz = hz;
+        g_refresh_ticks = rate_period(g_frequency.QuadPart, exact);
+        g_sub_ticks = g_refresh_ticks;
+        strobe_refresh(g_refresh_ticks ? g_refresh_hz : 0, g_vsync);
+    }
+    native_attach(g_mode_hz, g_own_clock, g_settings.motion);
 }
 
 /* The native rate's switch (native.c), before this frame's wait: the rate the next frame runs at by the state the game
@@ -696,19 +820,22 @@ static void native_switch(void)
     int want = native_frame();
     if (!want)
         want = GAME_FPS;
-    if (want == g_rate_now)
+    /* A song state's rate is the display's, as exactly as its signal gives it; 60 is 60. */
+    double exact = want != GAME_FPS && g_mode_exact > 0.0 ? g_mode_exact : (double)want;
+    if (want == g_rate_now && exact == g_rate_exact)
         return;
     /* The song the music lock times: its frames up to this one (due at the tick the old period set) at the old rate. */
     if (g_song_timed >= 0) {
         long f = ingame_frame() + 1;
-        g_song_before_ms += (double)(f - g_song_from) * 1000.0 / g_rate_now;
+        g_song_before_ms += (double)(f - g_song_from) * 1000.0 / g_rate_exact;
         g_song_from = f;
     }
     g_rate_now = want;
+    g_rate_exact = exact;
     g_song.fps = want;
     if (!g_own_clock)
         return;
-    pacer_rate(&g_pacer, g_frequency.QuadPart, want);
+    pacer_period(&g_pacer, rate_period(g_frequency.QuadPart, exact));
     jit_start(&g_jit, g_frequency.QuadPart, want);
     jit_start(&g_work, g_frequency.QuadPart, want);
     jit_start(&g_work_gpu, g_frequency.QuadPart, want);
@@ -738,7 +865,7 @@ static void lock_to_music(LONGLONG now)
     }
     /* This frame is the song's frame (frames since its music started, this one included, each at the rate it ran at);
      * due at the pacer's tick. */
-    double frame_ms = g_song_before_ms + (double)(ingame_frame() + 1 - g_song_from) * 1000.0 / g_rate_now;
+    double frame_ms = g_song_before_ms + (double)(ingame_frame() + 1 - g_song_from) * 1000.0 / g_rate_exact;
     double until_due = (double)(g_pacer.next - now) * 1000.0 / (double)g_frequency.QuadPart;
     double ahead = ms + (until_due > 0 ? until_due : 0) - frame_ms;
     /* The lock's step (logic.c song_lock_frame): a new song takes its first distance as its own start, a song going on
@@ -1389,6 +1516,8 @@ static void count_present(LONGLONG now, int game)
      * display that follows the frames at its own rate just as a fixed one is driven, so the two cannot be told apart
      * and the sub-frames, timed by openDMT3's clock either way, go on the same on both. */
     flip_summary((g_refresh_hz + 30) / 60);
+    /* The game's screen's rate, followed (a window moved, a mode changed with no reset). */
+    follow_display();
     if (flip_follows_frames() && !g_vrr_kept && g_refresh_ticks) {
         g_vrr_kept = g_refresh_ticks;
         g_refresh_ticks = 0;
@@ -1814,24 +1943,14 @@ static void hold_still(IDirect3DDevice9 *dev, HWND window, const RECT *dst, cons
 
 static HRESULT STDMETHODCALLTYPE our_reset(IDirect3DDevice9 *dev, D3DPRESENT_PARAMETERS *pp);
 
-/* Measuring only (OPENDMT3_VBLANK=wait, with OPENDMT3_REFRESH on a virtual screen that shows each present at once):
- * the present of each of the game's frames comes back at the start of the display's next refresh after it was asked
- * for, by the raster position as the display lock reads it, as a present with VSync on a real display does, so a
- * display that shows no frame sooner than its refresh can be measured where there is none. Whether it is on (-1: not
- * read yet). */
-static int g_vblank_wait = -1;
-
-/* Before the present: when the refresh after it begins (0: none waited for). */
+/* Measuring only (OPENDMT3_VBLANK=wait): the present of each of the game's frames comes back at the start of the
+ * display's next refresh after it was asked for, by the refreshes as the display lock reads them (refresh_phase: the
+ * virtual screen's own at the exact rate), as a present with VSync on a real display does, so a display that shows no
+ * frame sooner than its refresh can be measured where there is none. Before the present: when the refresh after it
+ * begins (0: none waited for). */
 static LONGLONG vblank_due(IDirect3DDevice9 *dev, LONGLONG now)
 {
-    if (g_vblank_wait < 0) {
-        char v[8] = "";
-        DWORD got = GetEnvironmentVariableA("OPENDMT3_VBLANK", v, sizeof v);
-        g_vblank_wait = got > 0 && got < sizeof v && !lstrcmpiA(v, "wait");
-        if (g_vblank_wait)
-            ingame_log("picture: each present comes back at the display's next refresh (measuring)");
-    }
-    double phase = g_vblank_wait > 0 && g_vsync && g_refresh_ticks ? refresh_phase(dev) : -1.0;
+    double phase = vblank_waits() && g_vsync && g_refresh_ticks ? refresh_phase(dev) : -1.0;
     if (phase < 0)
         return 0;
     /* The rest of this refresh from now. */

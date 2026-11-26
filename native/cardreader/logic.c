@@ -215,6 +215,42 @@ void pacer_rate(Pacer *p, int64_t frequency, int fps)
     p->period = fps > 0 && frequency > 0 ? frequency / fps : 0;
 }
 
+void pacer_period(Pacer *p, int64_t period)
+{
+    /* The period alone, as pacer_rate (0 still means no frame yet). */
+    p->period = period > 0 ? period : 0;
+}
+
+int64_t rate_period(int64_t frequency, double rate)
+{
+    if (frequency <= 0 || !(rate > 0.0))
+        return 0;
+    /* Rounded, not cut: 10 MHz at 119.88 is 83 416.75 ticks. */
+    return (int64_t)((double)frequency / rate + 0.5);
+}
+
+double display_rate_exact(int mode_hz, double signal_hz)
+{
+    if (mode_hz <= 0)
+        return 0.0;
+    /* The signal's own rate when it is this mode's (whole hertz rounded down, or up as some drivers give it). */
+    if (signal_hz > 0.0 && signal_hz - (double)mode_hz > -1.0 && signal_hz - (double)mode_hz < 1.0)
+        return signal_hz;
+    return (double)mode_hz;
+}
+
+double refresh_phase_at(int64_t now, int64_t origin, int64_t period_milli)
+{
+    if (period_milli <= 0)
+        return -1.0;
+    /* Thousandths of the counter's ticks since the first refresh, taken modulo a refresh's, all in whole numbers. */
+    int64_t since = (now - origin) * 1000;
+    int64_t in = since % period_milli;
+    if (in < 0)
+        in += period_milli;
+    return (double)in / (double)period_milli;
+}
+
 void pacer_start(Pacer *p, int64_t frequency, int fps)
 {
     /* No limit (or no clock): a period of 0 never waits. */

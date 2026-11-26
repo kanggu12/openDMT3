@@ -32,7 +32,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   before this release refuses such a song list in its own words, as one from a newer openDMT3.
 - Each of these is in the API too ([api.md](docs/api.md#crews)).
 - On a display faster than 60 Hz, a song, the tutorial and the attract loop's demo run a frame each refresh of the
-  display (120, 144, 180, 240 Hz), VSync on or off: the notes, the judgement line and the judging move at its rate and
+  display (120, 144, 180, 240 Hz, and at the exact rate a display's signal has, such as 119.88 or 239.76), VSync on or
+  off, following the display when the game's window moves to another screen or its rate changes: the notes, the judgement line and the judging move at its rate and
   a touch is read that often, and the game's animations (the judgement words, the rings, the combo, the HUD's effects)
   keep their own pace while they move each refresh too, their pictures changing 60 times a second as they were made.
   Every song ends, judges and scores as it does at 60. The menus, the song select and the results stay at 60. With

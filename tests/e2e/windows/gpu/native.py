@@ -243,7 +243,8 @@ def main():
         compare_presses(sys.argv[2], sys.argv[3], int(sys.argv[4]), say_p)
         print("PASS" if ok else "FAIL")
         return 0 if ok else 1
-    run60, runr, rate = sys.argv[1], sys.argv[2], int(sys.argv[3])
+    # The rate as given: whole, or a display's exact one (119.88: its mode's whole hertz is what the layer says).
+    run60, runr, rate = sys.argv[1], sys.argv[2], float(sys.argv[3])
     tol = 1000.0 / 60 + 1000.0 / rate
     ok = True
 
@@ -255,7 +256,8 @@ def main():
     log60 = open(run60 + "/ingame.log", errors="replace").read()
     logr = open(runr + "/ingame.log", errors="replace").read()
     say("native: every state at 60" in log60, "rate: every state at 60 in the run at 60")
-    say("native: song states at %d Hz" % rate in logr, "rate: the song states at %d Hz in the run at %d" % (rate, rate))
+    say("native: song states at %d Hz" % int(rate) in logr,
+        "rate: the song states at %d Hz in the run at %g" % (int(rate), rate))
     w60, wr = rows(run60), rows(runr)
     # The guest's tutorial (a song state too, playing itself): its rate and the HUD's cycle.
     t60, tr = songs(w60, TUTORIAL), songs(wr, TUTORIAL)
