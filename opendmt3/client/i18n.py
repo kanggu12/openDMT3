@@ -125,10 +125,10 @@ TEXT = {
     "screen.motion.off": ("Off", "끔"),
     "screen.motion.crt": ("CRT beam", "CRT 빔"),
     "screen.motion.bfi": ("Black frames", "검은 프레임"),
-    "screen.motion.hint": ("Lights each frame for part of its refreshes, as a CRT did: moving notes smear less, the "
-                           "picture is darker, and the game stays at 60 frames a second.",
-                           "CRT처럼 프레임마다 화면을 잠깐만 밝힙니다. 움직이는 노트의 잔상이 줄고 화면은 어두워지며, "
-                           "게임은 초당 60프레임으로 돕니다."),
+    "screen.motion.hint": ("The CRT beam and black frames light each frame for part of its refreshes, as a CRT did: "
+                           "moving notes smear less, the picture is darker, and the game runs at 60 frames a second.",
+                           "CRT 빔과 검은 프레임은 CRT처럼 프레임마다 화면을 잠깐만 밝힙니다. 움직이는 노트의 잔상이 "
+                           "줄고 화면은 어두워지며, 게임은 초당 60프레임으로 돕니다."),
     # What of Windows' keeps motion clarity off on this screen (window_room.refresh_advice, the in-game layer's rule).
     "screen.motion.hint.dynamic": ("Windows' dynamic refresh rate gives the game {now} Hz on this screen: for motion "
                                    "clarity, choose {hz} Hz in place of Dynamic in Windows' display settings.",
