@@ -34,7 +34,7 @@
                                        picture_shape=keep|fill, render_size=game|display (the game
                                        drawn at its own 1280x768 or at the screen's size),
                                        pass_times=on|off (the picture's GPU time by pass, into the log
-                                       when the game closes), motion_clarity=off|smooth|crt|bfi,
+                                       when the game closes), motion_clarity=off|crt|bfi,
                                        flip_model=on|off; the SOUND page's low_latency=on|off
                                        (Windows' sound engine at the shortest period the device offers
                                        while the game runs),

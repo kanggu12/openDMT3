@@ -2290,12 +2290,12 @@ static HRESULT STDMETHODCALLTYPE our_create_device(IDirect3D9 *d3d, UINT adapter
      * (press.c, chart.c, measuring only). */
     press_attach();
     chart_attach();
-    /* The smooth line, when chosen: the game's frames recorded and its line's draw followed (smooth.c); not where the
-     * native rate runs the songs at the display's refresh (native.c: its line then moves at the refresh by itself). */
-    if (!native_on())
+    /* The smooth line, on its own where the native rate does not run the songs at the display's refresh (native.c)
+     * and the display has refreshes between the game's 60 frames to draw the line at (above 61 Hz, VSync on and
+     * openDMT3's clock: its ticks kept to the refresh), with motion clarity off: the game's frames recorded and its
+     * line's draw followed (smooth.c). */
+    if (!native_on() && g_settings.motion == MOTION_OFF && g_refresh_ticks && g_refresh_hz > 61)
         smooth_attach(*out, flip);
-    else if (g_settings.motion == MOTION_SMOOTH)
-        ingame_log("smooth line: off: the native rate runs the songs at the display's refresh, its line with them");
     /* How the game draws, for study, when asked (after ours, so it sees the game's own calls). */
     trace_attach(*out, pp, flags);
     ingame_log("picture: device made for window %p", (void *)game);
@@ -2539,14 +2539,12 @@ void ingame_attach(HMODULE module)
                g_settings.show_fps ? "on" : "off",
                g_settings.has_device ? device : "default", UPSCALE_NAMES[g_settings.upscale], g_settings.sharpness,
                AA_NAMES[g_settings.antialiasing], g_settings.audio_offset,
-               g_settings.motion == MOTION_CRT      ? "crt"
-               : g_settings.motion == MOTION_BFI    ? "bfi"
-               : g_settings.motion == MOTION_SMOOTH ? "smooth"
-                                                    : "off");
+               g_settings.motion == MOTION_CRT   ? "crt"
+               : g_settings.motion == MOTION_BFI ? "bfi"
+                                                 : "off");
     QueryPerformanceFrequency(&g_frequency);
-    /* Motion clarity: the choice, which takes effect where the display's refresh allows (take_refresh); the smooth
-     * line is smooth.c's, never the strobe's. */
-    strobe_choose(g_settings.motion == MOTION_SMOOTH ? MOTION_OFF : g_settings.motion);
+    /* Motion clarity: the choice, which takes effect where the display's refresh allows (take_refresh). */
+    strobe_choose(g_settings.motion);
     /* Measuring only: every frame's length into a file. */
     char series[MAX_PATH];
     DWORD got_series = GetEnvironmentVariableA("OPENDMT3_INGAME_FRAMES", series, sizeof series);

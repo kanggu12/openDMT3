@@ -236,12 +236,6 @@ def rate_of(screen):
     return screen["highest"] or screen["current"]
 
 
-def smooth_offered(hz):
-    """Whether the smooth line has refreshes to draw the line at between the game's own 60 frames a second: any rate
-    above 60 (60.x as Windows gives some screens counts as 60)."""
-    return bool(hz) and hz > 61
-
-
 def strobe_offered(hz):
     """Whether motion clarity has sub-frames to show at this refresh rate: a whole multiple of 60 from 120 up, within
     1 Hz (Windows gives 119.88 and 239.76 Hz as 119 and 239), the in-game layer's own rule (native/cardreader/logic.c

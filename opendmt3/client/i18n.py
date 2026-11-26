@@ -121,24 +121,23 @@ TEXT = {
     "screen.pacing.hint": ("Even makes every frame the same length; Locked to the music also keeps a song's notes on "
                            "its music.",
                            "‘고르게’는 모든 프레임 간격을 같게 합니다. ‘음악에 맞춤’은 노트도 곡의 음악에 맞춥니다."),
-    "screen.motion": ("Motion", "움직임"),
+    "screen.motion": ("Motion clarity", "잔상 줄이기"),
     "screen.motion.off": ("Off", "끔"),
-    "screen.motion.smooth": ("Smooth line", "부드러운 판정선"),
     "screen.motion.crt": ("CRT beam", "CRT 빔"),
     "screen.motion.bfi": ("Black frames", "검은 프레임"),
-    "screen.motion.hint": ("Lights each frame for part of its refreshes, as a CRT did: moving notes smear less, and the picture is darker.",
-                          "CRT처럼 프레임마다 화면을 잠깐만 밝힙니다. 움직이는 노트의 잔상이 줄고 화면은 어두워집니다."),
-    "screen.motion.hint.smooth": ("The judgement line moves at this screen's refresh rate.",
-                                  "판정선이 화면 주사율로 움직입니다."),
+    "screen.motion.hint": ("Lights each frame for part of its refreshes, as a CRT did: moving notes smear less, the "
+                           "picture is darker, and the game stays at 60 frames a second.",
+                           "CRT처럼 프레임마다 화면을 잠깐만 밝힙니다. 움직이는 노트의 잔상이 줄고 화면은 어두워지며, "
+                           "게임은 초당 60프레임으로 돕니다."),
     # What of Windows' keeps motion clarity off on this screen (window_room.refresh_advice, the in-game layer's rule).
-    "screen.motion.hint.dynamic": ("Windows' dynamic refresh rate gives the game {now} Hz on this screen: to use "
-                                   "Motion, choose {hz} Hz in place of Dynamic in Windows' display settings.",
-                                   "이 화면은 Windows의 동적 새로 고침 빈도 때문에 게임에 {now}Hz로 보입니다. 움직임을 "
-                                   "쓰려면 Windows 디스플레이 설정에서 동적 대신 {hz}Hz를 고르세요."),
-    "screen.motion.hint.set_lower": ("This screen is set to {now} Hz: to use Motion, set it to {hz} Hz in Windows' "
-                                     "display settings.",
-                                     "이 화면은 {now}Hz로 설정되어 있습니다. 움직임을 쓰려면 Windows 디스플레이 설정에서 "
-                                     "{hz}Hz로 바꾸세요."),
+    "screen.motion.hint.dynamic": ("Windows' dynamic refresh rate gives the game {now} Hz on this screen: for motion "
+                                   "clarity, choose {hz} Hz in place of Dynamic in Windows' display settings.",
+                                   "이 화면은 Windows의 동적 새로 고침 빈도 때문에 게임에 {now}Hz로 보입니다. 잔상 "
+                                   "줄이기를 쓰려면 Windows 디스플레이 설정에서 동적 대신 {hz}Hz를 고르세요."),
+    "screen.motion.hint.set_lower": ("This screen is set to {now} Hz: for motion clarity, set it to {hz} Hz in "
+                                     "Windows' display settings.",
+                                     "이 화면은 {now}Hz로 설정되어 있습니다. 잔상 줄이기를 쓰려면 Windows 디스플레이 "
+                                     "설정에서 {hz}Hz로 바꾸세요."),
     "screen.fps": ("FPS counter", "FPS 표시"),
     "screen.fps.hint.on": ("The frames a second and the time of a frame, small and faint in a corner of the game.",
                            "초당 프레임 수와 한 프레임의 시간을 게임 화면 구석에 작고 흐리게 표시합니다."),

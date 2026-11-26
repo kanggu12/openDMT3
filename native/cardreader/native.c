@@ -71,8 +71,9 @@ static const BYTE HUD_DIV_BYTES[6] = {0xd8, 0x35, 0x1c, 0x75, 0x76, 0x00};
 static const BYTE FIXED_BYTES[12] = {0xe8, 0xdd, 0x04, 0x00, 0x00, 0x0f, 0xb6, 0xc0, 0x85, 0xc0, 0x74, 0x1f};
 #define FIXED_JE (FIXED_AT + 10)
 
-/* The display's refresh the song states run at (0: off), whether the turns were made, and the frame's state. */
-static int g_rate, g_turned, g_checked;
+/* The display's refresh the song states run at (0: off), whether the turns were made, and the frame's state; whether
+ * the native rate is kept off to measure (OPENDMT3_NATIVE=off). */
+static int g_rate, g_turned, g_checked, g_off;
 /* The state the last present saw (its class table), whether it is a song state, and whether a song stretch began with
  * the frame now due (its ticks then count from that frame's time). */
 static uint32_t g_state;
@@ -218,7 +219,10 @@ void native_attach(int refresh_hz, int own_clock, int motion)
         g_checked = 1;
         char v[8];
         g_between = !(GetEnvironmentVariableA("OPENDMT3_BETWEEN", v, sizeof v) > 0 && !lstrcmpiA(v, "off"));
-        g_turned = turn_all();
+        /* Measuring only (OPENDMT3_NATIVE=off): nothing turned, every state at 60, as on a build not measured (what
+         * runs there, the smooth line, measured on this one). */
+        g_off = GetEnvironmentVariableA("OPENDMT3_NATIVE", v, sizeof v) > 0 && !lstrcmpiA(v, "off");
+        g_turned = !g_off && turn_all();
     }
     int was = g_rate;
     g_rate = rate && g_turned ? rate : 0;
@@ -228,6 +232,7 @@ void native_attach(int refresh_hz, int own_clock, int motion)
         ingame_log("native: every state at 60 (%s)", !own_clock ? "the client's own steps"
                    : motion == MOTION_CRT || motion == MOTION_BFI ? "the CRT beam or black frames"
                    : !rate ? "the display at 60, or its rate not known"
+                   : g_off ? "OPENDMT3_NATIVE=off, measuring"
                    : "the game's code is not as measured");
     }
     said = 1;

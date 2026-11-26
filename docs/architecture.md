@@ -851,7 +851,8 @@ by the game's own fields, the music's position), which `tests/e2e/windows/gpu/li
 found from each fixed address through pointers into that file (`watch.c`: a pointer of 0, or an object whose table is
 not the one asked, leaves the value empty; memory not committed is never read), which `tests/e2e/windows/gpu/native.py`
 reads. `OPENDMT3_BETWEEN=off` leaves the visual players' drawn values on the native rate's ticks (the stage before
-they moved between them). `OPENDMT3_POINTER_LOG`
+they moved between them); `OPENDMT3_NATIVE=off` keeps the native rate off (every state at 60, as on a build not
+measured, the smooth line then running where the display allows). `OPENDMT3_POINTER_LOG`
 logs each new point of the pointer in the client with the game pixel the game reads there, and
 `OPENDMT3_MEMORY_WATCH` the 32-bit process's address space every ten seconds (free, its largest free block, reserved,
 committed, walked from a thread of its own) and the device's texture memory left as Direct3D counts it.
@@ -860,7 +861,7 @@ note's time plus those milliseconds, the notes taking the values in turn, the ga
 writes each judgement into the log: the music it is in, the count the judge took, the distance and the level the
 game gave (`press.c`: the plain note judge's call of the press check and of the level turned, only when their bytes
 are as measured; the guest's tutorial and the attract screens play themselves, a note there judged on its own once
-the count shown is past it); `OPENDMT3_SMOOTH_CHECK=N`, with the smooth line chosen, draws every Nth frame it
+the count shown is past it); `OPENDMT3_SMOOTH_CHECK=N`, where the smooth line runs, draws every Nth frame it
 could draw again a second time unmoved, through the chain, and logs the most a shown channel of that picture differs
 from the frame's own (`hooks.c` `smooth_check`, `logic.c` `picture_difference`); `OPENDMT3_SMOOTH_WATCH=FILE` writes
 a row for each picture the smooth line presents, the game's own and each sub-frame's (its refresh, its start, drawn
@@ -1077,10 +1078,11 @@ frame rate chip counts the frames shown: R in a song, 60 elsewhere.
 
 ### The smooth line
 
-With **Smooth line** chosen (**Screen**, **Motion**; `OPENDMT3_MOTION_CLARITY=smooth`), on a display faster than
-60 Hz with VSync on and frames started just in time, and where the native rate does not run the songs at the refresh
-itself (`native.c` `native_on`: on a build of the game other than the one measured; with it, the smooth line stays
-off, said in the log, and its recorder is not made), the game's frame is drawn again at each refresh between its own,
+On a display faster than 61 Hz where the native rate does not run the songs at the refresh itself (`native.c`
+`native_on`: a build of the game other than the one measured; `OPENDMT3_NATIVE=off` to measure it on this one), with
+motion clarity off, VSync on and openDMT3's clock (frames started just in time), the smooth line runs on its own: no
+choice turns it on, and where the native rate runs its recorder is not made. The game's frame is drawn again at each
+refresh between its own,
 with the judgement line where the game's own frame for that refresh would show it. The line is the one thing that sweeps
 across the picture
 (notes stand where they are and fade); the score counts its place on the system's interrupt time, not on frames

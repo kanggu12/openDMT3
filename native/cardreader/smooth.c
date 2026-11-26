@@ -1,7 +1,8 @@
 /*
- * The smooth line (ingame.h smooth_*; OPENDMT3_MOTION_CLARITY=smooth, the Screen page's Motion): on a screen faster
- * than 60 Hz, the game's frame drawn again at each refresh between its own, with the judgement line where it is at
- * that refresh.
+ * The smooth line (ingame.h smooth_*): on a screen faster than 60 Hz where the native rate does not run the songs at
+ * its refresh (native.c: a build of the game other than the one measured, or OPENDMT3_NATIVE=off to measure), with
+ * motion clarity off, the game's frame drawn again at each refresh between its own, with the judgement line where it
+ * is at that refresh.
  *
  * Here: the game's frames recorded (replay.c) from the end of each of its presents to the start of the next, and the
  * line panel's draw marked inside them, so the recorder knows the line's quads. The client's score player draws its
@@ -105,7 +106,7 @@ void smooth_attach(IDirect3DDevice9 *dev, int ex)
 {
     /* Once a process: a device made again shares the table, turned already. */
     static int done;
-    if (done || g_settings.motion != MOTION_SMOOTH)
+    if (done || g_settings.motion != MOTION_OFF)
         return;
     done = 1;
     /* This DLL's image: calls returning into it are the layer's own, never recorded. */

@@ -296,11 +296,9 @@ static void test_native_rate(void)
               native_rate(144, 1, MOTION_CRT) == 0 && native_rate(144, 1, MOTION_BFI) == 0 &&
               native_rate(NATIVE_HIGHEST + 1, 1, MOTION_OFF) == 0,
           "native: none at 60, with the client's own steps, the CRT beam or black frames");
-    /* A motion choice of another kind (the next after black frames: the smooth line's, where there is one) leaves the
-     * songs to the native rate. */
+    /* A motion value of another kind (no choice now: an unreleased build's smooth line reads as off) leaves the songs
+     * to the native rate. */
     check(native_rate(144, 1, MOTION_BFI + 1) == 144, "native: another motion choice leaves the songs at the refresh");
-    check(native_rate(144, 1, MOTION_SMOOTH) == 144 && native_rate(240, 1, MOTION_SMOOTH) == 240,
-          "native: the smooth line chosen, the songs at the refresh all the same (the smooth line then stays off)");
     /* The 60 Hz ticks by the frames' times (the frame clock's ticks, as the pacer gives them on a 10 MHz counter): on
      * time, 60 a second at every rate, never two in a frame, each tick in the frame nearest it. */
     const int64_t hz = 10000000;
@@ -2399,7 +2397,7 @@ static void test_audio_offset(void)
     settings_read(&s, "OPENDMT3_MOTION_CLARITY", "bfi");
     check(s.motion == MOTION_BFI, "settings: black frames read");
     settings_read(&s, "OPENDMT3_MOTION_CLARITY", "smooth");
-    check(s.motion == MOTION_SMOOTH, "settings: the smooth line read");
+    check(s.motion == MOTION_OFF, "settings: smooth, the choice an unreleased build had, reads as off");
     settings_read(&s, "OPENDMT3_MOTION_CLARITY", "strobe");
     settings_read(&s, "OPENDMT3_FLIP_MODEL", "flipex");
     check(s.motion == MOTION_OFF && !s.flip, "settings: other words leave both off");
