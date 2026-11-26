@@ -89,14 +89,19 @@ sys.exit(0 if r["kind"] == "kubernetes" and r["can"] == []
 }
 check "the Server tab names the cluster's commands with this release's names, and no button" runner
 # The admin pages: a site of their own, inside the cluster only. kubectl port-forward brings them to this PC (as the
-# chart's notes say), and the site's NodePort serves none of them.
+# chart's notes say), and the site's NodePort serves none of them: asked by this PC's own name, it sends their old
+# addresses on to the admin site on this PC (308: in a container that name is the server PC's own browser, which the
+# notes' port-forward serves); asked by any other, the players' site's 404.
 admin_site() {
-  local port=14732 forward ok=1
+  local port=14732 forward ok=1 here elsewhere
   kubectl --context "$CTX" -n "$NS" port-forward svc/dmt3-opendmt3-admin "$port:4731" >/dev/null 2>&1 &
   forward=$!
   for _ in $(seq 30); do curl -fsS -m 5 "http://127.0.0.1:$port/health" 2>/dev/null | grep -q '"ok": *true' && { ok=0; break; }; sleep 1; done
   kill "$forward" 2>/dev/null; wait "$forward" 2>/dev/null
-  [ "$ok" = 0 ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$site/admin")" = 404 ]
+  here=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 10 "$site/admin")
+  elsewhere=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Host: dmt.example.org' "$site/admin")
+  echo "$here; $elsewhere"
+  [ "$ok" = 0 ] && [ "$here" = "308 http://127.0.0.1:4731/admin" ] && [ "$elsewhere" = 404 ]
 }
 check "the admin pages answer through kubectl port-forward, and the site's port serves none of them" admin_site
 # A new pod (an update) finds the account kept on the volume and makes none again.

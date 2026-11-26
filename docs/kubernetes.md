@@ -225,7 +225,8 @@ with [deploy/kind/values.yaml](https://github.com/kanggu12/openDMT3/blob/main/de
 - the game's port on `127.0.0.1:14725`;
 - the first account from the chart's Secret signing in through the API, with the admin pages;
 - the Server tab's runner, the cluster's commands with the release's names;
-- the admin pages through `kubectl port-forward`, and none of them on the site's port;
+- the admin pages through `kubectl port-forward`, and none of them on the site's port (asked by this PC's own name,
+  it sends their addresses on to the admin site there);
 - after a restart, the same account, with none made again;
 - `helm test`, which asks `/health` from inside the cluster.
 
