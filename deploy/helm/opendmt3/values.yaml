@@ -74,7 +74,7 @@ site:
     annotations: {}
 
 # The certificate authorities every outgoing TLS connection trusts beside the system's (an internal CA's): the
-# database server's now, sign-in providers' later. A Secret of yours with them under the key "ca.crt" (PEM, one or
+# database server's and the sign-in providers'. A Secret of yours with them under the key "ca.crt" (PEM, one or
 # several), or their PEM text here (the chart keeps it in a Secret). The admin's Server tab shows them, fixed there.
 trust:
   existingSecret: ""
@@ -88,6 +88,28 @@ database:
   url: ""
   existingSecret: ""
   clientSecret: ""
+
+# Signing in through other services (docs/server.md): OpenID Connect providers (Keycloak, Entra ID, Google ...) and
+# directories (Active Directory, OpenLDAP), the deployment's, fixed on the admin's Sign-in tab. Each provider is its key
+# (a small letter, then small letters, digits and dashes) and its fields as the tab and `sign-in export` name them
+# (kind, name, issuer, client_id, urls, base, bind, provisioning, required, admins, tls, tls_ca ...), a list of groups
+# or of addresses as a list. Its secrets (client_secret, bind_password, tls_key) are never among them: `secrets` names
+# the ones it has, each in the Secret below under the key <provider key>.<field>.
+#   providers:
+#     - key: corp-ad
+#       kind: ldap
+#       name: Corp AD
+#       urls: [ldaps://dc1.corp.example, ldaps://dc2.corp.example]
+#       base: DC=corp,DC=example
+#       bind: CN=svc-opendmt3,OU=Services,DC=corp,DC=example
+#       secrets: [bind_password]
+signIn:
+  providers: []
+  # A Secret of yours with the providers' secrets (corp-ad.bind_password, campus.client_secret), or the secrets
+  # themselves here ({"corp-ad.bind_password": ...}), which the chart keeps in a Secret. Mounted as files the server
+  # alone reads.
+  existingSecret: ""
+  secrets: {}
 
 # The operations port (4729): /health/live and /health/ready, which the pod's probes ask, and /metrics. Its Service
 # is inside the cluster only (ClusterIP), never the Ingress's.

@@ -634,7 +634,8 @@ it serves then takes its people's names there (`alice`, `alice@corp.example`, `C
 password. The directory is asked at most 3 times in 30 minutes for one person's wrong passwords, below Active
 Directory's lockout, so guesses sent to this server never lock anyone out of their company account.
 
-The environment can give providers too (the Helm chart's values, compose's `.env`): `OPENDMT3_SIGNIN_PROVIDERS` names
+The environment can give providers too (on Kubernetes the chart's `signIn` values, [On
+Kubernetes](kubernetes.md#signing-in-through-other-services)): `OPENDMT3_SIGNIN_PROVIDERS` names
 them in their order, and each field is `OPENDMT3_SIGNIN_<KEY>_<FIELD>` (the key in capitals, dashes as underscores:
 `OPENDMT3_SIGNIN_CORP_AD_URLS`), a secret and a client certificate also as `..._FILE`. What the environment gives is
 fixed on the tab, as every setting is. `sign-in export` prints a data folder's providers in this form, a secret's

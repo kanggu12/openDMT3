@@ -19,6 +19,19 @@ admin:
   id: BOSS
   # A test's password, in a cluster that lives for the test alone.
   password: kindtest1
+# A made-up directory as a sign-in provider, its password from the chart's Secret: never reached, read back through
+# the Sign-in tab's call (it is the deployment's there).
+signIn:
+  providers:
+    - key: corp-ad
+      kind: ldap
+      name: Corp AD
+      urls: [ldaps://dc1.corp.example, ldaps://dc2.corp.example]
+      base: DC=corp,DC=example
+      bind: CN=svc-opendmt3,OU=Services,DC=corp,DC=example
+      secrets: [bind_password]
+  secrets:
+    corp-ad.bind_password: kind-made-up-1
 persistence:
   # kind's own storage class (local-path) makes the volume on the node.
   size: 256Mi

@@ -3,11 +3,13 @@ optional part on, each part says what it should, its version is the server's, an
 in values.yaml. The kind test (deploy/kind/up.sh) installs it on a cluster; these need Helm alone, and are skipped
 without it."""
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from opendmt3 import __version__
@@ -23,6 +25,32 @@ EVERYTHING = ["admin.enabled=true", "admin.password=abc12345", "ingress.enabled=
               "ingress.tls[0].secretName=dmt3-tls", "ingress.tls[0].hosts[0]=dmt.example.org",
               "game.service.type=NodePort", "game.service.nodePort=30725", "proxy=10.244.0.0/16",
               "siteAddress=https://dmt.example.org/"]
+
+
+# Two made-up sign-in providers as an owner's values file gives them: a directory with lists of addresses and groups,
+# a number and a yes, and an OpenID Connect provider; their secrets in the chart's own Secret.
+SIGN_IN_VALUES = """signIn:
+  providers:
+    - key: corp-ad
+      kind: ldap
+      name: Corp AD
+      urls: [ldaps://dc1.corp.example, ldaps://dc2.corp.example]
+      base: DC=corp,DC=example
+      bind: CN=svc-opendmt3,OU=Services,DC=corp,DC=example
+      admins: ["CN=DJ Admins,OU=Groups,DC=corp,DC=example"]
+      check_minutes: 30
+      admin: true
+      secrets: [bind_password]
+    - key: campus
+      kind: oidc
+      name: Campus SSO
+      issuer: https://sso.campus.example/realms/arcade
+      client_id: opendmt3
+      secrets: [client_secret]
+  secrets:
+    corp-ad.bind_password: made-up-bind
+    campus.client_secret: made-up-client
+"""
 
 
 def helm(*args):
@@ -222,6 +250,82 @@ class ChartTest(unittest.TestCase):
         self.assertIn('port-forward svc/{{ include "opendmt3.fullname" . }}-admin 4731:{{ .Values.admin.service.port }}',
                       notes)
         self.assertIn("http://127.0.0.1:4731/", notes)
+
+    def test_the_sign_in_providers_are_the_deployments_and_their_secrets_files(self):
+        # SIGN-54
+        from opendmt3.server.services import providers as pv
+        made = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, made)
+        values = os.path.join(made, "values.yaml")
+        with open(values, "w", encoding="utf-8") as f:
+            f.write(SIGN_IN_VALUES)
+        helm("lint", "--strict", CHART, "-f", values)
+        text = helm("template", "dmt3", CHART, "-f", values)
+        deployment = next(d for d in text.split("\n---") if "kind: Deployment" in d)
+        # Each variable's value as Helm quoted it (JSON reads its quoting), a file's path as it is.
+        env = {name: json.loads(value) if value.startswith('"') else value for name, value in re.findall(
+            r"- name: (OPENDMT3_SIGNIN_\w+)\n\s+value: (.+)", deployment)}
+        # The list in its order, each field as its variable: addresses one line, groups as JSON, a number and a yes.
+        self.assertEqual(env["OPENDMT3_SIGNIN_PROVIDERS"], "corp-ad,campus")
+        self.assertEqual(env["OPENDMT3_SIGNIN_CORP_AD_URLS"], "ldaps://dc1.corp.example ldaps://dc2.corp.example")
+        self.assertEqual(json.loads(env["OPENDMT3_SIGNIN_CORP_AD_ADMINS"]),
+                         ["CN=DJ Admins,OU=Groups,DC=corp,DC=example"])
+        self.assertEqual((env["OPENDMT3_SIGNIN_CORP_AD_CHECK_MINUTES"], env["OPENDMT3_SIGNIN_CORP_AD_ADMIN"]),
+                         ("30", "true"))
+        # Each secret a file of the Secret's, mounted read only, readable by the server alone; never in the pod's spec.
+        self.assertEqual(env["OPENDMT3_SIGNIN_CORP_AD_BIND_PASSWORD_FILE"],
+                         "/etc/opendmt3/sign-in/corp-ad.bind_password")
+        self.assertEqual(env["OPENDMT3_SIGNIN_CAMPUS_CLIENT_SECRET_FILE"], "/etc/opendmt3/sign-in/campus.client_secret")
+        self.assertNotIn("made-up", deployment)
+        self.assertRegex(deployment, r"- name: sign-in\n\s+mountPath: /etc/opendmt3/sign-in\n\s+readOnly: true")
+        self.assertRegex(deployment, r"- name: sign-in\n\s+secret:\n\s+secretName: dmt3-opendmt3-sign-in\n"
+                                     r"\s+defaultMode: 0440")
+        self.assertIn('- key: "corp-ad.bind_password"\n                path: "corp-ad.bind_password"', deployment)
+        secret = next(d for d in text.split("\n---") if "name: dmt3-opendmt3-sign-in\n" in d and "kind: Secret" in d)
+        self.assertIn('"corp-ad.bind_password": "made-up-bind"', secret)
+        # A new secret in the values starts a new pod, which reads it at its start.
+        self.assertIn("checksum/secrets:", deployment)
+        # The server reads what the chart wrote: both providers whole, in order, fixed by the deployment, their
+        # secrets set (the Secret's files where the pod would have them).
+        files = os.path.join(made, "sign-in")
+        os.mkdir(files)
+        for name, value in (("corp-ad.bind_password", "made-up-bind"), ("campus.client_secret", "made-up-client")):
+            with open(os.path.join(files, name), "w", encoding="utf-8") as f:
+                f.write(value)
+        environ = {k: v.replace("/etc/opendmt3/sign-in", files) for k, v in env.items()}
+        data = os.path.join(made, "data")
+        os.mkdir(data)
+        loaded = pv.load(data, environ)
+        self.assertEqual([(c.key, c.kind, c.name, c.missing, c.problem) for c in loaded],
+                         [("corp-ad", "ldap", "Corp AD", [], None), ("campus", "oidc", "Campus SSO", [], None)])
+        self.assertEqual(loaded[0].policy["admins"], ["CN=DJ Admins,OU=Groups,DC=corp,DC=example"])
+        self.assertEqual(loaded[0].policy["check_minutes"], 30)
+        shown = {p["key"]: {f["key"].rsplit(".", 1)[1]: f for f in p["fields"]}
+                 for p in pv.view(data, environ)["providers"]}
+        self.assertEqual(shown["corp-ad"]["urls"]["value"], "ldaps://dc1.corp.example ldaps://dc2.corp.example")
+        self.assertEqual((shown["corp-ad"]["bind_password"]["set"], shown["corp-ad"]["bind_password"]["editable"]),
+                         (True, False))
+        self.assertEqual(shown["campus"]["client_secret"]["set"], True)
+        self.assertEqual(shown["campus"]["issuer"]["editable"], False)
+        # The owner's own Secret: no Secret of the chart's, the same files from theirs.
+        mine = render("signIn.providers[0].key=corp-ad", "signIn.providers[0].kind=ldap",
+                      "signIn.providers[0].secrets[0]=bind_password", "signIn.existingSecret=our-sign-in")
+        self.assertNotIn("kind: Secret", mine)
+        self.assertIn("secretName: our-sign-in", mine)
+        # Refused at install: a secret among the plain fields (it would sit in the pod's spec), a provider's secrets
+        # with nothing to read them from, one the chart's Secret lacks, a provider without its key.
+        for values, said in ((("signIn.providers[0].key=corp-ad", "signIn.providers[0].bind_password=x"),
+                              "corp-ad's bind_password is a secret"),
+                             (("signIn.providers[0].key=corp-ad", "signIn.providers[0].secrets[0]=bind_password"),
+                              "corp-ad names its bind_password: give signIn.existingSecret or signIn.secrets"),
+                             (("signIn.providers[0].key=corp-ad", "signIn.providers[0].secrets[0]=bind_password",
+                               "signIn.secrets.other=x"), "signIn.secrets has no corp-ad.bind_password"),
+                             (("signIn.providers[0].kind=ldap",), "each provider has a key")):
+            with self.assertRaisesRegex(AssertionError, re.escape(said)):
+                render(*values)
+        # Nothing of it without the values.
+        self.assertNotIn("OPENDMT3_SIGNIN", render())
+        self.assertNotIn("sign-in", render())
 
 
 @unittest.skipIf(sys.platform == "win32", "deploy/kind/up.sh runs on Linux and macOS")

@@ -23,8 +23,11 @@ spec:
         # A new password in the values starts a new pod, whose init container then sees it (it makes the account only
         # while there is none).
         checksum/admin: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
-        {{- else if or (and .Values.metrics.token (not .Values.metrics.existingSecret)) (and .Values.trust.ca (not .Values.trust.existingSecret)) }}
-        # A new token or new authorities in the values start a new pod, which reads them at its start.
+        {{- else if or (and .Values.metrics.token (not .Values.metrics.existingSecret))
+                       (and .Values.trust.ca (not .Values.trust.existingSecret))
+                       (and .Values.signIn.secrets (not .Values.signIn.existingSecret)) }}
+        # A new token, new authorities or a provider's new secret in the values start a new pod, which reads them at
+        # its start.
         checksum/secrets: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
         {{- end }}
         {{- with .Values.podAnnotations }}
@@ -165,6 +168,24 @@ spec:
             - name: OPENDMT3_DB_TLS_KEY_FILE
               value: /etc/opendmt3/database-client/tls.key
             {{- end }}
+            {{- with .Values.signIn.providers }}
+            # The sign-in providers, the deployment's (fixed on the Sign-in tab): their keys in their order, each field
+            # as its variable (OPENDMT3_SIGNIN_<KEY>_<FIELD>, the key in capitals, dashes as underscores), each secret
+            # from its file in the Secret's volume.
+            - name: OPENDMT3_SIGNIN_PROVIDERS
+              value: {{ include "opendmt3.signInKeys" $ | quote }}
+            {{- range $p := . }}
+            {{- $prefix := printf "OPENDMT3_SIGNIN_%s_" (upper (replace "-" "_" (toString $p.key))) }}
+            {{- range $field, $value := omit $p "key" "secrets" }}
+            - name: {{ printf "%s%s" $prefix (upper $field) }}
+              value: {{ include "opendmt3.signInValue" (list $field $value) | quote }}
+            {{- end }}
+            {{- range $field := ($p.secrets | default list) }}
+            - name: {{ printf "%s%s_FILE" $prefix (upper $field) }}
+              value: {{ printf "/etc/opendmt3/sign-in/%s.%s" $p.key $field }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - name: OPENDMT3_RUNNER
               value: "kubernetes"
             - name: OPENDMT3_KUBE_NAMESPACE
@@ -252,6 +273,11 @@ spec:
               mountPath: /etc/opendmt3/database-client
               readOnly: true
             {{- end }}
+            {{- if include "opendmt3.signInFiles" . }}
+            - name: sign-in
+              mountPath: /etc/opendmt3/sign-in
+              readOnly: true
+            {{- end }}
       volumes:
         - name: data
           {{- if .Values.persistence.enabled }}
@@ -292,6 +318,18 @@ spec:
                 path: tls.crt
               - key: tls.key
                 path: tls.key
+        {{- end }}
+        {{- with (include "opendmt3.signInFiles" .) }}
+        # The providers' secrets the providers name, each its own file.
+        - name: sign-in
+          secret:
+            secretName: {{ include "opendmt3.signInSecret" $ }}
+            defaultMode: 0440
+            items:
+              {{- range (splitList "\n" (trim .)) }}
+              - key: {{ . | quote }}
+                path: {{ . | quote }}
+              {{- end }}
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

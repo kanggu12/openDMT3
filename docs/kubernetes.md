@@ -150,11 +150,54 @@ The chart's [values.yaml](https://github.com/kanggu12/openDMT3/blob/main/deploy/
 - `trust.existingSecret` (a Secret of yours with the certificate authorities under the key `ca.crt`) or `trust.ca`
   (their PEM text, which the chart keeps in a Secret): the authorities every TLS connection the server opens trusts
   beside the system's, an internal CA's say ([Trusted authorities](server.md#trusted-authorities)).
+- `signIn.*`, below.
 - `database.url` (a PostgreSQL, MySQL or MariaDB server's address without its password, `?tls=verify` to check its
   certificate), `database.existingSecret` (a Secret of yours with its password under the key `password`) and
   `database.clientSecret` (a TLS Secret of yours, `tls.crt` and `tls.key`, for a database server that asks for a
   client certificate). Each Secret is mounted read only, readable by the server alone.
 - `resources`, `nodeSelector`, `tolerations`, `affinity`, `podAnnotations`, `podLabels`.
+
+## Signing in through other services
+
+`signIn.providers` gives the server its sign-in providers ([Signing in through other
+services](server.md#signing-in-through-other-services)), the deployment's: the admin's Sign-in tab shows them fixed
+there. Each is its key and its fields as the tab and `sign-in export` name them, a list of addresses or of groups as a
+list. A provider's secrets are never among its fields: `secrets` names the ones it has, each in a Secret of yours
+(`signIn.existingSecret`) under the key `<provider key>.<field>`, or in `signIn.secrets`, which the chart keeps in a
+Secret. They are mounted as files the server alone reads.
+
+```yaml
+signIn:
+  providers:
+    - key: corp-ad
+      kind: ldap
+      name: Corp AD
+      urls: [ldaps://dc1.corp.example, ldaps://dc2.corp.example]
+      base: DC=corp,DC=example
+      bind: CN=svc-opendmt3,OU=Services,DC=corp,DC=example
+      provisioning: first
+      admins: ["CN=DJ Admins,OU=Groups,DC=corp,DC=example"]
+      secrets: [bind_password]
+    - key: campus
+      kind: oidc
+      name: Campus SSO
+      issuer: https://sso.campus.example/realms/arcade
+      client_id: opendmt3
+      secrets: [client_secret]
+  existingSecret: opendmt3-sign-in
+```
+
+```bash
+kubectl -n opendmt3 create secret generic opendmt3-sign-in \
+  --from-literal=corp-ad.bind_password='<the service account's password>' \
+  --from-literal=campus.client_secret='<the client secret>'
+helm upgrade --install dmt3 deploy/helm/opendmt3 -n opendmt3 -f my-values.yaml
+```
+
+A company's own certificate authority goes in `trust.*` (every connection trusts it), or a provider's `tls_ca` names a
+file of it; a provider that asks for a client certificate takes `tls_cert` (its PEM text) and `tls_key` among its
+secrets. The chart refuses at install a secret written among a provider's fields, a provider's secrets with no Secret
+to read them from, and a provider without its key.
 
 ## Metrics
 
@@ -256,6 +299,7 @@ with [deploy/kind/values.yaml](https://github.com/kanggu12/openDMT3/blob/main/de
 - the game's port on `127.0.0.1:14725`;
 - the first account from the chart's Secret signing in through the API, with the admin pages;
 - the Server tab's runner, the cluster's commands with the release's names;
+- the sign-in provider the values give, the deployment's on the Sign-in tab, its password from the chart's Secret;
 - the admin pages through `kubectl port-forward`, and none of them on the site's port (asked by this PC's own name,
   it sends their addresses on to the admin site there);
 - after a restart, the same account, with none made again;

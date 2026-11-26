@@ -2,7 +2,9 @@
 # The Helm chart on a local kind cluster, checked from this PC: the image built from this tree, the cluster
 # (odt3-srv-kind, or OPENDMT3_E2E_NAME's -kind; cluster.yaml), the chart installed with the test's values, then
 # /health and the site over the mapped port, the game's port taking a TCP connection, the first account from the
-# chart's Secret signing in through the API, the Server tab's runner (the cluster's commands), and helm test. Each check prints PASS or FAIL; the exit code is the number that failed.
+# chart's Secret signing in through the API, the Server tab's runner (the cluster's commands), the sign-in provider
+# the values give (its password a file of the chart's Secret), and helm test. Each check prints PASS or FAIL; the exit
+# code is the number that failed.
 #
 #   deploy/kind/up.sh          the cluster stays up afterwards (kubectl --context kind-odt3-srv-kind ...)
 #   deploy/kind/up.sh --down   the cluster is deleted at the end, passed or not
@@ -90,6 +92,23 @@ sys.exit(0 if r["kind"] == "kubernetes" and r["can"] == []
          and r["commands"]["remove_data"].endswith("delete pvc dmt3-opendmt3-data") else 1)'
 }
 check "the Server tab names the cluster's commands with this release's names, and no button" runner
+# The sign-in provider the values give, as the Sign-in tab's call shows it (GET /api/v1/server/sign_in): the
+# deployment's (the list fixed by its variable), ready, its addresses as given, its password set from the file the
+# chart's Secret mounted, which the server's own user reads.
+providers() {
+  token=$(curl -fsS -m 10 -H 'Content-Type: application/json' -d '{"login_id": "BOSS", "password": "kindtest1"}' \
+    "$site/api/v1/session" | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])') \
+    && curl -fsS -m 10 -H "Authorization: Bearer $token" "$site/api/v1/server/sign_in" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+p = {x["key"]: x for x in r["providers"]}["corp-ad"]
+f = {x["key"].rsplit(".", 1)[1]: x for x in p["fields"]}
+print(r["fixed_by"], p["state"], f["bind_password"]["set"], f["urls"]["value"])
+sys.exit(0 if r["fixed_by"] == "OPENDMT3_SIGNIN_PROVIDERS" and p["state"] == "ready" and f["bind_password"]["set"]
+         and f["urls"]["value"] == "ldaps://dc1.corp.example ldaps://dc2.corp.example" else 1)'
+}
+check "the sign-in provider from the values is the deployment's on the Sign-in tab, its password from the Secret" \
+  providers
 # The admin pages: a site of their own, inside the cluster only. kubectl port-forward brings them to this PC (as the
 # chart's notes say), and the site's NodePort serves none of them: asked by this PC's own name, it sends their old
 # addresses on to the admin site on this PC (308: in a container that name is the server PC's own browser, which the

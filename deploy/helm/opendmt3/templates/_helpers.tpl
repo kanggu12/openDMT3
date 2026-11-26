@@ -64,6 +64,67 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 {{- end -}}
 
+{{/* The Secret holding the sign-in providers' secrets: the owner's own, or the chart's (none: none given). */}}
+{{- define "opendmt3.signInSecret" -}}
+{{- if .Values.signIn.existingSecret -}}
+{{ .Values.signIn.existingSecret }}
+{{- else if .Values.signIn.secrets -}}
+{{ printf "%s-sign-in" (include "opendmt3.fullname" .) }}
+{{- end -}}
+{{- end -}}
+
+{{/* The sign-in providers' secrets as files, <provider key>.<field> each, one a line (none: no provider names one).
+Refused at install: a provider without a key, a secret among a provider's plain fields (it would sit in the pod's spec),
+a provider's secrets with no Secret to read them from, and one the chart's own Secret does not hold. */}}
+{{- define "opendmt3.signInFiles" -}}
+{{- range $p := .Values.signIn.providers }}
+{{- if not $p.key }}
+{{- fail "signIn.providers: each provider has a key" }}
+{{- end }}
+{{- range $field := list "client_secret" "bind_password" "tls_key" }}
+{{- if hasKey $p $field }}
+{{- fail (printf "signIn.providers: %s's %s is a secret: name it in its secrets, its value in %s as %s.%s"
+          $p.key $field "signIn.existingSecret or signIn.secrets" $p.key $field) }}
+{{- end }}
+{{- end }}
+{{- range $field := ($p.secrets | default list) }}
+{{- $name := printf "%s.%s" $p.key $field }}
+{{- if not (or $.Values.signIn.existingSecret $.Values.signIn.secrets) }}
+{{- fail (printf "signIn.providers: %s names its %s: give signIn.existingSecret or signIn.secrets" $p.key $field) }}
+{{- end }}
+{{- if and (not $.Values.signIn.existingSecret) (not (hasKey $.Values.signIn.secrets $name)) }}
+{{- fail (printf "signIn.secrets has no %s" $name) }}
+{{- end }}
+{{ $name }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* The sign-in providers' keys in their order, as OPENDMT3_SIGNIN_PROVIDERS lists them. */}}
+{{- define "opendmt3.signInKeys" -}}
+{{- $keys := list -}}
+{{- range .Values.signIn.providers -}}
+{{- $keys = append $keys (toString .key) -}}
+{{- end -}}
+{{- join "," $keys -}}
+{{- end -}}
+
+{{/* A sign-in provider's field as its variable takes it: a list of addresses as one line, any other list (groups) as
+JSON, the rest as written. Called with (list field value). */}}
+{{- define "opendmt3.signInValue" -}}
+{{- $field := index . 0 -}}
+{{- $value := index . 1 -}}
+{{- if kindIs "slice" $value -}}
+{{- if eq $field "urls" -}}
+{{ join " " $value }}
+{{- else -}}
+{{ toJson $value }}
+{{- end -}}
+{{- else -}}
+{{ $value }}
+{{- end -}}
+{{- end -}}
+
 {{/* The volume's claim: the owner's own, or the chart's. */}}
 {{- define "opendmt3.claim" -}}
 {{- .Values.persistence.existingClaim | default (printf "%s-data" (include "opendmt3.fullname" .)) -}}
