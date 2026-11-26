@@ -411,6 +411,8 @@ class ConcurrencyTest(Together):
         self.assertEqual(len(self.server.connections), 1)
         self.db.execute("PRAGMA busy_timeout = %d" % (db.BUSY_SECONDS * 1000))
 
+    # The site's test client (httpx) as the module's other site tests ask it: without it this one is skipped too.
+    @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
     async def test_a_site_write_waits_out_a_short_hold(self):
         import httpx
         from opendmt3.server.web.app import Site, create_app
