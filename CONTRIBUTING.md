@@ -64,7 +64,7 @@ and line of any import that runs the other way. Code that two parts need belongs
 git clone https://github.com/kanggu12/openDMT3.git && cd openDMT3
 python3 -m venv .venv
 .venv/bin/pip install starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0 \
-  httpx==0.28.1 pyflakes==3.2.0
+  cryptography==50.0.2 cffi==2.1.1 pycparser==2.23 httpx==0.28.1 pyflakes==3.2.0
 ./dmt3 test --python .venv/bin/python             # the unit tests, the boundary test and pyflakes
 .venv/bin/python -m opendmt3.server --data data   # the game server and the site, with no game files
 ```

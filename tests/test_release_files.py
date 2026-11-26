@@ -228,12 +228,19 @@ class BundleTest(unittest.TestCase):
                 self.assertTrue(url.startswith("https://"), url)
                 self.assertRegex(sha, r"^[0-9a-f]{64}$")
                 self.assertTrue(url.endswith("/" + name) or url.endswith("/" + name.replace("+", "%2B")), url)
-            # A wheel with a compiled part is the target's own: its system and processor in its name.
+            # A wheel with a compiled part is the target's own: its system and processor in its name (a Mac's
+            # universal2 wheel holds both processors).
             system, processor = key.split("-")
             for url, _ in target.wheels:
                 wheel = url.rsplit("/", 1)[1]
                 self.assertIn("manylinux" if system == "linux" else "macosx", wheel)
-                self.assertIn({"x64": "x86_64", "arm64": "aarch64" if system == "linux" else "arm64"}[processor], wheel)
+                if "universal2" not in wheel:
+                    self.assertIn({"x64": "x86_64", "arm64": "aarch64" if system == "linux" else "arm64"}[processor],
+                                  wheel)
+                # Linux's run on glibc 2.28 (the bare Debian 10 CI runs them in): no wheel needs a newer one.
+                glibc = re.findall(r"manylinux_(\d+)_(\d+)", wheel)
+                if glibc:
+                    self.assertLessEqual(min((int(a), int(b)) for a, b in glibc), (2, 28), wheel)
 
     def test_the_pins_are_those_of_every_other_place_that_pins_them(self):
         # The Python release the launcher's Windows build pins, the same CPython.
@@ -251,14 +258,22 @@ class BundleTest(unittest.TestCase):
         # One 7-Zip release for every system (the Mac's archive is one for both processors).
         self.assertEqual({t.sevenzip.split("-")[0] for t in bundle.TARGETS.values()}, {"7z2501"})
         self.assertEqual(bundle.TARGETS["macos-x64"].sevenzip_sha256, bundle.TARGETS["macos-arm64"].sevenzip_sha256)
-        # The site's libraries at the versions the server's image and CI pin.
-        pinned = dict(re.findall(r"\b(starlette|jinja2|uvicorn|python-multipart|pillow)==([0-9.]+)", dockerfile))
-        self.assertEqual(len(pinned), 5)
-        for target in bundle.TARGETS.values():
+        # The site's libraries and cryptography's at the versions the server's image, the Windows build and CI pin
+        # (macOS Intel's cryptography is the last release with a wheel for it: bundle.CRYPTOGRAPHY_MACOS_INTEL).
+        names = r"\b(starlette|jinja2|uvicorn|python-multipart|pillow|cryptography|cffi|pycparser)==([0-9.]+)"
+        pinned = dict(re.findall(names, dockerfile))
+        self.assertEqual(len(pinned), 8)
+        self.assertEqual(pinned["cryptography"], bundle.CRYPTOGRAPHY)
+        # The launcher's and the Windows server package's build machine: the same eight.
+        windows = dict(re.findall(names, Path(ROOT, "packaging", "windows", "Dockerfile").read_text(encoding="utf-8")))
+        self.assertEqual(windows, pinned)
+        for key, target in bundle.TARGETS.items():
             wheels = {re.sub(r"[-_]", "-", w.rsplit("/", 1)[1].split("-")[0].lower()): w.rsplit("/", 1)[1].split("-")[1]
                       for w, _ in bundle.WHEELS + target.wheels}
             for name, version in pinned.items():
-                self.assertEqual(wheels[name.replace("_", "-")], version, name)
+                if name == "cryptography" and key == "macos-x64":
+                    version = bundle.CRYPTOGRAPHY_MACOS_INTEL
+                self.assertEqual(wheels[name.replace("_", "-")], version, "%s on %s" % (name, key))
         for name, version in pinned.items():
             self.assertIn("%s==%s" % (name, version), ci)
 

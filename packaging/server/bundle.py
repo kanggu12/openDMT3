@@ -78,7 +78,17 @@ WHEELS = [
      "ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c"),
     (PYPI + "49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/"
      "typing_extensions-4.16.0-py3-none-any.whl", "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"),
+    # What cffi needs (cryptography's, below): its parser of C declarations.
+    (PYPI + "a0/e3/59cd50310fc9b59512193629e1984c1f95e5c8ae6e5d8c69532ccc65a7fe/pycparser-2.23-py3-none-any.whl",
+     "e5c6e8d3fbad53479cab09ac03729e0a9faf2bee3db8208a550daf5af81a5934"),
 ]
+# cryptography (server/trust.py's certificates; MySQL 8's sign-in without TLS) and cffi, compiled for each target:
+# the manylinux_2_28 build on Linux (the oldest glibc the packages run on is 2.28), the abi3 build any Python 3.11 or
+# later takes. cryptography stopped publishing macOS Intel wheels with 49.0 (its changelog): macOS Intel takes 48.0.1,
+# the last that has one (universal2), which differs from 50.0.2 in nothing the server uses (50.0.0's security fix is
+# PKCS #7's decryption, which it never calls).
+CRYPTOGRAPHY = "50.0.2"
+CRYPTOGRAPHY_MACOS_INTEL = "48.0.1"
 # The libraries' licence texts the packages' Python does not carry (its modules' libraries), kept unchanged in the
 # tree: the launcher's build keeps most (packaging/windows/licenses), the rest are kept here (licenses/README.md says
 # where each was taken from). Each: (its name in NOTICES.txt, what it does there, its licence, its kept file).
@@ -86,6 +96,9 @@ KEPT_WINDOWS = ROOT / "packaging" / "windows" / "licenses"
 KEPT_HERE = ROOT / "packaging" / "server" / "licenses"
 LIBRARIES = {
     "openssl": ("OpenSSL 3", "Python's ssl and hashlib", "Apache License 2.0", KEPT_WINDOWS / "OpenSSL-LICENSE.txt"),
+    # Compiled into cryptography's library (its wheels' own build of OpenSSL), beside Python's: the same licence.
+    "openssl-cryptography": ("OpenSSL 4", "cryptography's compiled library (lib/python's site-packages)",
+                             "Apache License 2.0", KEPT_WINDOWS / "OpenSSL-LICENSE.txt"),
     "sqlite": ("SQLite", "Python's sqlite3, the server's database", "Public domain",
                KEPT_WINDOWS / "SQLite-LICENSE.txt"),
     "libffi": ("libffi", "Python's ctypes", "MIT", KEPT_WINDOWS / "libffi-LICENSE.txt"),
@@ -124,7 +137,8 @@ class Target:
 
 
 # The libraries every target's Python carries, and those only Linux's does.
-EVERYWHERE = ["openssl", "sqlite", "libffi", "expat", "mpdecimal", "liblzma", "bzip2", "libuuid"]
+EVERYWHERE = ["openssl", "openssl-cryptography", "sqlite", "libffi", "expat", "mpdecimal", "liblzma", "bzip2",
+              "libuuid"]
 LINUX_ONLY = ["zlib", "zlib-ng", "libedit", "ncurses"]
 TARGETS = {
     "linux-x64": Target(
@@ -135,7 +149,12 @@ TARGETS = {
           "8e124f974786f831d6043728e38296969d3579db8896fe004682f5758e613581"),
          (PYPI + "8d/33/e9200d2bd7ba00dc3ddb78df1198a6e80d7669cce6c2bdbeb2530a74ec58/pillow-11.3.0-cp312-cp312-"
           "manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-          "67172f2944ebba3d4a7b54f2e95c786a3a50c21b88456329314caaa28cda70f6")],
+          "67172f2944ebba3d4a7b54f2e95c786a3a50c21b88456329314caaa28cda70f6"),
+         (PYPI + "1a/f1/b474e930c4d910328780e3940da76f5aa5cbc48ce1fc14e44d239d9ea9db/cryptography-50.0.2-cp311-abi3-"
+          "manylinux_2_28_x86_64.whl", "4061c0079120205fb760c58acab6443e217307dcf05e3702cf970e0689972856"),
+         (PYPI + "b1/db/dceb9dd5b231e1da801793f8acc9f3c52a7e1afe40bb1aae37e02b0faad5/cffi-2.1.1-cp312-cp312-"
+          "manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+          "c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf")],
         EVERYWHERE + LINUX_ONLY, "Linux (x64)"),
     "linux-arm64": Target(
         "aarch64-unknown-linux-gnu", "bb4b6392670c5d3f93876996fcaa19858a4a413a0c7720144c18b0d6f1f0db2d",
@@ -145,7 +164,12 @@ TARGETS = {
           "6a45c3d514f2436064db00d7fc8778d888f0236ebfed649b53d13a59e69ad51b"),
          (PYPI + "8e/1e/b9e12bbe6e4c2220effebc09ea0923a07a6da1e1f1bfbc8d7d29a01ce32b/pillow-11.3.0-cp312-cp312-"
           "manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
-          "eb76541cba2f958032d79d143b98a3a6b3ea87f0959bbe256c0b5e416599fd5d")],
+          "eb76541cba2f958032d79d143b98a3a6b3ea87f0959bbe256c0b5e416599fd5d"),
+         (PYPI + "38/6b/61a3f8d8c5e1e49a6cddccafc4015cc1c0021360ab0acb4080e7a423644a/cryptography-50.0.2-cp311-abi3-"
+          "manylinux_2_28_aarch64.whl", "f9f6143a8c75945eb960d9eb98905a441394abfa24afaae239d514ffb2586480"),
+         (PYPI + "44/de/f98430906df1545ffde0d543dd124a7a439bc2cd32b36b9c53f805df7333/cffi-2.1.1-cp312-cp312-"
+          "manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+          "68e62fe11f30d5ca8289242866f0a5291402d8529ca2178ab8afc5c9694ae890")],
         EVERYWHERE + LINUX_ONLY, "Linux (arm64)"),
     "macos-x64": Target(
         "x86_64-apple-darwin", "37c38fda76fec1fbf310adcbafb7f0d96af13b5511bf8ea954c3aa8eec185734",
@@ -153,7 +177,11 @@ TARGETS = {
         [(PYPI + "81/09/4c59d56b8461ae8eb0d8ba34bb25b7e618547044679d58a82ef9b2479fc1/markupsafe-3.0.4-cp312-cp312-"
           "macosx_10_13_x86_64.whl", "61631e08084be9e21a8967ec3139c7616ed7c5e9368e05c86d1b39562c8a57b6"),
          (PYPI + "40/fe/1bc9b3ee13f68487a99ac9529968035cca2f0a51ec36892060edcc51d06a/pillow-11.3.0-cp312-cp312-"
-          "macosx_10_13_x86_64.whl", "fdae223722da47b024b867c1ea0be64e0df702c5e0a60e27daad39bf960dd1e4")],
+          "macosx_10_13_x86_64.whl", "fdae223722da47b024b867c1ea0be64e0df702c5e0a60e27daad39bf960dd1e4"),
+         (PYPI + "1b/bc/ee4137cbbe105652c0ee4252792b78fc8e7afa4b8e61d9d5dc05a7f45731/cryptography-48.0.1-cp311-abi3-"
+          "macosx_10_9_universal2.whl", "3e4a1a3232eef2e6c732827d5722db29a0cc8b27af2a4d865b094cf954be9ca1"),
+         (PYPI + "10/69/43965eccfdead3b9220015fd1320e117be8c6ed01a62ffab76eeb752f5d5/cffi-2.1.1-cp312-cp312-"
+          "macosx_10_15_x86_64.whl", "c8c69575568085ba0b1b10c0249d779a214aea6f6522e949a0fc9fb0fcb449d0")],
         EVERYWHERE, "macOS (Intel, x64)"),
     "macos-arm64": Target(
         "aarch64-apple-darwin", "353d5f1b4fd2715e7053f12f068435d5bbad16b91e057006b5d01e0925709a7e",
@@ -161,7 +189,11 @@ TARGETS = {
         [(PYPI + "a2/f0/d6613774d86fbf6d145751d43c59875e47a6f9f17daee0aef173bd36d90e/markupsafe-3.0.4-cp312-cp312-"
           "macosx_11_0_arm64.whl", "0930db9bdc62d22944e10b066448bb65dc9abe9112880c7cab8da54db4284d5f"),
          (PYPI + "2c/32/7e2ac19b5713657384cec55f89065fb306b06af008cfd87e572035b27119/pillow-11.3.0-cp312-cp312-"
-          "macosx_11_0_arm64.whl", "921bd305b10e82b4d1f5e802b6850677f965d8394203d182f078873851dada69")],
+          "macosx_11_0_arm64.whl", "921bd305b10e82b4d1f5e802b6850677f965d8394203d182f078873851dada69"),
+         (PYPI + "e5/56/d194340cc4a57535e82e1bee9e89667ac4b7c13b5d3f59686deae3094dd5/cryptography-50.0.2-cp311-abi3-"
+          "macosx_11_0_arm64.whl", "fa8f5efb344d6908a1ce62f4a24e2e5780f825d6f53f5f50ec5ffacac72936cb"),
+         (PYPI + "54/7d/16e5a096677b5e313ca80cd5e5170efa3ea44624a82bb111925522da64b1/cffi-2.1.1-cp312-cp312-"
+          "macosx_11_0_arm64.whl", "f81b3b8f3d4e343550fa4baa0e479bba9f2d29ce9c2e9b51d1ce1718d7442fcf")],
         EVERYWHERE, "macOS (Apple silicon, arm64)"),
 }
 # What of the Python is left out, as paths below lib/python (a name ending in / is a folder, * matches within one name):

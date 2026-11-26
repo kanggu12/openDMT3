@@ -47,7 +47,10 @@ analysis = Analysis(
            (os.path.join(ROOT, "LICENSE"), ".")],
     # Pillow finds Tk through this module at run time; PyInstaller cannot see that import. The site is imported
     # inside a function, and uvicorn picks its parts by name.
-    hiddenimports=["PIL._tkinter_finder", "opendmt3.server.web.app", "multipart"] + collect_submodules("uvicorn"),
+    # The launcher's own server reads the trusted authorities' certificates with cryptography inside a function
+    # (server/trust.py): named, as the server package's spec names it.
+    hiddenimports=["PIL._tkinter_finder", "opendmt3.server.web.app", "multipart", "cryptography.x509"]
+    + collect_submodules("uvicorn"),
     # Nothing the launcher never uses: smaller and faster to start.
     excludes=PARTS["EXCLUDES"],
     noarchive=False,

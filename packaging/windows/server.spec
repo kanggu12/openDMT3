@@ -29,7 +29,10 @@ analysis = Analysis(
     # The site is imported inside a function, and uvicorn picks its parts by name. The server's own command line
     # (server/__main__.py, which standalone.py runs in-process) is a package's __main__, which PyInstaller never takes
     # in by itself.
-    hiddenimports=["opendmt3.server.__main__", "opendmt3.server.web.app", "multipart"] + collect_submodules("uvicorn"),
+    # cryptography reads the trusted authorities' certificates inside a function (server/trust.py): named, so the
+    # package never depends on the import being found there.
+    hiddenimports=["opendmt3.server.__main__", "opendmt3.server.web.app", "multipart", "cryptography.x509"]
+    + collect_submodules("uvicorn"),
     # The launcher's parts and Tk are never imported by the server; left out so nothing pulls them in by a stray path.
     excludes=PARTS["EXCLUDES"] + ["tkinter", "_tkinter", "opendmt3.client", "velopack", "PIL.ImageTk",
                                   "PIL._tkinter_finder"],

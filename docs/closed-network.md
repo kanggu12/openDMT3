@@ -24,7 +24,8 @@ From a PC with internet, onto a USB stick or a share:
     repository beside them (the release's source archive, or a clone).
   - **Python**: a copy of the repository, and the site's libraries as files, downloaded there on the same system and
     Python version as the server:
-    `pip download -d wheels starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0`.
+    `pip download -d wheels starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0
+    cryptography==50.0.2 cffi==2.1.1 pycparser==2.23`.
 
 ## Setting it up
 
@@ -35,8 +36,8 @@ From a PC with internet, onto a USB stick or a share:
   `./dmt3 setup --address 192.168.0.5`: the image is there already, so it is neither pulled nor built. `./dmt3 up
   --no-build` starts the server from it later on.
 - **Python**: `python3 -m venv .venv`, then
-  `.venv/bin/pip install --no-index --find-links wheels starlette jinja2 uvicorn python-multipart pillow`, and run the
-  server as [With Python](server.md#with-python) says.
+  `.venv/bin/pip install --no-index --find-links wheels starlette jinja2 uvicorn python-multipart pillow cryptography`,
+  and run the server as [With Python](server.md#with-python) says.
 
 Players install the launcher from the site's **Download** page and connect to the address you chose.
 

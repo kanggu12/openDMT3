@@ -20,11 +20,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # Where the parts run: the server's image (python:3.12 on Linux) and the launcher (python-build-standalone's 3.12 on
 # Windows). The markers of what a package brings along are read for these, not for the Python running the tests: a
 # package one of them brings is named.
-TARGETS = ({"python_version": (3, 12), "sys_platform": "linux", "platform_system": "Linux", "os_name": "posix"},
-           {"python_version": (3, 12), "sys_platform": "win32", "platform_system": "Windows", "os_name": "nt"})
+TARGETS = ({"python_version": (3, 12), "python_full_version": (3, 12, 0), "sys_platform": "linux",
+            "platform_system": "Linux", "os_name": "posix", "platform_python_implementation": "CPython",
+            "implementation_name": "cpython"},
+           {"python_version": (3, 12), "python_full_version": (3, 12, 0), "sys_platform": "win32",
+            "platform_system": "Windows", "os_name": "nt", "platform_python_implementation": "CPython",
+            "implementation_name": "cpython"})
 # A licence as package metadata says it, and the words of it the parts' table uses.
 SAID = {"BSD-3-Clause": "BSD 3-Clause", "BSD License": "BSD", "MIT": "MIT", "MIT License": "MIT",
-        "Apache-2.0": "Apache License 2.0", "PSF-2.0": "PSF", "MIT-CMU": "MIT-CMU"}
+        "Apache-2.0": "Apache License 2.0", "PSF-2.0": "PSF", "MIT-CMU": "MIT-CMU", "MIT-0": "MIT-0",
+        "Apache-2.0 OR BSD-3-Clause": "Apache License 2.0 or BSD 3-Clause"}
 
 
 def read(path):
@@ -44,7 +49,8 @@ def pinned():
 
 
 # One comparison in a marker: the name, its operator, the quoted value.
-COMPARISON = r"(python_version|sys_platform|platform_system|os_name)\s*(<=|>=|==|!=|<|>)\s*['\"]([^'\"]*)['\"]"
+COMPARISON = (r"(python_full_version|python_version|sys_platform|platform_system|os_name|"
+              r"platform_python_implementation|implementation_name)\s*(<=|>=|==|!=|<|>)\s*['\"]([^'\"]*)['\"]")
 
 
 def applies(marker):
@@ -60,7 +66,8 @@ def applies(marker):
             name, op, value = match.group(1), match.group(2), match.group(3)
             have = target[name]
             # A version compares number by number; a platform's name as text.
-            want = tuple(int(n) for n in value.split(".")) if name == "python_version" else value
+            want = tuple(int(n) for n in value.split(".")) if name in ("python_version", "python_full_version") \
+                else value
             return str({"<": have < want, "<=": have <= want, ">": have > want, ">=": have >= want,
                         "==": have == want, "!=": have != want}[op])
         worked = re.sub(COMPARISON, compare, marker)

@@ -354,7 +354,8 @@ shows song numbers):
 git clone https://github.com/kanggu12/openDMT3.git
 cd openDMT3
 python3 -m venv .venv
-.venv/bin/pip install starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0
+.venv/bin/pip install starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0 \
+  cryptography==50.0.2 cffi==2.1.1 pycparser==2.23
 .venv/bin/python -m opendmt3.server --data data --catalog /path/to/your/client/data --setup-only
 .venv/bin/python -m opendmt3.server --data data --host 0.0.0.0
 ```

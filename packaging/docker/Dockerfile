@@ -11,8 +11,10 @@ LABEL org.opencontainers.image.source="https://github.com/kanggu12/openDMT3" \
       org.opencontainers.image.title="openDMT3 server"
 # Exact versions, so every image runs the same site.
 # Pillow keeps the jackets and the DJ cards' pictures in one form when the song list is imported (the launcher bundles
-# the same version).
-RUN pip install --no-cache-dir starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0
+# the same version). cryptography (with cffi and pycparser, what it needs) reads the certificates of the trusted
+# authorities and of the site's own (server/trust.py), and signs in to MySQL 8 without TLS.
+RUN pip install --no-cache-dir starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0 \
+    cryptography==50.0.2 cffi==2.1.1 pycparser==2.23
 # The official 7-Zip, which opens an archive holding the game (.zip, .7z, .rar, split ones; the distribution's p7zip
 # cannot open RAR5): the release OpenDMTQ's tools pin, for the image's own processor (the release image is made for
 # amd64 and arm64), each checked against the hash of the copy that was tested. Its licence stays in the image with it.

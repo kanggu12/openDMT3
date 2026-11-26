@@ -628,6 +628,8 @@ TEXT = {
     "licenses.use.site": ("This site, its API and the launcher's", "이 사이트와 API, 런처의 API"),
     "licenses.use.libs": ("What those libraries bring along", "위 라이브러리가 함께 쓰는 라이브러리"),
     "licenses.use.pictures": ("The jackets and the DJ cards' pictures", "자켓과 DJ 카드 그림"),
+    "licenses.use.tls": ("Reading certificates: the trusted authorities' and the site's own; signing in to MySQL",
+                         "인증서 읽기(신뢰하는 인증 기관, 사이트 자신의 인증서), MySQL 로그인"),
     "licenses.use.python": ("The server and the launcher", "서버와 런처"),
     "licenses.use.7zip": ("Opening an archive that holds the game, on the server and in the launcher",
                           "게임이 든 압축 파일 열기(서버와 런처)"),
@@ -650,6 +652,10 @@ TEXT = {
                           "License 2.0 또는 BSD 2-Clause(packaging)"),
     "licenses.lic.pictures": ("MIT-CMU, with the licenses of the image libraries in it",
                               "MIT-CMU(안에 든 이미지 라이브러리의 라이선스 포함)"),
+    "licenses.lic.tls": ("Apache License 2.0 or BSD 3-Clause (cryptography, with OpenSSL's Apache License 2.0 in it), "
+                         "MIT-0 (cffi), BSD 3-Clause (pycparser)",
+                         "Apache License 2.0 또는 BSD 3-Clause(cryptography, 안에 든 OpenSSL은 Apache License 2.0), "
+                         "MIT-0(cffi), BSD 3-Clause(pycparser)"),
     "licenses.lic.python": ("PSF License; in its modules OpenSSL (Apache License 2.0), SQLite (public domain), libffi "
                             "and Expat (MIT), zlib (zlib License), mpdecimal and bzip2 (BSD-style), liblzma (0BSD)",
                             "PSF 라이선스. 모듈 안의 OpenSSL(Apache License 2.0), SQLite(퍼블릭 도메인), libffi와 "
