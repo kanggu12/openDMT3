@@ -127,6 +127,9 @@ def test_database(site, given, clock=time.monotonic):
         kind = type(e).__name__.lower()
         out.update(ok=False, error="refused" if kind in ("refused", "unsupported") else kind, reason=str(e),
                    ms=round((clock() - started) * 1000))
+        if e.code and str(e.code).startswith("tls_"):
+            # A TLS failure's own code (db/tls.py), for its words in the reader's language, and the name connected to.
+            out["tls_problem"], out["host"] = str(e.code)[4:], config.host
     finally:
         database.close()
     return out
@@ -142,7 +145,9 @@ def _encrypted(connection):
 # Each sheet's fields, as the settings name them: what it opens with, and what waits folded under its More (values
 # rarely changed, their current ones said in the fold's line).
 DATABASE_MAIN = ("kind", "host", "port", "name", "user", "password")
-DATABASE_MORE = ("tls", "tls_ca", "pool", "pool_wait", "connect_timeout")
+DATABASE_MORE = ("tls", "tls_ca", "tls_cert", "tls_key", "pool", "pool_wait", "connect_timeout")
+# The fields that take a PEM text (pasted: several lines).
+MULTILINE = ("database.tls_cert", "database.tls_key")
 # The listeners in the order the page lists them: the setting of each one's address and of its port.
 LISTENERS = (("game", "game.host", "game.port"), ("site", "site.host", "site.port"),
              ("admin", "admin.host", "admin.port"), ("ops", "ops.host", "ops.port"))
@@ -150,7 +155,7 @@ LISTENERS = (("game", "game.host", "game.port"), ("site", "site.host", "site.por
 PARTS = (("database", "settings.part.database"), ("listeners", "settings.part.listeners"),
          ("metrics", "settings.part.metrics"), ("site", "settings.part.site"))
 # The sheets a page may have open (?edit=): one at a time, under the row or the group it changes.
-SHEETS = ("database", "copy", "listeners", "metrics")
+SHEETS = ("database", "copy", "listeners", "metrics", "trust")
 
 
 def next_database(site, settings=None):
@@ -286,6 +291,10 @@ def _tested(w, found):
         return {"ok": True, "text": w("settings.tested.ok", kind=kind, version=found.get("version", ""), ms=found["ms"],
                                       tls=w("settings.tested.tls") if found.get("tls") else "")}
     kind = w("settings.kind." + found["kind"]) if found.get("kind") else w("settings.database")
+    if found.get("tls_problem"):
+        # A certificate that does not check out, a client certificate asked for: its own words, the host named.
+        return {"ok": False, "text": w("settings.tested.refused", kind=kind, reason=w(
+            "tls." + found["tls_problem"], host=found.get("host", ""), why=found.get("reason", "")))}
     error = found.get("error") if found.get("error") in ("refused", "gone", "unsupported") else "other"
     return {"ok": False, "text": w("settings.tested." + error, kind=kind, reason=found.get("reason", ""))}
 
@@ -302,9 +311,15 @@ def _field(w, values, key, typed=None):
         current, is_set = (v["next_start"] if "next_start" in v else v.get("value")), None
         if typed is not None and key in typed:
             current = typed[key]
+    if v["kind"] == "pem":
+        # A PEM's field is for a new one: what is kept is said as its facts, never typed back.
+        current = None
+        is_set = bool(v.get("next_start") if "next_start" in v else v.get("value"))
     return {"name": name, "key": key, "words": w("settings.field." + key.replace(".", "_")),
             "value": "" if current is None else current, "choices": v.get("choices"), "kind": v["kind"],
-            "secret": secret, "set": is_set, "fixed_by": v.get("fixed_by")}
+            "secret": secret, "set": is_set, "fixed_by": v.get("fixed_by"), "multiline": key in MULTILINE,
+            "facts": v.get("next_start") if v["kind"] == "pem" and "next_start" in v else (
+                v.get("value") if v["kind"] == "pem" else None)}
 
 
 def _answers(site, running):
@@ -377,10 +392,14 @@ def page(site, w, typed=None, tested=None, edit=None):
     # An empty port is the kind's own: the placeholder says which (PostgreSQL's while the kind is still SQLite).
     kind_now = main[0]["value"] or "sqlite"
     main[2]["placeholder"] = str(dbconfig.PORTS.get(kind_now, dbconfig.PORTS["postgresql"]))
-    tls, ca = more[0]["value"] or "prefer", more[1]["value"]
+    by_name = {f["name"]: f for f in more}
+    tls, ca = by_name["tls"]["value"] or "prefer", by_name["tls_ca"]["value"]
+    client = by_name["tls_cert"]["facts"]
     database_more = w("settings.more.database", tls=w("settings.tls." + tls),
                       ca=w("settings.more.ca", path=ca) if ca else w("settings.more.no_ca"),
-                      pool=more[2]["value"], wait=more[3]["value"], answer=more[4]["value"])
+                      client=w("settings.more.client", facts=client) if client else w("settings.more.no_client"),
+                      pool=by_name["pool"]["value"], wait=by_name["pool_wait"]["value"],
+                      answer=by_name["connect_timeout"]["value"])
     # The listeners: where each listens, who reaches it, its lamp (known for the game's port, the site's and the
     # admin's, which answer this page, and the operations port when the run has its listener).
     ops = getattr(site, "ops", False)
@@ -446,6 +465,58 @@ def page(site, w, typed=None, tested=None, edit=None):
             "listeners": listeners, "ports": ports, "addresses": addresses,
             "listeners_more": w("settings.more.listeners", hosts=", ".join(hosts)), "metrics": metrics,
             "metric_fields": metric_fields, "restart": restart, "look": look,
-            "copying": copy_view(site, w) if edit == "copy" else None,
+            "copying": copy_view(site, w) if edit == "copy" else None, "trust": trust_view(site, w),
             # Kept for the API's and the older tests' readers: the database's sheet as one list.
             "fields": main + more}
+
+
+def trust_view(site, w):
+    """The trusted authorities as the Server tab's group says them: each a lamp (green while valid, amber in its last
+    30 days, pink once expired or not valid yet) and its facts (subject, issuer, valid until, the fingerprint), where it
+    comes from (added here: removed in its row; the deployment's: its variable), then the connections' own authority
+    files beside them. {"rows", "own", "readable": False without the cryptography package}."""
+    import time as clock
+    from opendmt3.server import trust
+    settings = settings_of(site)
+    rows = []
+    for entry in trust.authorities(site.data_dir, settings):
+        rows.append(_authority_row(w, entry, clock.time()))
+    own = []
+    for entry in trust.own_authorities(settings):
+        row = _authority_row(w, entry, clock.time())
+        row["what"] = w("trust.own." + entry["what"], path=entry["path"])
+        own.append(row)
+    try:
+        trust._x509()
+        readable = True
+    except trust.TrustError:
+        readable = False
+    return {"rows": rows, "own": own, "readable": readable}
+
+
+def _authority_row(w, entry, now):
+    """One authority's row: its lamp, its sentence and its notes."""
+    if entry.get("error"):
+        return {"subject": entry.get("shown_fingerprint") or "-", "lamp": "bad",
+                "fact": w("trust.unreadable", why=entry["error"]), "notes": [], "fingerprint": entry.get("fingerprint"),
+                "source": entry.get("source"), "by": entry.get("by")}
+    day = clock_day(entry["not_after"])
+    if entry["state"] == "expired":
+        fact, lamp = w("trust.expired_on", day=day), "bad"
+    elif entry["state"] == "not_yet":
+        fact, lamp = w("trust.not_yet", day=clock_day(entry["not_before"])), "bad"
+    elif entry["state"] == "soon":
+        fact, lamp = w("trust.until_soon", day=day, n=max(entry["days_left"], 0)), "wait"
+    else:
+        fact, lamp = w("trust.until", day=day), "on"
+    issuer = w("trust.self_signed") if entry.get("self_signed") else w("trust.issued_by", issuer=entry["issuer"])
+    notes = ["%s · SHA-256 %s" % (issuer, entry["shown_fingerprint"])]
+    if entry.get("source") == "deployment":
+        notes.append(w("settings.set_by", by=entry.get("by") or ""))
+    return {"subject": entry["subject"], "lamp": lamp, "fact": fact, "notes": notes,
+            "fingerprint": entry["fingerprint"], "source": entry.get("source"), "by": entry.get("by")}
+
+
+def clock_day(moment):
+    import time as clock
+    return clock.strftime("%Y-%m-%d", clock.gmtime(moment))

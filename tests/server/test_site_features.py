@@ -1795,6 +1795,9 @@ class StatesTest(SiteBase):
             "restored the database from a.sqlite": "데이터베이스를 복원했습니다: a.sqlite",
             "tried the copy to postgresql://opendmt3@db:5432/opendmt3":
                 "복사를 시험했습니다: postgresql://opendmt3@db:5432/opendmt3",
+            "trusted the authority Made-up Arcade Root CA": "인증 기관을 신뢰했습니다: Made-up Arcade Root CA",
+            "stopped trusting the authority Made-up Arcade Root CA":
+                "인증 기관을 더 이상 믿지 않습니다: Made-up Arcade Root CA",
             "uploaded a backup as u.sqlite (4096 bytes)": "백업을 올렸습니다: u.sqlite(4096바이트)",
             "stopped the server": "서버를 껐습니다",
             "imported the song list from /games/t3: 177 songs, nothing missing":
@@ -1830,7 +1833,7 @@ class StatesTest(SiteBase):
                 if name.endswith(".py"):
                     with open(os.path.join(folder, name), encoding="utf-8") as f:
                         calls += len(re.findall(r"(?<!def )\b_log_change\(|self\._log\(", f.read()))
-        self.assertEqual(calls, 40, "a line was added to (or taken from) the change log: give it its words in "
+        self.assertEqual(calls, 44, "a line was added to (or taken from) the change log: give it its words in "
                                     "strings.py (log.change.*) and its line in this test")
 
     def test_home_puts_the_way_to_play_beside_the_dj(self):

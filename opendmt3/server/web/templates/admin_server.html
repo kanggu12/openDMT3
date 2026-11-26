@@ -177,6 +177,64 @@
       </div>
     </div>
   </div>
+  {# The trusted authorities every outgoing TLS connection trusts beside the system's (server/trust.py): a row each, a
+     lamp (amber in its last 30 days) and its facts, removed in its row when added here; the connections' own files
+     beside them; Add opens its two ways (paste, a file) in place. #}
+  {% set t = p.trust %}
+  <div class="card server-trust" id="trust">
+    <h3>{{ w("settings.trust") }}</h3>
+    {% if p.edit != "trust" and not job and t.readable %}<a class="btn small card-key" href="/admin/server?edit=trust#trust">{{ w("trust.add") }}</a>{% endif %}
+    {% if p.edit == "trust" %}
+    <form method="post" action="/admin/server#trust" class="form setting-sheet trust-sheet" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="sheet-fields">
+        <div class="field wide">
+          <label class="label" for="trust-pem">{{ w("trust.paste") }}</label>
+          <textarea id="trust-pem" name="pem" rows="4" autocomplete="off" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+        </div>
+        <div class="field wide">
+          <label class="label" for="trust-file">{{ w("trust.file") }}</label>
+          <input id="trust-file" type="file" name="file" accept=".pem,.crt,.cer,application/x-pem-file">
+        </div>
+      </div>
+      {% if error and field == "trust" %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+      <div class="form-actions">
+        <button class="btn primary" name="action" value="trust_add">{{ w("trust.keep") }}</button>
+        <a class="btn quiet" href="/admin/server">{{ w("settings.cancel") }}</a>
+      </div>
+    </form>
+    {% endif %}
+    {% if not t.readable %}<p class="fact"><span>{{ w("settings.trust.no_library") }}</span></p>{% endif %}
+    <div class="rows">
+      {% for a in t.rows %}
+      <div class="row acts">
+        <p class="row-label">{{ a.subject }}</p>
+        <div class="row-value">
+          <p class="fact"><i class="dot {{ a.lamp }}" aria-hidden="true"></i><span>{{ a.fact }}</span></p>
+          {% for note in a.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+        </div>
+        {% if a.source == "page" and not p.edit and not job %}
+        <div class="row-actions">
+          <form method="post" action="/admin/server#trust" data-ask="{{ w('trust.remove.ask', subject=a.subject) }}" data-ask-title="{{ w('settings.trust') }}" data-ask-detail="{{ w('trust.remove.detail') }}" data-ask-yes="{{ w('trust.remove') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="fingerprint" value="{{ a.fingerprint }}"><button class="btn small" name="action" value="trust_remove">{{ w("trust.remove") }}</button></form>
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+      {% for a in t.own %}
+      <div class="row">
+        <p class="row-label">{{ a.subject }}</p>
+        <div class="row-value">
+          <p class="fact"><i class="dot {{ a.lamp }}" aria-hidden="true"></i><span>{{ a.fact }}</span></p>
+          <p class="row-note">{{ a.what }}</p>
+          {% for note in a.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+      {% if not t.rows and not t.own and t.readable %}
+      <div class="row"><p class="row-label">{{ w("settings.trust") }}</p><div class="row-value"><p class="fact"><span>{{ w("settings.trust.none") }}</span></p></div></div>
+      {% endif %}
+    </div>
+  </div>
   {# What started the server, then what can be done to it, a row each: these pages ask it (each asks first in the
      site's own dialog, then the one that started the server does it: runner.py), or the row names the command that
      does it on the server PC; removing it last. #}

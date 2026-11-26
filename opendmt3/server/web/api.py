@@ -58,8 +58,9 @@ from opendmt3.server.web.common import _first_steps, _first_step_text, _hide_fir
 # The machine, when people play, the requests log, the players' last two weeks, stopping the server and the long jobs,
 # as the admin pages show and do them (insights.py).
 from opendmt3.server.web import insights
-# The data copied to the next start's database (db/copy.py), the Server tab's Copy.
+# The data copied to the next start's database (db/copy.py), the Server tab's Copy; the trusted authorities.
 from opendmt3.server.db import copy as dbcopy
+from opendmt3.server import trust
 # The Server tab's settings (server_tab.py) and the model's refusals (server/settings.py).
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.web import server_tab
@@ -1264,6 +1265,43 @@ def routes(site):
             out["reason"] = str(e)
         return JSONResponse(out)
 
+    async def api_trust(request):
+        """GET: the trusted authorities (the page's and the deployment's) with their facts, and the connections' own
+        files beside them. POST {"pem": text}: authorities kept once checked (one, or a bundle refused whole)."""
+        body = await _json_object(request) if request.method == "POST" else None
+        return await threaded(_trust, request, body)
+
+    def _trust(request, body):
+        row, refused = _caller(request, admin=True)
+        if refused:
+            return refused
+        settings = server_tab.settings_of(site)
+        if request.method in ("GET", "HEAD"):
+            return JSONResponse({"authorities": trust.authorities(site.data_dir, settings),
+                                 "own": trust.own_authorities(settings)})
+        pem = body.get("pem") if isinstance(body, dict) else None
+        if not isinstance(pem, str) or not pem.strip():
+            return _error(400, "bad_request", "send JSON: {\"pem\": \"-----BEGIN CERTIFICATE-----...\"}")
+        try:
+            added = trust.add(site.data_dir, pem)
+        except trust.TrustError as e:
+            return _error(409 if e.code == "known" else 400, e.code, str(e))
+        _log_change(site, row["who"], "trusted the authority %s" % ", ".join(a["subject"] for a in added))
+        return JSONResponse({"added": added}, status_code=201)
+
+    def api_trust_one(request):
+        """DELETE: the page's authority of that fingerprint (its hex digits, 16 at least) no longer trusted."""
+        row, refused = _caller(request, admin=True)
+        if refused:
+            return refused
+        try:
+            gone = trust.remove(site.data_dir, request.path_params["fingerprint"], server_tab.settings_of(site))
+        except trust.TrustError as e:
+            return _error({"fixed": 409, "unknown": 404}.get(e.code, 400), e.code, str(e))
+        _log_change(site, row["who"], "stopped trusting the authority %s" % gone.get("subject",
+                                                                                  gone.get("fingerprint", "")))
+        return JSONResponse({"removed": gone})
+
     def api_machine(request):
         """The Status tab's Resources card: the machine now and over the last day, and what takes its disk."""
         _, refused = _caller(request, admin=True)
@@ -1692,6 +1730,8 @@ def routes(site):
         Route("/api/v1/server/settings", api_settings, methods=["GET", "PATCH"]),
         Route("/api/v1/server/settings/test", api_settings_test, methods=["POST"]),
         Route("/api/v1/server/settings/copy", api_settings_copy, methods=["GET", "POST"]),
+        Route("/api/v1/server/trust", api_trust, methods=["GET", "POST"]),
+        Route("/api/v1/server/trust/{fingerprint}", api_trust_one, methods=["DELETE"]),
         Route("/api/v1/server/invite", api_invite),
         Route("/api/v1/server/folders", api_folders),
         Route("/api/v1/server/first_steps", api_first_steps, methods=["GET", "DELETE"]),

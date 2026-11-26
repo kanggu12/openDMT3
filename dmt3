@@ -697,6 +697,23 @@ def default_installer():
     return downloads.installer_path(os.path.join(BUILD_DIR, "releases"))
 
 
+def cmd_trust_add(args):
+    """trust-add FILE: the server's --trust-add reading the file from its standard input (the file is on this PC,
+    the server in its container)."""
+    try:
+        given = open(args.file, "rb")
+    except OSError as e:
+        say("refused: %s cannot be read (%s)" % (args.file, e.strerror))
+        return 2
+    with given:
+        return run(trust_add_command(is_running()), stdin=given)[0]
+
+
+def trust_add_command(running):
+    """The command trust-add runs: the server's --trust-add from its standard input."""
+    return in_server(["--trust-add", "-"], running)
+
+
 def simple_command(args, running):
     """The one command a plain subcommand runs, or None for the ones that do more (setup, check, doctor, test)."""
     name = args.command
@@ -724,6 +741,10 @@ def simple_command(args, running):
                          env=("OPENDMT3_DB_PASSWORD",))
     if name == "database-state":
         return in_server(["--database-state"], running)
+    if name == "trust":
+        return in_server(["--trust"], running)
+    if name == "trust-remove":
+        return in_server(["--trust-remove", args.fingerprint], running)
     if name == "add-player":
         return in_server(player_args(args), running)
     if name == "build":
@@ -764,13 +785,15 @@ def published(port_output):
 
 # ------------------------------------------------------------------------------------------------ running them
 
-def run(cmd, capture=False):
-    """Run one command from the clone's folder; with capture, return its output instead of showing it."""
+def run(cmd, capture=False, stdin=None):
+    """Run one command from the clone's folder; with capture, return its output instead of showing it; stdin: a file
+    it reads as its standard input (a PEM file handed into the container)."""
     try:
         if capture:
-            done = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            done = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                  stdin=stdin)
             return done.returncode, done.stdout
-        return subprocess.run(cmd, cwd=ROOT).returncode, ""
+        return subprocess.run(cmd, cwd=ROOT, stdin=stdin).returncode, ""
     except FileNotFoundError:
         # The program itself is missing (docker, most likely): doctor says how to get it.
         die("%s is not installed; run ./dmt3 doctor" % cmd[0])
@@ -1843,6 +1866,9 @@ COMMANDS = [
     ("copy-database", "try the copy to another database: its rows counted on both sides, none kept (the switching "
                       "start makes it for good)"),
     ("database-state", "the database the server serves from, the one its next start opens, whether that start switches"),
+    ("trust", "the trusted authorities every outgoing TLS connection trusts beside the system's"),
+    ("trust-add", "trust the certificate authorities in a PEM file (an internal CA's), each checked first"),
+    ("trust-remove", "stop trusting an authority added here, by its fingerprint"),
     ("add-player", "make an account; a password made for it is printed"),
     ("check", "the running server answers /health and its game port takes a connection"),
     ("invite", "the address players open, with its QR code"),
@@ -1913,6 +1939,8 @@ def parser():
     p["logs"].add_argument("-f", "--follow", action="store_true", help="keep showing new lines")
     p["logs"].add_argument("-n", "--tail", type=int, default=200, help="how many of the last lines (200)")
     p["restore"].add_argument("name", help="a backup's name, as ./dmt3 backups lists it")
+    p["trust-add"].add_argument("file", help="a PEM file of one certificate authority or several")
+    p["trust-remove"].add_argument("fingerprint", help="its SHA-256 fingerprint, as ./dmt3 trust lists it")
     p["copy-database"].add_argument("url", help="the database to try: postgresql://USER@HOST/NAME, mysql://..., "
                                                 "mariadb://... (its password from OPENDMT3_DB_PASSWORD)")
     p["copy-database"].add_argument("--replace", action="store_true",
@@ -1991,13 +2019,14 @@ def main(argv=None):
             "folder holds the server alone." % args.command)
         return 2
     special = {"setup": cmd_setup, "catalog": cmd_catalog, "check": cmd_check, "doctor": cmd_doctor,
+               "trust-add": cmd_trust_add,
                "test": cmd_test, "image": cmd_image, "up": cmd_up, "expose": cmd_expose, "invite": cmd_invite,
                "ports": cmd_ports, "remove": cmd_remove, "repair": cmd_repair}
     if args.command in special:
         return special[args.command](args)
     # Only the commands that reach the database need to know whether the container is up.
     running = is_running() if args.command in ("backup", "backups", "restore", "copy-database", "database-state",
-                                                "add-player") else False
+                                                "trust", "trust-remove", "add-player") else False
     code = run(simple_command(args, running))[0]
     if args.command == "status" and code == 0:
         # The health beside the container's state, then where the site is (the address to open and to send).

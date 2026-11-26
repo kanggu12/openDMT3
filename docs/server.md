@@ -120,6 +120,7 @@ window. The same commands run on Linux and macOS ([On Linux or macOS](#on-linux-
 | `opendmt3-server expose NAME [--admin-public]` | The site over HTTPS behind Caddy on this PC; the admin pages too, at `https://NAME:4731/`, only with `--admin-public` ([Playing from outside your home](internet.md#without-docker)) |
 | `opendmt3-server catalog PATH [--save FILE]`, `add-player`, `backup`, `backups`, `restore NAME` | The server's own `--catalog`, `--add-player`, `--backup`, `--backups` and `--restore` on this data folder |
 | `opendmt3-server copy-database URL [--replace]`, `database-state` | The server's own `--copy-database` (the **Server** tab's Try the copy; the password from `OPENDMT3_DB_PASSWORD`) and `--database-state` on this data folder ([Settings](#settings)) |
+| `opendmt3-server trust`, `trust-add FILE`, `trust-remove FINGERPRINT` | The trusted authorities: listed, added from a PEM file, taken away ([Trusted authorities](#trusted-authorities)) |
 | `opendmt3-server repair`, `remove [--delete-data]` | The checks with their fixes; removing the server ([Removing a server](#removing-a-server)) |
 
 `--data FOLDER` before the command uses another data folder (or `OPENDMT3_DATA`).
@@ -311,6 +312,7 @@ what is missing and why, and where it came from. The API's twins are `GET` and `
 | `./dmt3 logs [-f] [-n LINES]` | The server's log |
 | `./dmt3 backup`, `./dmt3 backups`, `./dmt3 restore NAME` | The server's `--backup`, `--backups` and `--restore NAME` ([Backups](#backups)) |
 | `./dmt3 copy-database URL [--replace]`, `./dmt3 database-state` | The server's `--copy-database` (the **Server** tab's Try the copy; `OPENDMT3_DB_PASSWORD` handed to the container by name) and `--database-state` ([Settings](#settings)) |
+| `./dmt3 trust`, `./dmt3 trust-add FILE`, `./dmt3 trust-remove FINGERPRINT` | The server's `--trust`, `--trust-add` (the file from this PC, handed in on standard input) and `--trust-remove` ([Trusted authorities](#trusted-authorities)) |
 | `./dmt3 add-player ID [--password P] [--dj NAME] [--admin]` | The server's `--add-player` ([Players](#players)) |
 | `./dmt3 check` | The site and the admin pages answer `/health`, and the game's port takes a connection |
 | `./dmt3 catalog [PATH] [--save FILE]` | Imports the song list from the client data in a folder or an archive, or from a song list ([The song list](#the-song-list); the folder kept mounted when not given); `--save` saves one instead |
@@ -671,6 +673,30 @@ the chart's probes ask it ([kubernetes.md](kubernetes.md#metrics)).
 server starts without it and says so once. The site's own `/health` on its port stays as it was (Docker's health
 check and `./dmt3` ask it).
 
+## Trusted authorities
+
+Every TLS connection the server opens (to a database server now; to sign-in providers, Redis and webhooks through
+the same rule) trusts the system's certificate authorities, and with `verify` also the server's own trusted
+authorities: an internal CA's, say. The admin's **Server** tab lists them, each with its subject, who issued it, when
+it stops being valid (its lamp turns amber in its last 30 days) and its SHA-256 fingerprint. **Add** takes a PEM
+certificate pasted or as a file, checked first: a certificate authority (not a server's own certificate), valid now.
+Each one added there is removed in its row. They are kept in the data folder's `certs/`, never in the database.
+
+The deployment may give them too, fixed there: `OPENDMT3_TRUST_CA` (the PEM text, one certificate or several) or
+`OPENDMT3_TRUST_CA_FILE` (a file of them: a Docker or Kubernetes secret mounted). A connection's own authority file
+(`OPENDMT3_DB_TLS_CA` for the database) still works, and the tab shows it beside them.
+
+The database's TLS is `off`, `prefer` (TLS when the server offers it, its certificate as it comes, the default), `on`
+(TLS, its certificate as it comes) or `verify` (signed by an authority the server trusts, valid now, for the name
+connected to). For a database server that asks for a client certificate, its certificate and key go under the
+database's **More** (pasted as PEM: the key is never shown again and its file is its owner's alone), or
+`OPENDMT3_DB_TLS_CERT` and `OPENDMT3_DB_TLS_KEY` (each with a `_FILE` twin). A failure is said in the row that
+failed: an authority the server does not trust, an expired certificate, one for another name, a client certificate
+asked for or refused, a key that is not its certificate's.
+
+`GET`, `POST /api/v1/server/trust` and `DELETE /api/v1/server/trust/{fingerprint}` do the same ([api.md](api.md)),
+and on the command line `trust`, `trust-add FILE` and `trust-remove FINGERPRINT`.
+
 ## Over the internet
 
 [Playing from outside your home](internet.md) has the name, the router's forwards and HTTPS: `./dmt3 expose NAME`
@@ -790,6 +816,7 @@ openDMT3 makes these files readable by their owner only (on Linux and macOS).
 | `--backup`, `--backups`, `--restore NAME` | Backs up now, lists the backups, puts the database back to one |
 | `--copy-database URL [--replace]` | The **Server** tab's Try the copy: the database backed up, its rows put into the database at `URL` (`postgresql://USER@HOST/NAME`, `mysql://...`, `mariadb://...`; its password from `OPENDMT3_DB_PASSWORD`) and counted on both sides, then none of them kept; prints each table's rows. `--replace` lets the switch replace what that database holds ([Settings](#settings)) |
 | `--database-state` | The database the last run served from, the one the next start opens, whether that start switches (copying the data first) and why the last one did not |
+| `--trust`, `--trust-add FILE`, `--trust-remove FINGERPRINT` | The trusted authorities with their facts; trusts the certificate authorities in a PEM file (`-`: from standard input), each checked first; stops trusting one added here ([Trusted authorities](#trusted-authorities)) |
 | `--proxy ADDRESS` | The reverse proxy in front of the site and the admin pages, by the address its connections come from (several with commas): its forwarded headers are believed from there alone |
 | `--webhook URL` | The chat webhook for new first places |
 | `--setup-only` | Does `--catalog` and `--add-player`, then exits without serving |

@@ -977,6 +977,10 @@ class RouteDocsTest(ApiBase):
             # A server that is not there (a closed port of this PC): tried, and its answer said as an answer.
             ("POST", "/api/v1/server/settings/test", "/api/v1/server/settings/test",
              {"json": {"database": {"kind": "postgresql", "host": "127.0.0.1", "port": 9, "name": "n", "user": "u"}}}),
+            ("GET", "/api/v1/server/trust", "/api/v1/server/trust", {}),
+            ("POST", "/api/v1/server/trust", "/api/v1/server/trust",
+             {"json": {"pem": "-----BEGIN CERTIFICATE-----\nMADEUP\n-----END CERTIFICATE-----\n"}}),
+            ("DELETE", "/api/v1/server/trust/{fingerprint}", "/api/v1/server/trust/" + "ab" * 32, {}),
             ("GET", "/api/v1/server/settings/copy", "/api/v1/server/settings/copy", {}),
             ("POST", "/api/v1/server/settings/copy", "/api/v1/server/settings/copy", {"json": {"replace": False}}),
             ("GET", "/api/v1/server/song_list", "/api/v1/server/song_list", {}),
@@ -1029,6 +1033,9 @@ class RouteDocsTest(ApiBase):
         made_up = {"at": 1, "from": "folder", "path": self.tmp, "folder": self.tmp, "songs": 1, "jackets": 0,
                    "cards": None, "missing": {"cards": "The game's files have no DJ cards."},
                    "reasons": {"cards": "error.card.tables"}}
+        from opendmt3.server import trust
+        made_up_authority = {"subject": "Made-up Arcade Root CA", "issuer": "Made-up Arcade Root CA",
+                             "fingerprint": "ab" * 32, "state": "ok", "ca": True}
         # Copy the data's target: an SQLite file of the test's in the place of a database server (the copy itself to
         # each server is tests/server/test_copy.py's).
         from opendmt3.server.db import config as dbconfig
@@ -1037,6 +1044,11 @@ class RouteDocsTest(ApiBase):
         for patch in (mock.patch.object(sources, "read", lambda *a, **k: made_up),
                       mock.patch.object(sources, "found", lambda where: []),
                       mock.patch.object(server_tab, "next_config", lambda site: dbconfig.Config("sqlite", path=target)),
+                      # The trusted authorities' checks themselves are tests/server/test_trust.py's (they need the
+                      # cryptography package); here the calls' shapes, an authority's facts made up.
+                      mock.patch.object(trust, "add", lambda data, pem: [dict(made_up_authority)]),
+                      mock.patch.object(trust, "remove", lambda data, fingerprint, settings=None:
+                                        dict(made_up_authority)),
                       mock.patch.object(server_tab, "next_database",
                                         lambda site, settings=None: {"kind": "sqlite", "path": target, "bytes": 0})):
             patch.start()

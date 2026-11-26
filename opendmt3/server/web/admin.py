@@ -34,7 +34,7 @@ from opendmt3.server.web.common import (ACCOUNT_FIELDS, LOG_DAYS, _accounts_call
 # two weeks), stopping the server, and the long jobs (insights.py).
 from opendmt3.server.web import insights
 # The Server tab's settings (server_tab.py) and the model's refusals (server/settings.py).
-from opendmt3.server import settings as settings_mod
+from opendmt3.server import settings as settings_mod, trust
 from opendmt3.server.web import server_tab
 
 
@@ -264,7 +264,29 @@ def routes(site):
         # on a thread of the long work's, never one of the site's two.
         slow = (form is not None and form.get("action") in ("settings_test", "settings_test_kept")) or (
             form is None and request.query_params.get("edit") == "copy")
-        return await (long if slow else threaded)(_server_page, request, form)
+        # An authority given as a file: read here, on the loop (its text is a few kilobytes, its limit trust's).
+        uploaded = None
+        if form is not None and form.get("action") == "trust_add":
+            given = form.get("file")
+            if given is not None and hasattr(given, "read"):
+                uploaded = (await given.read(trust.MOST_BYTES + 1)).decode("utf-8", "replace")
+        return await (long if slow else threaded)(_server_page, request, form, uploaded)
+
+    def _pair_refused(given, w):
+        """The words why a client certificate and key the sheet sent do not go together (with the one kept when one
+        of them is not sent), or None."""
+        if not (given.get("database.tls_cert") or given.get("database.tls_key")):
+            return None
+        kept = server_tab._fresh(server_tab.settings_of(site))
+        cert = given.get("database.tls_cert") or kept.get("database.tls_cert")
+        key = given.get("database.tls_key") or kept.get("database.tls_key")
+        if not (cert and key):
+            return None
+        try:
+            trust.check_pair(cert, key)
+        except trust.TrustError as e:
+            return w("trust." + e.code) if e.code == "key_mismatch" else w("trust.unreadable_pem", why=str(e))
+        return None
 
     async def _copy_started(request, form):
         """Copy posted: the job (insights.start_copy) and a redirect to follow it, or None for the page to say why not
@@ -282,7 +304,7 @@ def routes(site):
                 settings=server_tab.page(site, w)))
         return _redirect("/admin/server?job=%s#database" % job.id)
 
-    def _server_page(request, form):
+    def _server_page(request, form, uploaded=None):
         """admin_server on a worker thread: a request posted, then the page (or the page of a server going)."""
         user = site.account(request)
         if not user["is_admin"]:
@@ -320,6 +342,23 @@ def routes(site):
             elif action == "settings_test_kept":
                 # The row's Test: the database the next start opens, as the settings keep it.
                 tested = server_tab.test_database(site, {})
+            elif action == "trust_add":
+                pem = (form.get("pem") or "").strip() or (uploaded or "").strip()
+                try:
+                    added = trust.add(site.data_dir, pem)
+                    _log_change(site, user["login_id"], "trusted the authority %s" % ", ".join(
+                        a["subject"] for a in added))
+                    notice = w("trust.added", subjects=", ".join(a["subject"] for a in added))
+                except trust.TrustError as e:
+                    error, field, edit = w("trust." + e.code, subject=e.subject or ""), "trust", "trust"
+            elif action == "trust_remove":
+                try:
+                    gone = trust.remove(site.data_dir, form.get("fingerprint", ""), server_tab.settings_of(site))
+                    _log_change(site, user["login_id"], "stopped trusting the authority %s" % gone.get(
+                        "subject", gone.get("fingerprint", "")))
+                    notice = w("trust.removed", subject=gone.get("subject", gone.get("fingerprint", "")))
+                except trust.TrustError as e:
+                    error = w("trust." + e.code, subject=e.subject or "")
             elif action in ("settings_keep", "settings_test"):
                 given = sent(database_keys)
                 typed = {key: value for key, value in given.items() if not settings_mod.REGISTRY[key].secret}
@@ -327,7 +366,10 @@ def routes(site):
                 if action == "settings_test":
                     tested = server_tab.test_database(site, {key.split(".", 1)[1]: value
                                                              for key, value in given.items() if value != ""})
-                elif keep({key: (value if value != "" else None) for key, value in given.items()}, "database"):
+                elif _pair_refused(given, w):
+                    error, field = _pair_refused(given, w), "database"
+                elif keep({key: (value if value != "" else None) for key, value in given.items()
+                           if not (value == "" and settings_mod.REGISTRY[key].kind == "pem")}, "database"):
                     typed = None
             elif action == "settings_listeners":
                 typed = sent(listener_keys)

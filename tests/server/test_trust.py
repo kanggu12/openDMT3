@@ -228,5 +228,51 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(facts["state"], "ok")
 
 
+@unittest.skipUnless(fx.HAVE, "needs the cryptography package")
+class CommandTest(unittest.TestCase):
+    """--trust, --trust-add FILE (or - from standard input) and --trust-remove FINGERPRINT, in the page's words."""
+
+    def setUp(self):
+        self.data = tempfile.mkdtemp()
+        self.made = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.made)
+        self.ca = fx.authority(self.made)
+
+    def tearDown(self):
+        shutil.rmtree(self.data)
+
+    def run_main(self, *words, stdin=None):
+        import contextlib
+        import io
+        from unittest import mock
+        from opendmt3.server import __main__ as main
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch("sys.stdin", io.StringIO(stdin or "")):
+            code = main.main(["--data", self.data] + list(words))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_list_add_and_remove_on_the_command_line(self):
+        # TRUST-08
+        code, out, _ = self.run_main("--trust")
+        self.assertEqual((code, out.strip()), (0, "Connections trust the system's authorities alone."))
+        code, out, err = self.run_main("--trust-add", self.ca.cert_file)
+        self.assertEqual(code, 0, err)
+        self.assertIn("Trusted: Made-up Arcade Root CA.", out)
+        digest = trust.authorities(self.data)[0]["fingerprint"]
+        code, out, _ = self.run_main("--trust")
+        self.assertIn("%s  Made-up Arcade Root CA, Valid until " % digest, out)
+        self.assertIn("added here", out)
+        code, out, err = self.run_main("--trust-add", "-", stdin=self.ca.cert_pem)
+        self.assertEqual(code, 2)
+        self.assertIn("refused: Made-up Arcade Root CA is trusted already", err)
+        code, out, _ = self.run_main("--trust-remove", digest[:20])
+        self.assertEqual((code, out.strip()), (0, "No longer trusted: Made-up Arcade Root CA."))
+        leaf = fx.signed(self.made, self.ca)
+        code, out, err = self.run_main("--trust-add", "-", stdin=leaf.cert_pem)
+        self.assertEqual(code, 2)
+        self.assertIn("a server's own certificate", err)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -99,12 +99,9 @@ class SettingsCallsTest(ApiBase):
         self.assertNotIn("Pw-Secret-8", r.text)
 
 
-@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
-class ServerTabPageTest(ApiBase):
-    """The Server tab's settings part as an admin sees it, in each state the pictures show: SQLite by default, a
-    server database the environment sets (its variables, no Change), a change kept for the next start (the line that
-    says so, the row's next start, Copy), a Test that failed (its line on the sheet, what was typed kept but the
-    password); and the forms' rules (the token, a refusal on the sheet, a fixed value never changed)."""
+class PageHelpers:
+    """The Server tab's page as a browser asks it: the run's settings, a page, a form posted with its token, the
+    fields a page shows, the database sheet's form; an admin signed in on a run with nothing set."""
 
     def setUp(self):
         super().setUp()
@@ -129,9 +126,18 @@ class ServerTabPageTest(ApiBase):
         """The database sheet's form as a browser sends it, every field by its setting's key."""
         sent = {"database.kind": "sqlite", "database.host": "", "database.port": "", "database.name": "",
                 "database.user": "", "database.password": "", "database.tls": "prefer", "database.tls_ca": "",
-                "database.pool": "10", "database.pool_wait": "5", "database.connect_timeout": "10"}
+                "database.tls_cert": "", "database.tls_key": "", "database.pool": "10", "database.pool_wait": "5",
+                "database.connect_timeout": "10"}
         sent.update({"database." + key: value for key, value in given.items()})
         return sent
+
+
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class ServerTabPageTest(PageHelpers, ApiBase):
+    """The Server tab's settings part as an admin sees it, in each state the pictures show: SQLite by default, a
+    server database the environment sets (its variables, no Change), a change kept for the next start (the line that
+    says so, the row's next start, Copy), a Test that failed (its line on the sheet, what was typed kept but the
+    password); and the forms' rules (the token, a refusal on the sheet, a fixed value never changed)."""
 
     def test_sqlite_by_default_reads_as_facts_with_lamps_and_no_field(self):
         # SET-09
@@ -168,8 +174,8 @@ class ServerTabPageTest(ApiBase):
         self.assertEqual(self.fields(sheet)[:6], ["database.kind"] * 4 + ["database.host", "database.port"])
         self.assertEqual(self.fields(sheet)[6:9], ["database.name", "database.user", "database.password"])
         self.assertRegex(sheet, r'<details class="sheet-more server-only">\s*<summary>')
-        self.assertIn("TLS when the server offers it, the system&#39;s authorities, 10 connections, 5 s to wait for "
-                      "one, 10 s for the server", sheet)
+        self.assertIn("TLS when the server offers it, the system&#39;s authorities, no client certificate, 10 "
+                      "connections, 5 s to wait for one, 10 s for the server", sheet)
         # The other groups' fields stay closed.
         self.assertNotIn('name="game.port"', sheet)
         self.assertNotIn('name="metrics.token"', sheet)
@@ -284,7 +290,7 @@ class ServerTabPageTest(ApiBase):
 
 
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
-class CopySheetTest(ServerTabPageTest.__bases__[0]):
+class CopySheetTest(ApiBase):
     """The Copy sheet and its job on the page: what it copies from and to and what the target holds, the job started
     and followed, each table's rows on both sides once done; a target that does not answer, nothing to copy to."""
 
@@ -335,6 +341,12 @@ class CopySheetTest(ServerTabPageTest.__bases__[0]):
             self.assertIn("<code>accounts</code>", page)
             # The copy's backup is in the Backups list; the change log says where it went.
             self.assertIn(job["result"]["backup"], os.listdir(os.path.join(self.tmp, "backups")))
+            # The change log's line is the job's last step, after its state says done: asked for a while.
+            for _ in range(100):
+                if any("tried the copy to" in line for line in self.changes()):
+                    break
+                client.get("/admin/jobs/" + job_id)
+                time.sleep(0.05)
             self.assertTrue(any("tried the copy to" in line for line in self.changes()))
             # A dry run: the target took none of it, and the sheet says so again.
             sheet = client.get("/admin/server?edit=copy").text
@@ -361,6 +373,108 @@ class CopySheetTest(ServerTabPageTest.__bases__[0]):
         self.assertIn("The last start did not switch to postgresql://opendmt3@127.0.0.1:9/opendmt3: the target holds "
                       "openDMT3&#39;s data already (12 rows)", page)
         self.assertIn("<strong>SQLite</strong>", page)
+
+
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class TrustGroupTest(PageHelpers, ApiBase):
+    """The Server tab's trusted authorities, the database's client certificate and the TLS failures' words (an internal
+    CA made here: they need the cryptography package)."""
+
+    def setUp(self):
+        from tests.server import tls_fixtures as fx
+        if not fx.HAVE:
+            self.skipTest("needs the cryptography package")
+        super().setUp()
+        self.fx = fx
+        self.made = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.made)
+        self.ca = fx.authority(self.made)
+
+    def test_an_authority_added_by_paste_or_file_reads_as_facts_and_goes_in_its_row(self):
+        # SET-19
+        page = self.page()
+        self.assertIn("Connections trust the system&#39;s authorities alone.", page)
+        self.assertIn('href="/admin/server?edit=trust#trust">Add</a>', page)
+        sheet = self.page("/admin/server?edit=trust")
+        self.assertEqual(self.fields(sheet), ["file"])
+        self.assertIn('<textarea id="trust-pem" name="pem"', sheet)
+        page = self.post({"action": "trust_add", "pem": self.ca.cert_pem}).text
+        self.assertIn("Trusted: Made-up Arcade Root CA.", page)
+        self.assertRegex(page, r'<p class="row-label">Made-up Arcade Root CA</p>\s*<div class="row-value">\s*'
+                               r'<p class="fact"><i class="dot on" aria-hidden="true"></i><span>Valid until ')
+        self.assertIn("Self-signed · SHA-256 ", page)
+        self.assertIn('value="trust_remove">Remove</button>', page)
+        self.assertTrue(any("trusted the authority Made-up Arcade Root CA" in line for line in self.changes()))
+        # The same one again, by a file: known already, said on the sheet.
+        token = self.form_token(self.client, "/admin/server")
+        again = self.client.post("/admin/server", data={"csrf": token, "action": "trust_add"},
+                                 files={"file": ("ca.pem", self.ca.cert_pem.encode(), "application/x-pem-file")}).text
+        self.assertIn("Made-up Arcade Root CA is trusted already.", again)
+        self.assertIn("trust-sheet", again)
+        # Removed in its row.
+        fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]{64})"', page).group(1)
+        page = self.post({"action": "trust_remove", "fingerprint": fingerprint}).text
+        self.assertIn("No longer trusted: Made-up Arcade Root CA.", page)
+        self.assertIn("Connections trust the system&#39;s authorities alone.", page)
+
+    def test_what_is_no_authority_is_refused_on_the_sheet_in_the_readers_words(self):
+        # SET-20
+        leaf = self.fx.signed(self.made, self.ca)
+        page = self.post({"action": "trust_add", "pem": leaf.cert_pem}).text
+        self.assertIn("localhost is a server&#39;s own certificate, not a certificate authority: add the authority "
+                      "that signed it.", page)
+        self.assertIn("trust-sheet", page)
+        self.client.get("/lang/ko")
+        page = self.post({"action": "trust_add", "pem": "hello"}).text
+        self.assertIn("인증서가 없습니다.", page)
+
+    def test_amber_in_its_last_days_the_deployments_fixed_and_the_databases_own_beside(self):
+        # SET-21
+        soon = self.fx.authority(self.made, "Ending Made-up CA", days=10, name="soon")
+        self.post({"action": "trust_add", "pem": soon.cert_pem})
+        given = os.path.join(self.made, "given.pem")
+        with open(given, "w", encoding="ascii") as f:
+            f.write(self.ca.cert_pem)
+        self.run_with({"OPENDMT3_TRUST_CA_FILE": given, "OPENDMT3_DB_TLS_CA": self.ca.cert_file})
+        page = self.page()
+        self.assertRegex(page, r'<i class="dot wait" aria-hidden="true"></i><span>Valid until \d{4}-\d\d-\d\d: '
+                               r'(9|10) days left</span>')
+        self.assertIn("Set by OPENDMT3_TRUST_CA_FILE", page)
+        # The deployment's has no Remove: one Remove, the page's.
+        self.assertEqual(page.count('value="trust_remove"'), 1)
+        self.assertIn("The database&#39;s own (%s)" % self.ca.cert_file, page)
+
+    def test_a_tls_failure_is_said_in_words_on_the_tests_line(self):
+        # SET-22
+        from unittest import mock
+        found = {"ok": False, "kind": "postgresql", "error": "refused", "tls_problem": "name_mismatch", "host": "db",
+                 "reason": "the server's certificate is for another name than db"}
+        with mock.patch.object(server_tab, "test_database", lambda site, given: found):
+            page = self.post(dict(self.database(kind="postgresql", host="db", name="n", user="u", tls="verify"),
+                                  action="settings_test")).text
+            self.assertIn("PostgreSQL refused it: the server&#39;s certificate is for another name than db", page)
+            self.client.get("/lang/ko")
+            page = self.post(dict(self.database(kind="postgresql", host="db", name="n", user="u", tls="verify"),
+                                  action="settings_test")).text
+            self.assertIn("서버 인증서가 db 이름의 것이 아닙니다", page)
+
+    def test_a_client_certificate_is_kept_with_its_key_checked_and_never_shown(self):
+        # SET-23
+        client = self.fx.signed(self.made, self.ca, common="opendmt3", client=True, name="client")
+        another = self.fx.signed(self.made, self.ca, common="another", client=True, name="another")
+        server = dict(kind="postgresql", host="db", name="n", user="u", tls="verify")
+        page = self.post(dict(self.database(tls_cert=client.cert_pem, tls_key=another.key_pem, **server),
+                              action="settings_keep")).text
+        self.assertIn("The client key does not match the client certificate.", page)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "secrets.json")))
+        page = self.post(dict(self.database(tls_cert=client.cert_pem, tls_key=client.key_pem, **server),
+                              action="settings_keep")).text
+        self.assertIn("Kept for the next start.", page)
+        sheet = self.page("/admin/server?edit=database")
+        self.assertIn("client certificate opendmt3, valid until ", sheet)
+        self.assertIn("Kept: opendmt3, valid until ", sheet)
+        self.assertNotIn("PRIVATE KEY", sheet)
+        self.assertNotIn(client.cert_pem.splitlines()[1], sheet)
 
 
 class ServerTestOnServersTest(unittest.TestCase):

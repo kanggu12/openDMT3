@@ -77,6 +77,20 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("serves from: sqlite", out)
 
+    def test_the_trusted_authorities_are_the_servers_own(self):
+        # TRUST-10
+        from tests.server import tls_fixtures as fx
+        if not fx.HAVE:
+            self.skipTest("needs the cryptography package")
+        made = os.path.join(os.path.dirname(self.data), "made")
+        os.makedirs(made)
+        ca = fx.authority(made)
+        code, out = quiet("--data", self.data, "trust-add", ca.cert_file)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Trusted: Made-up Arcade Root CA.", out)
+        code, out = quiet("--data", self.data, "trust")
+        self.assertIn("Made-up Arcade Root CA, Valid until ", out)
+
     def test_setup_keeps_the_address_and_the_ports(self):
         code, _ = quiet("--data", self.data, "setup", "--address", "192.168.0.5", "--web-port", "14830")
         self.assertEqual(code, 0)

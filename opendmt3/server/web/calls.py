@@ -463,8 +463,27 @@ CALLS = [
          params=(body("database", "object", "Any of kind, host, port, name, user, password, tls and tls_ca; a "
                                             "password not given is the one kept.", required=True),),
          answer={"ok": "boolean", "kind?": "string", "address?": "string", "ms?": "integer", "version?": "string",
-                 "tls?": "boolean", "tables?": "boolean", "error?": "string", "reason?": "string"},
+                 "tls?": "boolean", "tables?": "boolean", "error?": "string", "reason?": "string",
+                 "tls_problem?": "string", "host?": "string"},
          errors=((400, "bad_request"),)),
+    Call("GET", "/api/v1/server/trust", "admin", ADMIN,
+         "The trusted authorities every outgoing TLS connection trusts beside the system's (the ones added here, then "
+         "the deployment's OPENDMT3_TRUST_CA), each with its subject, issuer, validity (state ok, soon in its last 30 "
+         "days, expired, not_yet), SHA-256 fingerprint and source; and the connections' own authority files beside "
+         "them.",
+         answer={"authorities": "array", "own": "array"}),
+    Call("POST", "/api/v1/server/trust", "admin", ADMIN,
+         "Authorities trusted once checked: each a certificate authority (not a server's own), valid now; a bundle "
+         "refused whole when one of it is not.",
+         params=(body("pem", "string", "One certificate's PEM text, or several.", required=True),),
+         answer={"added": "array"}, status=201,
+         errors=((400, "bad_request"), (400, "not_pem"), (400, "not_ca"), (400, "expired"), (400, "not_yet_valid"),
+                 (400, "too_large"), (400, "no_library"), (409, "known"))),
+    Call("DELETE", "/api/v1/server/trust/{fingerprint}", "admin", ADMIN,
+         "An authority added here no longer trusted, by its SHA-256 fingerprint (its hex digits, 16 at least; colons "
+         "may stay).",
+         params=(path("fingerprint", "string", "The authority's fingerprint, as GET gives it."),),
+         answer={"removed": "object"}, errors=((404, "unknown"), (409, "fixed"))),
     Call("GET", "/api/v1/server/settings/copy", "admin", ADMIN,
          "What Copy the data would copy: the database running now, the one the next start opens (each without its "
          "password) and what that one holds of openDMT3's now (its version and rows; null with the reason when it does "

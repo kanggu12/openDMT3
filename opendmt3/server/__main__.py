@@ -32,8 +32,9 @@ from opendmt3 import __version__
 from opendmt3.server import banner, db
 # The lines a person meets first in the language the system is shown in (Korean, else English).
 from opendmt3.server.terminal_words import tr
-# The operations listener and the metrics it serves (DESIGN 9); the start that changes the database (DESIGN 6).
-from opendmt3.server import metrics, ops, switch
+# The operations listener and the metrics it serves (DESIGN 9); the start that changes the database (DESIGN 6); the
+# trusted authorities of every outgoing TLS connection.
+from opendmt3.server import metrics, ops, switch, trust
 # Where each setting's value comes from (the command line, the environment, the data folder's file, the default).
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.server import DEFAULT_PORT, GameServer
@@ -361,6 +362,50 @@ def database_command(args, data, settings):
     return 0
 
 
+def trust_command(args, data, settings):
+    """--trust, --trust-add FILE and --trust-remove FINGERPRINT: the Server tab's trusted authorities, printed, added
+    and removed in the same words; 0, or 2 with the refusal in one line."""
+    from opendmt3.server.web import strings
+    w = strings.words("en")
+    try:
+        if args.trust_add:
+            if args.trust_add == "-":
+                text = sys.stdin.read(trust.MOST_BYTES + 1)
+            else:
+                with open(args.trust_add, encoding="utf-8", errors="replace") as f:
+                    text = f.read(trust.MOST_BYTES + 1)
+            added = trust.add(data, text)
+            print(w("trust.added", subjects=", ".join(a["subject"] for a in added)))
+            for each in added:
+                print("  %s  %s" % (each["fingerprint"], w("trust.until", day=trust._day(each["not_after"]))))
+            return 0
+        if args.trust_remove:
+            gone = trust.remove(data, args.trust_remove, settings)
+            print(w("trust.removed", subject=gone.get("subject", gone.get("fingerprint", ""))))
+            return 0
+    except OSError as e:
+        print("refused: %s cannot be read (%s)" % (args.trust_add, e.strerror), file=sys.stderr)
+        return 2
+    except trust.TrustError as e:
+        print("refused: %s" % e, file=sys.stderr)
+        return 2
+    found = trust.authorities(data, settings)
+    if not found:
+        print(w("settings.trust.none"))
+    for each in found:
+        if each.get("error"):
+            print("%s  %s" % (each.get("fingerprint", ""), w("trust.unreadable", why=each["error"])))
+            continue
+        where = w("settings.set_by", by=each["by"]) if each["source"] == "deployment" else "added here"
+        print("%s  %s, %s, %s (%s)" % (each["fingerprint"], each["subject"], w(
+            {"expired": "trust.expired_on", "not_yet": "trust.not_yet"}.get(each["state"], "trust.until"),
+            day=trust._day(each["not_after"] if each["state"] != "not_yet" else each["not_before"])),
+            "%d days left" % each["days_left"] if each["state"] == "soon" else each["state"], where))
+    for each in trust.own_authorities(settings):
+        print("own (%s): %s  %s" % (each["what"], each["path"], each.get("subject") or each.get("error", "")))
+    return 0
+
+
 def open_database_for(data, settings):
     """(the db.config.Config this start opens, the start's words about a switch or None). Without the run's settings
     (a test's serve()), the data folder's SQLite file."""
@@ -538,6 +583,14 @@ def parser():
     p.add_argument("--database-state", action="store_true",
                    help="print the database the last run served from, the one the next start opens, whether that "
                         "start switches and why the last one did not, then exit")
+    # The trusted authorities every outgoing TLS connection trusts beside the system's (trust.py, the Server tab's).
+    p.add_argument("--trust", action="store_true",
+                   help="list the trusted authorities with their facts (and the connections' own files), then exit")
+    p.add_argument("--trust-add", metavar="FILE",
+                   help="trust the certificate authorities in a PEM file (- reads them from standard input), each "
+                        "checked first, then exit")
+    p.add_argument("--trust-remove", metavar="FINGERPRINT",
+                   help="stop trusting an authority added here, by its SHA-256 fingerprint, then exit")
     p.add_argument("--setup-only", action="store_true", help="do --catalog and --add-player, then exit without serving")
     return p
 
@@ -602,6 +655,8 @@ def main(argv=None):
         return 0
     if args.copy_database or args.database_state:
         return database_command(args, data, run_settings)
+    if args.trust or args.trust_add or args.trust_remove:
+        return trust_command(args, data, run_settings)
     if args.replace:
         p.error("--replace goes with --copy-database URL")
     if args.add_player or args.setup_only:

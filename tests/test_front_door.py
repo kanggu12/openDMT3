@@ -95,7 +95,8 @@ class ArgumentsTest(unittest.TestCase):
     def test_the_commands_are_the_ones_the_guides_name(self):
         self.assertEqual([n for n, _ in dmt3.COMMANDS],
                          ["setup", "catalog", "image", "up", "down", "restart", "status", "logs", "backup", "backups",
-                          "restore", "copy-database", "database-state", "add-player", "check", "invite", "ports", "expose", "doctor", "repair", "remove", "build", "test"])
+                          "restore", "copy-database", "database-state", "trust", "trust-add", "trust-remove",
+                          "add-player", "check", "invite", "ports", "expose", "doctor", "repair", "remove", "build", "test"])
 
     def test_restore_needs_a_name_and_an_unknown_command_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()):
@@ -150,6 +151,18 @@ class CommandsTest(unittest.TestCase):
                          COMPOSE + ["run", "--rm", "-T", "server", "--database-state"])
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             args_of("copy-database")
+
+    def test_the_trusted_authorities_are_the_servers_own_the_file_read_from_standard_input(self):
+        # TRUST-09
+        self.assertEqual(dmt3.simple_command(args_of("trust"), False),
+                         COMPOSE + ["run", "--rm", "-T", "server", "--trust"])
+        self.assertEqual(dmt3.simple_command(args_of("trust-remove", "ab12" * 4), True)[-2:],
+                         ["--trust-remove", "ab12" * 4])
+        # The file is on this PC and the server in its container: handed in on standard input.
+        self.assertEqual(dmt3.trust_add_command(True)[-2:], ["--trust-add", "-"])
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(dmt3.cmd_trust_add(args_of("trust-add", "/no/such/file.pem")), 2)
+        self.assertIn("refused: /no/such/file.pem cannot be read", said.getvalue())
 
     def test_add_player_passes_only_what_was_given(self):
         self.assertEqual(dmt3.simple_command(args_of("add-player", "nova"), False),
