@@ -1215,14 +1215,18 @@ class Slider(tk.Frame):
                       for state in ("normal", "hover") for ring in (False, True)}
         self.canvas = tk.Canvas(self, width=self.w, height=self.h, bg=bg, highlightthickness=0, cursor="hand2",
                                 takefocus=1)
-        self.canvas.pack(side="left")
         # Room for the largest number and the unit, so the label never changes width as the knob moves; the figures
         # stand at its right end, and every slider of a page keeps the same room (7 characters: "+12 dB", "500 ms"),
         # so their numbers end on one line.
         room = max(7, len(str(self.high)) + 1 + len(unit))
         self.number = tk.Label(self, text="", font=ui.fonts.body, fg=theme.TEXT, bg=bg, width=room, anchor="e",
                                padx=0, pady=0)
-        self.number.pack(side="left", padx=(ui.px(14), 0))
+        # The number packed first, at the right: where its row is short (the smallest window at 125 % and more), the
+        # track gives way and the number keeps its room (packed last, it was the one cut: "0 dB" in 55 px of 74).
+        self.number.pack(side="right", padx=(ui.px(14), 0))
+        self.canvas.pack(side="left")
+        # The track drawn for the width it is given.
+        self.canvas.bind("<Configure>", self._resized)
         # A press takes the keyboard too (its ring round the knob), so the arrows go on from where the pointer left it.
         self.canvas.bind("<Button-1>", lambda e: (self.canvas.focus_set(), self._drag(e)))
         self.canvas.bind("<B1-Motion>", self._drag)
@@ -1236,6 +1240,12 @@ class Slider(tk.Frame):
                         ("<Next>", -step), ("<Home>", self.low - self.high), ("<End>", self.high - self.low)):
             self.canvas.bind(key, lambda e, by=by: self._step(by))
         self._draw()
+
+    def _resized(self, event):
+        """The track drawn again for the width its row gives it (less than asked for where the row is short)."""
+        if event.width > 1 and event.width != self.w:
+            self.w = event.width
+            self._draw()
 
     def _look(self, over=None, focused=None):
         if over is not None:
