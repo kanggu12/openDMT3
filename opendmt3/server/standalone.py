@@ -1317,12 +1317,17 @@ def cmd_expose(args):
     if len(set(own_ports(would))) != len(own_ports(would)) or own_ports(would)[2] > 65535:
         raise Refused(tr("each part needs a port of its own: %s") % ", ".join(str(port) for port in own_ports(would)))
     try:
-        # Checked before anything is kept: a name no authority signs, or an authority with the local one.
+        # Checked before anything is kept: a name no authority signs, an authority with the local one, the owner's
+        # certificate without its key (or with another's), expired, or for another name.
         edge.caddyfile(args.name, "127.0.0.1:%d" % was["web_port"], email=choice["email"], ca=choice["ca"],
-                       local_ca=args.local_ca)
-        name = edge.check_name(args.name, args.local_ca)
+                       local_ca=args.local_ca, cert=args.cert, key=args.key)
+        name = edge.check_name(args.name, args.local_ca or bool(args.cert))
+        own = edge.check_site_pair(args.cert, args.key, name) if args.cert else None
     except edge.EdgeError as e:
         raise Refused(str(e))
+    if args.cert:
+        # The owner's certificate and key in the data folder (the key its owner's alone), where Caddy reads them.
+        choice["cert"], choice["key"] = site_files(data, args.cert, args.key)
     os.makedirs(data, exist_ok=True)
     # The address setup kept is kept aside, once (a second expose keeps the first one's), for expose --off.
     aside = {BEFORE_EXPOSE: was["site_address"]} if not was["proxy"] and was["site_address"] else {}
@@ -1331,6 +1336,9 @@ def cmd_expose(args):
     path = write_caddyfile(data)
     now = settings(data)
     say(tr("The players' address: https://%s/") % name)
+    if own:
+        say("The site's certificate: %s, valid until %s. Caddy serves it as it is: expose again with the new files "
+            "when it is renewed." % (own["subject"], time.strftime("%Y-%m-%d", time.gmtime(own["not_after"]))))
     say(admin_line(data))
     say(tr("Caddy's settings: %s") % path)
     server = tr("Restart the server (%s stop, then %s start): the site then answers through Caddy only.") % (
@@ -1354,6 +1362,22 @@ def cmd_expose(args):
     return 0
 
 
+def site_files(data, cert, key):
+    """The owner's certificate and key for the site, copied into the data folder's certs/site/ (the folder and the key
+    their owner's alone): their paths there."""
+    where = os.path.join(data, "certs", "site")
+    os.makedirs(where, mode=0o700, exist_ok=True)
+    paths = []
+    for source, name in ((cert, "site.crt"), (key, "site.key")):
+        path = os.path.join(where, name)
+        part = path + ".part"
+        with open(source, "rb") as given, open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            shutil.copyfileobj(given, f)
+        os.replace(part, path)
+        paths.append(path)
+    return tuple(paths)
+
+
 def write_caddyfile(data):
     """Caddy's settings in the data folder from what expose chose (the name, the authority, the admin pages too) and
     the ports as they are now: the site's for the site, the admin port and the listener behind it for the admin
@@ -1362,7 +1386,8 @@ def write_caddyfile(data):
     choice = kept["edge"]
     admin = (kept["admin_port"], "127.0.0.1:%d" % admin_listens(kept)[1]) if behind_caddy(kept) else None
     text = edge.caddyfile(choice["name"], "127.0.0.1:%d" % kept["web_port"], email=choice.get("email"),
-                          ca=choice.get("ca"), local_ca=bool(choice.get("local_ca")), admin=admin)
+                          ca=choice.get("ca"), local_ca=bool(choice.get("local_ca")), admin=admin,
+                          cert=choice.get("cert"), key=choice.get("key"))
     path = os.path.join(data, "Caddyfile")
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
@@ -1575,6 +1600,10 @@ def parser():
     choice.add_argument("--ca", metavar="URL", help="another ACME authority's directory")
     choice.add_argument("--local-ca", action="store_true",
                         help="Caddy's own authority, for a closed network (players trust its root once)")
+    choice.add_argument("--cert", metavar="FILE",
+                        help="the site's own certificate (an internal CA's, say), PEM, with --key: Caddy serves it as "
+                             "it is")
+    c["expose"].add_argument("--key", metavar="FILE", help="with --cert: that certificate's key, PEM")
     c["expose"].add_argument("--admin-public", action="store_true",
                              help="the admin pages too, over HTTPS at https://NAME:4731/ (the admin port) through Caddy")
     c["expose"].add_argument("--off", action="store_true", help="back to the site on its own port")

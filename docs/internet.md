@@ -53,6 +53,9 @@ none again.
 
 - `--staging`: Let's Encrypt's staging authority, to try the setup first. Browsers do not trust its certificates;
   run `expose` again without it once the site answers.
+- `--cert FILE --key FILE`: a certificate of your own (one your company's or your network's CA signed) in place of
+  an ACME authority's. `expose` checks the pair, its dates and its name first; Caddy serves it as it is and never
+  renews it, so run `expose` again with the new files when it is renewed ([closed-network.md](closed-network.md#https-on-a-closed-network)).
 - `./dmt3 expose` alone says how the site is reached now; `./dmt3 expose --off` goes back to the site on its own
   port, Caddy goes, and the players' address is the one setup kept before (none if it kept none).
 - When 80 or 443 is another program's, `./dmt3 ports --http 8080 --https 8443` publishes Caddy on others (the

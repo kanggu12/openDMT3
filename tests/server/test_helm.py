@@ -128,6 +128,33 @@ class ChartTest(unittest.TestCase):
         # A ServiceMonitor asked for with the metrics off: none (there would be nothing to read).
         self.assertNotIn("ServiceMonitor", kinds(render("metrics.serviceMonitor.enabled=true")))
 
+    def test_the_trusted_authorities_and_the_database_servers_secrets_are_mounted_files(self):
+        # TRUST-11
+        pem = "-----BEGIN CERTIFICATE-----\\nMADEUP\\n-----END CERTIFICATE-----\\n"
+        text = render("trust.ca=" + pem)
+        self.assertIn("ca.crt:", text)
+        self.assertIn("name: OPENDMT3_TRUST_CA_FILE\n              value: /etc/opendmt3/trust/ca.crt", text)
+        self.assertIn("secretName: dmt3-opendmt3-trust", text)
+        self.assertIn("checksum/secrets:", text)
+        # The owner's own Secret: no Secret of the chart's, the same name mounted.
+        text = render("trust.existingSecret=our-ca")
+        self.assertNotIn("kind: Secret", text)
+        self.assertIn("secretName: our-ca", text)
+        # The database server: its address in the environment, its password and its client pair as files, read only.
+        text = render("database.url=postgresql://opendmt3@db:5432/opendmt3?tls=verify", "database.existingSecret=db-pw",
+                      "database.clientSecret=db-client")
+        self.assertIn('name: OPENDMT3_DATABASE\n              value: "postgresql://opendmt3@db:5432/opendmt3?tls=verify"',
+                      text)
+        self.assertIn("name: OPENDMT3_DB_PASSWORD_FILE\n              value: /etc/opendmt3/database/password", text)
+        self.assertIn("name: OPENDMT3_DB_TLS_KEY_FILE\n              value: /etc/opendmt3/database-client/tls.key", text)
+        self.assertIn("secretName: db-client", text)
+        self.assertEqual(text.count("readOnly: true"), 2)
+        self.assertEqual(text.count("defaultMode: 0440"), 2)
+        # Nothing of it without the values.
+        text = render()
+        self.assertNotIn("OPENDMT3_TRUST_CA_FILE", text)
+        self.assertNotIn("OPENDMT3_DATABASE", text)
+
     def test_every_part_on_adds_the_account_the_ingress_and_the_arguments(self):
         text = render(*EVERYTHING)
         self.assertEqual(sorted(kinds(text)), ["Deployment", "Ingress", "PersistentVolumeClaim", "Pod", "Secret",

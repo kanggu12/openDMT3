@@ -55,6 +55,15 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 {{- end -}}
 
+{{/* The Secret holding the trusted authorities: the owner's own, or the chart's (none: only the system's). */}}
+{{- define "opendmt3.trustSecret" -}}
+{{- if .Values.trust.existingSecret -}}
+{{ .Values.trust.existingSecret }}
+{{- else if .Values.trust.ca -}}
+{{ printf "%s-trust" (include "opendmt3.fullname" .) }}
+{{- end -}}
+{{- end -}}
+
 {{/* The volume's claim: the owner's own, or the chart's. */}}
 {{- define "opendmt3.claim" -}}
 {{- .Values.persistence.existingClaim | default (printf "%s-data" (include "opendmt3.fullname" .)) -}}

@@ -147,6 +147,13 @@ The chart's [values.yaml](https://github.com/kanggu12/openDMT3/blob/main/deploy/
   `persistence.enabled=false` (data that lasts as long as the pod, for a test).
 - `image.repository` and `image.tag`, for a copy in a registry of your own.
 - `metrics.*`, below.
+- `trust.existingSecret` (a Secret of yours with the certificate authorities under the key `ca.crt`) or `trust.ca`
+  (their PEM text, which the chart keeps in a Secret): the authorities every TLS connection the server opens trusts
+  beside the system's, an internal CA's say ([Trusted authorities](server.md#trusted-authorities)).
+- `database.url` (a PostgreSQL, MySQL or MariaDB server's address without its password, `?tls=verify` to check its
+  certificate), `database.existingSecret` (a Secret of yours with its password under the key `password`) and
+  `database.clientSecret` (a TLS Secret of yours, `tls.crt` and `tls.key`, for a database server that asks for a
+  client certificate). Each Secret is mounted read only, readable by the server alone.
 - `resources`, `nodeSelector`, `tolerations`, `affinity`, `podAnnotations`, `podLabels`.
 
 ## Metrics

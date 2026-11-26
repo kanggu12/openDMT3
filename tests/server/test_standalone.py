@@ -271,6 +271,83 @@ class EdgeTest(unittest.TestCase):
             edge.caddyfile("dmt3.lan", "127.0.0.1:4730", local_ca=True, email="owner@example.org")
 
 
+class OwnCertificateTest(unittest.TestCase):
+    """expose --cert FILE --key FILE: the site over HTTPS with the owner's own certificate (an internal CA's), checked
+    first, Caddy serving it as it is (an internal CA made here: the cryptography package)."""
+
+    def setUp(self):
+        from tests.server import tls_fixtures as fx
+        if not fx.HAVE:
+            self.skipTest("needs the cryptography package")
+        base = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, base)
+        self.data = os.path.join(base, "data")
+        self.made = os.path.join(base, "made")
+        os.makedirs(self.data)
+        os.makedirs(self.made)
+        self.fx = fx
+        self.ca = fx.authority(self.made)
+        self.site = fx.signed(self.made, self.ca, common="dmt3.lan", names=("dmt3.lan", "192.168.0.5"), name="site")
+
+    def test_the_caddyfile_serves_it_as_it_is_and_takes_nothing_else_with_it(self):
+        # EXPOSE-01
+        text = edge.caddyfile("dmt3.lan", "127.0.0.1:4730", cert="/c/site.crt", key="/c/site.key",
+                              admin=(4731, "127.0.0.1:4732"))
+        self.assertEqual(text.count("    tls /c/site.crt /c/site.key"), 2)
+        self.assertNotIn("tls internal", text)
+        self.assertIn("tls \"/my certs/site.crt\"", edge.caddyfile("dmt3.lan", "x:1", cert="/my certs/site.crt",
+                                                                  key="/k"))
+        # An address takes it (the certificate names the address).
+        self.assertIn("192.168.0.5 {", edge.caddyfile("192.168.0.5", "x:1", cert="/c", key="/k"))
+        for wrong in ({"cert": "/c"}, {"key": "/k"}, {"cert": "/c", "key": "/k", "local_ca": True},
+                      {"cert": "/c", "key": "/k", "ca": "staging"}, {"cert": "/c", "key": "/k", "email": "a@b.c"}):
+            with self.subTest(wrong=wrong), self.assertRaises(edge.EdgeError):
+                edge.caddyfile("dmt3.lan", "x:1", **wrong)
+
+    def test_the_pair_is_checked_before_caddy_is_given_it(self):
+        # EXPOSE-02
+        facts = edge.check_site_pair(self.site.cert_file, self.site.key_file, "dmt3.lan")
+        self.assertEqual(facts["subject"], "dmt3.lan")
+        self.assertEqual(edge.check_site_pair(self.site.cert_file, self.site.key_file, "192.168.0.5")["subject"],
+                         "dmt3.lan")
+        another = self.fx.signed(self.made, self.ca, common="other", names=("other.lan",), name="other")
+        old = self.fx.signed(self.made, self.ca, common="dmt3.lan", names=("dmt3.lan",), days=-1, start=-30,
+                             name="old")
+        wild = self.fx.signed(self.made, self.ca, common="lan", names=("*.lan",), name="wild")
+        cases = (((self.site.cert_file, another.key_file, "dmt3.lan"), "does not match"),
+                 ((old.cert_file, old.key_file, "dmt3.lan"), "expired"),
+                 ((another.cert_file, another.key_file, "dmt3.lan"), "for other.lan, not dmt3.lan"),
+                 ((self.site.cert_file, "/no/such.key", "dmt3.lan"), "cannot be read"))
+        for given, words in cases:
+            with self.subTest(words=words):
+                with self.assertRaises(edge.EdgeError) as refused:
+                    edge.check_site_pair(*given)
+                self.assertIn(words, str(refused.exception))
+        self.assertEqual(edge.check_site_pair(wild.cert_file, wild.key_file, "dmt3.lan")["subject"], "lan")
+
+    def test_expose_keeps_the_pair_in_the_data_folder_and_says_its_facts(self):
+        # EXPOSE-03
+        code, out = quiet("--data", self.data, "expose", "dmt3.lan", "--cert", self.site.cert_file, "--key",
+                          self.site.key_file)
+        self.assertEqual(code, 0, out)
+        kept = os.path.join(self.data, "certs", "site")
+        if os.name != "nt":
+            self.assertEqual(os.stat(os.path.join(kept, "site.key")).st_mode & 0o777, 0o600)
+        with open(os.path.join(self.data, "Caddyfile"), encoding="utf-8") as f:
+            caddy = f.read()
+        self.assertIn("    tls %s %s" % (os.path.join(kept, "site.crt"), os.path.join(kept, "site.key")), caddy)
+        self.assertIn("The site's certificate: dmt3.lan, valid until ", out)
+        # Another's key: refused, nothing kept.
+        other = os.path.join(os.path.dirname(self.data), "fresh")
+        os.makedirs(other)
+        another = self.fx.signed(self.made, self.ca, common="dmt3.lan", names=("dmt3.lan",), name="another")
+        code, out = quiet("--data", other, "expose", "dmt3.lan", "--cert", self.site.cert_file, "--key",
+                          another.key_file)
+        self.assertEqual(code, 2)
+        self.assertIn("does not match", out)
+        self.assertFalse(os.path.exists(os.path.join(other, "Caddyfile")))
+
+
 class OperationsReviewTest(unittest.TestCase):
     """What the operations review of 0.4.0 found in the server's own command line, each kept from coming back: the
     players' address on a new port, the last backup's rights, the firewall step that kept the data, and the address

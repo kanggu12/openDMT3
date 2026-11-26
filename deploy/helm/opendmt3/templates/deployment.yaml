@@ -23,9 +23,9 @@ spec:
         # A new password in the values starts a new pod, whose init container then sees it (it makes the account only
         # while there is none).
         checksum/admin: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
-        {{- else if and .Values.metrics.token (not .Values.metrics.existingSecret) }}
-        # A new token in the values starts a new pod, which reads it at its start.
-        checksum/metrics: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- else if or (and .Values.metrics.token (not .Values.metrics.existingSecret)) (and .Values.trust.ca (not .Values.trust.existingSecret)) }}
+        # A new token or new authorities in the values start a new pod, which reads them at its start.
+        checksum/secrets: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
         {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
@@ -145,6 +145,26 @@ spec:
                   name: {{ . }}
                   key: token
             {{- end }}
+            {{- if include "opendmt3.trustSecret" . }}
+            # The trusted authorities, from their Secret's file (the deployment's: fixed on the Server tab).
+            - name: OPENDMT3_TRUST_CA_FILE
+              value: /etc/opendmt3/trust/ca.crt
+            {{- end }}
+            {{- with .Values.database.url }}
+            # The database server, its address without a password; the password and the client pair from files.
+            - name: OPENDMT3_DATABASE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.database.existingSecret }}
+            - name: OPENDMT3_DB_PASSWORD_FILE
+              value: /etc/opendmt3/database/password
+            {{- end }}
+            {{- if .Values.database.clientSecret }}
+            - name: OPENDMT3_DB_TLS_CERT_FILE
+              value: /etc/opendmt3/database-client/tls.crt
+            - name: OPENDMT3_DB_TLS_KEY_FILE
+              value: /etc/opendmt3/database-client/tls.key
+            {{- end }}
             - name: OPENDMT3_RUNNER
               value: "kubernetes"
             - name: OPENDMT3_KUBE_NAMESPACE
@@ -217,6 +237,21 @@ spec:
             # The one other place written to: Python's and 7-Zip's scratch files.
             - name: tmp
               mountPath: /tmp
+            {{- if include "opendmt3.trustSecret" . }}
+            - name: trust
+              mountPath: /etc/opendmt3/trust
+              readOnly: true
+            {{- end }}
+            {{- if .Values.database.existingSecret }}
+            - name: database-password
+              mountPath: /etc/opendmt3/database
+              readOnly: true
+            {{- end }}
+            {{- if .Values.database.clientSecret }}
+            - name: database-client
+              mountPath: /etc/opendmt3/database-client
+              readOnly: true
+            {{- end }}
       volumes:
         - name: data
           {{- if .Values.persistence.enabled }}
@@ -228,6 +263,36 @@ spec:
           {{- end }}
         - name: tmp
           emptyDir: {}
+        {{- with (include "opendmt3.trustSecret" .) }}
+        # Each Secret's files readable by the server's group alone (fsGroup), never written.
+        - name: trust
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0440
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
+        {{- with .Values.database.existingSecret }}
+        - name: database-password
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0440
+            items:
+              - key: password
+                path: password
+        {{- end }}
+        {{- with .Values.database.clientSecret }}
+        - name: database-client
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0440
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

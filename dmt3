@@ -1139,16 +1139,33 @@ def cmd_expose(args):
     if clash:
         die("each part needs a port of its own: %s (./dmt3 ports moves one)" % "; ".join(
             clash_words(port, whose) for port, whose in clash))
+    own = None
     try:
-        name = edge.check_name(args.name, args.local_ca)
+        name = edge.check_name(args.name, args.local_ca or bool(args.cert))
         # With --admin-public, a second site at the same name: Caddy's HTTPS on EDGE_ADMIN_PORT (the admin port on
         # this PC, edge-admin.yaml), in front of the admin listener at the admin port in the container's network.
         admin = (EDGE_ADMIN_PORT, "127.0.0.1:%d" % admin_port()) if args.admin_public else None
+        # The owner's own certificate: checked here (its key, its dates, its name), then copied where edge.yaml mounts
+        # .edge/ in Caddy's container.
+        if args.cert or args.key:
+            if not (args.cert and args.key):
+                raise edge.EdgeError("--cert and --key go together: the site's certificate and its key")
+            own = edge.check_site_pair(args.cert, args.key, name)
         text = edge.caddyfile(name, "127.0.0.1:%d" % web_port(), email=args.email,
                               ca="staging" if args.staging else args.ca, ca_root=ca_root, local_ca=args.local_ca,
-                              admin=admin)
+                              admin=admin, cert="/etc/caddy/site.crt" if args.cert else None,
+                              key="/etc/caddy/site.key" if args.cert else None)
     except edge.EdgeError as e:
         die(str(e))
+    if args.cert:
+        os.makedirs(EDGE_DIR, exist_ok=True)
+        for source, target in ((args.cert, "site.crt"), (args.key, "site.key")):
+            path = os.path.join(EDGE_DIR, target)
+            # The key its owner's alone, as the certificate beside it.
+            with open(source, "rb") as given, open(os.open(path + ".part", os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                                                           0o600), "wb") as f:
+                shutil.copyfileobj(given, f)
+            os.replace(path + ".part", path)
     os.makedirs(EDGE_DIR, exist_ok=True)
     with open(os.path.join(EDGE_DIR, "Caddyfile"), "w", encoding="utf-8") as f:
         f.write(text)
@@ -1161,6 +1178,9 @@ def cmd_expose(args):
     write_env(dict({"EDGE_NAME": name, "SITE_ADDRESS": "https://%s/" % name,
                     "EDGE_ADMIN": "public" if args.admin_public else None}, **aside))
     say("The players' address: https://%s/" % name)
+    if own:
+        say("The site's certificate: %s, valid until %s. Caddy serves it as it is: ./dmt3 expose again with the new "
+            "files when it is renewed." % (own["subject"], time.strftime("%Y-%m-%d", time.gmtime(own["not_after"]))))
     say(admin_line())
     say("Caddy's settings: %s" % os.path.join(EDGE_DIR, "Caddyfile"))
     if is_running():
@@ -1962,6 +1982,10 @@ def parser():
     authority.add_argument("--ca", metavar="URL", help="another ACME authority's directory (a closed network's own)")
     authority.add_argument("--local-ca", action="store_true",
                            help="Caddy's own local authority, for a closed network: players' PCs trust its root once")
+    authority.add_argument("--cert", metavar="FILE",
+                           help="the site's own certificate (an internal CA's, say), PEM, with --key: Caddy serves it "
+                                "as it is")
+    p["expose"].add_argument("--key", metavar="FILE", help="with --cert: that certificate's key, PEM")
     p["expose"].add_argument("--ca-root", metavar="FILE", help="with --ca: that authority's root certificate")
     p["expose"].add_argument("--admin-public", action="store_true",
                              help="the admin pages over HTTPS too, at https://NAME:ADMIN_PORT/ (without it they stay "

@@ -56,7 +56,7 @@ The owner's account is made without a browser either way: `./dmt3 setup` makes i
 
 ## HTTPS on a closed network
 
-Let's Encrypt cannot reach a closed network, so its certificates are out. Two ways instead:
+Let's Encrypt cannot reach a closed network, so its certificates are out. Three ways instead:
 
 - **Caddy's own authority.** `./dmt3 expose dmt3.lan --local-ca` (a name your network's DNS gives the server PC, or
   its address: `./dmt3 expose 192.168.0.5 --local-ca`). Caddy signs the site's certificate with an authority of its
@@ -68,8 +68,17 @@ Let's Encrypt cannot reach a closed network, so its certificates are out. Two wa
 - **Your network's own ACME authority** (step-ca, for example): `./dmt3 expose dmt3.lan --ca
   https://ca.lan/acme/acme/directory --ca-root ca-root.crt`. Caddy then gets and renews the certificate from it as
   from Let's Encrypt, and players' PCs that trust your authority trust the site.
+- **A certificate your internal CA signed**: `./dmt3 expose dmt3.lan --cert site.crt --key site.key` (or
+  `opendmt3-server expose dmt3.lan --cert site.crt --key site.key`). Both files are PEM. Before anything is written,
+  `expose` checks that the key is the certificate's, that the certificate is valid now and that it is for the name
+  (or the address) given. Caddy then serves it as it is, for the site and, with `--admin-public`, the admin pages.
+  It does not renew it: run `expose` again with the new files when your CA renews it. `./dmt3` keeps the two files in
+  `.edge/`, the server's own program in the data folder's `certs/site/`, the key readable by its owner alone.
 
-Without either, the site works the same over plain HTTP at the server's address.
+Without any of them, the site works the same over plain HTTP at the server's address.
+
+For the server's own connections out (to a database server that your internal CA signed for, say), the same CA goes
+under the admin's **Server** tab, **Trusted authorities** ([server.md](server.md#trusted-authorities)).
 
 ## Players at a LAN party
 

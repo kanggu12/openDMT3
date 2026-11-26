@@ -7,6 +7,7 @@ import importlib.util
 import io
 import os
 import re
+import shutil
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -380,6 +381,31 @@ class ExposeTest(unittest.TestCase):
         # Where edge.yaml mounts .edge/ in Caddy's container.
         self.assertIn("acme_ca_root /etc/caddy/ca-root.pem", caddy)
         self.assertTrue(os.path.isfile(os.path.join(self.edge, "ca-root.pem")))
+
+    def test_the_sites_own_certificate_is_copied_where_caddy_reads_it(self):
+        # EXPOSE-04
+        from tests.server import tls_fixtures as fx
+        if not fx.HAVE:
+            self.skipTest("needs the cryptography package")
+        made = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, made)
+        ca = fx.authority(made)
+        site = fx.signed(made, ca, common="dmt3.lan", names=("dmt3.lan",), name="site")
+        self.assertEqual(dmt3.cmd_expose(args_of("expose", "dmt3.lan", "--cert", site.cert_file, "--key",
+                                                 site.key_file)), 0)
+        said = " ".join(str(c.args[0]) for c in dmt3.say.call_args_list)
+        with open(os.path.join(self.edge, "Caddyfile"), encoding="utf-8") as f:
+            caddy = f.read()
+        # Where edge.yaml mounts .edge/ in Caddy's container.
+        self.assertIn("    tls /etc/caddy/site.crt /etc/caddy/site.key", caddy)
+        with open(os.path.join(self.edge, "site.crt"), encoding="ascii") as f:
+            self.assertEqual(f.read(), site.cert_pem)
+        if os.name != "nt":
+            self.assertEqual(os.stat(os.path.join(self.edge, "site.key")).st_mode & 0o777, 0o600)
+        self.assertIn("The site's certificate: dmt3.lan, valid until ", said)
+        # Without its key: refused before anything is written.
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            dmt3.cmd_expose(args_of("expose", "dmt3.lan", "--cert", site.cert_file))
 
     def test_an_address_needs_the_local_authority(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):

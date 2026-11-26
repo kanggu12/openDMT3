@@ -73,6 +73,22 @@ site:
     nodePort: ""
     annotations: {}
 
+# The certificate authorities every outgoing TLS connection trusts beside the system's (an internal CA's): the
+# database server's now, sign-in providers' later. A Secret of yours with them under the key "ca.crt" (PEM, one or
+# several), or their PEM text here (the chart keeps it in a Secret). The admin's Server tab shows them, fixed there.
+trust:
+  existingSecret: ""
+  ca: ""
+
+# The database: SQLite on the volume by default. A PostgreSQL, MySQL or MariaDB server instead (from 0.6.0's server
+# backends): its address without a password (postgresql://USER@HOST:5432/NAME?tls=verify), the password from a Secret
+# of yours (key "password"), and for a server that asks for a client certificate a TLS Secret of yours (tls.crt,
+# tls.key).
+database:
+  url: ""
+  existingSecret: ""
+  clientSecret: ""
+
 # The operations port (4729): /health/live and /health/ready, which the pod's probes ask, and /metrics. Its Service
 # is inside the cluster only (ClusterIP), never the Ingress's.
 ops:
