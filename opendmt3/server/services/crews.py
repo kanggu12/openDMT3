@@ -270,8 +270,11 @@ class Crews:
                 raise CrewError("the crew has %d invites waiting already" % PENDING_MOST, "error.crew.pending",
                                 most=PENDING_MOST)
             # A new invite in place of an old one (expired, or declined long enough ago).
-            self.db.execute("INSERT OR REPLACE INTO crew_invites (crew_id, account_id, invited_by, at, declined_at)"
-                            " VALUES (?, ?, ?, ?, NULL)", (crew_id, account_id, by_id, now))
+            # A new invite in the place of one before it (declined or past its days): each backend's upsert on the
+            # pair, every other column taken anew (SQLite's INSERT OR REPLACE did it by a delete and an insert).
+            self.db.execute(db.dialect_of(self.db).upsert(
+                "INSERT INTO crew_invites (crew_id, account_id, invited_by, at, declined_at) VALUES (?, ?, ?, ?, NULL)",
+                "crew_id, account_id", ("invited_by", "at", "declined_at")), (crew_id, account_id, by_id, now))
             self._log(who, "invited %s to the crew %s" % (target["login_id"], crew["name"]), crew_id, account_id)
 
     def cancel(self, crew_id, account_id, who, leader=None):
@@ -498,10 +501,13 @@ class Crews:
         """A crew's points: every row's, or a stretch's (from `since` to before `until`), never below 0 (an admin's
         taking stays in the ledger when a reset later takes the plays' points)."""
         if since is None:
-            return self.db.execute("SELECT MAX(COALESCE(SUM(points), 0), 0) FROM crew_points WHERE crew_id = ?",
+            # Never below 0: the larger of the sum and 0 in each backend's words (greatest: SQLite's scalar MAX).
+            return self.db.execute("SELECT %s FROM crew_points WHERE crew_id = ?"
+                                   % db.dialect_of(self.db).greatest("COALESCE(SUM(points), 0)", "0"),
                                    (crew_id,)).fetchone()[0]
-        return self.db.execute("SELECT MAX(COALESCE(SUM(points), 0), 0) FROM crew_points WHERE crew_id = ?"
-                               " AND at >= ? AND at < ?", (crew_id, since, until)).fetchone()[0]
+        return self.db.execute("SELECT %s FROM crew_points WHERE crew_id = ? AND at >= ? AND at < ?"
+                               % db.dialect_of(self.db).greatest("COALESCE(SUM(points), 0)", "0"),
+                               (crew_id, since, until)).fetchone()[0]
 
     def newest_point(self):
         """The ledger's newest row's number (0 before any): what the crews' kept lists are made from, beside the count
@@ -531,9 +537,11 @@ class Crews:
             # Every crew, one without points at 0 (its points never shown below 0).
             rows = self.db.execute(
                 "SELECT c.id AS crew, c.name, c.plate, c.pattern, c.members_most, c.created_at,"
-                " MAX(COALESCE(p.points, 0), 0) AS points FROM crews AS c"
+                " %s AS points FROM crews AS c"
                 " LEFT JOIN (SELECT crew_id, SUM(points) AS points FROM crew_points GROUP BY crew_id) AS p"
-                " ON p.crew_id = c.id ORDER BY points DESC, c.id").fetchall()
+                " ON p.crew_id = c.id ORDER BY points DESC, c.id"
+                # Never below 0 (greatest: SQLite's scalar MAX).
+                % db.dialect_of(self.db).greatest("COALESCE(p.points, 0)", "0")).fetchall()
         else:
             # The crews that earned points in the stretch, by the index on (time, crew, points).
             rows = self.db.execute(

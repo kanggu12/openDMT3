@@ -10,6 +10,7 @@ the API sends them.
 
 import time
 
+from opendmt3.server.services import accounts as acc
 from opendmt3.server.services import cards
 from opendmt3.server.services import crews as crw
 # The week's bounds (its Monday at midnight on the server's clock), as the players' rankings of this week have them,
@@ -111,7 +112,8 @@ def for_accounts(site, now=None):
                                      " AS m JOIN crews AS c ON c.id = m.crew_id").fetchall()
         # Waiting invites as invites_of counts them: neither declined nor past their days.
         waiting = connection.execute("SELECT account_id, COUNT(*) FROM crew_invites WHERE declined_at IS NULL"
-                                     " AND at > ? GROUP BY account_id", (now - crw.INVITE_SECONDS,)).fetchall()
+                                     # A whole second (PostgreSQL takes no fraction against an integer column).
+                                     " AND at > ? GROUP BY account_id", (int(now - crw.INVITE_SECONDS),)).fetchall()
     finally:
         connection.close()
     out = {}
@@ -263,16 +265,18 @@ def find(site, text, crew_id=None, now=None):
     if not text:
         return []
     tables = cards.load(site.data_dir)
-    # LIKE's own marks taken as letters: a name with % or _ is found as it is written.
-    pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    # Found by the DJ names' keys (accounts.fold: their ASCII letters lowered, as SQLite's LIKE ignored their case;
+    # a server's LIKE does not), LIKE's own marks taken as letters by the escape `!` (a backslash is an escape of
+    # MySQL's strings too): a name with % or _ is found as it is written.
+    pattern = "%" + acc.fold(text).replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
     connection = site.connect()
     try:
         store = crw.Crews(connection)
         rows = connection.execute(
             "SELECT a.*, c.id AS crew, c.name AS crew_name, c.plate AS crew_plate, c.pattern AS crew_pattern"
             " FROM accounts AS a LEFT JOIN crew_members AS m ON m.account_id = a.id LEFT JOIN crews AS c"
-            " ON c.id = m.crew_id WHERE a.disabled = 0 AND a.dj_name LIKE ? ESCAPE '\\'"
-            " ORDER BY a.dj_name COLLATE NOCASE, a.id LIMIT ?", (pattern, FOUND_MOST)).fetchall()
+            " ON c.id = m.crew_id WHERE a.disabled = 0 AND a.dj_key LIKE ? ESCAPE '!'"
+            " ORDER BY a.dj_key, a.id LIMIT ?", (pattern, FOUND_MOST)).fetchall()
         reasons = {}
         if crew_id is not None:
             for r in rows:

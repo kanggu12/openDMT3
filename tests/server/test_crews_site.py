@@ -75,6 +75,16 @@ class CrewSiteBase(ClubBase):
 class CrewsPageTest(CrewSiteBase):
     """CREW (/crews): a player's way into a crew while they are in none."""
 
+    def test_the_invite_search_finds_a_name_in_any_ascii_case_and_takes_likes_marks_as_letters(self):
+        # SITE-287: by the DJ names' keys (a server's LIKE minds case, SQLite's did not), the escape `!`.
+        from opendmt3.server.web import crew_views
+        for login_id, dj in (("A1", "Mix%Ab"), ("A2", "MixXAb"), ("A3", "Hi_Lo"), ("A4", "HiXLo"), ("A5", "Wow!")):
+            self.make(login_id, dj=dj)
+        self.assertEqual([r["dj_name"] for r in crew_views.find(self.site, "mix%a")], ["Mix%Ab"])
+        self.assertEqual([r["dj_name"] for r in crew_views.find(self.site, "I_l")], ["Hi_Lo"])
+        self.assertEqual([r["dj_name"] for r in crew_views.find(self.site, "w!")], ["Wow!"])
+        self.assertEqual([r["dj_name"] for r in crew_views.find(self.site, "AB")], ["Mix%Ab", "MixXAb"])
+
     def test_a_player_in_no_crew_sees_their_invites_the_form_and_the_first_crews_in_both_languages(self):
         nova, kai, zoe = self.make(), self.make("KAI", dj="KAI"), self.make("ZOE", dj="ZOE")
         first = self.crew(kai, "FIRST")
