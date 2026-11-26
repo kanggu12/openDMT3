@@ -26,7 +26,7 @@ TOP_PLAYS = (
     "WITH RECURSIVE c(id, mode, song, pattern) AS ("
     # The first chart's top play: the index's first entry.
     " SELECT id, mode, song, pattern FROM (SELECT q.id, q.mode, q.song, q.pattern FROM plays AS q"
-    "  INDEXED BY plays_by_chart ORDER BY q.mode, q.song, q.pattern, " + BEST_FIRST + " LIMIT 1)"
+    "  INDEXED BY plays_by_chart ORDER BY q.mode, q.song, q.pattern, " + BEST_FIRST + " LIMIT 1) AS f"
     " UNION ALL"
     # From each chart to the next one's top play.
     " SELECT p.id, p.mode, p.song, p.pattern FROM c JOIN plays AS p ON p.id = COALESCE("
@@ -38,6 +38,14 @@ TOP_PLAYS = (
     "   ORDER BY q.mode, q.song, q.pattern, " + BEST_FIRST + " LIMIT 1)))"
     " SELECT p.mode, p.song, p.pattern, p.score, a.dj_name, p.played_at, p.id, p.account_id, a.disabled"
     " FROM c JOIN plays AS p ON p.id = c.id JOIN accounts AS a ON a.id = p.account_id")
+# Every chart's best plays on MySQL and MariaDB (DESIGN 4.1), where the walk above takes a round a chart and minutes
+# for a long history (86 s on 300,000 plays, measured): each chart's best score by one grouping over plays_by_chart,
+# then its plays at that score (ties: first_places keeps the earliest, then the lower id, as BEST_FIRST orders them).
+TOP_TIES = (
+    "SELECT p.mode, p.song, p.pattern, p.score, a.dj_name, p.played_at, p.id, p.account_id, a.disabled"
+    " FROM (SELECT mode, song, pattern, MAX(score) AS best FROM plays GROUP BY mode, song, pattern) AS m"
+    " JOIN plays AS p ON p.mode = m.mode AND p.song = m.song AND p.pattern = m.pattern AND p.score = m.best"
+    " JOIN accounts AS a ON a.id = p.account_id")
 # One chart's first place among enabled players (top() and first_places() when a chart's top play is a disabled
 # player's): down the chart's entries in plays_by_chart until an enabled player's.
 TOP_ENABLED = (
@@ -95,7 +103,7 @@ class Records:
 
     def recent(self, account_id=None, limit=10, since=None, before=False):
         """The newest plays, of one player or of everyone (disabled accounts left out), optionally only after a
-        moment. before=True adds `before` to each: the player's best on the chart before that play (None before
+        moment. before=True adds `prior_best` to each (`before` is a word MySQL keeps for itself): the player's best on the chart before that play (None before
         their first play of it), so a page can mark the plays that beat it.
 
         The newest ids come first, from the index on (account, time), which holds each play's id: read per account
@@ -115,11 +123,12 @@ class Records:
             args.append(int(since))
         newest = ("SELECT n.id FROM plays AS n WHERE %s ORDER BY n.played_at DESC, n.id DESC LIMIT ?"
                   % " AND ".join(where))
-        # The rows themselves for those ids only; the best before each is looked up for them only too.
+        # The rows themselves for those ids only; the best before each is looked up for them only too. The ids as a
+        # table of their own joined (MySQL takes no LIMIT inside an IN, 1235; every backend takes this form).
         return self.db.execute(
-            "SELECT p.*, accounts.dj_name%s FROM plays AS p JOIN accounts ON accounts.id = p.account_id"
-            " WHERE p.id IN (%s) ORDER BY p.played_at DESC, p.id DESC"
-            % (", %s AS before" % BEFORE if before else "", newest), args + [limit]).fetchall()
+            "SELECT p.*, accounts.dj_name%s FROM (%s) AS t JOIN plays AS p ON p.id = t.id"
+            " JOIN accounts ON accounts.id = p.account_id ORDER BY p.played_at DESC, p.id DESC"
+            % (", %s AS prior_best" % BEFORE if before else "", newest), args + [limit]).fetchall()
 
     def count(self, account_id=None):
         """How many plays a list of recent() ones is cut from: one player's, or everyone's (enabled accounts)."""
@@ -131,7 +140,7 @@ class Records:
     def new_records(self, limit=10):
         """The newest plays that beat the player's previous best on the same chart (a first play of a chart has no
         best to beat, so it is not one), enabled accounts only, newest first; each row as recent() gives it with
-        `before`, the best it beat.
+        `prior_best`, the best it beat.
 
         The newest plays are checked first, a few hundred at a time (each check is a look into the index plays_best);
         when records are rare among the newest CHECKED_MOST plays, the exact answer comes from each chart's best
@@ -141,12 +150,13 @@ class Records:
         checked = self.CHECKED_FIRST
         while True:
             # The newest `checked` plays, with the best before each, and the newest `limit` of those that beat it.
+            # (The newest ids joined as a table of their own, the outer one named: MySQL takes no LIMIT inside an
+            # IN and wants every derived table named.)
             rows = self.db.execute(
-                "SELECT * FROM (SELECT p.*, accounts.dj_name, %s AS before FROM plays AS p"
-                " JOIN accounts ON accounts.id = p.account_id WHERE p.id IN ("
-                " SELECT n.id FROM plays AS n WHERE n.account_id IN (%s)"
-                " ORDER BY n.played_at DESC, n.id DESC LIMIT ?))"
-                " WHERE score > before ORDER BY played_at DESC, id DESC LIMIT ?"
+                "SELECT * FROM (SELECT p.*, accounts.dj_name, %s AS prior_best FROM (SELECT n.id FROM plays AS n"
+                " WHERE n.account_id IN (%s) ORDER BY n.played_at DESC, n.id DESC LIMIT ?) AS t"
+                " JOIN plays AS p ON p.id = t.id JOIN accounts ON accounts.id = p.account_id) AS r"
+                " WHERE score > prior_best ORDER BY played_at DESC, id DESC LIMIT ?"
                 % (BEFORE, ENABLED), (checked, limit)).fetchall()
             if len(rows) >= limit or checked >= enabled:
                 # Enough, or every play was checked: exact either way.
@@ -188,7 +198,7 @@ class Records:
                     " ORDER BY p.played_at, p.id", tuple(chart)):
                 if best is not None and row["score"] > best:
                     # The row as recent(before=True) gives it: its columns and the best it beat.
-                    found.append(dict(row, before=best))
+                    found.append(dict(row, prior_best=best))
                 best = row["score"] if best is None else max(best, row["score"])
         # The newest first, as everywhere: by time, then by id.
         found.sort(key=lambda r: (r["played_at"], r["id"]), reverse=True)
@@ -211,7 +221,8 @@ class Records:
             args.append(int(since))
         if songs is not None:
             # The songs whose title has the word; none at all matches no play.
-            where.append("n.song IN (%s)" % ", ".join("?" * len(songs)) if songs else "0")
+            # (No song: a false comparison, which every backend reads as one; PostgreSQL takes no bare 0.)
+            where.append("n.song IN (%s)" % ", ".join("?" * len(songs)) if songs else "1 = 0")
             args.extend(songs)
         return " AND ".join(where), args
 
@@ -219,9 +230,10 @@ class Records:
         """One page of the plays log, newest first: each play with its player's DJ name and login ID."""
         where, args = self._log_where(account_id, since, songs)
         return self.db.execute(
+            # The page's ids as a table of their own joined (no LIMIT inside an IN on MySQL).
             "SELECT p.id, p.played_at, p.mode, p.song, p.pattern, p.score, p.account_id, a.dj_name, a.login_id"
-            " FROM plays AS p JOIN accounts AS a ON a.id = p.account_id WHERE p.id IN ("
-            " SELECT n.id FROM plays AS n WHERE %s ORDER BY n.played_at DESC, n.id DESC LIMIT ? OFFSET ?)"
+            " FROM (SELECT n.id FROM plays AS n WHERE %s ORDER BY n.played_at DESC, n.id DESC LIMIT ? OFFSET ?) AS t"
+            " JOIN plays AS p ON p.id = t.id JOIN accounts AS a ON a.id = p.account_id"
             " ORDER BY p.played_at DESC, p.id DESC" % where, args + [limit, offset]).fetchall()
 
     def log_totals(self, account_id=None, since=None, songs=None):
@@ -229,7 +241,7 @@ class Records:
         where, args = self._log_where(account_id, since, songs)
         row = self.db.execute(
             "SELECT COUNT(*), COUNT(DISTINCT n.account_id),"
-            " (SELECT COUNT(*) FROM (SELECT DISTINCT n.mode, n.song, n.pattern FROM plays AS n WHERE %s))"
+            " (SELECT COUNT(*) FROM (SELECT DISTINCT n.mode, n.song, n.pattern FROM plays AS n WHERE %s) AS c)"
             " FROM plays AS n WHERE %s" % (where, where), args + args).fetchone()
         return {"plays": row[0], "players": row[1], "charts": row[2]}
 
@@ -308,21 +320,24 @@ class Records:
         # holds all of it: named, because SQLite would rather seek the mode in plays_by_chart and read each play's row
         # for its player (1.3 s on 1,000,000 plays, where this takes 0.3).
         if by == "best30":
+            # The average as a whole number toward zero in each backend's words (idiv: MySQL has no CAST AS INTEGER,
+            # PostgreSQL's SUM of a BIGINT keeps the fraction of a `/`); the subquery named and every column read
+            # beside the sums grouped, as the servers ask (MySQL's ONLY_FULL_GROUP_BY, PostgreSQL's own rule).
             return self.db.execute(
-                "SELECT player, dj_name, CAST(SUM(best) / ? AS INTEGER) AS total, COUNT(*) AS charts FROM ("
+                "SELECT player, dj_name, %s AS total, COUNT(*) AS charts FROM ("
                 " SELECT a.id AS player, a.dj_name, b.best,"
                 " ROW_NUMBER() OVER (PARTITION BY b.account_id ORDER BY b.best DESC) AS n"
                 " FROM (SELECT account_id, song, pattern, MAX(score) AS best FROM plays INDEXED BY plays_best"
                 "       WHERE mode = ? GROUP BY account_id, song, pattern) AS b"
-                " JOIN accounts AS a ON a.id = b.account_id WHERE a.disabled = 0)"
-                " WHERE n <= ? GROUP BY player ORDER BY total DESC, charts DESC, player",
-                (self.BEST_OF, mode, self.BEST_OF)).fetchall()
+                " JOIN accounts AS a ON a.id = b.account_id WHERE a.disabled = 0) AS r"
+                " WHERE n <= ? GROUP BY player, dj_name ORDER BY total DESC, charts DESC, player"
+                % db.dialect_of(self.db).idiv("SUM(best)", "?"), (self.BEST_OF, mode, self.BEST_OF)).fetchall()
         return self.db.execute(
             "SELECT a.id AS player, a.dj_name, SUM(b.best) AS total, COUNT(*) AS charts"
             " FROM (SELECT account_id, song, pattern, MAX(score) AS best FROM plays INDEXED BY plays_best"
             "       WHERE mode = ? GROUP BY account_id, song, pattern) AS b"
             " JOIN accounts AS a ON a.id = b.account_id WHERE a.disabled = 0"
-            " GROUP BY a.id ORDER BY total DESC, charts DESC, a.id", (mode,)).fetchall()
+            " GROUP BY a.id, a.dj_name ORDER BY total DESC, charts DESC, a.id", (mode,)).fetchall()
 
     def rankings_between(self, mode, since, until):
         """A mode's ranking by total, as rankings() makes it, from the plays of a stretch of time only (a month's):
@@ -335,7 +350,7 @@ class Records:
             "       WHERE account_id IN (%s) AND played_at >= ? AND played_at < ? AND mode = ?"
             "       GROUP BY account_id, song, pattern) AS b"
             " JOIN accounts AS a ON a.id = b.account_id"
-            " GROUP BY a.id ORDER BY total DESC, charts DESC, a.id" % ENABLED, (since, until, mode)).fetchall()
+            " GROUP BY a.id, a.dj_name ORDER BY total DESC, charts DESC, a.id" % ENABLED, (since, until, mode)).fetchall()
 
     def past_months(self, mode, months, places=3):
         """The first `places` places of each month in `months` ((start, end) moments, newest first) in a mode, by
@@ -376,8 +391,9 @@ class Records:
         {mode: {player: total}}. One pass over the index plays_best for every player at once."""
         totals = {}
         for mode, player, total in self.db.execute(
+                # The subquery named, as MySQL and PostgreSQL before 16 ask.
                 "SELECT mode, account_id, SUM(best) FROM (SELECT account_id, mode, MAX(score) AS best FROM plays"
-                " WHERE account_id IN (%s) GROUP BY account_id, mode, song, pattern) GROUP BY mode, account_id"
+                " WHERE account_id IN (%s) GROUP BY account_id, mode, song, pattern) AS b GROUP BY mode, account_id"
                 % ENABLED):
             totals.setdefault(mode, {})[player] = total
         return totals
@@ -399,11 +415,14 @@ class Records:
 
         One row per player and chart, with when that best was set (SQLite takes the other columns of an
         aggregate query from the row that holds the MAX)."""
+        # The best's own play by a window (the first play of the best score: then the lower id), where SQLite alone
+        # would take a bare column beside MAX from the best's row (MySQL refuses it, 1055; PostgreSQL too).
         return self.db.execute(
-            "SELECT p.mode, p.pattern, a.id AS player, a.dj_name, MAX(p.score) AS score, p.played_at AS at"
-            " FROM plays AS p JOIN accounts AS a ON a.id = p.account_id WHERE p.song = ? AND a.disabled = 0"
-            " GROUP BY p.mode, p.pattern, a.id ORDER BY p.mode, p.pattern, score DESC, at, a.id",
-            (song,)).fetchall()
+            "SELECT mode, pattern, player, dj_name, score, at FROM (SELECT p.mode, p.pattern, a.id AS player,"
+            " a.dj_name, p.score, p.played_at AS at, ROW_NUMBER() OVER (PARTITION BY p.mode, p.pattern, a.id"
+            " ORDER BY p.score DESC, p.played_at, p.id) AS n"
+            " FROM plays AS p JOIN accounts AS a ON a.id = p.account_id WHERE p.song = ? AND a.disabled = 0) AS b"
+            " WHERE n = 1 ORDER BY mode, pattern, score DESC, at, player", (song,)).fetchall()
 
     # How many places a song's podium has (the Platinum Crew service's songs ranking: 1st, 2nd and 3rd).
     PODIUM = 3
@@ -465,7 +484,17 @@ class Records:
         Each chart's top play from the walk through plays_by_chart (TOP_PLAYS); a chart whose top play is a disabled
         player's looks further down its own entries (TOP_ENABLED), and a chart only disabled players cleared has none."""
         out = []
-        for row in self.db.execute(TOP_PLAYS).fetchall():
+        if db.dialect_of(self.db).name in ("mysql", "mariadb"):
+            # The grouped form (TOP_TIES): of each chart's plays at its best, the earliest, then the lower id.
+            top = {}
+            for row in self.db.execute(TOP_TIES).fetchall():
+                chart = (row["mode"], row["song"], row["pattern"])
+                if chart not in top or (row["played_at"], row["id"]) < (top[chart]["played_at"], top[chart]["id"]):
+                    top[chart] = row
+            tops = list(top.values())
+        else:
+            tops = self.db.execute(TOP_PLAYS).fetchall()
+        for row in tops:
             if row["disabled"]:
                 # The chart's first enabled player, below the disabled one(s).
                 row = self.db.execute(TOP_ENABLED, (row["mode"], row["song"], row["pattern"])).fetchone()
@@ -486,16 +515,19 @@ class Records:
 
     def bests(self, account_id):
         """A player's best on each chart they cleared, highest first, with when it was set."""
+        # The best's own play by a window, as boards() names it.
         return self.db.execute(
-            "SELECT mode, song, pattern, MAX(score) AS score, played_at AS at FROM plays WHERE account_id = ?"
-            " GROUP BY mode, song, pattern ORDER BY score DESC, at", (account_id,)).fetchall()
+            "SELECT mode, song, pattern, score, at FROM (SELECT mode, song, pattern, score, played_at AS at,"
+            " ROW_NUMBER() OVER (PARTITION BY mode, song, pattern ORDER BY score DESC, played_at, id) AS n"
+            " FROM plays WHERE account_id = ?) AS b WHERE n = 1 ORDER BY score DESC, at", (account_id,)).fetchall()
 
     def summary(self, account_id):
         """A player's plays, songs and charts cleared, and their last play (None for no play yet)."""
         row = self.db.execute(
-            "SELECT COUNT(*) AS plays, COUNT(DISTINCT song) AS songs,"
-            " COUNT(DISTINCT mode || '/' || song || '/' || pattern) AS charts, MAX(played_at) AS last"
-            " FROM plays WHERE account_id = ?", (account_id,)).fetchone()
+            # The charts counted as distinct rows (MySQL reads || as OR: one chart for 28, measured).
+            "SELECT COUNT(*) AS plays, COUNT(DISTINCT song) AS songs, (SELECT COUNT(*) FROM (SELECT DISTINCT mode,"
+            " song, pattern FROM plays WHERE account_id = ?) AS c) AS charts, MAX(played_at) AS last"
+            " FROM plays WHERE account_id = ?", (account_id, account_id)).fetchone()
         return {"plays": row["plays"], "songs": row["songs"], "charts": row["charts"], "last": row["last"]}
 
 

@@ -357,9 +357,9 @@ def _accounts_call(site, method, *args, **kwargs):
 def _marked(songs, row):
     """A play as the pages show it (profile.play), with the best it was weighed against: `before` (None before the
     player's first play of the chart), `new` (it beat that best: a page's NEW) and `gain` (by how much)."""
-    beat = row["before"] is not None and row["score"] > row["before"]
-    return dict(profile.play(songs, row), before=row["before"], new=beat,
-                gain=row["score"] - row["before"] if beat else None)
+    beat = row["prior_best"] is not None and row["score"] > row["prior_best"]
+    return dict(profile.play(songs, row), before=row["prior_best"], new=beat,
+                gain=row["score"] - row["prior_best"] if beat else None)
 
 
 def _recent(site, account_id=None, limit=15):

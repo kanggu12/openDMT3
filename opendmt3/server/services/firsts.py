@@ -17,7 +17,10 @@ lock all the same, so a reader on any other thread sees the table whole, before 
 """
 
 import collections
+import sqlite3
 import threading
+
+from opendmt3.server.services.records import changes
 
 # One chart's first place: the play's mode, song and pattern, its score, its player's DJ name, when it was kept, its
 # number (the earlier play wins a tie in score, then the lower number) and its player's account.
@@ -47,8 +50,14 @@ class FirstPlaces:
     def _state(self):
         """What changes when the database does: (another connection's commits, this connection's own writes)."""
         db = self.records.db
-        # data_version changes when another connection commits; total_changes counts this connection's own rows.
-        return db.execute("PRAGMA data_version").fetchone()[0], db.total_changes
+        if isinstance(db, sqlite3.Connection):
+            # data_version changes when another connection commits; total_changes counts this connection's own rows.
+            return db.execute("PRAGMA data_version").fetchone()[0], db.total_changes
+        # A server database has no data_version. The writes that move a first place from outside the game server (a
+        # player disabled, enabled, renamed or deleted, plays reset, a restore) count records.changed() in this one
+        # process (0.6.0: the services share it; the split's own signal comes with it); the game server's own are its
+        # connection's rows, counted by the layer as SQLite counts them.
+        return changes(), db.total_changes
 
     def places(self):
         """Every chart's first place (Place tuples) by mode, song and pattern, as records.first_places gives them now:

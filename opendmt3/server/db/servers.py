@@ -16,6 +16,8 @@ at its next statement, so a connection held for good (the game server's) heals b
 loss ends the transaction and is raised (errors.Gone), and the work is tried again whole by whoever began it.
 """
 
+import re
+
 from opendmt3.server.db import errors, pool as pools, qmark, rows
 
 # What a connection is borrowed for, and the session each one gets (Dialect.session): the site's requests have a
@@ -118,6 +120,10 @@ class Cursor:
         self._raw.close()
 
 
+# A statement that writes rows (counted in a connection's total_changes): its first word.
+WRITES = re.compile(r"\s*(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
+
+
 class Connection:
     """One borrowed connection to a server backend, with sqlite3.Connection's surface the server's code uses.
 
@@ -133,6 +139,9 @@ class Connection:
         self._raw = None
         self._transaction = False
         self._closed = False
+        # The rows this connection's INSERTs, UPDATEs and DELETEs touched, as sqlite3's total_changes counts them (the
+        # game server tells its own writes from another's by it: services/firsts.py).
+        self.total_changes = 0
         self._raw_now()
 
     # ------------------------------------------------------------------------------------------- statements
@@ -157,7 +166,13 @@ class Connection:
                 cursor.execute(text)
         except Exception as e:  # noqa: BLE001  (each driver's own errors: said as the database's kinds)
             raise self._failed(e) from e
+        self._count(text, cursor)
         return Cursor(cursor, self.dialect)
+
+    def _count(self, text, cursor):
+        """Add a write's rows to total_changes (a statement that is no INSERT, UPDATE or DELETE adds none)."""
+        if WRITES.match(text) and cursor.rowcount and cursor.rowcount > 0:
+            self.total_changes += cursor.rowcount
 
     def executemany(self, sql, seq_of_parameters):
         """One statement for each set of values (PyMySQL joins an INSERT's into multi-row INSERTs)."""
@@ -171,6 +186,7 @@ class Connection:
             cursor.executemany(text, seq)
         except Exception as e:  # noqa: BLE001
             raise self._failed(e) from e
+        self._count(text, cursor)
         return Cursor(cursor, self.dialect)
 
     def insert_id(self, sql, parameters=()):

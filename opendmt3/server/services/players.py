@@ -20,6 +20,7 @@ import os
 import re
 
 from opendmt3.core.errors import Worded
+from opendmt3.server import db
 from opendmt3.server.services import accounts as acc
 from opendmt3.server.services import files
 from opendmt3.server.services.records import changed
@@ -153,10 +154,12 @@ class Players:
             rows = self.accounts.all()
         else:
             rows = [self._row(login_id) for login_id in login_ids]
+        # MAX and MIN of two values in each backend's words (SQLite's scalar MAX/MIN, the servers' GREATEST/LEAST).
+        words = db.dialect_of(self.db)
         for row in rows:
             # Kept within the range in the change itself, so two changes at once cannot pass it.
-            self.db.execute("UPDATE accounts SET max_points = MAX(0, MIN(?, max_points + ?)) WHERE id = ?",
-                            (POINTS_MOST, amount, row["id"]))
+            self.db.execute("UPDATE accounts SET max_points = %s WHERE id = ?"
+                            % words.greatest("0", words.least("?", "max_points + ?")), (POINTS_MOST, amount, row["id"]))
             self.accounts._log(who, "%s %s MAX points %s %s" % ("gave" if amount >= 0 else "took", "{:,}".format(abs(amount)),
                                                                   "to" if amount >= 0 else "from", row["login_id"]),
                                row["login_id"])
@@ -173,8 +176,9 @@ class Players:
         than a login can earn (EARNED_MOST) and nothing was kept. Not in the change log: the plays are its record."""
         if not isinstance(points, int) or not 0 <= points <= EARNED_MOST:
             return False
-        self.db.execute("UPDATE accounts SET max_points = MIN(?, max_points + ?) WHERE id = ?",
-                        (POINTS_MOST, points, account_id))
+        # The smaller of the two in each backend's words (db.dialect_of).
+        self.db.execute("UPDATE accounts SET max_points = %s WHERE id = ?"
+                        % db.dialect_of(self.db).least("?", "max_points + ?"), (POINTS_MOST, points, account_id))
         return True
 
     # ------------------------------------------------------------------------------ the level

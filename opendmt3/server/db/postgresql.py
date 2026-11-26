@@ -157,8 +157,9 @@ class Dialect(servers.Dialect):
         return "SELECT pg_advisory_xact_lock(%d)" % SCHEMA_KEY
 
     def idiv(self, a, b):
-        # PostgreSQL's integer / integer is already a whole number toward zero, as SQLite's.
-        return "(%s) / (%s)" % (a, b)
+        # DIV: the whole quotient toward zero for integers and for numerics alike (SUM of a BIGINT is a NUMERIC, whose
+        # `/` keeps its fraction); a NUMERIC answer comes back as an int when whole (_number).
+        return "DIV(%s, %s)" % (a, b)
 
     def server(self, connection):
         """(the version's number, its words, the encoding) of the server behind a Connection."""

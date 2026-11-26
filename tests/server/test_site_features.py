@@ -1613,12 +1613,12 @@ class NewRecordsSqlTest(unittest.TestCase):
             for limit in (1, 3, 10, 40):
                 expected = self.plain(limit)
                 with self.subTest(seed=seed, limit=limit):
-                    self.assertEqual([(r["id"], r["before"]) for r in self.store.new_records(limit)], expected)
-                    self.assertEqual([(r["id"], r["before"]) for r in self.store.records_by_chart(limit)], expected)
+                    self.assertEqual([(r["id"], r["prior_best"]) for r in self.store.new_records(limit)], expected)
+                    self.assertEqual([(r["id"], r["prior_best"]) for r in self.store.records_by_chart(limit)], expected)
                     # Checking only the newest four plays before the bound: the bound answers, the same.
                     with mock.patch.object(records.Records, "CHECKED_FIRST", 4), \
                             mock.patch.object(records.Records, "CHECKED_MOST", 4):
-                        self.assertEqual([(r["id"], r["before"]) for r in self.store.new_records(limit)], expected)
+                        self.assertEqual([(r["id"], r["prior_best"]) for r in self.store.new_records(limit)], expected)
 
     def test_the_modes_played_match_a_plain_read(self):
         self.fill(6, 300, 40)
@@ -1648,7 +1648,7 @@ class NewRecordsSqlTest(unittest.TestCase):
                 "SELECT score, played_at, id FROM plays WHERE account_id = ? AND mode = ? AND song = ? AND pattern = ?",
                 (r["account_id"], r["mode"], r["song"], r["pattern"]))
                 if (e["played_at"], e["id"]) < (r["played_at"], r["id"])]
-            self.assertEqual(r["before"], max(earlier) if earlier else None)
+            self.assertEqual(r["prior_best"], max(earlier) if earlier else None)
         # Only after a moment, as the launcher asks for a session's plays.
         since = [r for r in rows if r["account_id"] == self.ids[1] and r["played_at"] >= 1300]
         self.assertEqual([r["id"] for r in self.store.recent(self.ids[1], 500, since=1300)], [r["id"] for r in since])
