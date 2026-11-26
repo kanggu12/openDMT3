@@ -439,6 +439,28 @@ class Cases:
         values.update(fields)
         return config.Config(self.kind, **values)
 
+    def test_a_snapshot_reads_one_moment_while_another_writes(self):
+        # DB-15: a backup's snapshot (begin_snapshot) reads every table as of its start while another connection keeps
+        # rows (MySQL's and MariaDB's sessions are READ COMMITTED, which ignores WITH CONSISTENT SNAPSHOT: the
+        # snapshot's own transaction is set to REPEATABLE READ), and the reader's next statements read the moment again.
+        self.account("SNAP1")
+        reader = self.database.connect()
+        try:
+            reader.begin_snapshot()
+            before = reader.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
+            self.account("SNAP2")
+            self.assertEqual(reader.execute("SELECT COUNT(*) FROM accounts").fetchone()[0], before)
+            reader.rollback()
+            self.assertEqual(reader.execute("SELECT COUNT(*) FROM accounts").fetchone()[0], before + 1)
+            # The session's own level again after the snapshot (READ COMMITTED on MySQL and MariaDB: a write
+            # transaction there takes no gap locks, connect's choice).
+            if self.kind != "postgresql":
+                level = reader.execute("SELECT @@transaction_isolation" if self.kind == "mysql"
+                                       else "SELECT @@tx_isolation").fetchone()[0]
+                self.assertEqual(level, "READ-COMMITTED")
+        finally:
+            reader.release()
+
     def test_a_full_pool_answers_busy_within_its_wait(self):
         database = servers.Database(self._with(pool=1, pool_wait=0.3), db.dialect_for(self.kind))
         try:

@@ -1523,7 +1523,14 @@ The game server and the site share one process and one event loop, and the loop 
     Home's newest plays and records, a DJ's page, every player's card) are kept until the plays change
     (`web/cache.py`: under the newest play's number and a count of the changes made to players and plays; a DJ's
     page under that player's own newest play), one per name, made once for every request asking at the same moment,
-    at most 5 minutes old.
+    at most 5 minutes old. On a server database a list of everyone's plays is handed out as it is for 2 seconds
+    whatever the plays do, then still at once while it is made again on the lists' own thread once the answer is
+    sent (`work.later`, one key at a time), and made before the answer past 30 seconds; a DJ's page keeps SQLite's
+    way (under the crowd PostgreSQL's pages took 1.1 to 2.1 s for 95 % of them where SQLite's took 0.2 to 0.44, a
+    play kept every third of a second making every visitor's lists again; 0.29 to 0.53 s this way, measured).
+  - On a server database the plays file is read a span of time a statement (the driver reads a whole answer at
+    once: 300,000 plays took 200 MB and seconds of one worker thread), and a request's connection goes back to its
+    pool between its turns on a thread (`servers.Connection.park`), so the pool's ten serve every request in flight.
 - **Pictures**: the client data's jackets and DJ card pictures, and a song list's taken in, are decoded, made smaller
   and encoded on up to 8 threads (Pillow does that without the interpreter's lock) while the next ones are read, never
   more than the cores the process may use (those it is allowed on, within a container's processor quota), each handed

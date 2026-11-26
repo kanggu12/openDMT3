@@ -21,6 +21,16 @@ kept or a player changes, so it is made once and handed to everyone until then:
 - What is kept is shared by every request, so it is made read-only (files.frozen: a page that changes a list must
   change a copy, dict() or list() of it).
 
+On a server database (Lists(fresh=, behind=, later=), which app.Site gives one) a list costs more to make (its rows
+come over the network and the driver reads them in Python, holding the interpreter the cabinets' loop needs too:
+under the crowd of 64 cabinets and 20 visitors, PostgreSQL's pages took 1.1 to 2.1 s for 95 % of them where SQLite's
+took 0.2 to 0.44, measured), and a play kept every third of a second had every visitor's page make its lists again.
+So there a list of everyone's plays (not a DJ's own page, which keeps SQLite's way) is handed out as it is for
+`fresh` seconds after it was made, newer plays or not; past that the request still gets it at once while the list is
+made again once its answer is sent (one key at a time, on the lists' own thread: web/work.py later), and a list past
+`behind` seconds is made before the answer, as SQLite's are. A page there shows a new play within about `fresh`
+seconds and one making.
+
 The site's requests run on worker threads: the table is guarded by one lock, held only to look up and store, never
 while a list is made.
 """
@@ -36,6 +46,12 @@ from opendmt3.server.services import files, records
 MOST = 512
 # Seconds a list is handed out for at most, whatever the database's state says (see above).
 KEEP_SECONDS = 300.0
+# On a server database: seconds a list of everyone's plays is handed out as it is, newer plays or not, and the most
+# a list handed out while it is made again may be behind (see above).
+FRESH_SECONDS = 2.0
+BEHIND_SECONDS = 30.0
+# What _held answers when no kept list may be handed out.
+_NOTHING = object()
 
 
 def _order(state):
@@ -60,18 +76,25 @@ class _Entry:
 class Lists:
     """The kept lists of one site (one database)."""
 
-    def __init__(self, most=MOST, keep=KEEP_SECONDS, clock=time.monotonic):
+    def __init__(self, most=MOST, keep=KEEP_SECONDS, clock=time.monotonic, fresh=0.0, behind=0.0, later=None):
         self.most = most
         self.keep = keep
         self.clock = clock
+        # A server database's way (see above): 0 behind, every list made in the state its request reads (SQLite's).
+        # later(job): job() run once the request being answered has sent its answer (False when none is).
+        self.fresh, self.behind, self.later = fresh, behind, later
+        # The keys being made again behind an answer now: one at a time a key.
+        self._again = set()
         # (name and arguments, state) -> _Entry; the one used last at the end.
         self._entries = collections.OrderedDict()
         # name and arguments -> the (name and arguments, state) kept for them now: one list a name, the newest.
         self._current = {}
         self._lock = threading.Lock()
-        # How many lists were made and how many were handed out as kept (the tests and the measurements read them).
+        # How many lists were made and how many were handed out as kept (the tests and the measurements read them),
+        # and of those how many behind the plays (a server database's way).
         self.made = 0
         self.kept = 0
+        self.behind_count = 0
 
     @staticmethod
     def state(connection, newest=None):
@@ -83,11 +106,12 @@ class Lists:
         # The play's number (None before any play), and the count of changes beside the plays.
         return (row[0] if row is not None else None), records.changes()
 
-    def get(self, connection, key, make, newest=None):
+    def get(self, connection, key, make, newest=None, now=False):
         """The list `key` (a tuple: its name and arguments) of the database on `connection`, as make() makes it from
         the database now: the kept one when it was made in the same state and not too long ago, else made (once for
         every request asking at the same moment) and kept, read-only. `newest`: the query (and its arguments) of the
-        newest play the list is made of, when it is made of some plays only (state())."""
+        newest play the list is made of, when it is made of some plays only (state()). On a server database a list
+        of everyone's plays may be handed out behind the plays (see above); now: never (its making again)."""
         full = (key, self.state(connection, newest))
         while True:
             with self._lock:
@@ -98,6 +122,11 @@ class Lists:
                     self._entries.move_to_end(full)
                     self.kept += 1
                     return entry.value
+                if self.behind and newest is None and not now:
+                    # A server database's way: the kept list of an older state, while it may be behind.
+                    held = self._held(connection, key, full, make)
+                    if held is not _NOTHING:
+                        return held
                 if entry is None or entry.ready.is_set():
                     # Nobody is making it: this request does (a stale or failed one is replaced).
                     entry = self._entries[full] = _Entry()
@@ -146,6 +175,36 @@ class Lists:
                         del self._current[gone[0]]
             entry.ready.set()
             return value
+
+    def _held(self, connection, key, full, make):
+        """(Under the lock.) The kept list of `key` made in an older state than `full`'s, when it may be handed out
+        behind the plays: made `behind` seconds ago at most; past `fresh` seconds it is made again once the request's
+        answer is sent, unless it is being made again already. _NOTHING when it may not (a request then makes it,
+        as SQLite's): none kept, one being made the first time, one in a newer state than the database's (another
+        program put an older database back), or one too old."""
+        kept = self._current.get(key)
+        if kept is None or kept == full:
+            return _NOTHING
+        old = self._entries.get(kept)
+        if old is None or not old.ready.is_set() or old.failed:
+            return _NOTHING
+        age = self.clock() - old.made
+        if age > self.behind or _order(kept[1]) > _order(full[1]):
+            return _NOTHING
+        if age > self.fresh and key not in self._again and self.later is not None:
+            def again():
+                try:
+                    # Made in the database's state then, as a request would make it (now: never handed out behind).
+                    self.get(connection, key, make, now=True)
+                finally:
+                    with self._lock:
+                        self._again.discard(key)
+            if self.later(again):
+                self._again.add(key)
+        self._entries.move_to_end(kept)
+        self.kept += 1
+        self.behind_count += 1
+        return old.value
 
     def clear(self):
         """Forget every list (a restore in this process counts as a change already; the tests use this)."""

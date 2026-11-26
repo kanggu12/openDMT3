@@ -58,8 +58,9 @@ class Dialect:
 
     # The SQL that differs (each a fragment the services' statements put in their text).
 
-    # The statement that opens a read-only transaction reading one moment (Connection.begin_snapshot): PostgreSQL's.
-    SNAPSHOT = "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+    # The statements that open a read-only transaction reading one moment (Connection.begin_snapshot), in their order:
+    # PostgreSQL's.
+    SNAPSHOT = ("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY",)
     # The bytes the database takes on its server (the Status tab's size, where SQLite's is its file's): PostgreSQL's.
     SIZE = "SELECT pg_database_size(current_database())"
 
@@ -83,6 +84,18 @@ class Dialect:
         """The statement that makes this connection's own temporary table `name` (columns: its definition) when it has
         none yet; it is named without a schema everywhere (SQLite finds its temp table first)."""
         return "CREATE TEMP TABLE IF NOT EXISTS %s (%s)" % (name, columns)
+
+    def empty(self, tables):
+        """The statements that take every row out of `tables` (in the order of their references: a table after the
+        ones it refers to) inside one transaction: PostgreSQL's TRUNCATE of them all at once, where a DELETE checks
+        each row's references one by one (300,000 plays ran past the connection's 10 s, measured)."""
+        return ["TRUNCATE TABLE %s" % ", ".join(tables)]
+
+    def analyze(self, tables):
+        """The statements that count the rows and values of `tables` again for the server's planner: after a copy
+        fills new tables, whose statistics still say empty until the server's own counting comes round (minutes; a
+        page's statement then took 8.9 s on MySQL where it takes 46 ms once counted, measured)."""
+        return ["ANALYZE %s" % ", ".join(tables)]
 
     def upsert(self, sql, key, columns):
         """An INSERT (`sql`) whose row, when one with its `key` is there already, gives that row the new values of
@@ -133,6 +146,14 @@ class Cursor:
 
 # A statement that writes rows (counted in a connection's total_changes): its first word.
 WRITES = re.compile(r"\s*(INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
+# An INSERT whose VALUES are placeholders alone (a service's many rows, the copy's batches), with an ON CONFLICT after
+# them or nothing: its head, its row of placeholders and its tail.
+MANY_ROWS = re.compile(r"^(\s*INSERT\s+INTO\s+.+?\s+VALUES\s*)(\(\s*\?(?:\s*,\s*\?)*\s*\))(\s*(?:ON\s+CONFLICT\b.*)?)$",
+                       re.IGNORECASE | re.DOTALL)
+# Rows one such statement carries at most on PostgreSQL, and values (its protocol counts a statement's values in 16
+# bits: 65,535 at most).
+MANY_ROWS_MOST = 1000
+MANY_VALUES_MOST = 30000
 
 
 class Connection:
@@ -189,10 +210,15 @@ class Connection:
             self.total_changes += cursor.rowcount
 
     def executemany(self, sql, seq_of_parameters):
-        """One statement for each set of values (PyMySQL joins an INSERT's into multi-row INSERTs)."""
+        """One statement for each set of values (PyMySQL joins an INSERT's into multi-row INSERTs, and so does this on
+        PostgreSQL: _many_rows)."""
         seq = [tuple(p) for p in seq_of_parameters]
         if not seq:
             return None
+        if self.dialect.name == "postgresql":
+            found = MANY_ROWS.match(sql)
+            if found is not None:
+                return self._many_rows(found, seq)
         text, count = qmark.convert(sql, self.dialect.name, True)
         raw = self._raw_now()
         cursor = raw.cursor()
@@ -202,6 +228,48 @@ class Connection:
             raise self._failed(e) from e
         self._count(text, cursor)
         return Cursor(cursor, self.dialect)
+
+    def _many_rows(self, found, seq):
+        """An INSERT's rows sent in statements of many rows each (INSERT ... VALUES (...), (...), ...) where pg8000's
+        executemany sends a statement a row, a round trip each: 2,000 rows of a temporary table took 1.2 s of a page
+        and the copy of 440,000 rows 255 s (measured). A statement holds rows whose values are of the same kinds
+        (None goes with any): PostgreSQL finds one type for each column of a VALUES list, and text beside a number
+        in one column would be refused where each row alone is taken."""
+        head, row, tail = found.group(1), found.group(2), found.group(3)
+        width = row.count("?")
+        for values in seq:
+            if len(values) != width:
+                raise ValueError("the statement has %d placeholders and %d values were given" % (width, len(values)))
+        most = max(1, min(MANY_ROWS_MOST, MANY_VALUES_MOST // width))
+        raw = self._raw_now()
+        cursor = raw.cursor()
+        touched = 0
+        start = 0
+        while start < len(seq):
+            # The run of rows from `start` whose values are of the kinds of the run's first row's, `most` at most.
+            kinds = [type(v) for v in seq[start]]
+            end = start + 1
+            while end < len(seq) and end - start < most:
+                values = seq[end]
+                if any(v is not None and k is not type(None) and type(v) is not k for v, k in zip(values, kinds)):
+                    break
+                # A kind the first row left open (None there) is the first value's that has one.
+                kinds = [type(v) if k is type(None) else k for v, k in zip(values, kinds)]
+                end += 1
+            chunk = seq[start:end]
+            text, count = qmark.convert(head + ", ".join([row] * len(chunk)) + tail, self.dialect.name, True)
+            try:
+                cursor.execute(text, [v for values in chunk for v in values])
+            except Exception as e:  # noqa: BLE001
+                raise self._failed(e) from e
+            if cursor.rowcount and cursor.rowcount > 0:
+                touched += cursor.rowcount
+            start = end
+        self.total_changes += touched
+        answer = Cursor(cursor, self.dialect)
+        # The rows every statement touched, as one executemany's.
+        answer.rowcount = touched
+        return answer
 
     def insert_id(self, sql, parameters=()):
         """Run an INSERT (written for SQLite) and give the id of the row it made: RETURNING id on PostgreSQL,
@@ -221,7 +289,8 @@ class Connection:
     def begin_snapshot(self):
         """Open a read-only transaction in which every statement reads the database as of its start (a backup's
         tables all of one moment while the server goes on writing); rollback() ends it."""
-        self.execute(self.dialect.SNAPSHOT)
+        for statement in self.dialect.SNAPSHOT:
+            self.execute(statement)
         self._transaction = True
 
     def begin_write(self):
@@ -261,6 +330,16 @@ class Connection:
         """A lent connection stays (the request's next part uses it); any other is given back."""
         if not self.lent:
             self.release()
+
+    def park(self):
+        """Give the driver's connection back to the pool for now, outside a transaction: this one stays open and its
+        next statement borrows one again (the site's requests between their turns on a thread: web/work.py). A
+        temporary table or a session's setting of its own goes with the driver's connection; the services make theirs
+        and use them within one call."""
+        if self._closed or self._transaction or self._raw is None:
+            return
+        raw, self._raw = self._raw, None
+        self.database.pool(self.purpose).put(raw)
 
     def release(self):
         """Give the connection back to its pool, any transaction still open rolled back first."""

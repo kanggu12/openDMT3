@@ -248,17 +248,46 @@ class Records:
         return {"plays": row[0], "players": row[1], "charts": row[2]}
 
     def log_all(self, account_id=None, since=None, songs=None, batch=1000):
-        """Every play the filter leaves, newest first, a batch of rows at a time (for a file of them)."""
+        """Every play the filter leaves, newest first, a batch of rows at a time (for a file of them).
+
+        SQLite's cursor steps through the rows as they are read. A server's driver reads a statement's whole answer
+        at once (300,000 plays: 200 MB, and seconds of the interpreter in one turn of a worker thread, measured), so
+        there each batch is a statement of its own: the plays of one span of whole seconds, newest first, a range of
+        the index on time and a sort of the span's own rows (from past a batch's last row instead, MySQL sorted
+        every older play again for each batch, 81 to 178 ms a batch, measured). The span grows or shrinks to hold
+        about `batch` plays. A play kept meanwhile is newer than the file's first row and stays out, as from SQLite's.
+        """
         where, args = self._log_where(account_id, since, songs)
-        cursor = self.db.execute(
-            "SELECT n.id, n.played_at, n.mode, n.song, n.pattern, n.score, n.account_id, a.dj_name, a.login_id"
-            " FROM plays AS n JOIN accounts AS a ON a.id = n.account_id WHERE %s"
-            " ORDER BY n.played_at DESC, n.id DESC" % where, args)
-        while True:
-            rows = cursor.fetchmany(batch)
-            if not rows:
-                return
-            yield rows
+        select = ("SELECT n.id, n.played_at, n.mode, n.song, n.pattern, n.score, n.account_id, a.dj_name, a.login_id"
+                  " FROM plays AS n JOIN accounts AS a ON a.id = n.account_id WHERE %s" % where)
+        order = " ORDER BY n.played_at DESC, n.id DESC"
+        if db.dialect_of(self.db).name == "sqlite":
+            cursor = self.db.execute(select + order, args)
+            while True:
+                rows = cursor.fetchmany(batch)
+                if not rows:
+                    return
+                yield rows
+        # The newest and the oldest moment the filter leaves (two looks at the index on time for everyone's).
+        newest, oldest = self.db.execute(
+            "SELECT MAX(n.played_at), MIN(n.played_at) FROM plays AS n WHERE %s" % where, args).fetchone()
+        if newest is None:
+            return
+        # Seconds a span holds, first a minute: (low, high], high the newest moment, low past the oldest at the end.
+        span, high = 60, newest
+        while high >= oldest:
+            low = high - span
+            rows = self.db.execute(select + " AND n.played_at <= ? AND n.played_at > ?" + order,
+                                   args + [high, low]).fetchall()
+            if rows:
+                yield rows
+            # The next span sized by this one's plays: twice as long when it held less than half a batch, a quarter
+            # when it held more than four (whole seconds, one at least).
+            if len(rows) < batch // 2:
+                span *= 2
+            elif len(rows) > 4 * batch:
+                span = max(1, span // 4)
+            high = low
 
     # ------------------------------------------------------------------------------------ the admin's reset
 
@@ -302,7 +331,20 @@ class Records:
 
         Read by skipping through the index plays_best (account, mode, ...): per enabled player, their lowest mode,
         then the next one above it, and so on, a few looks per player instead of reading every play (0.4 ms on
-        50,000 plays, where the plain DISTINCT read them all in 6.5)."""
+        50,000 plays, where the plain DISTINCT read them all in 6.5). On a server database the modes come from
+        plays_by_chart (mode, ...) first, a look each, and each is kept when an enabled player has a play in it (the
+        walk per player took 18 ms on PostgreSQL and 160 on MySQL for 300,000 plays, a look per mode 1 to 2,
+        measured): PostgreSQL by the same skipping, MySQL and MariaDB by their own DISTINCT, which skips through an
+        index's first column by itself where a skip written as above reads the whole mode each step."""
+        name = db.dialect_of(self.db).name
+        if name != "sqlite":
+            found = ("SELECT DISTINCT mode FROM plays" if name in ("mysql", "mariadb") else
+                     "WITH RECURSIVE f(mode) AS (SELECT MIN(mode) FROM plays UNION ALL"
+                     " SELECT (SELECT MIN(q.mode) FROM plays AS q WHERE q.mode > f.mode) FROM f"
+                     " WHERE f.mode IS NOT NULL) SELECT mode FROM f WHERE mode IS NOT NULL")
+            return [row[0] for row in self.db.execute(
+                "SELECT d.mode FROM (%s) AS d WHERE EXISTS (SELECT 1 FROM plays AS p JOIN accounts AS a"
+                " ON a.id = p.account_id WHERE p.mode = d.mode AND a.disabled = 0) ORDER BY d.mode" % found)]
         return [row[0] for row in self.db.execute(
             "WITH RECURSIVE m(account, mode) AS ("
             " SELECT a.id, (SELECT MIN(p.mode) FROM plays AS p WHERE p.account_id = a.id) FROM accounts AS a"
@@ -436,7 +478,12 @@ class Records:
 
         The songs of the mode come from the index plays_by_chart by skipping from one song to the next (a look per song,
         not a read of the mode's every play); each song's chart is read down its entries in that order until PODIUM
-        different enabled players are found (a player's later plays below their best are passed over)."""
+        different enabled players are found (a player's later plays below their best are passed over). On a server
+        database a song's statement would send its chart's every play over the network to be passed over here (35,000
+        rows for 180 songs on 300,000 plays, a statement each), so one statement there picks each song's places
+        itself (_podiums_on_server)."""
+        if db.dialect_of(self.db).name != "sqlite":
+            return self._podiums_on_server(mode, pattern)
         disabled = {row[0] for row in self.db.execute("SELECT id FROM accounts WHERE disabled = 1")}
         songs = [row[0] for row in self.db.execute(
             # The mode's first song, then each next one: a seek each through plays_by_chart (mode, song, ...).
@@ -462,6 +509,21 @@ class Records:
                     break
             if places:
                 out[song] = places
+        return out
+
+    def _podiums_on_server(self, mode, pattern):
+        """podiums() in one statement: each enabled player's best play of each song's chart (the first by BEST_FIRST),
+        then each song's first PODIUM of those in that order."""
+        out = {}
+        for song, account_id, score, at in self.db.execute(
+                "SELECT song, account_id, score, played_at FROM (SELECT song, account_id, score, played_at,"
+                " ROW_NUMBER() OVER (PARTITION BY song ORDER BY score DESC, played_at, id) AS place FROM ("
+                "  SELECT q.song, q.account_id, q.score, q.played_at, q.id, ROW_NUMBER() OVER ("
+                "   PARTITION BY q.song, q.account_id ORDER BY " + BEST_FIRST + ") AS own"
+                "  FROM plays AS q JOIN accounts AS a ON a.id = q.account_id"
+                "  WHERE q.mode = ? AND q.pattern = ? AND a.disabled = 0) AS b WHERE own = 1) AS r"
+                " WHERE place <= ? ORDER BY song, place", (mode, pattern, self.PODIUM)).fetchall():
+            out.setdefault(song, []).append((account_id, score, at))
         return out
 
     def cleared(self, account_id):

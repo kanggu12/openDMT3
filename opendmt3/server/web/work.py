@@ -33,9 +33,9 @@ SITE_THREADS = 2
 # wait behind them: two password checks at once at the players' door (app.HASHING_AT_ONCE), one at the admin door
 # (app.ADMIN_HASHING_AT_ONCE: a crowd at the players' door never holds up the owner's), and one more.
 LONG_THREADS = 4
-# (the loop whose pool limit was set, the pool of long work's limiter on it) (limit_threads, long), weakly: a test's
-# loop that ended is not kept. Only the loop reads and sets them.
-_limited = [None, None]
+# (the loop whose pool limit was set, the pool of long work's limiter on it, the lists' own thread's) (limit_threads,
+# long, again), weakly: a test's loop that ended is not kept. Only the loop reads and sets them.
+_limited = [None, None, None]
 
 
 def limit_threads():
@@ -46,12 +46,13 @@ def limit_threads():
     if known is not loop:
         anyio.to_thread.current_default_thread_limiter().total_tokens = SITE_THREADS
         _limited[0], _limited[1] = weakref.ref(loop), anyio.CapacityLimiter(LONG_THREADS)
+        _limited[2] = anyio.CapacityLimiter(1)
 
 
 class Request:
     """What one request keeps while it is answered (REQUEST)."""
 
-    __slots__ = ("connection", "accounts", "cpu", "banned", "admin")
+    __slots__ = ("connection", "accounts", "cpu", "banned", "admin", "after")
 
     def __init__(self):
         # Its connection to the database, opened at its first use (app.Site.connect), closed by app.Work.
@@ -66,6 +67,8 @@ class Request:
         # True for a request to the admin site (its own port, common.admin_side): its password work takes the admin
         # door's turns (app.Site.gate).
         self.admin = False
+        # What to do once its answer is sent (later(): the lists it handed out behind the plays, made again).
+        self.after = []
 
 
 def charged(fn):
@@ -86,12 +89,12 @@ def charged(fn):
                 # work goes to one thread at a time (each hand-over is awaited), so no two add at once.
                 work.cpu += time.thread_time() - started
                 lent = work.connection
-                if lent is not None and getattr(lent, "pooled", False) and not lent.in_transaction:
-                    # A server database's connection goes back to its pool at the end of each turn on a thread (the
-                    # request's next turn borrows one again): a request waiting for a thread holds none, so the
-                    # pool's few connections serve every request in flight (SQLite's, a file of its own, stays).
-                    work.connection = None
-                    lent.release()
+                if lent is not None and getattr(lent, "pooled", False):
+                    # A server database's connection goes back to its pool at the end of each turn on a thread
+                    # (servers.Connection.park: kept when a transaction is open), its next statement borrowing one
+                    # again: a request waiting for a thread holds none, so the pool's few connections serve every
+                    # request in flight (SQLite's, a file of its own, stays the request's).
+                    lent.park()
     return counted
 
 
@@ -99,6 +102,24 @@ async def threaded(fn, *args, **kwargs):
     """fn(*args, **kwargs) on one of Starlette's worker threads (run_in_threadpool), its processor time counted to the
     request: the loop goes on with the cabinets meanwhile."""
     return await run_in_threadpool(charged(fn), *args, **kwargs)
+
+
+def later(job):
+    """job() once the request being answered has sent its answer (app.Work runs it with again(), the request's
+    connection still open); False when no request is being answered (the caller does without)."""
+    work = REQUEST.get()
+    if work is None:
+        return False
+    work.after.append(job)
+    return True
+
+
+async def again(fn):
+    """fn() on the lists' own thread, one at a time for the whole site (later()'s jobs: lists of a server database
+    made again behind an answer), its processor time counted to its request: the site's two threads stay the
+    requests'."""
+    limit_threads()
+    return await anyio.to_thread.run_sync(charged(fn), limiter=_limited[2])
 
 
 async def long(fn, *args):

@@ -116,7 +116,12 @@ def scenario(database, data, start):
         out["log_songs"] = only(records.log(None, None, [56], 50, 0), *keys)
         out["log_none"] = only(records.log(None, None, [], 50, 0), *keys)
         out["log_totals"] = plain(records.log_totals(None, start + 20 * DAY, None))
-        out["log_all"] = [only(batch, *keys) for batch in records.log_all(None, None, None, batch=4)]
+        # The file's rows in their order (its batches are the backend's own: SQLite's cursor's, a server's spans of time),
+        # everyone's, one player's since a moment, and none.
+        out["log_all"] = [row for batch in records.log_all(None, None, None, batch=4) for row in only(batch, *keys)]
+        out["log_all_one"] = [row for batch in records.log_all(nova, start + 20 * DAY, None, batch=2)
+                              for row in only(batch, *keys)]
+        out["log_all_none"] = [row for batch in records.log_all(None, None, [], batch=4) for row in only(batch, *keys)]
         out["cleared"] = plain(sorted(records.cleared_by_account().items()))
         # A disabled player's first places go to the next enabled one (TOP_ENABLED).
         accounts.set_disabled("rio", True)

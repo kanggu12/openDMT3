@@ -291,7 +291,9 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
                 # Every listener listens: the one who started the server may now say that it runs.
                 ready()
             said = list(notes)
-            first = connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 0
+            # On the game server's database thread, where its connection is used (a server database's connection is
+            # one thread's at a time; this loop's own wait would hold the cabinets' answers behind the database too).
+            first = await game.database(lambda: connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]) == 0
             if first and not sources.in_container():
                 # The first-run page answers a visit from this PC itself (in a container no visit is one): the admin
                 # site's when the server has one, else the site's.

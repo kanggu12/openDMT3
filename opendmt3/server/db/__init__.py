@@ -520,6 +520,14 @@ class SQLiteDialect:
         # The connection's own table, no row number of its own (WITHOUT ROWID: its key is all it needs).
         return "CREATE TEMP TABLE IF NOT EXISTS %s (%s) WITHOUT ROWID" % (name, columns)
 
+    def empty(self, tables):
+        # A DELETE a table, those referring to others first (SQLite empties a table without reading its rows).
+        return ["DELETE FROM %s" % table for table in reversed(tables)]
+
+    def analyze(self, tables):
+        # Nothing: SQLite's plans are the ones its statements name (INDEXED BY), with no statistics tables to count.
+        return []
+
     def upsert(self, sql, key, columns):
         # SQLite's upsert: the row with `key` already there takes the new values of `columns`.
         return "%s ON CONFLICT(%s) DO UPDATE SET %s" % (sql, key, ", ".join("%s = excluded.%s" % (c, c)

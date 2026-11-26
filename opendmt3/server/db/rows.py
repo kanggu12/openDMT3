@@ -46,17 +46,26 @@ class Names:
 
 
 class Row(tuple):
-    """One row: a tuple of its values; its class's `_names` (a Names) knows the columns."""
+    """One row: a tuple of its values; its class's `_names` (a Names) knows the columns, `_index` their exact names'
+    positions."""
 
     __slots__ = ()
     _names = Names(())
+    _index = {}
 
-    def __getitem__(self, key):
-        if isinstance(key, str):
-            # By name: its position in the shape, then the tuple's own item.
-            return tuple.__getitem__(self, self._names.position(key))
-        # By position or slice, as a tuple.
-        return tuple.__getitem__(self, key)
+    def __getitem__(self, key, _item=tuple.__getitem__):
+        # Read for every value a page or a file shows (8 % of the interpreter's time under the crowd on PostgreSQL,
+        # measured): the exact name's position looked up at once, the method call of Names.position only for a name
+        # in another letter case.
+        kind = key.__class__
+        if kind is str:
+            found = self._index.get(key)
+            return _item(self, found if found is not None else self._names.position(key))
+        if kind is int or not isinstance(key, str):
+            # By position or slice, as a tuple.
+            return _item(self, key)
+        # A name of a str's subclass.
+        return _item(self, self._names.position(key))
 
     def keys(self):
         """The columns' names in order, as sqlite3.Row.keys() gives them (dict(row) reads them)."""
@@ -73,5 +82,6 @@ def kind(names):
                 if len(_classes) >= MOST:
                     # Past the bound (a program making statements of ever new names): start the table again.
                     _classes.clear()
-                cls = _classes[names] = type("Row", (Row,), {"__slots__": (), "_names": Names(names)})
+                shape = Names(names)
+                cls = _classes[names] = type("Row", (Row,), {"__slots__": (), "_names": shape, "_index": shape.index})
     return cls

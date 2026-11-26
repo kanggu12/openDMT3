@@ -741,7 +741,9 @@ The cabinets' links never wait for the site's work:
 - **Threads.** Every query, page and answer of the site runs on two worker threads, every write of the game server on
   a thread of its own, and its logins' reads on two more beside it.
 - **Kept lists.** The lists made from everyone's plays (rankings, songs, a song's boards, a DJ's page) are made once
-  and kept until the plays change.
+  and kept until the plays change. On a PostgreSQL, MySQL or MariaDB server a list of everyone's plays is kept for
+  2 seconds whatever the plays do, then made again behind the answers that keep showing it: there a new play shows on
+  those pages within about 2 seconds (a DJ's own page at once, as on SQLite).
 - **A database held by another program.** A write waits up to 15 seconds for it, and the game server's own writes (a
   player's results, a session) are tried again until they go through: a player is never told the database is busy,
   and their link stays while it waits.

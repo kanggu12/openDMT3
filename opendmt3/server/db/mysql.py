@@ -166,8 +166,12 @@ class Dialect(servers.Dialect):
         # MySQL's / gives a decimal (0.0083 for 0, measured); DIV is the whole number toward zero.
         return "(%s) DIV (%s)" % (a, b)
 
-    # InnoDB's own snapshot of one moment, read only (MySQL 5.6 and MariaDB 10.0 or later).
-    SNAPSHOT = "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY"
+    # InnoDB's own snapshot of one moment, read only (MySQL 5.6 and MariaDB 10.0 or later). Only REPEATABLE READ
+    # reads one moment: under the session's READ COMMITTED (connect) WITH CONSISTENT SNAPSHOT is ignored and each
+    # statement reads the moment it runs (a backup's count of a table then took a row its read did not, measured
+    # under the crowd), so the transaction it opens is set to REPEATABLE READ first (SET TRANSACTION: the next one).
+    SNAPSHOT = ("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+                "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
     # Its tables' data and indexes, as InnoDB counts them.
     SIZE = ("SELECT COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables"
             " WHERE table_schema = DATABASE()")
@@ -180,6 +184,15 @@ class Dialect(servers.Dialect):
     def temp_table(self, name, columns):
         # MySQL's and MariaDB's word for it.
         return "CREATE TEMPORARY TABLE IF NOT EXISTS %s (%s)" % (name, columns)
+
+    def empty(self, tables):
+        # A DELETE a table, those referring to others first: MySQL's TRUNCATE ends the transaction and refuses a
+        # table another one refers to.
+        return ["DELETE FROM %s" % table for table in reversed(tables)]
+
+    def analyze(self, tables):
+        # MySQL's and MariaDB's words: one statement for every table, which answers a row of each table's outcome.
+        return ["ANALYZE TABLE %s" % ", ".join(tables)]
 
     def upsert(self, sql, key, columns):
         # VALUES(c), the new row's value: MariaDB refuses MySQL's row alias (probed), and MySQL 8 still takes VALUES()

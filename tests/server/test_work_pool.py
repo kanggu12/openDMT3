@@ -1,48 +1,70 @@
-"""A request's server database connection goes back to its pool at the end of each of its turns on a thread
-(web/work.py charged): a request waiting for a thread holds none (the crowd on PostgreSQL ran out of the site's ten
-connections before), while one inside a transaction, and SQLite's (a file of its own), stay with the request."""
+"""A request's server database connection gives its driver's connection back to the pool at the end of each of its
+turns on a thread (web/work.py charged, servers.Connection.park): a request waiting for a thread holds none (the crowd
+on PostgreSQL ran out of the site's ten connections before), while one inside a transaction keeps it, and SQLite's (a
+file of its own) stays with the request. The connection stays the request's: its next statement borrows again."""
 
 import unittest
 
+from opendmt3.server.db import servers
 from opendmt3.server.web import work
 
 
-class Pooled:
-    """A server database's connection as the site lends it (servers.Connection's surface used here)."""
+class Pool:
+    """A pool's surface as a Connection uses it: what was lent out, what was given back."""
 
-    pooled = True
+    def __init__(self):
+        self.out, self.back = 0, []
 
-    def __init__(self, in_transaction=False):
-        self.in_transaction = in_transaction
-        self.released = 0
+    def get(self):
+        self.out += 1
+        return "raw %d" % self.out
 
-    def release(self):
-        self.released += 1
+    def put(self, raw, broken=False):
+        self.back.append(raw)
+
+
+class Database:
+    """A server database's surface as a Connection uses it (its pools, its dialect)."""
+
+    dialect = None
+
+    def __init__(self):
+        self.pools = Pool()
+
+    def pool(self, purpose):
+        return self.pools
 
 
 class TurnTest(unittest.TestCase):
 
-    def turn(self, connection):
+    def turn(self, connection, inside=lambda: None):
         request = work.Request()
         request.connection = connection
         token = work.REQUEST.set(request)
         try:
-            work.charged(lambda: None)()
+            work.charged(inside)()
         finally:
             work.REQUEST.reset(token)
         return request
 
     def test_a_server_connection_goes_back_after_each_turn_unless_in_a_transaction(self):
         # SERVICES-04
-        lent = Pooled()
+        database = Database()
+        lent = servers.Connection(database, "site", lent=True)
         request = self.turn(lent)
-        self.assertEqual((lent.released, request.connection), (1, None))
+        # Given back at the turn's end, the connection still the request's; its next use borrows again.
+        self.assertEqual((database.pools.back, request.connection), (["raw 1"], lent))
+        self.assertEqual(lent._raw_now(), "raw 2")
         # Inside a transaction (a write the request began): kept for its next turn.
-        busy = Pooled(in_transaction=True)
-        request = self.turn(busy)
-        self.assertEqual((busy.released, request.connection), (0, busy))
+        lent._transaction = True
+        self.turn(lent)
+        self.assertEqual(database.pools.back, ["raw 1"])
+        lent._transaction = False
+        lent.release()
+        self.assertEqual(database.pools.back, ["raw 1", "raw 2"])
         # SQLite's connection (no pool): kept for the request, closed at its end as before.
         import sqlite3
         own = sqlite3.connect(":memory:")
         self.addCleanup(own.close)
         self.assertIs(self.turn(own).connection, own)
+        self.assertEqual(own.execute("SELECT 1").fetchone()[0], 1)

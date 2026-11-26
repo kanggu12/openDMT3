@@ -265,6 +265,93 @@ class SiteWorkTest(unittest.TestCase):
             self.assertEqual(lists.get(None, ("x",), make), [6])
         self.assertEqual(len(lists._entries), 1)
 
+    def test_on_a_server_database_a_list_is_handed_out_behind_the_plays_and_made_again_after_the_answer(self):
+        # SERVICES-05: everyone's list a little behind the plays (cache.Lists' fresh, behind, later): as it is for
+        # `fresh` seconds, then still at once while it is made again behind the answer (once a key), made before the
+        # answer past `behind`, or in a newer state than the database's; a DJ's own list as SQLite's.
+        from opendmt3.server.web import cache
+        now, jobs = [0.0], []
+        lists = cache.Lists(clock=lambda: now[0], fresh=2.0, behind=30.0, later=lambda job: jobs.append(job) or True)
+        states = iter([(10, 0), (10, 0), (11, 0), (12, 0), (13, 0), (13, 0), (13, 0), (13, 0), (14, 0), (14, 0),
+                       (14, 0), (14, 0), (15, 0), (15, 0), (5, 0), (5, 0)])
+        made = []
+
+        def make():
+            made.append(1)
+            return [len(made)]
+        newest = ("SELECT MAX(id) FROM plays WHERE account_id = ?", (1,))
+        with mock.patch.object(cache.Lists, "state", staticmethod(lambda connection, newest=None: next(states))):
+            # The first: made before the answer.
+            self.assertEqual(lists.get(None, ("x",), make), [1])
+            # A new play a second later: handed out as it is, nothing made again.
+            now[0] = 1.0
+            self.assertEqual((lists.get(None, ("x",), make), len(jobs)), ([1], 0))
+            # Past `fresh`: still at once, and made again after the answer, once however many ask meanwhile.
+            now[0] = 3.0
+            self.assertEqual((lists.get(None, ("x",), make), len(jobs)), ([1], 1))
+            now[0] = 3.5
+            self.assertEqual((lists.get(None, ("x",), make), len(jobs)), ([1], 1))
+            now[0] = 3.6
+            jobs.pop()()
+            now[0] = 4.0
+            self.assertEqual(lists.get(None, ("x",), make), [2])
+            # Past `behind`: made before the answer, as SQLite's.
+            now[0] = 40.0
+            self.assertEqual(lists.get(None, ("x",), make), [3])
+            # A DJ's own list: made in the state it reads, behind nothing.
+            self.assertEqual(lists.get(None, ("dj", 1), make, newest=newest), [4])
+            now[0] = 41.0
+            self.assertEqual(lists.get(None, ("dj", 1), make, newest=newest), [5])
+            # Another program put an older database back: the kept list is in a newer state than the database's,
+            # and is never handed out for it.
+            now[0] = 42.0
+            self.assertEqual(lists.get(None, ("x",), make), [6])
+        self.assertEqual((lists.behind_count, jobs), (3, []))
+        # The site of a server database keeps its lists this way (its kind says it), SQLite's site as before.
+        from opendmt3.server.web.app import Site
+        served = mock.Mock(kind="postgresql")
+        self.assertEqual(Site(self.tmp, database=served).lists.behind, cache.BEHIND_SECONDS)
+        self.assertEqual(self.site.lists.behind, 0.0)
+
+    def test_a_requests_work_after_its_answer_runs_with_its_connection_then_gives_it_back(self):
+        # SERVICES-05: Request.after (work.later) runs once the answer is sent, on the lists' own thread, the
+        # request's connection still its own; then the connection is given back. The answer does not wait for it.
+        import httpx
+        from opendmt3.server.web import work
+        from opendmt3.server.web.app import Work
+        ran, released, answered = [], [], []
+
+        class Lent:
+            pooled = False
+
+            def release(self):
+                released.append(1)
+
+        lent = Lent()
+
+        async def page(scope, receive, send):
+            # A request's part: its connection, a job for after its answer, then the answer.
+            request = work.REQUEST.get()
+            request.connection = lent
+            self.assertTrue(work.later(lambda: ran.append(work.REQUEST.get().connection is lent)))
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b"ok"})
+            answered.append(len(ran))
+
+        async def main():
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=Work(page)), base_url="http://127.0.0.1") as c:
+                r = await c.get("/")
+            for _ in range(200):
+                if released:
+                    break
+                await asyncio.sleep(0.01)
+            return r.status_code
+        self.assertEqual(asyncio.run(main()), 200)
+        # Answered before the job ran; the job saw the request's connection; the connection given back once after.
+        self.assertEqual((answered, ran, released), ([0], [True], [1]))
+        # Outside a request there is nothing to do it after.
+        self.assertFalse(work.later(lambda: None))
+
 
 if __name__ == "__main__":
     unittest.main()

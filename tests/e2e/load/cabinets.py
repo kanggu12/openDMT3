@@ -75,6 +75,10 @@ SITE_P95 = 1.0         # 95 % of each page the visitors ask for answered within 
 THINK = 0.5            # seconds a visitor looks at a page before the next
 HOG_AT_ONCE = 4        # the greedy program's calls in flight at a time
 BAD_ADDRESS = "127.0.0.200"
+# The address the start's port checks connect from: one no cabinet uses. A check from the cabinets' first address took
+# a cabinet's place there (the server counts a link until it reads the link's end, which a busy start reads later
+# than 16 cabinets connect: the 16th refused, measured on PostgreSQL and MariaDB).
+CHECK_ADDRESS = "127.0.0.250"
 ANSWER_TYPES = {0x1E, 0x5A, 0x65, 0x64, 0x66, 0x5F}   # what a card login is answered with
 # Every made-up account's password (the cabinets' players, the visitors, the program's admin).
 PASSWORD = "pass1234"
@@ -94,8 +98,9 @@ def free_port():
 
 
 def listening(port):
-    """True when something takes connections on this PC's port."""
+    """True when something takes connections on this PC's port (asked from CHECK_ADDRESS)."""
     with socket.socket() as s:
+        s.bind((CHECK_ADDRESS, 0))
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 

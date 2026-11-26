@@ -32,7 +32,9 @@ def export(database, path, batch=BATCH):
         if os.path.exists(leftover):
             os.remove(leftover)
     target = db.connect(path)
-    source = database.connect("site")
+    # The game server's kind of connection: the site's cut a statement at 30 s, and a long history's table is read
+    # in one statement.
+    source = database.connect("game")
     try:
         version = upgrade.version_of(source, database.dialect.name)
         if version != db.VERSION:
@@ -172,8 +174,8 @@ def copy(backup_path, config, replace=False, made_by="copy", batch=BATCH, dry_ru
                 with db.immediate(target):
                     if replace:
                         # Each table's rows out before those of the tables it refers to.
-                        for table in reversed(tables):
-                            target.execute("DELETE FROM %s" % table.name)
+                        for statement in db.dialect_of(target).empty([t.name for t in tables]):
+                            target.execute(statement)
                     for table in tables:
                         names = [c.name for c in table.columns]
                         order = ", ".join(table.pk) if table.pk else "rowid"
@@ -203,6 +205,11 @@ def copy(backup_path, config, replace=False, made_by="copy", batch=BATCH, dry_ru
                     if dry_run:
                         # The whole copy made and counted, then none of it kept.
                         raise _DryRun()
+                # The copied tables counted for the server's planner now, outside the copy's transaction (MySQL's
+                # ANALYZE TABLE ends one): until its own counting comes round their statistics say empty, and a
+                # page's statement took 8.9 s on MySQL where it takes 46 ms once counted (measured).
+                for statement in db.dialect_of(target).analyze([t.name for t in tables]):
+                    target.execute(statement).fetchall()
             except _DryRun:
                 pass
             return {"rows": total, "tables": out, "dry_run": bool(dry_run)}

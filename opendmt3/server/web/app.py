@@ -70,7 +70,7 @@ from opendmt3.server.web import cache
 from opendmt3.server.web import jobs as jobs_mod
 from opendmt3.server.web import runner as runner_mod
 # Each request's own connection and processor time, and the worker threads its work runs on.
-from opendmt3.server.web.work import REQUEST, Request as _Request, charged, limit_threads, long, threaded
+from opendmt3.server.web.work import REQUEST, Request as _Request, again, charged, later, limit_threads, long, threaded
 from opendmt3.server.web import session as sess
 from opendmt3.server.web import strings
 # Under /api/ the 404 and 405 handlers, and a failure, answer as the rest of the API does.
@@ -259,8 +259,12 @@ class Site:
         self.templates.filters["nobreak"] = lambda text: str(text).replace(" ", "\u00a0") if text else text
         # The stage behind the players' pages' heads (stage.py: core/stage.py's one composition, as SVG).
         self.templates.globals["stage"] = stage.svg
-        # The lists made from everyone's plays, kept until the plays change (cache.py).
-        self.lists = cache.Lists()
+        # The lists made from everyone's plays, kept until the plays change (cache.py); on a server database handed
+        # out a little behind the plays, made again once an answer is sent.
+        if getattr(self.database, "kind", "sqlite") != "sqlite":
+            self.lists = cache.Lists(fresh=cache.FRESH_SECONDS, behind=cache.BEHIND_SECONDS, later=later)
+        else:
+            self.lists = cache.Lists()
         # The seconds of requests each caller and each address spent lately (Shares), shared by every thread.
         self.spent = limits.Spent(SHARE_WINDOW, lambda: ADDRESSES_KEPT)
         # The health check's last answer, (when, status, answer), and the look being made now (the loop's own: one at
@@ -1091,7 +1095,12 @@ class Work:
             signed = next((row for row in work.accounts.values() if row is not None), None)
             if signed is not None:
                 scope[WHO_KEY] = signed["login_id"]
-            if work.connection is not None:
+            if work.after:
+                # What the request left for after its answer (the lists it handed out behind the plays, made again:
+                # cache.py): on a task of its own, so the next request on this link is not held for it; the request's
+                # connection is given back once it is done.
+                asyncio.ensure_future(_after(work))
+            elif work.connection is not None:
                 connection, work.connection = work.connection, None
                 try:
                     # Closed on a worker thread: closing can write the database's log back into it.
@@ -1100,6 +1109,23 @@ class Work:
                     # The request was stopped (its client went away) before the thread ran: closed here instead.
                     connection.release()
                     raise
+
+
+async def _after(work):
+    """A request's work for after its answer (Request.after), each on the lists' own thread (work.again) with the
+    request's own context (its connection), then its connection given back."""
+    token = REQUEST.set(work)
+    try:
+        for job in work.after:
+            try:
+                await again(job)
+            except Exception:  # noqa: BLE001  (a list not made again now: a later request makes it)
+                logging.getLogger("opendmt3.server").debug("a list behind the plays was not made again", exc_info=True)
+    finally:
+        REQUEST.reset(token)
+        if work.connection is not None:
+            connection, work.connection = work.connection, None
+            await threaded(connection.release)
 
 
 class _Turns:
