@@ -526,6 +526,40 @@ class SambaAdTest(unittest.TestCase):
         admin.delete(frank.dn)
         self.assertEqual(directory.standing([frank.stable])[frank.stable].state, "gone")
 
+    def test_through_the_settings_model_the_domains_own_file_or_the_trusted_authorities(self):
+        # SIGN-57: Samba's own authority (the domain's internal CA), as the server makes its providers: LDAPS and
+        # StartTLS by the address, its file first, then the server's trusted authorities in its place.
+        import json
+        import shutil
+        import tempfile
+        from opendmt3.server import trust
+        from opendmt3.server.services import providers as pv
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data)
+        for url in ("ldaps://%s:636" % AD, "ldap://%s:389" % AD):
+            with self.subTest(url=url):
+                fields = {"urls": url, "base": AD_BASE, "directory": "ad", "bind": "svc-odt3@odt3.test",
+                          "bind_password": password("AD_SVC"), "required": json.dumps([AD_PLAYERS]),
+                          "admins": json.dumps([AD_ADMINS]), "tls_ca": os.environ["OPENDMT3_TEST_AD_CA"]}
+                pv.add(data, "corp-ad", "ldap", fields, environ={})
+                made = {p.key: p for p in pv.load(data, environ={})}["corp-ad"].client
+                self.addCleanup(made.close)
+                self.assertEqual(made.authenticate("ODT3\\alice", password("AD_ALICE")).dn,
+                                 "CN=Alice Example,CN=Users,DC=odt3,DC=test")
+                pv.change(data, "corp-ad", {"tls_ca": None}, environ={})
+                made = {p.key: p for p in pv.load(data, environ={})}["corp-ad"].client
+                with self.assertRaises(reach.Unreachable) as caught:
+                    made.authenticate("alice", password("AD_ALICE"))
+                self.assertEqual(caught.exception.code, "unknown_authority")
+                trust.add(data, read(os.environ["OPENDMT3_TEST_AD_CA"]))
+                made = {p.key: p for p in pv.load(data, environ={})}["corp-ad"].client
+                self.addCleanup(made.close)
+                self.assertTrue(made.authenticate("alice@odt3.test", password("AD_ALICE")).allowed)
+                for name in os.listdir(trust.folder(data)):
+                    if name.endswith(".pem"):
+                        os.remove(os.path.join(trust.folder(data), name))
+                pv.remove(data, "corp-ad", environ={})
+
     def test_tls_that_does_not_check_out_and_no_tls_are_refused(self):
         for directory, code in ((self.make("ldaps://dc-other.odt3.test:636"), "name_mismatch"),
                                 (self.make(ca=None), "unknown_authority")):
