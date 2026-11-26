@@ -12,7 +12,6 @@ import io
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -21,6 +20,7 @@ import unittest
 
 from tests.server.test_api import ApiBase
 from tests.server.test_web import WEB
+from tests.ports import free_port
 
 # The repository's top folder (this file is in tests/server/).
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -579,11 +579,6 @@ class AdminPagesTest(ApiBase):
         self.assertIn("쿠버네티스", self.client.get("/admin/server").text)
 
 
-def free_port():
-    """A port nothing listens on now."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 class RunnerKindsTest(unittest.TestCase):

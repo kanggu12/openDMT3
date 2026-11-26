@@ -29,6 +29,7 @@ import json
 import logging
 import logging.handlers
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -69,6 +70,8 @@ INSTALLER = "openDMT3-win-Setup.exe"
 BUNDLED_INSTALLER = "installer"
 # How long stop waits for the server to end by itself before it ends the process.
 STOP_SECONDS = 20
+# How long start waits for the server it began to answer before it gives up (and ends it).
+START_SECONDS = 30
 # How often the running server looks for a stop request.
 POLL_SECONDS = 0.5
 # Windows' process creation flags for a server in the background: a process group of its own, no console window.
@@ -614,7 +617,8 @@ def cmd_start(args):
     process = subprocess.Popen(command, **options)
     out.close()
     port = settings(data)["web_port"]
-    for _ in range(300):
+    deadline = time.monotonic() + START_SECONDS
+    while time.monotonic() < deadline:
         if health(port, timeout=0.5) and running(data):
             show_banner(data)
             say("It runs in the background (process %d): %s stop stops it, %s logs shows its log."
@@ -629,10 +633,70 @@ def cmd_start(args):
         if process.poll() is not None:
             break
         time.sleep(0.1)
-    say("The server did not start:")
+    # Given up: whoever starts a service stops it. The server this start began, and every process under it, ends
+    # before the words say so: nothing is left holding a port or the data folder.
+    waited = process.poll() is None
+    end_tree(process)
     with open(os.path.join(data, LOGS, "output.txt"), encoding="utf-8", errors="replace") as f:
-        say(f.read().strip()[-2000:])
+        printed = f.read().strip()
+    say("The server did not start: %s" % why_not_started(data, printed, waited))
+    if printed:
+        # What the server printed, for the rest of the story (its last lines).
+        say(printed[-2000:])
     return 1
+
+
+# A listener that could not be bound, as asyncio says it (the game's, the site's and the admin pages' listeners alike):
+# the address, its port and the system's own reason.
+BIND_FAILED = re.compile(r"error while attempting to bind on address \('?([^',)]*)'?, (\d+)[^)]*\): (.+)")
+
+
+def why_not_started(data, printed, waited):
+    """Why a start gave up, in one line: the listener that could not listen and the system's reason (as the launcher
+    says its own server's: hosting.listen_error), else that the server did not answer in time (its process ended), else
+    that its process ended."""
+    found = BIND_FAILED.search(printed or "")
+    if found:
+        host, port, reason = found.group(1), int(found.group(2)), found.group(3).strip()
+        run = server_args_namespace(data)
+        # Each part's address and port as this run had them: the one that failed is the one on that address and
+        # port (two parts on one port, the second is the one that could not), else the one on that port.
+        parts = [("the game server", run.host, run.port), ("the site", server_cli.web_host(run), run.web_port),
+                 ("the admin pages", run.admin_host, run.admin_port)]
+        part = next((name for name, at, on in parts if (at, on) == (host, port)),
+                    next((name for name, _, on in parts if on == port), "a part of it"))
+        return "%s could not listen on %s:%d (%s): stop the program that holds the port, or choose other ports " \
+               "with %s setup --game-port/--web-port/--admin-port" % (part, host or "this PC", port, reason, PROG)
+    if waited:
+        return "it did not answer within %d seconds, and its process was ended" % START_SECONDS
+    return "its process ended"
+
+
+def end_tree(process, wait=5.0):
+    """End a process this program started, with every process under it, once it is not done by itself: on Windows its
+    tree (taskkill /T, as the system ends one), elsewhere its process group (start makes it a session's leader), asked
+    first (SIGTERM) and then ended (SIGKILL). A group whose leader already ended is ended too (a part it started may
+    live on)."""
+    if os.name == "nt":
+        if process.poll() is None:
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+    else:
+        import signal
+        for sign in (signal.SIGTERM, signal.SIGKILL):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, sign)
+            try:
+                process.wait(timeout=wait)
+                if sign == signal.SIGTERM:
+                    # The leader is gone; what it left in its group goes with the next sign.
+                    with contextlib.suppress(ProcessLookupError, PermissionError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=wait)
 
 
 def end_process(pid):

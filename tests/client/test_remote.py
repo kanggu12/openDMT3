@@ -3,7 +3,6 @@ answers to a wrong address or password. Needs the web libraries; skipped without
 
 import importlib.util
 import shutil
-import socket
 import tempfile
 import threading
 import time
@@ -11,13 +10,11 @@ import unittest
 
 from opendmt3.client import remote
 
+from tests.ports import free_port
+
 WEB = all(importlib.util.find_spec(m) for m in ("starlette", "jinja2", "uvicorn", "multipart"))
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 @unittest.skipUnless(WEB, "needs starlette, jinja2, uvicorn and python-multipart")

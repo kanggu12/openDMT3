@@ -6,7 +6,6 @@ import contextlib
 import io
 import json
 import os
-import socket
 import sys
 import tempfile
 import unittest
@@ -15,6 +14,7 @@ from unittest import mock
 
 from opendmt3.server import edge, standalone
 from tests.server.test_web import WEB
+from tests.ports import free_port
 
 
 def quiet(*argv):
@@ -25,11 +25,6 @@ def quiet(*argv):
     return code, out.getvalue()
 
 
-def free_port():
-    """A TCP port nothing listens on now."""
-    with contextlib.closing(socket.socket()) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 class SettingsTest(unittest.TestCase):
@@ -654,6 +649,89 @@ class OperationsReview2Test(unittest.TestCase):
         # Said by the environment, it counts anywhere.
         with mock.patch.object(sources.os, "name", "nt"), mock.patch.dict(os.environ, {"OPENDMT3_IN_CONTAINER": "1"}):
             self.assertTrue(sources.in_container())
+
+
+class FreePortTest(unittest.TestCase):
+    """The tests' ports (tests/ports.py): a process never hands one port out twice."""
+
+    def test_one_port_is_never_handed_out_twice_in_a_process(self):
+        # The system giving the port it just gave back (it is free again once let go), then another: ports 1 and 2,
+        # which it never picks for a program, so no earlier test of this process took them.
+        picks = iter([1, 1, 2])
+
+        class System:
+            def __init__(self, *args, **kwargs):
+                self.port = None
+
+            def bind(self, address):
+                self.port = next(picks)
+
+            def getsockname(self):
+                return ("127.0.0.1", self.port)
+
+            def close(self):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with mock.patch("socket.socket", System):
+            first, second = free_port(), free_port()
+        self.assertNotEqual(first, second)
+
+
+# What the server's own process needs to run its site (no test client: httpx is the tests' alone, and Windows' build
+# Python under Wine has the site's libraries without it, where a start's way of ending its server is Windows' own).
+SITE = all(__import__("importlib").util.find_spec(m) for m in ("uvicorn", "starlette", "jinja2", "multipart"))
+
+
+@unittest.skipUnless(SITE, "needs the site's libraries (the server's own process runs its site)")
+class StartGivesUpTest(unittest.TestCase):
+    """A start that gives up ends the server it began, with every process under it, before it says why: nothing is
+    left holding a port or the data folder (whoever starts a service stops it)."""
+
+    def setUp(self):
+        self.data = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.data, True)
+        # A server a start left behind (before this rule) stopped all the same, so a failing run leaves none either.
+        self.addCleanup(quiet, "--data", self.data, "stop")
+        self.game, self.web, self.admin = free_port(), free_port(), free_port()
+        quiet("--data", self.data, "setup", "--game-port", str(self.game), "--web-port", str(self.web))
+        # The child is this same Python with this tree's package, its admin pages on a free port too.
+        self.environ = mock.patch.dict(os.environ, {"PYTHONPATH": os.pathsep.join([os.getcwd()] + sys.path),
+                                                    "OPENDMT3_ADMIN_PORT": str(self.admin)})
+        self.environ.start()
+        self.addCleanup(self.environ.stop)
+
+    def left(self):
+        """What is left of the server once a start gave up: its record (a running process) and the ports held."""
+        import time
+        # Room for a server left behind to come up and take its ports, as one left by a start did.
+        time.sleep(3)
+        held = [port for port in (self.game, self.web, self.admin) if not standalone.port_free(port)]
+        return standalone.running(self.data), held
+
+    def test_a_start_that_gives_up_ends_the_server_it_began(self):
+        # The start never sees it answer (its health asked of nothing), and waits a second: it gives up while the
+        # server it began is starting, as on a PC too slow for its wait.
+        with mock.patch.object(standalone, "health", lambda port, timeout=2.0: False), \
+                mock.patch.object(standalone, "START_SECONDS", 1, create=True):
+            code, said = quiet("--data", self.data, "start")
+        self.assertEqual(code, 1)
+        self.assertIn("The server did not start: it did not answer within 1 seconds", said)
+        self.assertEqual(self.left(), (None, []))
+
+    def test_a_start_whose_second_listener_cannot_bind_says_which_and_leaves_nothing(self):
+        # The admin pages on the site's own port: the site listens, the admin pages cannot (the system's reason).
+        os.environ["OPENDMT3_ADMIN_PORT"] = str(self.web)
+        code, said = quiet("--data", self.data, "start")
+        self.assertEqual(code, 1)
+        self.assertIn("The server did not start: the admin pages could not listen on 127.0.0.1:%d (" % self.web, said)
+        self.assertIn("setup --game-port/--web-port/--admin-port", said)
+        self.assertEqual(self.left(), (None, []))
 
 
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")

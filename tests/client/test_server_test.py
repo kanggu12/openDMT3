@@ -17,12 +17,9 @@ from opendmt3 import __version__
 from opendmt3.client import i18n, server_test
 from opendmt3.client import state as st
 
+from tests.ports import free_port
 
-def free_port():
-    """A port nothing listens on (bound and let go at once)."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+
 
 
 class MadeUpServer:

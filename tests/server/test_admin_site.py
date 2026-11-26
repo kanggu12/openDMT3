@@ -11,7 +11,6 @@ They need the web libraries (Starlette, Jinja2, httpx for the test client); with
 import argparse
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -21,17 +20,13 @@ from unittest import mock
 
 # The site on a temporary data folder (tests/server/test_web.py), its helpers to make accounts and sign in.
 from tests.server.test_web import WEB, WebBase
+from tests.ports import free_port
 
 # The admin site's address on the server PC in these tests (Site.admin_address), and the players' site's port.
 ADMIN = "http://127.0.0.1:4731/"
 SITE_PORT = 4730
 
 
-def free_port():
-    """A port nobody listens on now (the system's pick), for a real server."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 class AdminSiteBase(WebBase):
