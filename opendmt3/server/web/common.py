@@ -57,6 +57,35 @@ ADMIN_SIGNIN_COOKIE = "opendmt3_admin_signin"
 ADMIN_OWNER_COOKIE = "opendmt3_admin_owner"
 ADMIN_MADE_COOKIE = "opendmt3_admin_made"
 SIGN_IN_DAYS = 30
+# The site's languages: English, its own, and Korean.
+LANGUAGES = ("en", "ko")
+
+
+def browser_language(header):
+    """The site's language a browser asks for in its Accept-Language header, for a visitor who never chose one (the
+    switch's cookie): the one of the site's languages the browser puts first by its weights (q), the first listed of
+    equal weights; English, the site's own, when it lists neither (or nothing, or nothing that reads as a language).
+    A Korean browser lists ko (ko-KR) first: the first-run page and every first visit open in Korean."""
+    chosen, weight = "en", 0.0
+    for part in (header or "").split(","):
+        # A language tag, then its parameters (;q=0.8): only the tag's first subtag says the language.
+        tag, _, params = part.partition(";")
+        language = tag.strip().lower().split("-", 1)[0]
+        q = 1.0
+        for param in params.split(";"):
+            name, _, value = param.partition("=")
+            if name.strip().lower() == "q":
+                try:
+                    q = float(value.strip())
+                except ValueError:
+                    # A weight that is not a number: the browser said nothing of this language.
+                    q = 0.0
+        # Weight 0 means "not this one"; a larger weight wins, the first listed among equals.
+        if language in LANGUAGES and q > weight:
+            chosen, weight = language, q
+    return chosen
+
+
 # Where a request's scope says which site it came to (app.py's Side sets it on the admin site's requests).
 SIDE_KEY = "opendmt3.side"
 # Each site's cookies by what they keep: the sign-in, the sign-in form's token, the first run's form token, and the ID

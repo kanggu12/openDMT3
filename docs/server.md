@@ -446,8 +446,8 @@ players' address). The pages, each in full with what it keeps on disk in [admin.
 | **Logs** | Changes and the game's recent messages; every play, filtered by player, days and title, 50 a page, as CSV; every request the site answered |
 | **Server** | The server itself, and a restart, a stop or its removal, asked of what started it (its commands where the pages cannot ask) |
 
-- **Sign-in and language.** Every page of both sites asks for a sign-in, in English or Korean (the visitor picks),
-  except the sign-in pages and **Licenses**; the admin pages let in an account with admin rights alone.
+- **Sign-in and language.** Every page of both sites asks for a sign-in, in English or Korean (the browser's language
+  until the visitor picks one), except the sign-in pages and **Licenses**; the admin pages let in an account with admin rights alone.
 - **Long lists** show their first rows and say how many there are: a board or a ranking its first 100, a DJ's best
   scores their first 20.
 - **The notice** set on **Status** (one line, up to 200 characters) shows at the top of every page of the players'

@@ -75,8 +75,9 @@ from opendmt3.server.web import strings
 from opendmt3.server.web.api import BadField, _error, api_unknown, bad_field
 # Site reads the cookies the pages set, so their names come from common.py, where all the cookies' names are; the
 # wall's redirect, the 404 handler's error page, a 405's Allow and the health check come from there too.
-from opendmt3.server.web.common import (FORWARDED, LANG_COOKIE, SIDE_KEY, SIGN_IN_DAYS, _allowed, _asks_as_this_pc,
-                                        _health, _rail, _redirect, admin_side, cookies, not_found, players_base)
+from opendmt3.server.web.common import (FORWARDED, LANG_COOKIE, LANGUAGES, SIDE_KEY, SIGN_IN_DAYS, _allowed,
+                                        _asks_as_this_pc, _health, _rail, _redirect, admin_side, browser_language,
+                                        cookies, not_found, players_base)
 # The stage behind the players' pages' heads (core/stage.py's one composition, as SVG).
 from opendmt3.server.web import stage
 
@@ -120,8 +121,9 @@ UPLOADS = ("/admin/backups/upload", "/api/v1/backups/upload", "/admin/song_list/
            "/account/picture", "/api/v1/me/picture")
 # How long a one-use sign-in link from this PC's launcher works (it is opened at once).
 ONCE_SECONDS = 60
-# Every HTML page's own headers (Site.render): not stored anywhere, and told apart by the sign-in cookie.
-PAGE_HEADERS = {"Cache-Control": "private, no-store", "Vary": "Cookie"}
+# Every HTML page's own headers (Site.render): not stored anywhere, and told apart by the cookies (the sign-in, the
+# language chosen) and, for a visitor who chose no language, by the browser's (Site.language).
+PAGE_HEADERS = {"Cache-Control": "private, no-store", "Vary": "Cookie, Accept-Language"}
 # What Compress compresses: text answers of these types, of this many bytes or more; never under these paths.
 COMPRESSED_TYPES = ("text/html", "text/css", "text/javascript", "application/javascript", "application/json")
 COMPRESS_MIN = 1024
@@ -339,7 +341,12 @@ class Site:
     # --------------------------------------------------------------------------------- requests
 
     def language(self, request):
-        return "ko" if request.cookies.get(LANG_COOKIE) == "ko" else "en"
+        """The page's language: the one the visitor chose with the switch (its cookie), else the one their browser
+        asks for (Accept-Language: a Korean browser gets Korean from its first visit, the owner's first-run page too)."""
+        chosen = request.cookies.get(LANG_COOKIE)
+        if chosen in LANGUAGES:
+            return chosen
+        return browser_language(request.headers.get("accept-language"))
 
     def account(self, request):
         """The signed-in account for this request, or None (no cookie, a bad one, an old password, a sign-out since

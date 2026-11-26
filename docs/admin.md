@@ -46,13 +46,13 @@ out**.
 The pages: Status (the admin site opens there), Players, Connected (the cabinets and the launchers), Song list,
 Backups, Logs, Server. Its links to a player's DJ page or a song go to the players' site.
 
-Every page is in English or Korean (the KOR / ENG buttons in the band; a cookie keeps the choice, one for both sites; on
-a phone they are in **MENU**), works with the keyboard alone, and names its charts and their parts for a screen reader. A
-question asked before something that cannot be undone (a delete, a reset, a restore, stopping the server) opens in the
-site's own dialog, which starts on Cancel. What a change did, or why it did not, is said in a toast in the bar's place
-(done goes by itself, a refusal stays until closed), and a form sent from low on a page comes back to its own place; a
-field's own mistake is said under that field. A long job (a song list's import, a restore) that ends while you are on
-another page is told by a toast with the way to it.
+Every page is in English or Korean (the browser's own language until KOR or ENG in the band is pressed; a cookie keeps
+the choice, one for both sites; on a phone they are in **MENU**), works with the keyboard alone, and names its charts
+and their parts for a screen reader. A question asked before something that cannot be undone (a delete, a reset, a
+restore, stopping the server) opens in the site's own dialog, which starts on Cancel. What a change did, or why it did
+not, is said in a toast in the bar's place (done goes by itself, a refusal stays until closed), and a form sent from low
+on a page comes back to its own place; a field's own mistake is said under that field. A long job (a song list's import,
+a restore) that ends while you are on another page is told by a toast with the way to it.
 
 ## Players
 
