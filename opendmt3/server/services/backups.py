@@ -18,6 +18,7 @@ import logging
 import os
 import pathlib
 import re
+import shutil
 import sqlite3
 import tempfile
 import threading
@@ -86,9 +87,21 @@ def all_backups(data_dir):
     return sorted(found, key=lambda b: (b["at"], b["name"]), reverse=True)
 
 
+def _server(database):
+    """True for a server's database (servers.Database), whose backup is its rows exported into the same SQLite file a
+    backup of SQLite's is (db/copy.py export); False for SQLite's (its path, or a db.SQLiteDatabase)."""
+    return not isinstance(database, str) and getattr(database, "kind", "sqlite") != "sqlite"
+
+
+def _file(database):
+    """SQLite's file: `database` is its path, or a db.SQLiteDatabase."""
+    return database if isinstance(database, str) else database.path
+
+
 def make(db_path, data_dir, kind="manual", now=None, tidy=True):
-    """Back the database up now; returns the backup's name. tidy=False leaves the old ones for the caller to prune
-    (a restore must not lose the backup it is about to read)."""
+    """Back the database up now (db_path: SQLite's file, or the run's database: a server's is exported); returns the
+    backup's name. tidy=False leaves the old ones for the caller to prune (a restore must not lose the backup it is
+    about to read)."""
     if kind not in KINDS:
         raise ValueError(kind)
     with _folder_lock:
@@ -97,15 +110,20 @@ def make(db_path, data_dir, kind="manual", now=None, tidy=True):
         os.makedirs(where, exist_ok=True)
         name = _free_name(where, kind, now)
         partial = os.path.join(where, name + ".part")
-        source = sqlite3.connect(db_path)
-        try:
-            copy = sqlite3.connect(partial)
+        if _server(db_path):
+            # A server's rows into the file a backup is, all tables of one moment (its snapshot).
+            from opendmt3.server.db import copy as dbcopy
+            dbcopy.export(db_path, partial)
+        else:
+            source = sqlite3.connect(_file(db_path))
             try:
-                source.backup(copy)
+                copy = sqlite3.connect(partial)
+                try:
+                    source.backup(copy)
+                finally:
+                    copy.close()
             finally:
-                copy.close()
-        finally:
-            source.close()
+                source.close()
         # A copy holds the card numbers too: its owner's alone, like the database.
         os.chmod(partial, 0o600)
         # Only a complete copy gets the name the list looks for.
@@ -150,7 +168,7 @@ def daily(db_path, data_dir, now=None):
         days = [b for b in all_backups(data_dir) if b["kind"] == "daily"]
         if days and now - days[0]["at"] < DAY:
             return None
-        if not os.path.isfile(db_path):
+        if not _server(db_path) and not os.path.isfile(_file(db_path)):
             return None
         return make(db_path, data_dir, "daily", now)
 
@@ -164,6 +182,29 @@ async def keep_daily(db_path, data_dir, every=3600):
         except Exception:  # noqa: BLE001  (a failed backup is logged; the server goes on)
             log.exception("the daily backup failed")
         await asyncio.sleep(every)
+
+
+def _restore_server(database, data_dir, name, path, safety):
+    """restore() for a server's database: the backup brought up to this version in a copy of its own (as an old
+    database is on open), then its rows in the place of every row the server holds, in one transaction under the
+    database-wide write lock (db/copy.py copy with replace: the server's tables kept, their identities moved past
+    the rows copied). Called within restore's folder lock."""
+    from opendmt3.server.db import copy as dbcopy
+    work = os.path.join(folder(data_dir), name + ".restoring")
+    try:
+        shutil.copyfile(path, work)
+        os.chmod(work, 0o600)
+        progress.step("upgrade")
+        db.connect(work).close()
+        dbcopy.copy(work, database.config, replace=True, made_by="restore")
+    finally:
+        for leftover in (work, work + "-wal", work + "-shm"):
+            if os.path.exists(leftover):
+                os.remove(leftover)
+    records.changed()
+    prune(data_dir)
+    log.info("restored the database from %s (it was kept as %s)", name, safety)
+    return safety
 
 
 def path_of(data_dir, name):
@@ -199,9 +240,11 @@ def restore(db_path, data_dir, name):
         progress.step("backup")
         safety = make(db_path, data_dir, "restore", tidy=False)
         progress.step("copy")
+        if _server(db_path):
+            return _restore_server(db_path, data_dir, name, path, safety)
         source = sqlite3.connect(path)
         try:
-            target = sqlite3.connect(db_path)
+            target = sqlite3.connect(_file(db_path))
             try:
                 # COPY_PAGES at a time, each step said with the pages done of the backup's (no pause between steps:
                 # the game server's writes wait for the restore meanwhile, common._restore).
@@ -213,7 +256,7 @@ def restore(db_path, data_dir, name):
             source.close()
         # A backup from before an upgrade is brought up to this version, as an old database is on open.
         progress.step("upgrade")
-        db.connect(db_path).close()
+        db.connect(_file(db_path)).close()
         # Everything the site's lists were made of may differ now (records.changed: they are made again).
         records.changed()
         # Only now: the oldest backup of a kind may be the one just restored.

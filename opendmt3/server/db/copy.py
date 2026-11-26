@@ -22,6 +22,58 @@ from opendmt3.server.services import progress
 BATCH = 1000
 
 
+def export(database, path, batch=BATCH):
+    """A server database's rows into a new SQLite file at `path`: the file a backup of SQLite's is (its tables made by
+    SQLite's own steps at this version; the layer's own tables in neither's rows), read in one snapshot of the
+    server's, every table as of one moment while the server goes on serving, and counted on both sides.
+    {"rows", "tables": [{"name", "rows"}]}; CopyError for a database of another version, or counts that differ."""
+    import os
+    for leftover in (path, path + "-wal", path + "-shm"):
+        if os.path.exists(leftover):
+            os.remove(leftover)
+    target = db.connect(path)
+    source = database.connect("site")
+    try:
+        version = upgrade.version_of(source, database.dialect.name)
+        if version != db.VERSION:
+            raise CopyError("the database is of version %s; this server backs up version %d" % (version, db.VERSION))
+        out, total = [], 0
+        source.begin_snapshot()
+        try:
+            target.execute("BEGIN")
+            for table in _tables(version):
+                names = [c.name for c in table.columns]
+                insert = "INSERT INTO %s (%s) VALUES (%s)" % (table.name, ", ".join(names), ", ".join("?" * len(names)))
+                # In the key's order where there is one (a row number the file gives again in the same order).
+                rows = source.execute("SELECT %s FROM %s%s" % (", ".join(names), table.name,
+                                                               " ORDER BY %s" % ", ".join(table.pk) if table.pk else ""))
+                count = 0
+                while True:
+                    chunk = rows.fetchmany(batch)
+                    if not chunk:
+                        break
+                    target.executemany(insert, [tuple(r) for r in chunk])
+                    count += len(chunk)
+                there = _count(source, table.name)
+                if there != count or _count(target, table.name) != count:
+                    raise CopyError("%s: %d rows read of %d" % (table.name, count, there))
+                out.append({"name": table.name, "rows": count})
+                total += count
+            target.execute("COMMIT")
+        finally:
+            source.rollback()
+    except BaseException:
+        target.close()
+        for leftover in (path, path + "-wal", path + "-shm"):
+            if os.path.exists(leftover):
+                os.remove(leftover)
+        raise
+    finally:
+        source.close()
+    target.close()
+    return {"rows": total, "tables": out}
+
+
 class CopyError(errors.Refused):
     """A copy that cannot be made as asked, in words: the backup of another version, a target that holds openDMT3's
     data (with its rows counted: `held`) without replace, counts that differ afterwards."""

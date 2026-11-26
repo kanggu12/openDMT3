@@ -166,6 +166,12 @@ class Dialect(servers.Dialect):
         # MySQL's / gives a decimal (0.0083 for 0, measured); DIV is the whole number toward zero.
         return "(%s) DIV (%s)" % (a, b)
 
+    # InnoDB's own snapshot of one moment, read only (MySQL 5.6 and MariaDB 10.0 or later).
+    SNAPSHOT = "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY"
+    # Its tables' data and indexes, as InnoDB counts them.
+    SIZE = ("SELECT COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables"
+            " WHERE table_schema = DATABASE()")
+
     def insert_new(self, sql, key):
         # No ON CONFLICT: the key set to itself on a duplicate (INSERT IGNORE would also pass a foreign key's refusal
         # by as a warning, probed). The connection counts found rows (CLIENT.FOUND_ROWS), so a duplicate counts 1.

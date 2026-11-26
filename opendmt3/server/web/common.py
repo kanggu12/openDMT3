@@ -26,6 +26,7 @@ from starlette.responses import RedirectResponse, StreamingResponse
 
 from opendmt3 import __version__
 from opendmt3.server import db
+from opendmt3.server.db import errors as db_errors
 # The game's four patterns of a mode (a song's podiums: By song).
 from opendmt3.server.messages import PATTERNS
 from opendmt3.core import errors, preset
@@ -109,7 +110,9 @@ CATALOG_COMMAND = "./dmt3 catalog"
 BACKUP_DAYS = 7
 # What opening or using the database can raise when the file is missing, broken, from a newer openDMT3 or not
 # writable: the pages then say the site is not available right now.
-DB_ERRORS = (sqlite3.Error, db.DatabaseError, OSError)
+# A database that cannot be read or written: SQLite's errors, the layer's file errors and a server's (db.errors.Error:
+# away, refused, busy).
+DB_ERRORS = (sqlite3.Error, db.DatabaseError, db_errors.Error, OSError)
 
 log = logging.getLogger("opendmt3.web")
 # Quiet until the program says where its log goes (the server's logging.basicConfig): a library's own manners, and no
@@ -244,15 +247,20 @@ def _health(site):
     database opens and takes a write (an empty one, rolled back), else 503 with a short reason (the details go to
     the log, not to whoever asks)."""
     try:
-        connection = db.connect(site.db_path)
+        connection = site.database.connect("site")
     except DB_ERRORS:
         log.exception("the health check could not open the database")
         return 503, {"ok": False, "version": __version__, "reason": "the database cannot be opened"}
     try:
-        # A write lock taken and given back: the file, its folder and the write-ahead log all take writes.
-        connection.execute("BEGIN IMMEDIATE")
-        connection.execute("ROLLBACK")
-    except sqlite3.Error:
+        # A write lock taken and given back: the file, its folder and the write-ahead log all take writes (SQLite's
+        # BEGIN IMMEDIATE), or the server does (its database-wide write lock, db.immediate).
+        if site.database.kind == "sqlite":
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("ROLLBACK")
+        else:
+            with db.immediate(connection):
+                pass
+    except DB_ERRORS:
         log.exception("the health check could not write to the database")
         return 503, {"ok": False, "version": __version__, "reason": "the database cannot be written"}
     finally:
@@ -809,7 +817,15 @@ def _status(site):
     finally:
         activity.db.close()
     made = bak.all_backups(site.data_dir)
-    size = sum(os.path.getsize(p) for p in (site.db_path, site.db_path + "-wal") if os.path.isfile(p))
+    if site.database.kind == "sqlite":
+        size = sum(os.path.getsize(p) for p in (site.db_path, site.db_path + "-wal") if os.path.isfile(p))
+    else:
+        # A server's database: the bytes it takes there, as the server counts them (its dialect's SIZE).
+        connection = site.connect()
+        try:
+            size = int(connection.execute(site.database.dialect.SIZE).fetchone()[0] or 0)
+        finally:
+            connection.close()
     return dict(numbers, version=__version__, game_port=site.game_port, connected=len(_cabinets(site)),
                 started=int(site.game_server.started) if site.game_server else None,
                 database_bytes=size, last_backup=made[0]["at"] if made else None,
@@ -1403,7 +1419,7 @@ def _restore(site, name):
     after, into the database as restored, and no cabinet waits for more than its own login or results meanwhile."""
     # The backups' folder first (a backup being made finishes), then the game server held for the copy alone.
     with bak.changing(), _game_held(site):
-        return bak.restore(site.db_path, site.data_dir, name)
+        return bak.restore(site.database, site.data_dir, name)
 
 
 def _game_held(site):
@@ -1420,7 +1436,7 @@ def _reset_plays(site, who, account=None):
     The game server's writes wait from the backup to the deletion, as a restore's do: a play kept between the two would
     be in neither."""
     with bak.changing(), _game_held(site):
-        kept = bak.make(site.db_path, site.data_dir, "reset")
+        kept = bak.make(site.database, site.data_dir, "reset")
         store = _records(site)
         try:
             gone = store.reset(account["id"] if account is not None else None)

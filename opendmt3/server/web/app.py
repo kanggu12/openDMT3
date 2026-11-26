@@ -173,7 +173,7 @@ class Site:
 
     def __init__(self, data_dir, game_server=None, game_port=4725, downloads=None, game_folder=None, address=None,
                  runner=None, admin_address=None, admin_on_site_port=True, admin_open=False, site_port=None,
-                 admin_local_only=False, admin_public=None, settings=None):
+                 admin_local_only=False, admin_public=None, settings=None, database=None):
         self.data_dir = data_dir
         # The run's settings (server/settings.py) for the Server tab: the server's start gives the ones it read; a Site
         # made without them (a test's, a command's) reads them when the tab asks (server_tab.settings_of).
@@ -218,6 +218,9 @@ class Site:
         # One reading at a time: a second press while one runs is told so instead of starting another.
         self.reading = threading.Lock()
         self.db_path = os.path.join(data_dir, "openDMT3.sqlite")
+        # The database the site's requests borrow their connections from: the run's (the server's start gives it: a
+        # server's database pools them), else the data folder's SQLite file, a connection of its own each.
+        self.database = database if database is not None else db.SQLiteDatabase(self.db_path)
         self.signer = sess.Signer(sess.load_secret(data_dir))
         self.game_server = game_server
         self.game_port = game_port
@@ -283,10 +286,11 @@ class Site:
         request (the launcher's own calls, a test's), a new connection the caller closes."""
         work = REQUEST.get()
         if work is None:
-            return db.connect(self.db_path)
+            return self.database.connect("site")
         if work.connection is None:
-            # The first use in this request: one connection for all of it (each part used to open its own).
-            work.connection = db.connect(self.db_path, factory=db.Lent)
+            # The first use in this request: one connection for all of it (each part used to open its own), lent: the
+            # parts' close() leaves it open, the request's end gives it back.
+            work.connection = self.database.connect("site", lent=True)
         return work.connection
 
     def accounts(self):

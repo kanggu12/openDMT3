@@ -117,14 +117,16 @@ class SwitchTest(unittest.TestCase):
 class StartTest(unittest.TestCase):
     """The server's start with its database settings."""
 
-    def test_a_server_database_is_not_switched_to_before_this_build_serves_from_one(self):
+    def test_a_start_opens_what_its_settings_name_and_keeps_it_for_the_server_tab(self):
         from opendmt3.server import __main__ as main
         data = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, data)
+        # A new data folder: the server's database the settings name, no copy (there is no file to copy).
         settings = st.Settings(data, argv=(), environ={"OPENDMT3_DB_KIND": "postgresql", "OPENDMT3_DB_HOST": "db",
                                                        "OPENDMT3_DB_NAME": "n", "OPENDMT3_DB_USER": "u"})
-        with self.assertRaises(switch.SwitchError):
-            main.open_database_for(data, settings)
+        opened, said = main.open_database_for(data, settings)
+        self.assertEqual((opened.kind, opened.host, said), ("postgresql", "db", None))
+        self.assertIs(settings.opened, opened)
         # The file alone by default, and what the start opened kept for the Server tab.
         settings = st.Settings(data, argv=(), environ={})
         opened, said = main.open_database_for(data, settings)

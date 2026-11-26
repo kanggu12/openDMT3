@@ -611,7 +611,7 @@ def routes(site):
             else:
                 try:
                     if form.get("action") == "make":
-                        name = bak.make(site.db_path, site.data_dir, "manual")
+                        name = bak.make(site.database, site.data_dir, "manual")
                         _log_change(site, user["login_id"], "backed up the database as %s" % name)
                         notice = w("backups.made", name=name)
                     elif form.get("action") == "restore":

@@ -556,7 +556,7 @@ class SQLiteDatabase:
     def connect(self, purpose="site", lent=False):
         """A connection of its own (SQLite's are cheap), opened (made or upgraded) as connect() does; lent: a
         request's, which close() leaves open until release()."""
-        return connect(self.path, factory=Lent if lent else None)
+        return connect(self.path, factory=Lent) if lent else connect(self.path)
 
     def counts(self):
         # No pool: each connection is opened for its user.

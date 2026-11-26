@@ -41,7 +41,7 @@ from opendmt3.server.db.config import ConfigError as DatabaseConfigError
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.server import DEFAULT_PORT, GameServer
 from opendmt3.core import errors, language
-from opendmt3.server.services import accounts, activity, backups, catalog, notify, records, songlist, sources
+from opendmt3.server.services import accounts, activity, backups, catalog, notify, records, songlist, sources, spool
 
 WEB_PORT = 4730
 # The admin pages' own port (ADMIN-SITE.md): the players' site's next.
@@ -230,15 +230,20 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
     opened, switched = open_database_for(data, settings)
     if switched:
         notes = list(notes) + [switched]
-    connection = db.connect(opened.path)
+    # The database this run serves from (db.open_database): SQLite's file as before, or a server's, made or brought
+    # up to this version now, whose pools lend the game server, the site and the operations port their connections.
+    database = db.open_database(opened, made_by=__version__)
+    connection = database.connect("game")
     switch.record(data, opened)
+    # The results a cabinet sends while the database cannot take them, kept on this PC until it can (services/spool).
+    held = spool.Spool(spool.path_for(data))
     game = await GameServer(args.host, args.port, accounts=accounts.Accounts(connection),
                             records=records.Records(connection), activity=activity.Activity(connection),
                             webhook=notify.Webhook(args.webhook, data) if args.webhook else None,
-                            data=data).start()
+                            data=data, spool=held).start()
     # One backup a day, the week's kept (backups.py); checked hourly while the server runs.
-    tasks = [asyncio.ensure_future(backups.keep_daily(os.path.join(data, "openDMT3.sqlite"), data))]
-    operations, measure = await start_ops(args, data, game, settings)
+    tasks = [asyncio.ensure_future(backups.keep_daily(database, data))]
+    operations, measure = await start_ops(args, data, game, settings, database)
     web = None
     # The admin site's own server beside the site's (None without one), each a task of its own.
     servers = []
@@ -257,7 +262,7 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
                     address=args.site_address, runner=runner, admin_address=admin,
                     admin_on_site_port=args.admin_on_site_port, admin_open=admin_open(args),
                     site_port=args.web_port, admin_local_only=admin_local_only(args), admin_public=admin_public(args),
-                    settings=settings)
+                    settings=settings, database=database)
         # The operations listener, for the Server tab's lamps and its metrics' last read (None: none this run).
         site.ops = operations
         config = web_config(uvicorn, create_app(site), args)
@@ -322,6 +327,9 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         metrics.REGISTRY.forget(measure)
         await game.close()
         connection.close()
+        held.close()
+        # The pools' connections (none for SQLite's file).
+        database.close()
 
 
 def database_command(args, data, settings):
@@ -410,39 +418,57 @@ def trust_command(args, data, settings):
     return 0
 
 
+def database_now(data, settings):
+    """The database the server serves from now, opened (db.open_database), for a command that acts on it: the server's
+    the settings name when the last start served from it, or on a data folder no start has served from yet (it opens
+    what they name); else the data folder's SQLite file (a switch to the settings' database waits for the next start,
+    which copies the file over)."""
+    wanted = settings_mod.database_config(settings)
+    if wanted.kind == "sqlite":
+        return db.SQLiteDatabase(wanted.path)
+    last = switch.in_use(data)
+    if last is None or (last["kind"] == wanted.kind and last["address"] == switch._address(wanted)):
+        return db.open_database(wanted, made_by=__version__)
+    return db.SQLiteDatabase(switch.sqlite_file(data))
+
+
 def open_database_for(data, settings):
     """(the db.config.Config this start opens, the start's words about a switch or None). Without the run's settings
     (a test's serve()), the data folder's SQLite file."""
     from opendmt3.server.db import config as dbconfig
     if settings is None:
         return dbconfig.Config("sqlite", path=switch.sqlite_file(data)), None
-    wanted = settings_mod.database_config(settings)
-    if wanted.kind != "sqlite" and not SERVER_DATABASES:
-        # Until the services' statements are ported to the server backends (0.6.0), a start opens SQLite alone: a
-        # switch is not begun, so no copy is made that nothing would then serve from.
-        raise switch.SwitchError("this build serves from its SQLite file alone; %s is opened by 0.6.0" % wanted.kind)
     opened, said = switch.at_start(data, settings)
     # What the run opened, for the Server tab (it differs from the settings when the switch did not happen).
     settings.opened = opened
     return opened, said
 
 
-# Whether a start may open a server database: True once every service's statements run there (0.6.0).
-SERVER_DATABASES = False
 
-
-def ready_check(path, game):
-    """The readiness of this run (ops.Ops's ready): None when the database file answers at the schema's version and
-    the game's port listens, else why not, in words. Run on a worker thread: its own short read-only connection."""
+def ready_check(database, game):
+    """The readiness of this run (ops.Ops's ready): None when the database answers at the schema's version and the
+    game's port listens, else why not, in words. Run on a worker thread: SQLite's file by a short read-only connection
+    of its own, a server's by a connection of the site's pool."""
     import sqlite3
-    try:
-        probe = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=1)
+    if database.kind == "sqlite":
         try:
-            version = probe.execute("PRAGMA user_version").fetchone()[0]
-        finally:
-            probe.close()
-    except sqlite3.Error as e:
-        return "the database does not answer: %s" % e
+            probe = sqlite3.connect("file:%s?mode=ro" % database.path, uri=True, timeout=1)
+            try:
+                version = probe.execute("PRAGMA user_version").fetchone()[0]
+            finally:
+                probe.close()
+        except sqlite3.Error as e:
+            return "the database does not answer: %s" % e
+    else:
+        from opendmt3.server.db import upgrade
+        try:
+            probe = database.connect("site")
+            try:
+                version = upgrade.version_of(probe, database.dialect.name)
+            finally:
+                probe.close()
+        except Exception as e:  # noqa: BLE001 - any failure is the database not answering, said in words
+            return "the database does not answer: %s" % e
     if version != db.VERSION:
         return "the database is at version %d, this server's is %d" % (version, db.VERSION)
     if not game.listening():
@@ -465,10 +491,11 @@ def game_gauges(game):
     return collect
 
 
-async def start_ops(args, data, game, settings):
+async def start_ops(args, data, game, settings, database=None):
     """The operations listener of this run (ops.Ops, or None with --ops-port 0 or a port another program holds: said
     once, and the server runs without it) and the game's collector, added to the registry."""
-    metrics.build_info(__version__, "all", "sqlite")
+    # The kind of database this run serves from, for the dashboards' panels by backend.
+    metrics.build_info(__version__, "all", database.kind if database is not None else "sqlite")
     measure = metrics.REGISTRY.collect(game_gauges(game))
     if not getattr(args, "ops_port", 0):
         return None, measure
@@ -481,7 +508,8 @@ async def start_ops(args, data, game, settings):
         return None, measure
     token = settings.get("metrics.token") if settings is not None else os.environ.get("OPENDMT3_METRICS_TOKEN")
     listener = ops.Ops(args.ops_host, args.ops_port,
-                       ready=lambda: ready_check(os.path.join(data, "openDMT3.sqlite"), game),
+                       ready=lambda: ready_check(database if database is not None
+                                                 else db.SQLiteDatabase(os.path.join(data, "openDMT3.sqlite")), game),
                        metrics_on=bool(args.metrics), token=token or None)
     try:
         await listener.start()
@@ -626,7 +654,9 @@ def main(argv=None):
     if args.add_player:
         import secrets
         password = args.password or secrets.token_hex(4)
-        connection = db.connect(os.path.join(data, "openDMT3.sqlite"))
+        # In the database the server serves from (database_now): a server's when it does.
+        database = database_now(data, run_settings)
+        connection = database.connect("site")
         try:
             row = accounts.Accounts(connection).create(args.add_player.upper(), password, args.dj, is_admin=args.admin,
                                                        who="command line")
@@ -635,17 +665,21 @@ def main(argv=None):
             return 2
         finally:
             connection.close()
+            database.close()
         # The password said only when it was made here: one typed or given is the person's own, never written back to
         # a terminal's scrollback or a script's log.
         print(tr("made %s, DJ name %s%s%s") % (row["login_id"], row["dj_name"],
                                                tr(", admin pages") if args.admin else "",
                                                "" if args.password else tr(", password %s") % password))
-    database = os.path.join(data, "openDMT3.sqlite")
     if args.backup or args.backups or args.restore:
-        # The same as the admin page's Backups (and the API's /api/v1/backups); each ends the run.
+        # The same as the admin page's Backups (and the API's /api/v1/backups), on the database the server serves
+        # from (database_now: a server's rows exported, or put back); each ends the run.
+        database = database_now(data, run_settings) if args.backup or args.restore else None
         try:
             if args.backup:
-                db.connect(database).close()
+                if database.kind == "sqlite":
+                    # Made, or brought up to this version, first, as the server's start does.
+                    db.connect(database.path).close()
                 print(tr("backed up as %s") % backups.make(database, data, "manual"))
             elif args.restore:
                 print(tr("restored %s; the database as it was is backed up as %s")
@@ -656,6 +690,9 @@ def main(argv=None):
         except backups.BackupError as e:
             print(tr("refused: %s") % refusal(e), file=sys.stderr)
             return 2
+        finally:
+            if database is not None:
+                database.close()
         return 0
     if args.copy_database or args.database_state:
         return database_command(args, data, run_settings)

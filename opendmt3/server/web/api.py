@@ -1618,7 +1618,7 @@ def routes(site):
         if refused:
             return refused
         if request.method == "POST":
-            name = bak.make(site.db_path, site.data_dir, "manual")
+            name = bak.make(site.database, site.data_dir, "manual")
             _log_change(site, row["who"], "backed up the database as %s" % name)
             return JSONResponse({"made": name}, status_code=201)
         return JSONResponse({"backups": bak.all_backups(site.data_dir), "keep": bak.KEEP})

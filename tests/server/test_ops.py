@@ -223,18 +223,18 @@ class RunTest(unittest.TestCase):
             path = os.path.join(self.data, "openDMT3.sqlite")
             connection = db.connect(path)
             game = GameServer("127.0.0.1", 0)
-            seen = [main.ready_check(path, game)]
+            seen = [main.ready_check(db.SQLiteDatabase(path), game)]
             await game.start()
             args = main.parser().parse_args(["--data", self.data, "--ops-port", "0", "--metrics"])
             # Port 0 is "none" for the command line: a free port of the system's for the test.
             args.ops_port = free_port()
             listener, measure = await main.start_ops(args, self.data, game, None)
             try:
-                seen.append(main.ready_check(path, game))
+                seen.append(main.ready_check(db.SQLiteDatabase(path), game))
                 seen.append(await get(listener.port, "/health/ready"))
                 seen.append(parse((await get(listener.port, "/metrics"))[2]))
                 connection.execute("PRAGMA user_version=%d" % (db.VERSION + 1))
-                seen.append(main.ready_check(path, game))
+                seen.append(main.ready_check(db.SQLiteDatabase(path), game))
             finally:
                 await listener.close()
                 metrics.REGISTRY.forget(measure)

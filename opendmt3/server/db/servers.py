@@ -58,6 +58,11 @@ class Dialect:
 
     # The SQL that differs (each a fragment the services' statements put in their text).
 
+    # The statement that opens a read-only transaction reading one moment (Connection.begin_snapshot): PostgreSQL's.
+    SNAPSHOT = "BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+    # The bytes the database takes on its server (the Status tab's size, where SQLite's is its file's): PostgreSQL's.
+    SIZE = "SELECT pg_database_size(current_database())"
+
     def greatest(self, *terms):
         return "GREATEST(%s)" % ", ".join(terms)
 
@@ -208,6 +213,12 @@ class Connection:
     def begin(self):
         """Open a transaction (a read's one moment, or writes kept together)."""
         self.execute("BEGIN")
+        self._transaction = True
+
+    def begin_snapshot(self):
+        """Open a read-only transaction in which every statement reads the database as of its start (a backup's
+        tables all of one moment while the server goes on writing); rollback() ends it."""
+        self.execute(self.dialect.SNAPSHOT)
         self._transaction = True
 
     def begin_write(self):
