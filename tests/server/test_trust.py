@@ -98,10 +98,31 @@ class StoreTest(unittest.TestCase):
         self.assertIn(soon.cert_pem.strip(), bundle)
         self.assertIn(self.ca.cert_pem.strip(), bundle)
 
-    def test_the_databases_own_authority_is_shown_beside(self):
-        settings = st.Settings(self.data, argv=(), environ={"OPENDMT3_DB_TLS_CA": self.ca.cert_file})
+    def test_the_databases_own_authority_is_shown_beside_named_by_its_kind(self):
+        # TRUST-13
+        settings = st.Settings(self.data, argv=(), environ={"OPENDMT3_DB_KIND": "postgresql",
+                                                            "OPENDMT3_DB_TLS_CA": self.ca.cert_file})
         own = trust.own_authorities(settings)
-        self.assertEqual([(o["what"], o["subject"]) for o in own], [("database", "Made-up Arcade Root CA")])
+        self.assertEqual([(o["what"], o["label"], o["subject"]) for o in own],
+                         [("database", "PostgreSQL", "Made-up Arcade Root CA")])
+        # An address names the kind by its scheme.
+        settings = st.Settings(self.data, argv=(), environ={"OPENDMT3_DATABASE": "mariadb://u@db/n",
+                                                            "OPENDMT3_DB_TLS_CA": self.ca.cert_file})
+        self.assertEqual([o["label"] for o in trust.own_authorities(settings)], ["MariaDB"])
+        # SQLite opens a file, no connection: an authority left in its settings is no row.
+        settings = st.Settings(self.data, argv=(), environ={"OPENDMT3_DB_TLS_CA": self.ca.cert_file})
+        self.assertEqual(trust.own_authorities(settings), [])
+
+    def test_a_readers_label_is_kept_and_one_without_a_label_still_reads(self):
+        # TRUST-13
+        from unittest import mock
+        named = lambda settings: [("provider", "Made-up AD", self.ca.cert_file)]  # noqa: E731 - a part's reader
+        bare = lambda settings: [("provider", self.ca.cert_file)]  # noqa: E731 - one of before labels
+        with mock.patch.object(trust, "OWN", [named, bare]):
+            own = trust.own_authorities(st.Settings(self.data, argv=(), environ={}))
+        self.assertEqual([(o["what"], o["label"], o["path"], o["subject"]) for o in own],
+                         [("provider", "Made-up AD", self.ca.cert_file, "Made-up Arcade Root CA"),
+                          ("provider", None, self.ca.cert_file, "Made-up Arcade Root CA")])
 
 
 @unittest.skipUnless(fx.HAVE, "needs the cryptography package")

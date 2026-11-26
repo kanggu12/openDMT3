@@ -35,6 +35,8 @@ from opendmt3.server.terminal_words import tr
 # The operations listener and the metrics it serves (DESIGN 9); the start that changes the database (DESIGN 6); the
 # trusted authorities of every outgoing TLS connection.
 from opendmt3.server import metrics, ops, switch, trust
+# Settings that make no database (a server's kind without its host): the start's refusal in one line, as a switch's.
+from opendmt3.server.db.config import ConfigError as DatabaseConfigError
 # Where each setting's value comes from (the command line, the environment, the data folder's file, the default).
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.server import DEFAULT_PORT, GameServer
@@ -402,7 +404,9 @@ def trust_command(args, data, settings):
             day=trust._day(each["not_after"] if each["state"] != "not_yet" else each["not_before"])),
             "%d days left" % each["days_left"] if each["state"] == "soon" else each["state"], where))
     for each in trust.own_authorities(settings):
-        print("own (%s): %s  %s" % (each["what"], each["path"], each.get("subject") or each.get("error", "")))
+        # Whose: the connection's name before its part when its reader gives one ("own (PostgreSQL database)").
+        whose = " ".join(part for part in (each.get("label"), each["what"]) if part)
+        print("own (%s): %s  %s" % (whose, each["path"], each.get("subject") or each.get("error", "")))
     return 0
 
 
@@ -697,8 +701,9 @@ def main(argv=None):
                               settings=run_settings))
         except KeyboardInterrupt:
             pass
-        except switch.SwitchError as e:
-            # A switch of the database this start cannot make: said in one line, nothing served.
+        except (switch.SwitchError, DatabaseConfigError) as e:
+            # A database this start cannot open as its settings say (a switch it cannot make, a server named without
+            # its host, its database or its user): said in one line, nothing served.
             print("refused: %s" % e, file=sys.stderr)
             return 2
         if asked["action"] != "restart":

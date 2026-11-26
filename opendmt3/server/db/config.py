@@ -21,6 +21,8 @@ import urllib.parse
 SCHEMES = {"sqlite": "sqlite", "postgresql": "postgresql", "postgres": "postgresql", "mysql": "mysql",
            "mariadb": "mariadb"}
 KINDS = ("sqlite", "postgresql", "mysql", "mariadb")
+# Each kind as people write its name (the label of a row that names the database: its own authority's).
+NAMES = {"sqlite": "SQLite", "postgresql": "PostgreSQL", "mysql": "MySQL", "mariadb": "MariaDB"}
 # Each server's port when the address gives none.
 PORTS = {"postgresql": 5432, "mysql": 3306, "mariadb": 3306}
 # TLS to the server: none; when the server has it (the default, as PostgreSQL's own clients do); always, the server's

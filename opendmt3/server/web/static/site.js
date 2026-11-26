@@ -369,7 +369,9 @@
         hint.innerHTML = blank;
       }
       pick.textContent = file ? box.dataset.change : box.dataset.choose;
-      if (send) { send.disabled = !file || over; }
+      // A box whose file may be left out (no required: the trusted authorities' Add, a paste or a file) keeps the
+      // button for the paste; a required one gives it only once a file is chosen.
+      if (send) { send.disabled = (input.required && !file) || over; }
       return over;
     }
     input.addEventListener("change", function () {
@@ -388,7 +390,7 @@
       // The limit as the page says it when the form is sent; past it, the line under the form says so.
       var over = show();
       if (said) { said.hidden = !over; }
-      if (over || !(input.files && input.files.length)) { event.preventDefault(); }
+      if (over || (input.required && !(input.files && input.files.length))) { event.preventDefault(); }
     });
     // At once, without the button's easing: it would show in the section's colour first and fade on every load. Also
     // right after a reload or the back button, when the browser may have kept the file.

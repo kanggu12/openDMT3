@@ -130,9 +130,22 @@ def test_database(site, given, clock=time.monotonic):
         if e.code and str(e.code).startswith("tls_"):
             # A TLS failure's own code (db/tls.py), for its words in the reader's language, and the name connected to.
             out["tls_problem"], out["host"] = str(e.code)[4:], config.host
+        elif str(e.code) in SIGN_IN_PROBLEMS:
+            # A refusal the server says by its own code (a wrong password, no such database, no entry for here): its
+            # words in the reader's language, the user and the database named (the server's English stays in reason).
+            out["sign_in_problem"] = SIGN_IN_PROBLEMS[str(e.code)]
+            out["user"], out["name"] = config.user, config.name
     finally:
         database.close()
     return out
+
+
+# The refusals a database server says by its own code that the page words for itself (strings: db.*): PostgreSQL's
+# SQLSTATE (28P01 a password that fails, also for a user it does not have; 28000 no entry of its access rules for this
+# address; 3D000 no such database), MySQL's and MariaDB's error numbers (1045 a password, or a user, refused; 1044 the
+# user may not open that database; 1049 no such database; 1130 this address may not connect).
+SIGN_IN_PROBLEMS = {"28P01": "password", "28000": "not_allowed", "3D000": "no_database", "1045": "password",
+                    "1044": "no_access", "1049": "no_database", "1130": "not_allowed"}
 
 
 def _encrypted(connection):
@@ -295,6 +308,10 @@ def _tested(w, found):
         # A certificate that does not check out, a client certificate asked for: its own words, the host named.
         return {"ok": False, "text": w("settings.tested.refused", kind=kind, reason=w(
             "tls." + found["tls_problem"], host=found.get("host", ""), why=found.get("reason", "")))}
+    if found.get("sign_in_problem"):
+        # A password, a database or this address refused by the server's own code: in the reader's words.
+        return {"ok": False, "text": w("settings.tested.refused", kind=kind, reason=w(
+            "db." + found["sign_in_problem"], user=found.get("user") or "", name=found.get("name") or ""))}
     error = found.get("error") if found.get("error") in ("refused", "gone", "unsupported") else "other"
     return {"ok": False, "text": w("settings.tested." + error, kind=kind, reason=found.get("reason", ""))}
 
@@ -434,7 +451,11 @@ def page(site, w, typed=None, tested=None, edit=None):
     # The metrics, on the operations row: on or off, where, read with a token or not, last read.
     on = bool(values["metrics.enabled"].get("value"))
     port = values["ops.port"].get("value")
-    address = "http://%s:%s/metrics" % (values["ops.host"].get("value"), port)
+    host = str(values["ops.host"].get("value") or "")
+    # One address the metrics are read at; a listener on every address (0.0.0.0, ::) has none to name: its port and
+    # the path then (the row above says where it listens and who reaches it).
+    address = "http://%s:%s/metrics" % ("[%s]" % host if ":" in host else host, port)
+    everywhere = host in ("", "0.0.0.0", "::")
     metric_notes = []
     if values["metrics.enabled"].get("fixed_by"):
         metric_notes.append(w("settings.set_by", by=values["metrics.enabled"]["fixed_by"]))
@@ -446,7 +467,8 @@ def page(site, w, typed=None, tested=None, edit=None):
                # The key turns the metrics to the other of what the next start takes.
                "next_on": not (values["metrics.enabled"]["next_start"] if "next_start" in values["metrics.enabled"]
                                else on),
-               "text": (w("settings.metrics.on", address=address) if port else w("settings.metrics.no_port"))
+               "text": ((w("settings.metrics.on_port", port=port) if everywhere else
+                         w("settings.metrics.on", address=address)) if port else w("settings.metrics.no_port"))
                if on else w("settings.metrics.off"),
                "token": w("settings.metrics.token_set") if values["metrics.token"].get("set") else
                w("settings.metrics.token_none"),
@@ -484,14 +506,27 @@ def trust_view(site, w):
     own = []
     for entry in trust.own_authorities(settings):
         row = _authority_row(w, entry, clock.time())
-        row["what"] = w("trust.own." + entry["what"], path=entry["path"])
+        row["what"] = _own_words(w, entry)
         own.append(row)
     try:
         trust._x509()
         readable = True
     except trust.TrustError:
         readable = False
-    return {"rows": rows, "own": own, "readable": readable}
+    # The most a file of authorities may hold (the Add sheet's upload box says a bigger one before sending it).
+    return {"rows": rows, "own": own, "readable": readable, "most": trust.MOST_BYTES}
+
+
+def _own_words(w, entry):
+    """Whose a connection's own authority file is, as its row's note says it, then the file: "PostgreSQL 데이터베이스의
+    인증 기관 · /etc/opendmt3/db-ca.pem", "Corp AD 공급자의 인증 기관 · ..."; without the connection's name (a reader
+    that gives none) the part alone, and a part with no word of its own by its code name."""
+    from opendmt3.server.web import strings
+    key = "trust.own.part." + entry["what"]
+    part = w(key) if key in strings.TEXT else entry["what"]
+    if entry.get("label"):
+        return w("trust.own.named", label=entry["label"], part=part, path=entry["path"])
+    return w("trust.own.unnamed", part=part, path=entry["path"])
 
 
 def _authority_row(w, entry, now):
@@ -510,7 +545,9 @@ def _authority_row(w, entry, now):
     else:
         fact, lamp = w("trust.until", day=day), "on"
     issuer = w("trust.self_signed") if entry.get("self_signed") else w("trust.issued_by", issuer=entry["issuer"])
-    notes = ["%s · SHA-256 %s" % (issuer, entry["shown_fingerprint"])]
+    # The fingerprint may break after its colons only (a zero-width space after each): on a phone its second line
+    # starts at a byte, its "…" kept with the last one (the API gives it plain).
+    notes = ["%s · SHA-256 %s" % (issuer, entry["shown_fingerprint"].replace(":", ":\u200b"))]
     if entry.get("source") == "deployment":
         notes.append(w("settings.set_by", by=entry.get("by") or ""))
     return {"subject": entry["subject"], "lamp": lamp, "fact": fact, "notes": notes,

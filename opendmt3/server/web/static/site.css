@@ -1655,34 +1655,48 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 /* The Server tab: its buttons side by side, and the commands it names in a table of their own. */
 .server-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 0; }
 .server-actions form { margin: 0; }
-.server-runner { margin: 16px 0 4px; }
+.server-runner { margin: 16px 0 14px; }
 /* The Server tab's settings (server_tab.page, DESIGN 8), facts first. The head's line of what waits for the next
    start: its words, then its key at the line's end. */
 .alert.settings-look > span { flex: 1 1 auto; }
 .alert.settings-look > .btn, .alert.settings-look > code { flex: none; align-self: center; }
-/* A row with its keys at its right (name, fact, keys): the keys' words on the fact's first line. */
-.rows > .row.acts { grid-template-columns: var(--row-label, 176px) minmax(0, 1fr) auto; }
+/* A row with its keys (name, facts, keys): the facts and the keys share the value's column (.row-body), the keys at
+   the facts' right, their words on the first line's baseline, while the sentence keeps 16rem; else under the facts
+   at the column's start (a half of a pair has no room for a sentence and three keys side by side). A lone line's
+   item starts it (space-between), so the keys under the facts stand at the left. */
+.rows > .row.acts { grid-template-columns: var(--row-label, 176px) minmax(0, 1fr); }
 .server-settings { --row-label: 128px; }
+.row-body { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 14px 24px;
+            min-width: 0; }
+.row-body > .row-value { flex: 1 1 16rem; }
+.row-body > .row-actions { flex: none; }
 .row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .row-actions > form { margin: 0; }
 /* A fact: its state's lamp (lit green while it answers, pink when it does not), then the sentence; a kind first in
    the chalk's semibold, who reaches a listener after its address in the hint's ink. */
 .fact { display: flex; align-items: baseline; gap: 10px; margin: 0; overflow-wrap: anywhere; }
-.fact > .dot { align-self: center; }
+/* The lamp on the middle of the sentence's first line (1lh: that line's height), so a sentence of two lines keeps it
+   beside its first, never between the two. */
+.fact > .dot { align-self: flex-start; margin-top: calc((1lh - 7px) / 2); }
 .fact strong { margin-right: 4px; font-weight: 600; color: var(--chalk); }
-.fact .reach { margin-left: 6px; font-size: 13px; color: var(--hint); }
+/* Who reaches a listener is one phrase: it moves to the next line whole ("이 PC에서만" never parted after "이"), starting
+   that line at its edge (the step from the address is the address's own margin, left at the end of its line). */
+.fact .reach { font-size: 13px; color: var(--hint); white-space: nowrap; }
+.fact code { margin-right: 6px; }
 .fact + .fact { margin-top: 10px; }
 /* What a lit fact says next (its notes, a Test's line) starts under its words, past the lamp (11 px and its gap). */
 .row-value:has(> .fact > .dot) > :is(.row-note, .setting-test) { margin-left: 21px; }
 .dot.bad { background: var(--lamp-pink); box-shadow: var(--lamp-light); }
 .dot.wait { background: var(--lamp-amber); box-shadow: var(--lamp-light); }
-/* A field as wide as its sheet (a pasted PEM text, a file), a PEM's box in the code's face. */
+/* A field as wide as its sheet (a pasted PEM text, a file), a PEM's box in the code's face; the trusted authorities'
+   sheet, across a whole card, as wide as a PEM's lines and the upload box under them (44rem), never the card's. */
 .sheet-fields > .field.wide { grid-column: 1 / -1; }
+.trust-sheet > .sheet-fields { max-width: 44rem; }
 .sheet-fields textarea { min-height: 72px; font: 400 13px/1.45 ui-monospace, "Cascadia Mono", Menlo, monospace; }
 /* The trusted authorities' rows: a subject is a name, so its column is wider than a label's. */
 .server-trust { --row-label: 220px; }
-/* A group's own key, at its card's top right beside the card's tab. */
-.card > .card-key { position: absolute; top: 9px; right: 14px; }
+/* A group's own key, at its card's top right beside the card's tab, its right edge on the rows' (the card's padding). */
+.card > .card-key { position: absolute; top: 9px; right: var(--pad-x); }
 /* A Test's one line: a hairline of its outcome's colour at its left, the words in the chalk (or the problem's ink). */
 .setting-test { margin: 10px 0 0; padding-left: 12px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .setting-test.ok { box-shadow: inset 2px 0 0 var(--lime); color: var(--chalk); }
@@ -1720,12 +1734,14 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 .copy-end strong { margin-right: 4px; color: var(--chalk); }
 .copy-ends > .copy-holds { margin: 2px 0 0 68px; }
 .table.copy-counts { margin-top: 4px; }
+/* The try's sentence over its counts: a step between the two. */
+.setting-sheet > .fact + .table.copy-counts { margin-top: 14px; }
 .table.copy-counts td, .table.copy-counts th { padding-top: 6px; padding-bottom: 6px; }
 .table.copy-counts td.num, .table.copy-counts th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .setting-sheet > .card.job { margin: 0; }
 @media (max-width: 760px) {
   .rows > .row.acts { grid-template-columns: minmax(0, 1fr); }
-  .row-actions { justify-content: flex-start; margin-top: 4px; }
+  .row-actions { justify-content: flex-start; }
   .sheet-fields, .sheet-fields.ports { grid-template-columns: minmax(0, 1fr); }
   .segments { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .card > .card-key { position: static; margin: 0 0 14px; }

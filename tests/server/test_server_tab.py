@@ -161,6 +161,17 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn('href="/admin/server?edit=listeners#serves">Change the ports</a>', page)
         # At first sight, no field at all: only what the admin asks to change opens one.
         self.assertEqual(self.fields(page), [])
+        # The metrics on: their address on one listener's; on every address (a container's 0.0.0.0) the port and the
+        # path, no address to visit that is none.
+        self.run_with({"OPENDMT3_METRICS": "1"})
+        self.assertIn("<strong>Metrics</strong> On at http://127.0.0.1:4729/metrics", self.page())
+        self.run_with({"OPENDMT3_METRICS": "1", "OPENDMT3_OPS_HOST": "0.0.0.0"})
+        self.assertIn("<strong>Metrics</strong> On at /metrics of port 4729", self.page())
+        # A sheet open, no other key on the page: the database's sheet hides the ports' and the metrics' keys.
+        self.run_with({})
+        sheet = self.page("/admin/server?edit=database")
+        for key in ('value="settings_metrics"', "edit=listeners", "edit=trust", "edit=copy"):
+            self.assertNotIn(key, sheet)
         # Korean, the same rows.
         self.client.get("/lang/ko")
         page = self.page()
@@ -336,9 +347,13 @@ class CopySheetTest(ApiBase):
                 time.sleep(0.05)
             self.assertEqual(job["state"], "done", job)
             page = client.get(r.headers["location"]).text
-            self.assertIn("The copy works: %s rows go to" % "{:,}".format(job["result"]["rows"]), page)
+            # Its line kept in its sheet, with its lamp lit (no toast that goes): what the try found.
+            self.assertIn('<i class="dot on" aria-hidden="true"></i><span>The copy works: all %s rows went in, then '
+                          'were rolled back.' % "{:,}".format(job["result"]["rows"]), page)
             self.assertIn('<table class="table copy-counts">', page)
             self.assertIn("<code>accounts</code>", page)
+            # On a phone a row is a block: each count says its column's name.
+            self.assertIn('<td class="num" data-label="Rows it took">', page)
             # The copy's backup is in the Backups list; the change log says where it went.
             self.assertIn(job["result"]["backup"], os.listdir(os.path.join(self.tmp, "backups")))
             # The change log's line is the job's last step, after its state says done: asked for a while.
@@ -400,7 +415,8 @@ class TrustGroupTest(PageHelpers, ApiBase):
         self.assertIn('<textarea id="trust-pem" name="pem"', sheet)
         page = self.post({"action": "trust_add", "pem": self.ca.cert_pem}).text
         self.assertIn("Trusted: Made-up Arcade Root CA.", page)
-        self.assertRegex(page, r'<p class="row-label">Made-up Arcade Root CA</p>\s*<div class="row-value">\s*'
+        self.assertRegex(page, r'<p class="row-label">Made-up Arcade Root CA</p>\s*<div class="row-body">\s*'
+                               r'<div class="row-value">\s*'
                                r'<p class="fact"><i class="dot on" aria-hidden="true"></i><span>Valid until ')
         self.assertIn("Self-signed · SHA-256 ", page)
         self.assertIn('value="trust_remove">Remove</button>', page)
@@ -435,14 +451,70 @@ class TrustGroupTest(PageHelpers, ApiBase):
         given = os.path.join(self.made, "given.pem")
         with open(given, "w", encoding="ascii") as f:
             f.write(self.ca.cert_pem)
-        self.run_with({"OPENDMT3_TRUST_CA_FILE": given, "OPENDMT3_DB_TLS_CA": self.ca.cert_file})
+        self.run_with({"OPENDMT3_TRUST_CA_FILE": given, "OPENDMT3_DB_KIND": "postgresql", "OPENDMT3_DB_HOST": "db",
+                       "OPENDMT3_DB_NAME": "n", "OPENDMT3_DB_USER": "u", "OPENDMT3_DB_TLS_CA": self.ca.cert_file})
         page = self.page()
         self.assertRegex(page, r'<i class="dot wait" aria-hidden="true"></i><span>Valid until \d{4}-\d\d-\d\d: '
                                r'(9|10) days left</span>')
         self.assertIn("Set by OPENDMT3_TRUST_CA_FILE", page)
         # The deployment's has no Remove: one Remove, the page's.
         self.assertEqual(page.count('value="trust_remove"'), 1)
-        self.assertIn("The database&#39;s own (%s)" % self.ca.cert_file, page)
+        # The database's own, named by its kind (TRUST-13), and a provider's as its reader names it, or without.
+        self.assertIn("The PostgreSQL database&#39;s authority · %s" % self.ca.cert_file, page)
+        from unittest import mock
+        from opendmt3.server import trust
+        readers = trust.OWN + [lambda settings: [("provider", "Made-up AD", self.ca.cert_file)],
+                               lambda settings: [("provider", self.ca.cert_file)]]
+        with mock.patch.object(trust, "OWN", readers):
+            self.client.get("/lang/ko")
+            page = self.page()
+        self.assertIn("PostgreSQL 데이터베이스의 인증 기관 · %s" % self.ca.cert_file, page)
+        self.assertIn("Made-up AD 공급자의 인증 기관 · %s" % self.ca.cert_file, page)
+        self.assertIn("<p class=\"row-note\">공급자의 인증 기관 · %s</p>" % self.ca.cert_file, page)
+
+    def test_a_password_a_database_or_an_address_refused_is_said_in_words(self):
+        # SET-24: the server's own codes (PostgreSQL's SQLSTATE, MySQL's numbers) read; its English kept in reason.
+        from unittest import mock
+        from opendmt3.server import db
+        from opendmt3.server.db import errors, servers
+        given = {"kind": "postgresql", "host": "db", "name": "made", "user": "dj", "password": "not-the-one"}
+
+        def refusing(code, message):
+            class Refusing:
+                """A database server that refuses the sign-in with its own code."""
+                def __init__(self, config, dialect):
+                    pass
+
+                def connect(self, role):
+                    raise errors.Refused(message, code=code, dialect="postgresql")
+
+                def close(self):
+                    pass
+            return Refusing
+
+        said = {}
+        for code, problem in (("28P01", "password"), ("3D000", "no_database"), ("1045", "password"),
+                              ("1044", "no_access"), ("1130", "not_allowed"), ("28000", "not_allowed")):
+            with mock.patch.object(servers, "Database", refusing(code, "the server's own words")), \
+                    mock.patch.object(db, "dialect_for", lambda kind: object()):
+                found = server_tab.test_database(self.site, given)
+            self.assertEqual((found["ok"], found["sign_in_problem"], found["user"], found["name"], found["reason"]),
+                             (False, problem, "dj", "made", "the server's own words"), code)
+            said[code] = found
+        # Another code: the server's own words, as before.
+        with mock.patch.object(servers, "Database", refusing("42501", "permission denied for schema public")), \
+                mock.patch.object(db, "dialect_for", lambda kind: object()):
+            found = server_tab.test_database(self.site, given)
+        self.assertNotIn("sign_in_problem", found)
+        w = strings.words("en")
+        self.assertEqual(server_tab._tested(w, said["28P01"])["text"],
+                         "PostgreSQL refused it: the password is not the one dj signs in with, or the server has no "
+                         "user dj")
+        self.assertIn("permission denied for schema public", server_tab._tested(w, found)["text"])
+        k = strings.words("ko")
+        self.assertEqual(server_tab._tested(k, said["3D000"])["text"].split(": ", 1)[1], "made 데이터베이스가 없습니다")
+        self.assertEqual(server_tab._tested(k, said["1044"])["text"].split(": ", 1)[1],
+                         "dj에게 made 데이터베이스를 열 권한이 없습니다")
 
     def test_a_tls_failure_is_said_in_words_on_the_tests_line(self):
         # SET-22

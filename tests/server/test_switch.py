@@ -131,6 +131,22 @@ class StartTest(unittest.TestCase):
         self.assertEqual((opened.kind, opened.path, said), ("sqlite", switch.sqlite_file(data), None))
         self.assertIs(settings.opened, opened)
 
+    def test_settings_that_make_no_database_refuse_the_start_in_one_line(self):
+        # SWITCH-10: a server's kind from the environment without its host, as a deployment can leave it.
+        import contextlib
+        import io
+        from opendmt3.server import __main__ as main
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"OPENDMT3_DB_KIND": "postgresql"}), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            code = main.main(["--data", data, "--port", "0", "--web-port", "0", "--admin-port", "0",
+                              "--ops-port", "0"])
+        self.assertEqual(code, 2)
+        self.assertEqual(err.getvalue().strip().splitlines()[-1], "refused: a postgresql database needs its host")
+        self.assertNotIn("Traceback", err.getvalue())
+
 
 class CommandTest(unittest.TestCase):
     """The command-line twin: --copy-database URL [--replace] as the page's dry run (its counts and words), and

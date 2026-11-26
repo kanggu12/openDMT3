@@ -473,9 +473,18 @@ def apply(args, settings):
 
 
 def _database_authority(settings):
-    """The database connection's own authority file (database.tls_ca), for the Server tab's trusted authorities."""
+    """The database connection's own authority file (database.tls_ca), for the Server tab's trusted authorities, its
+    kind as the row's label: [("database", "PostgreSQL", path)]. None for SQLite, which opens a file, no connection."""
+    from opendmt3.server.db import config as dbconfig
     path = settings.get("database.tls_ca")
-    return [("database", path)] if path else []
+    if not path:
+        return []
+    # The kind the settings name (the next start's): an address's scheme when an address is given, else the field.
+    url = settings.get("database.url")
+    kind = dbconfig.SCHEMES.get(str(url).partition(":")[0].lower()) if url else settings.get("database.kind")
+    if (kind or "sqlite") == "sqlite":
+        return []
+    return [("database", dbconfig.NAMES.get(kind), path)]
 
 
 def _register_own():

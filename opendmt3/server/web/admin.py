@@ -399,15 +399,18 @@ def routes(site):
         job = _followed(request, w)
         if job is not None and job["kind"] != "copy_database":
             job = None
-        if job is not None and job["state"] != "running" and form is None:
-            if job["state"] == "done":
-                notice = job["text"]
-            else:
-                error = job["text"]
+        if job is not None and job["state"] != "running" and form is None and job["state"] != "done":
+            # A try that failed says why on the page's line; one that worked says so in its sheet, as a fact kept
+            # beside its counts (a toast would go and leave the counts unsaid).
+            error = job["text"]
         return site.render(request, "admin_server.html", user=user, error=error, field=field, notice=notice,
                            runner=site.runner, server=_status(site), data_dir=os.path.abspath(site.data_dir),
                            kept=insights.last_copy(site), job=job if job and job["state"] == "running" else None,
                            copied=job["result"] if job and job["state"] == "done" else None,
+                           # The try's line in the page's words: the target is said above it (the sheet, the row's
+                           # note), so the line says only what the try found (the command line names the address).
+                           copied_said=w("settings.copy.done", rows=(job["result"] or {}).get("rows", 0))
+                           if job and job["state"] == "done" else None,
                            settings=server_tab.page(site, w, typed=typed, tested=tested, edit=edit))
 
     async def admin_song_list(request):

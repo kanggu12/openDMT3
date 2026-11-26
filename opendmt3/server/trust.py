@@ -241,24 +241,28 @@ def bundle(data, settings=None):
 
 
 # The connections that name an authority file of their own (the database's, a sign-in provider's): each part adds a
-# function giving [(what, path)] (own_authority below), the Server tab shows them beside the trusted ones.
+# function giving [(what, label, path)] (own_authority below), the Server tab shows them beside the trusted ones.
 OWN = []
 
 
 def own_authority(reader):
-    """Add a reader of a part's own authority files: reader(settings) -> [(words, path)]; returns it."""
+    """Add a reader of a part's own authority files: reader(settings) -> [(what, label, path)], what the part ("database",
+    "provider"), label the connection's name in that part (the database's kind, the provider's name); a reader with no
+    label gives [(what, path)]. Returns it."""
     if reader not in OWN:
         OWN.append(reader)
     return reader
 
 
 def own_authorities(settings, now=None):
-    """The connections' own authority files, each with its facts (or why it cannot be read): [{"what", "path",
-    facts...}]."""
+    """The connections' own authority files, each with its facts (or why it cannot be read): [{"what", "label", "path",
+    facts...}], label None when its reader gives none."""
     out = []
     for reader in OWN:
-        for what, path in reader(settings):
-            entry = {"what": what, "path": path}
+        for found in reader(settings):
+            # (what, path) from a reader that names no connection, (what, label, path) from one that does.
+            what, label, path = (found[0], None, found[1]) if len(found) == 2 else found
+            entry = {"what": what, "label": label or None, "path": path}
             try:
                 with open(path, encoding="ascii") as f:
                     first = blocks(f.read())[0]
