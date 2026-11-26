@@ -467,14 +467,17 @@ class Records:
     def cleared(self, account_id):
         """How many times a player cleared each chart: rows of (mode, song, pattern, times), for experience."""
         return [tuple(row) for row in self.db.execute(
-            "SELECT mode, song, pattern, COUNT(*) FROM plays WHERE account_id = ? GROUP BY mode, song, pattern",
-            (account_id,))]
+            # In the charts' order on every backend (a grouping's rows come in its plan's order otherwise).
+            "SELECT mode, song, pattern, COUNT(*) FROM plays WHERE account_id = ? GROUP BY mode, song, pattern"
+            " ORDER BY mode, song, pattern", (account_id,))]
 
     def cleared_by_account(self):
         """cleared() of every player at once, in one query: {account id: rows of (mode, song, pattern, times)}."""
         out = {}
         for account_id, mode, song, pattern, times in self.db.execute(
-                "SELECT account_id, mode, song, pattern, COUNT(*) FROM plays GROUP BY account_id, mode, song, pattern"):
+                # In the charts' order on every backend, as cleared() gives them.
+                "SELECT account_id, mode, song, pattern, COUNT(*) FROM plays GROUP BY account_id, mode, song, pattern"
+                " ORDER BY account_id, mode, song, pattern"):
             out.setdefault(account_id, []).append((mode, song, pattern, times))
         return out
 
