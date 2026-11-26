@@ -37,6 +37,29 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   `--trust-add`) is trusted by every connection the server opens in `verify` mode, beside the system's; a database
   server's client certificate. An authority whose serial number is outside RFC 5280 (a Samba domain's own) is taken,
   and its row says so with the next step.
+- Signing in through other services, beside the server's own passwords: OpenID Connect providers (Keycloak,
+  Authentik, Entra ID, Zitadel) and LDAP directories (Active Directory, Samba AD, OpenLDAP, 389 DS, FreeIPA)
+  ([Signing in through other services](docs/server.md#signing-in-through-other-services)). The admin pages' new
+  **Sign-in** tab adds each one, tests it and a person in it, and says the doors it serves (the players' site, the
+  admin site, the launcher), who it lets in and what its last check found. Through a provider a person signs in on its
+  own page; through a directory with their name and password there, on the usual form. A new person's account is made
+  at their first sign-in, waits for an admin to let them in, or comes through an invitation alone, as the provider is
+  set; each person is linked once, by the provider's own ID for them, never by a name or an e-mail.
+- What a provider says, the server follows: its groups give the admin pages where it is set to, and a person it
+  removed, disabled or left out of the groups that may sign in is blocked at their next sign-in or its next check
+  (their sign-ins and tokens ended, a new card, the old one refused at a cabinet), then let back in by itself once the
+  provider has them again. An admin's ban stays the admin's.
+- The admin's one-use invitations, a link and its QR code, for a new account or to link one; **My account** lists a
+  player's ways in, links another and unlinks one, never the last.
+- The launcher signs in through them in the browser (**Sign in in the browser**) or on another device, a phone or a
+  PC, with a code and its QR code (**Sign in on another device**), and on its command line (`--sign-in-browser`,
+  `--sign-in-code`).
+- Each provider's connection on the server's TLS ([Trusted authorities](docs/server.md#trusted-authorities)): the
+  trusted authorities, its own authority's file, a client certificate when it asks for one, and the reason its last
+  connection failed, in words.
+- All of it in the API ([api.md](docs/api.md#the-admins-sign-in)) and on the command line (`sign-in`, the tab's twin);
+  on Kubernetes, providers in the chart's values
+  ([On Kubernetes](docs/kubernetes.md#signing-in-through-other-services)).
 
 ### Changed
 
