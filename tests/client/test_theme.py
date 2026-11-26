@@ -407,6 +407,62 @@ class FontsTest(unittest.TestCase):
                                  "Pretendard-Bold.ttf"]))
 
 
+class NameSizeTest(unittest.TestCase):
+    """0.4.2's rule, "a card's and a dialog's name are as large as the words under them", held by the capitals at
+    every scale a screen gives: Windows' 100, 125, 150 and 200 %, and each as a screen whose size in millimetres rounds
+    it (Wine's 150 % measured 143.86 pixels an inch, where the names' capitals fell half a pixel under the body's)."""
+
+    # Pixels an inch.
+    DPIS = (96, 120, 144, 192, 95.9, 119.89, 143.86, 191.81)
+
+    def body_cap(self, dpi):
+        """The body's capitals (10 points of Pretendard) on a screen of `dpi`, as the UI check measures them."""
+        top, bottom = art.ink_band(theme.TEXT_FILE, 10 * dpi / 72.0, "H")
+        return bottom - top
+
+    def test_a_cards_name_is_never_smaller_than_its_body(self):
+        for dpi in self.DPIS:
+            for words in ("WHERE YOU PLAY", "NOT UNPACKED", "PLAY"):
+                with self.subTest(dpi=dpi, words=words):
+                    picture = art.name_plate(words, dpi / 96.0)
+                    # The size its words were drawn at (a picture that says none was drawn at the plate's own size).
+                    size = picture.info.get("text_px", art.PLATE_TEXT * dpi / 96.0)
+                    top, bottom = art.ink_band(theme.WIDE_FILE, size, "H")
+                    self.assertGreaterEqual(bottom - top, self.body_cap(dpi))
+                    # One of the type's steps, as every word of the launcher is.
+                    self.assertIn(round(size * 72 / dpi, 3), theme.TYPE_STEPS)
+
+    def test_a_dialogs_tab_and_a_lists_band_are_never_smaller_than_the_body(self):
+        # The fonts as the launcher makes them, for a made-up screen of `dpi` (no window: Tk's fonts recorded).
+        from unittest import mock
+
+        class Font:
+            def __init__(self, root=None, family=None, size=None, weight="normal", **_):
+                self.family, self.size, self.weight = family, size, weight
+
+        class Screen:
+            def __init__(self, dpi):
+                self.dpi = dpi
+
+            def winfo_fpixels(self, length):
+                return self.dpi
+
+        for dpi in self.DPIS:
+            for language in ("en", "ko"):
+                with self.subTest(dpi=dpi, language=language), mock.patch("tkinter.font.Font", Font):
+                    fonts = theme.Fonts(Screen(dpi), language)
+                    for words in ("SIGN IN ON ANOTHER DEVICE", "UNPACK", "한글 이름"):
+                        font = fonts.tab_font(words)
+                        # Its size as Tk sets it: whole pixels when negative, points at the screen's pixels an inch.
+                        size = -font.size if font.size < 0 else font.size * dpi / 72.0
+                        face = theme.FONT_FILES[(font.family, font.weight)]
+                        top, bottom = art.ink_band(face, size, words)
+                        self.assertGreaterEqual(bottom - top, self.body_cap(dpi), words)
+                        # In whole points, one of the type's steps (Tk on Windows says a size in pixels as points cut
+                        # to a whole one: the UI check would measure that, not what is drawn).
+                        self.assertIn(font.size, theme.TYPE_STEPS, words)
+
+
 class ScrollBarTest(unittest.TestCase):
     """Where the scroll bar's thumb sits (widgets.thumb_span), without a window."""
 

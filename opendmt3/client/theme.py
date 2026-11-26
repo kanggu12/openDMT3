@@ -11,6 +11,7 @@ TECHNIKA Q logo leans). Fonts are bundled under open licences: DMT3 Wide (cut fr
 Pretendard for text in both languages. There is no icon font: the few marks (lamps, plates) are drawn in art.py.
 """
 
+import functools
 import os
 import sys
 
@@ -191,6 +192,27 @@ def register_fonts():
         ctypes.windll.gdi32.AddFontResourceExW(os.path.join(FONT_DIR, name), fr_private, 0)
 
 
+# The body's size (points), which a name is as large as.
+BODY_POINTS = 10
+
+
+@functools.lru_cache(maxsize=16)
+def name_points(dpi):
+    """The step of the type's (TYPE_STEPS) a name in the wide face is set at on a screen of `dpi` pixels an inch: the
+    first, from the body's own up, whose capitals are no shorter than the body's there. The wide face's capitals stand
+    a quarter of a pixel under Pretendard's at one size, and a screen whose size rounds against them takes them
+    further (Wine's 150 %: 143.86 pixels an inch, 13.75 against 14.25), so a name at the body's own step reads
+    smaller than the words under it: it takes the next step. In whole points, as Tk reports a font's size on Windows
+    (a size asked in pixels comes back as points cut to a whole one), measured to a quarter of a pixel as the UI
+    check measures (art.ink_band)."""
+    from opendmt3.client import art
+    want = art.cap_height(TEXT_FILE, BODY_POINTS * dpi / 72.0)
+    for step in TYPE_STEPS:
+        if step >= BODY_POINTS and art.cap_height(WIDE_FILE, step * dpi / 72.0) >= want:
+            return step
+    return TYPE_STEPS[-1]
+
+
 class Fonts:
     """The named fonts, sized for the window's DPI and chosen for the language.
 
@@ -225,9 +247,10 @@ class Fonts:
         self.key = tkfont.Font(root, family=TEXT_BOLD, size=9)                       # a key inside a field
         self.button_lg = tkfont.Font(root, family=TEXT_BOLD, size=11)                # the sign-in's key
         # A dialog's title tab: English capitals in the wide face in both languages (THEME.md, as the cards' tabs are),
-        # as large as the body (a heading is never smaller than the words under it); a tab with Hangul (a title with no
-        # English words) in Pretendard a step larger (tab_font).
-        self.dialog_tab = tkfont.Font(root, family=DISPLAY, size=10)
+        # as large as the body by its capitals (a heading is never smaller than the words under it: name_points, the
+        # step that is on this screen); a tab with Hangul (a title with no English words) in Pretendard a step larger
+        # (tab_font). A list's band and an info plate's caption name their card in it too.
+        self.dialog_tab = tkfont.Font(root, family=DISPLAY, size=name_points(root.winfo_fpixels("1i")))
         self.dialog_tab_hangul = tkfont.Font(root, family=TEXT_BOLD, size=11)
         # The page's head information under its title (where PLAY plays): large, in the head (the composed page's
         # first fact), a step over the body.

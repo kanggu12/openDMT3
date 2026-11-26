@@ -267,7 +267,6 @@ def words_and_headings(root, ui, name):
     band or as an info plate's caption) no smaller than the body."""
     problems = []
     body_cap = _cap(root, ui.fonts.body, "H")
-    plate_cap = None
     for widget in _walk(root):
         if not widget.winfo_ismapped():
             continue
@@ -281,9 +280,11 @@ def words_and_headings(root, ui, name):
             problems.extend(_heading(named, name, "the card's name %r" % named.words,
                                      _font(named, named.cget("font")), named.words, ui.fonts.body))
         if isinstance(widget, widgets.Card) and widget.tab is not None:
-            if plate_cap is None:
-                top, bottom = art.ink_band(theme.WIDE_FILE, art.PLATE_TEXT * ui.scale, "H")
-                plate_cap = bottom - top
+            # The size the tab's words were drawn at (the picture says it; one drawn without saying: the plate's own).
+            picture = getattr(widget.tab, "opendmt3_picture", None)
+            size = (picture.info.get("text_px") if picture is not None else None) or art.PLATE_TEXT * ui.scale
+            top, bottom = art.ink_band(theme.WIDE_FILE, size, "H")
+            plate_cap = bottom - top
             if body_cap is not None and plate_cap + 0.25 < body_cap:
                 problems.append("%s: the card's name %r is smaller than its body (capitals %.1f px, the body's %.1f)"
                                 % (name, widget.tab.words, plate_cap, body_cap))
