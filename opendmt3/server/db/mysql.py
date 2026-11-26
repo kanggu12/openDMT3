@@ -127,6 +127,12 @@ class Dialect(servers.Dialect):
         driver = self._driver
         if isinstance(exc, errors.Error):
             return exc
+        # A certificate that does not check out, or a client certificate asked for or refused, first: PyMySQL wraps
+        # the ssl error in its own OperationalError (2003, "Can't connect"), which read as a lost connection would be
+        # tried again for ever, never said.
+        asked = tls.explain(exc, getattr(self, "_host", None))
+        if asked is not None and asked[0] != "other":
+            return errors.Refused(asked[1], code="tls_" + asked[0], dialect=self.name)
         if isinstance(exc, driver.err.MySQLError):
             code = exc.args[0] if exc.args and isinstance(exc.args[0], int) else None
             message = exc.args[1] if len(exc.args) > 1 else str(exc)

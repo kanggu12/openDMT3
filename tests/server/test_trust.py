@@ -178,6 +178,38 @@ class HandshakeTest(unittest.TestCase):
         trust.check_pair(client.cert_pem, client.key_pem)
 
 
+class DriverWordsTest(unittest.TestCase):
+    """A driver's own error that wraps a certificate's failure is said as that failure, never as a lost connection
+    (which the layer would try again for ever): PyMySQL's OperationalError 2003 over an ssl error, as MySQL and MariaDB
+    in verify mode gave it (tests/e2e/db/run.sh)."""
+
+    def test_pymysqls_wrapped_certificate_failure_is_refused_in_words(self):
+        # TRUST-12
+        try:
+            import pymysql
+        except ImportError:
+            self.skipTest("needs PyMySQL")
+        from opendmt3.server.db import errors, mysql
+        dialect = mysql.Dialect("mysql")
+        dialect._host = "db"
+        cause = ssl.SSLCertVerificationError(1, "certificate verify failed: self-signed certificate in certificate "
+                                                "chain (_ssl.c:1010)")
+        cause.verify_code, cause.verify_message = 19, "self-signed certificate in certificate chain"
+        try:
+            try:
+                raise cause
+            except ssl.SSLError as e:
+                raise pymysql.err.OperationalError(2003, "Can't connect to MySQL server on 'db' (%s)" % e)
+        except pymysql.err.OperationalError as wrapped:
+            said = dialect.error(wrapped)
+        self.assertIsInstance(said, errors.Refused)
+        self.assertEqual(said.code, "tls_unknown_authority")
+        # A plain 2003 (nobody listening) stays a lost connection, tried again.
+        self.assertIsInstance(dialect.error(pymysql.err.OperationalError(2003, "Can't connect to MySQL server on "
+                                                                               "'db' ([Errno 111] refused)")),
+                              errors.Gone)
+
+
 @unittest.skipUnless(fx.HAVE, "needs the cryptography package")
 class SettingsTest(unittest.TestCase):
     """The PEM settings and the database's configuration made from them."""
