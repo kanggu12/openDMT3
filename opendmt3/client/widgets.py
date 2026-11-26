@@ -1810,7 +1810,9 @@ class Card(tk.Frame):
         super().__init__(parent, bg=look["seam"], padx=1, pady=1)
         inside = tk.Frame(self, bg=plate)
         inside.pack(fill="both", expand=True)
-        top = ui.px(pad - 2)
+        # The room above the content, in logical pixels: rounded once where it is used (a room made of two rounded
+        # steps, px(12) - px(2), falls off the spacing scale at a scale like Wine's 125 %: 15 - 3 is 12, px(10) 13).
+        top_room = pad - 2
         # The head's row: the name at its left (a tab, or the band's words), the card's action at its right end.
         band = look.get("band")
         self.head = tk.Frame(inside, bg=band or plate)
@@ -1824,7 +1826,7 @@ class Card(tk.Frame):
             self.name_label.words = words
             # The band's room round its words: the plate's side room, and the band's own above and under them.
             self.name_label.pack(side="left", padx=(ui.px(pad), 0), pady=ui.px(10))
-            top = ui.px(12)
+            top_room = 12
         elif words and look["tab"] is not None:
             # A card's name in the game's capitals, English in both languages as the menu's (THEME.md), the content in
             # the page's language, on the kind's tab.
@@ -1835,7 +1837,7 @@ class Card(tk.Frame):
             self.tab.image, self.tab.words, self.tab.opendmt3_picture = image, words, picture
             self.tab.pack(side="left", anchor="nw")
             # The tab already stands between the seam and the content.
-            top = ui.px(12)
+            top_room = 12
         # A card's action at the head's right end stands a little in from the seam, its top in line with the tab's.
         self.head_pad = (ui.px(pad - 8), ui.px(6))
         # The room a control keeps at the card's top right: the cut and the card's own padding, so that no key or tag
@@ -1845,7 +1847,7 @@ class Card(tk.Frame):
             # The status panel's sunken screen, set into the plate: a pixel of shade round it, its lower edge catching
             # the light, the rows on it. It ends with its rows: a plate taller than them shows its own face below.
             frame = tk.Frame(inside, bg=theme.WELL_SHADE, padx=1, pady=1)
-            frame.pack(fill="x", anchor="n", padx=ui.px(pad - 6), pady=(top - ui.px(2), ui.px(pad - 6)))
+            frame.pack(fill="x", anchor="n", padx=ui.px(pad - 6), pady=(ui.px(top_room - 2), ui.px(pad - 6)))
             screen = tk.Frame(frame, bg=look["well"])
             screen.pack(fill="x")
             tk.Frame(frame, bg=theme.WELL_LIGHT, height=1).place(x=0, rely=1.0, y=-1, relwidth=1.0, height=1)
@@ -1858,7 +1860,7 @@ class Card(tk.Frame):
             self.plate_area.pack(fill="x", anchor="n")
         else:
             self.body = tk.Frame(inside, bg=plate, padx=ui.px(pad), pady=0)
-            self.body.pack(fill="both", expand=True, pady=(top, ui.px(pad - 2)))
+            self.body.pack(fill="both", expand=True, pady=(ui.px(top_room), ui.px(pad - 2)))
             # No screen: what is not a row goes on the body, under the rows.
             self.plate_area = self.body
         if words and look["tab"] is None and not band:
