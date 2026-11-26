@@ -97,7 +97,8 @@ class ArgumentsTest(unittest.TestCase):
         self.assertEqual([n for n, _ in dmt3.COMMANDS],
                          ["setup", "catalog", "image", "up", "down", "restart", "status", "logs", "backup", "backups",
                           "restore", "copy-database", "database-state", "trust", "trust-add", "trust-remove",
-                          "add-player", "check", "invite", "ports", "expose", "doctor", "repair", "remove", "build", "test"])
+                          "sign-in", "add-player", "check", "invite", "ports", "expose", "doctor", "repair", "remove",
+                          "build", "test"])
 
     def test_restore_needs_a_name_and_an_unknown_command_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()):
@@ -164,6 +165,33 @@ class CommandsTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as said:
             self.assertEqual(dmt3.cmd_trust_add(args_of("trust-add", "/no/such/file.pem")), 2)
         self.assertIn("refused: /no/such/file.pem cannot be read", said.getvalue())
+
+    def test_sign_in_is_the_servers_own_its_files_read_here_and_handed_in(self):
+        # SIGN-56
+        self.assertEqual(dmt3.sign_in_command(["providers"], False),
+                         (COMPOSE + ["run", "--rm", "-T", "server", "sign-in", "providers"], None))
+        self.assertEqual(dmt3.sign_in_command(["--json", "show", "corp-ad"], True)[0],
+                         COMPOSE + ["exec", "-T", "server", "python", "-m", "opendmt3.server", "--data", "/data",
+                                    "sign-in", "--json", "show", "corp-ad"])
+        # A client certificate's and its key's files are on this PC, the server in its container: both read here and
+        # handed in on standard input (@-), the other words as given.
+        where = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, where)
+        for name, text in (("c.pem", "-----BEGIN CERTIFICATE-----\nMADEUP\n-----END CERTIFICATE-----\n"),
+                           ("k.pem", "-----BEGIN PRIVATE KEY-----\nMADEUP\n-----END PRIVATE KEY-----\n")):
+            with open(os.path.join(where, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        command, stdin = dmt3.sign_in_command(["set", "corp-ad", "tls_cert=@" + os.path.join(where, "c.pem"),
+                                               "tls_key=@" + os.path.join(where, "k.pem"), "tls=verify"], True)
+        self.assertEqual(command[-6:], ["sign-in", "set", "corp-ad", "tls_cert=@-", "tls_key=@-", "tls=verify"])
+        self.assertIn("BEGIN CERTIFICATE", stdin)
+        self.assertIn("BEGIN PRIVATE KEY", stdin)
+        # The key never on a command line.
+        self.assertNotIn("MADEUP", " ".join(command))
+        with mock.patch.object(dmt3, "is_running", return_value=False), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(dmt3.main(["sign-in", "set", "corp-ad", "tls_key=@/no/such/client.key"]), 2)
+        self.assertIn("refused: /no/such/client.key cannot be read", said.getvalue())
 
     def test_add_player_passes_only_what_was_given(self):
         self.assertEqual(dmt3.simple_command(args_of("add-player", "nova"), False),

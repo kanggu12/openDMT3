@@ -19,6 +19,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -712,6 +713,42 @@ def cmd_trust_add(args):
 def trust_add_command(running):
     """The command trust-add runs: the server's --trust-add from its standard input."""
     return in_server(["--trust-add", "-"], running)
+
+
+# The sign-in command's fields whose value may be a file's (FIELD=@FILE): a client certificate and its key.
+SIGN_IN_FILES = ("tls_cert", "tls_key")
+
+
+def sign_in_command(words, running):
+    """(the command sign-in runs, what it reads on standard input or None): the server's own sign-in command
+    (opendmt3/server/signin_cli.py) in its container with these words, each FIELD=@FILE of a client certificate or its
+    key read here (the file is on this PC, the server in its container) and handed in on standard input (@-, which the
+    command splits by its blocks). OSError for a file that cannot be read."""
+    handed, texts = [], []
+    for word in words:
+        name, sep, value = word.partition("=")
+        if sep and name.strip() in SIGN_IN_FILES and value.startswith("@") and value != "@-":
+            with open(value[1:], encoding="utf-8") as f:
+                texts.append(f.read())
+            word = "%s=@-" % name
+        handed.append(word)
+    return in_server(["sign-in"] + handed, running), ("\n".join(texts) if texts else None)
+
+
+def cmd_sign_in(words):
+    """sign-in ...: the server's sign-in command in its container, its words as given (sign_in_command)."""
+    try:
+        command, stdin = sign_in_command(words, is_running())
+    except OSError as e:
+        say("refused: %s cannot be read (%s)" % (e.filename, e.strerror))
+        return 2
+    if stdin is None:
+        return run(command)[0]
+    # The files' text through a file of this process's own, as trust-add hands its PEM file in.
+    with tempfile.TemporaryFile() as given:
+        given.write(stdin.encode("utf-8"))
+        given.seek(0)
+        return run(command, stdin=given)[0]
 
 
 def simple_command(args, running):
@@ -1889,6 +1926,8 @@ COMMANDS = [
     ("trust", "the trusted authorities every outgoing TLS connection trusts beside the system's"),
     ("trust-add", "trust the certificate authorities in a PEM file (an internal CA's), each checked first"),
     ("trust-remove", "stop trusting an authority added here, by its fingerprint"),
+    ("sign-in", "the sign-in providers and the players' ways in, as the admin pages' Sign-in tab has them "
+                "(sign-in --help lists its commands)"),
     ("add-player", "make an account; a password made for it is printed"),
     ("check", "the running server answers /health and its game port takes a connection"),
     ("invite", "the address players open, with its QR code"),
@@ -2021,6 +2060,12 @@ def asked_nothing(argv):
 
 
 def main(argv=None):
+    given = list(sys.argv[1:] if argv is None else argv)
+    if given[:1] == ["sign-in"]:
+        # The server's sign-in command, its words handed on as they are (this parser would take its options).
+        tidy_env()
+        os.environ.setdefault(IMAGE_ENV, chosen_image())
+        return cmd_sign_in(given[1:])
     args = parser().parse_args(argv)
     # .env as Compose reads it, before anything reads it (a file Notepad saved reads the same to both).
     tidy_env()

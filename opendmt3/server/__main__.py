@@ -800,14 +800,30 @@ def parser():
     return p
 
 
+def sign_in_args(given):
+    """The sign-in command's own words when the command line asks for it (`sign-in ...`), after none or only the
+    options the image's entry point and ./dmt3 put first (--data DIR, --host ADDRESS), the data folder they name given
+    to the command unless it names its own; None for any other command line."""
+    rest, data = list(given), None
+    while len(rest) >= 2 and rest[0] in ("--data", "--host"):
+        if rest[0] == "--data":
+            data = rest[1]
+        rest = rest[2:]
+    if rest[:1] != ["sign-in"]:
+        return None
+    # Its own --data before its command's words, where its parser takes it.
+    return (["--data", data] if data is not None and "--data" not in rest[1:] else []) + rest[1:]
+
+
 def main(argv=None):
     p = parser()
     given = list(sys.argv[1:] if argv is None else argv)
-    if given[:1] == ["sign-in"]:
+    command = sign_in_args(given)
+    if command is not None:
         # The Sign-in tab's twin on the command line (signin_cli.py): the providers and the players' ways in, on the
         # database the server serves from (database_now), as --add-player's.
         from opendmt3.server import signin_cli
-        return signin_cli.main(given[1:], database_now)
+        return signin_cli.main(command, database_now)
     args = p.parse_args(given)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")

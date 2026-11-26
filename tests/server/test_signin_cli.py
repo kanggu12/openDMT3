@@ -4,6 +4,7 @@ twin on the data folder, with the same model and refusals as the admin site and 
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import tempfile
@@ -76,6 +77,37 @@ class SignInCommandTest(unittest.TestCase):
         self.assertIn("# OPENDMT3_SIGNIN_CORP_AD_TLS_KEY (or OPENDMT3_SIGNIN_CORP_AD_TLS_KEY_FILE)", out)
         self.assertNotIn("BEGIN", out)
         self.assertEqual(self.run_command("set", "corp-ad", "tls_key=@/nowhere/client.key")[0], 2)
+
+    def test_every_door_reaches_the_command_and_a_pair_comes_through_standard_input(self):
+        # SIGN-56
+        from opendmt3.server import __main__ as server_main
+        from opendmt3.server import standalone
+        self.assertEqual(self.run_command("add", "corp-ad", "ldap", "urls=ldaps://dc1.odt3.test",
+                                          "base=dc=odt3,dc=test")[0], 0)
+        out = io.StringIO()
+        # The image's entry point and ./dmt3 put the server's own options first: the command still runs, on their
+        # data folder.
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(server_main.main(["--data", self.tmp, "--host", "0.0.0.0", "sign-in", "providers"]), 0)
+        self.assertIn("corp-ad", out.getvalue())
+        # The server package's program (opendmt3-server sign-in ...), its words handed on with their options.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(standalone.main(["--data", self.tmp, "sign-in", "--json", "show", "corp-ad"]), 0)
+        self.assertEqual(json.loads(out.getvalue())["key"], "corp-ad")
+        with mock.patch.dict(os.environ, {"OPENDMT3_DATA": self.tmp}), contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(standalone.main(["sign-in", "providers"]), 0)
+        self.assertIn("corp-ad", said.getvalue())
+        # A client certificate and its key in one stream on standard input (@-: ./dmt3 hands this PC's files in so).
+        where = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, where)
+        client = fx.signed(where, fx.authority(where), common="odt3-client", client=True, name="client")
+        code, _, err = self.run_command("set", "corp-ad", "tls_cert=@-", "tls_key=@-",
+                                        stdin=client.cert_pem + client.key_pem)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("odt3-client, valid until", self.run_command("export")[1])
+        code, _, err = self.run_command("set", "corp-ad", "tls_key=@-", stdin=client.cert_pem)
+        self.assertEqual((code, err.strip()), (2, "refused: standard input holds no private key"))
 
     def test_invitations_and_a_players_ways_in(self):
         code, out, _ = self.run_command("invite", "--note", "for alice", "--address", "http://192.0.2.10:4730")

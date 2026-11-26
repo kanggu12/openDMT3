@@ -6,7 +6,8 @@ on the data folder, with or without the server running.
   sign-in show KEY                          one provider's fields, each with where its value comes from
   sign-in add KEY KIND [FIELD=VALUE ...]    a new provider (oidc or ldap) at the end of the list
   sign-in set KEY FIELD=VALUE ...           its fields kept (FIELD= takes one back to its default; tls_cert=@FILE
-                                            and tls_key=@FILE read a client certificate and its key from files)
+                                            and tls_key=@FILE read a client certificate and its key from files,
+                                            @- from standard input: the certificate's blocks, the key's block)
   sign-in order KEY ...                     the providers in this order
   sign-in remove KEY                        a provider taken out (its people's links stay)
   sign-in test KEY                          what the provider says of itself now
@@ -26,6 +27,7 @@ import argparse
 import getpass
 import json
 import os
+import re
 import sys
 import time
 
@@ -83,18 +85,38 @@ def parser():
 
 # The fields whose value may be a file's (@FILE): a client certificate and its key, many lines of PEM each.
 FROM_FILES = ("tls_cert", "tls_key")
+# A PEM block of standard input (@-): its kind and the block whole.
+PEM_BLOCK = re.compile(r"(-----BEGIN ([A-Z0-9 ]+)-----.*?-----END \2-----)", re.S)
+
+
+def _pem_of(text, field):
+    """A client certificate's or its key's PEM out of standard input's text (FIELD=@-, ./dmt3's way to hand a file of
+    this PC into the server's container): the certificate's blocks for tls_cert, the key's block for tls_key."""
+    blocks = PEM_BLOCK.findall(text)
+    if field == "tls_cert":
+        found = [block for block, kind in blocks if kind == "CERTIFICATE"]
+    else:
+        found = [block for block, kind in blocks if kind.endswith("PRIVATE KEY")][:1]
+    if not found:
+        raise ValueError("standard input holds no %s" % ("certificate" if field == "tls_cert" else "private key"))
+    return "\n".join(found) + "\n"
 
 
 def _pairs(given):
     """FIELD=VALUE pairs as {field: value} (an empty value: None, the default again; @FILE for a client certificate or
-    its key: that file's text)."""
+    its key: that file's text; @-: standard input's, its certificate blocks or its key's)."""
     out = {}
+    # Standard input, read once for every FIELD=@- of the command (the certificate and its key in one stream).
+    stdin = None
     for pair in given:
         name, sep, value = pair.partition("=")
         if not sep or not name:
             raise ValueError("%s is not FIELD=VALUE" % pair)
         name = name.strip()
-        if name in FROM_FILES and value.startswith("@"):
+        if name in FROM_FILES and value == "@-":
+            stdin = sys.stdin.read() if stdin is None else stdin
+            value = _pem_of(stdin, name)
+        elif name in FROM_FILES and value.startswith("@"):
             try:
                 with open(value[1:], encoding="utf-8") as f:
                     value = f.read()
@@ -151,8 +173,10 @@ def run(args, database=None):
         signin_tab.add(site, args.key, args.kind, _pairs(args.fields))
         _say(args, signin_tab.one(site, None, args.key), ["added %s" % args.key])
     elif c == "set":
-        signin_tab.change(site, args.key, _pairs(args.fields))
-        _say(args, signin_tab.one(site, None, args.key), ["kept %s" % ", ".join(sorted(_pairs(args.fields)))])
+        # The pairs read once: a file's, or standard input's (@-), is read as it is given.
+        fields = _pairs(args.fields)
+        signin_tab.change(site, args.key, fields)
+        _say(args, signin_tab.one(site, None, args.key), ["kept %s" % ", ".join(sorted(fields))])
     elif c == "order":
         signin_tab.order(site, args.keys)
         _say(args, signin_tab.model(site), ["the order: %s" % " ".join(args.keys)])

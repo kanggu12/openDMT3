@@ -123,6 +123,7 @@ window. The same commands run on Linux and macOS ([On Linux or macOS](#on-linux-
 | `opendmt3-server catalog PATH [--save FILE]`, `add-player`, `backup`, `backups`, `restore NAME` | The server's own `--catalog`, `--add-player`, `--backup`, `--backups` and `--restore` on this data folder |
 | `opendmt3-server copy-database URL [--replace]`, `database-state` | The server's own `--copy-database` (the **Server** tab's Try the copy; the password from `OPENDMT3_DB_PASSWORD`) and `--database-state` on this data folder ([Settings](#settings)) |
 | `opendmt3-server trust`, `trust-add FILE`, `trust-remove FINGERPRINT` | The trusted authorities: listed, added from a PEM file, taken away ([Trusted authorities](#trusted-authorities)) |
+| `opendmt3-server sign-in COMMAND ...` | The server's own `sign-in` on this data folder: the sign-in providers and the players' ways in ([Signing in through other services](#signing-in-through-other-services)) |
 | `opendmt3-server repair`, `remove [--delete-data]` | The checks with their fixes; removing the server ([Removing a server](#removing-a-server)) |
 
 `--data FOLDER` before the command uses another data folder (or `OPENDMT3_DATA`).
@@ -315,6 +316,7 @@ what is missing and why, and where it came from. The API's twins are `GET` and `
 | `./dmt3 backup`, `./dmt3 backups`, `./dmt3 restore NAME` | The server's `--backup`, `--backups` and `--restore NAME` ([Backups](#backups)) |
 | `./dmt3 copy-database URL [--replace]`, `./dmt3 database-state` | The server's `--copy-database` (the **Server** tab's Try the copy; `OPENDMT3_DB_PASSWORD` handed to the container by name) and `--database-state` ([Settings](#settings)) |
 | `./dmt3 trust`, `./dmt3 trust-add FILE`, `./dmt3 trust-remove FINGERPRINT` | The server's `--trust`, `--trust-add` (the file from this PC, handed in on standard input) and `--trust-remove` ([Trusted authorities](#trusted-authorities)) |
+| `./dmt3 sign-in COMMAND ...` | The server's `sign-in` ([Signing in through other services](#signing-in-through-other-services)); a client certificate's and its key's files (`tls_cert=@FILE`, `tls_key=@FILE`) from this PC, handed in on standard input |
 | `./dmt3 add-player ID [--password P] [--dj NAME] [--admin]` | The server's `--add-player` ([Players](#players)) |
 | `./dmt3 check` | The site and the admin pages answer `/health`, and the game's port takes a connection |
 | `./dmt3 catalog [PATH] [--save FILE]` | Imports the song list from the client data in a folder or an archive, or from a song list ([The song list](#the-song-list); the folder kept mounted when not given); `--save` saves one instead |
@@ -606,7 +608,8 @@ it was; nothing is made twice. The **Server** tab's checks say each of these bef
 
 Beside its own accounts, a server signs people in through **OpenID Connect providers** (Keycloak, Authentik, Entra
 ID, Zitadel and the like) and **LDAP directories** (Active Directory, Samba AD, OpenLDAP, 389 DS, FreeIPA): the
-admin's **Sign-in** tab, `/api/v1/server/sign_in` ([api.md](api.md)) and `python -m opendmt3.server sign-in`. Each
+admin's **Sign-in** tab, `/api/v1/server/sign_in` ([api.md](api.md)) and `sign-in` on the command line (`opendmt3-server
+sign-in`, `./dmt3 sign-in`, `python -m opendmt3.server sign-in`). Each
 provider has a key (`keycloak`, `corp-ad`), a kind, the doors it serves (the players' site, the admin site, the
 launcher) and how it lets new people in: not at all (only accounts linked to it), by an admin's invitation, at their
 first sign-in, or at their first sign-in and then held until an admin lets them in. The server's own accounts stay as

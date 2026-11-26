@@ -1554,6 +1554,8 @@ COMMANDS = [
     ("trust", "the trusted authorities every outgoing TLS connection trusts beside the system's"),
     ("trust-add", "trust the certificate authorities in a PEM file (an internal CA's), each checked first"),
     ("trust-remove", "stop trusting an authority added here, by its fingerprint"),
+    ("sign-in", "the sign-in providers and the players' ways in, as the admin pages' Sign-in tab has them "
+                "(sign-in --help lists its commands)"),
 ]
 
 
@@ -1634,6 +1636,12 @@ def plain_output():
 
 def main(argv=None):
     plain_output()
+    given = list(sys.argv[1:] if argv is None else argv)
+    words = server_cli.sign_in_args(given)
+    if words is not None:
+        # sign-in ...: the server's own sign-in command (signin_cli.py) on this data folder, its words handed on as they
+        # are (this program's parser would take its options for its own).
+        return server_cli.main(["sign-in"] + (words if "--data" in words else ["--data", default_data()] + words))
     p = parser()
     args = p.parse_args(argv)
     args.data = args.data or default_data()
