@@ -46,8 +46,8 @@
   openDMT3.exe --sign-in ID --remember  the same, keeping the ID for the next sign-in (Remember my ID on this PC)
   openDMT3.exe --sign-in-browser       sign in to that server in the browser, any way its site has (the address is
                                        printed too; --no-browser: printed alone)
-  openDMT3.exe --sign-in-code          sign in to that server with a code: open the address printed (or its QR code)
-                                       on any device, sign in there and approve the launcher
+  openDMT3.exe --sign-in-code          sign in to that server on another device: open the address printed (or its QR
+                                       code) on a phone or a PC, sign in there and approve the launcher
   openDMT3.exe --sign-out              sign out of that server (it ends the sign-in when it answers)
   openDMT3.exe --test-server [URL]     test the connection to a server step by step (the address, the site and its
                                        version, the game's port, the sign-in), as the ONLINE page's Connection test;
@@ -755,7 +755,7 @@ def parse(argv):
     p.add_argument("--sign-in-browser", action="store_true",
                    help="sign in to that server in the browser, any way its site has")
     p.add_argument("--sign-in-code", action="store_true",
-                   help="sign in to that server with a code opened on any device")
+                   help="sign in to that server on another device (a phone or a PC), with the code it prints")
     p.add_argument("--remember", action="store_true",
                    help="with --sign-in: keep the ID for the next sign-in on this PC (Remember my ID on this PC)")
     p.add_argument("--sign-out", action="store_true",

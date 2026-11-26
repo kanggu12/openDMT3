@@ -369,14 +369,18 @@ TEXT = {
     # another one.
     "online.server.change": ("Change", "변경"),
     "online.remember": ("Remember my ID on this PC", "이 PC에 ID 저장"),
-    "online.signin.browser": ("In the browser", "브라우저로"),
-    "online.signin.code": ("With a code", "코드로"),
+    # The server's other ways in, each key saying what it does: in this PC's browser, or on another device (a phone
+    # or a PC) where a code is typed or its QR code scanned.
+    "online.signin.browser": ("Sign in in the browser", "브라우저로 로그인"),
+    "online.signin.code": ("Sign in on another device", "다른 기기로 로그인"),
     "online.browser.waiting": ("Sign in on the page the browser opened. The launcher waits for it.",
                                "브라우저에 열린 페이지에서 로그인하세요. 런처가 기다립니다."),
     "online.cancel": ("Cancel", "취소"),
-    "online.code.title": ("Sign in with a code", "코드로 로그인"),
-    "online.code.detail": ("Open {address} on a phone or a PC, sign in, and type this code, or scan the QR code.",
-                           "휴대폰이나 PC에서 이 주소를 열고 로그인한 뒤 코드를 입력하거나 QR 코드를 찍으세요: {address}"),
+    "online.code.title": ("Sign in on another device", "다른 기기로 로그인"),
+    "online.code.detail": ("On another device, a phone or a PC, open {address}, sign in and type this code, or scan "
+                           "the QR code.",
+                           "다른 기기(휴대폰이나 PC)에서 이 주소를 열고 로그인한 뒤 이 코드를 입력하거나 QR 코드를 "
+                           "찍으세요: {address}"),
     "online.signin.wrong": ("ID or password does not match.", "ID 또는 비밀번호가 맞지 않습니다."),
     "online.forgot": ("Forgot your password? The server's owner can give you a new one.",
                       "비밀번호를 잊었다면 서버 운영자에게 새 비밀번호를 받으세요."),

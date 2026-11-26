@@ -535,9 +535,9 @@ def tab_walk(start, count):
 
 def signin_ways_check(app, out, tag, problems):
     """ONLINE's sign-in where the server offers its other ways in (its status says so: made up here, no network, and
-    no browser opened): In the browser and With a code beside Sign in; the browser way waiting, Cancel in the form's
-    line stopping it; the code's dialog with the address and its QR code (dark on white), Cancel closing it and the
-    form back. Each shot and measured (SIGN-32, SIGN-33)."""
+    no browser opened): Sign in in the browser and Sign in on another device beside Sign in; the browser way waiting,
+    Cancel in the form's line stopping it; the code's dialog with the address and its QR code (dark on white), Cancel
+    closing it and the form back. Each shot and measured (SIGN-32, SIGN-33)."""
     import webbrowser
     from opendmt3.client import dialogs, signing_in
     w = app.words
@@ -600,8 +600,8 @@ def signin_ways_check(app, out, tag, problems):
         form = sign_in_form()
         browser_key, code_key = key(w("online.signin.browser")), key(w("online.signin.code"))
         if form is None or browser_key is None or code_key is None:
-            problems.append("%s: no In the browser and With a code beside Sign in where the server offers them"
-                            % label)
+            problems.append("%s: no Sign in in the browser and Sign in on another device beside Sign in where the "
+                            "server offers them" % label)
             return
         shot(app, out, label)
         measure(app, label, problems)
@@ -639,7 +639,7 @@ def signin_ways_check(app, out, tag, problems):
                 if left:
                     app.root.after(100, lambda: look(left - 1))
                 else:
-                    problems.append("%s: With a code opened no dialog" % label)
+                    problems.append("%s: Sign in on another device opened no dialog" % label)
                 return
             seen["dialog"] = dialog
             dialog.canvas.event_generate("<Motion>", x=2, y=2, warp=True)

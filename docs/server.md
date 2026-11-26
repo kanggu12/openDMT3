@@ -650,9 +650,10 @@ twin). Its Connection row says what it checks the certificate against and whethe
 connection failed: an authority the server does not trust, an expired certificate, one for another name, a client
 certificate asked for. A change to the trusted authorities or to its own file takes effect at once.
 
-The launcher signs in through any of them in the browser (it opens the site's page and gets its card back through
-this PC's loopback address) or with a code it shows (opened on a phone, by its QR code); the old launchers' ID and
-password work for a directory's people.
+The launcher signs in through any of them in the browser (**Sign in in the browser**: it opens the site's page and
+gets its card back through this PC's loopback address) or on another device (**Sign in on another device**: a phone
+or a PC opens the address it shows, or its QR code, and types its code); the old launchers' ID and password work for a
+directory's people.
 
 ## Backups
 

@@ -396,12 +396,17 @@ def _sign_in_form(app, parent, remembered, rerender, test_link, banned, ticked=F
     way_keys = {}
     if form.keys is not None:
         form.keys.configure(width=ui.px(SIGN_IN_WIDTH))
-        # Beside the key, the server's other ways in, quiet (it signs in through the browser or a code on a phone).
-        for name, words in (("browser", "online.signin.browser"), ("code", "online.signin.code")):
-            if ways.get(name):
-                way_keys[name] = widgets.Button(form.keys, ui, w(words),
-                                                lambda name=name: outside(browser=name == "browser"))
-                way_keys[name].pack(side="left", padx=(ui.px(10), 0))
+        offered = [(name, words) for name, words in (("browser", "online.signin.browser"),
+                                                     ("code", "online.signin.code")) if ways.get(name)]
+        if offered:
+            # Under the form's key, the server's other ways in on a row of their own, quieter (smaller keys), each
+            # saying what it does: in the browser, or on another device (a phone or a PC) with a code.
+            row = tk.Frame(form, bg=form.bg)
+            row.pack(anchor="w", pady=(ui.px(10), 0))
+            for i, (name, words) in enumerate(offered):
+                way_keys[name] = widgets.Button(row, ui, w(words), lambda name=name: outside(browser=name == "browser"),
+                                                size="small")
+                way_keys[name].pack(side="left", padx=(0 if i == 0 else ui.px(8), 0))
 
     def outside(browser):
         """The browser way or the code way (client/signing_in.py), on a thread of its own; Cancel stops the wait."""
