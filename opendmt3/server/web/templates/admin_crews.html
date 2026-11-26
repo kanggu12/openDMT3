@@ -12,10 +12,12 @@
         <div class="hf"><span class="value">{{ "{:,}".format(head.members) }}</span><span class="label">{{ w("admin.crews.head.members") }}</span></div>
         <div class="hf"><span class="value">{{ "{:,}".format(head.week) }}</span><span class="label">{{ w("admin.crews.head.week") }}</span></div>
       </div>
+      {# No crew yet: the head says so and where crews come from, as Connected says its own empty state. #}
+      {% if not head.crews %}<p class="muted small head-note">{{ w("admin.crews.none") }}</p>{% endif %}
     </div>
   </div>
   {# Every crew by its points, the most first, each a way to its page; Find narrows them by name. A list for looking:
-     every change to a crew is on its own page. With no crew yet the head's figures say so (no list of one line). #}
+     every change to a crew is on its own page. With no crew yet the head says so (no list of one line). #}
   {% if total %}
   <div class="card k-list" id="crews">
     <h3>{{ w("admin.crews.list") }}</h3>

@@ -177,6 +177,9 @@ TEXT = {
     "admin.crews.list": ("Every crew", "모든 크루"),
     "admin.crews.find": ("Crew name", "크루 이름"),
     "admin.crews.nomatch": ("No crew by that name.", "그 이름의 크루가 없습니다."),
+    # A server with no crew yet: said in the head, with where crews come from.
+    "admin.crews.none": ("No crew yet: players make them under CREW on the players' site.",
+                         "아직 크루가 없습니다. 플레이어가 플레이어 사이트의 CREW에서 만듭니다."),
     "admin.crew.back": ("← Every crew", "← 크루 목록"),
     "admin.crew.leader.ask": ("Make {dj} the leader of {crew}?", "{dj}에게 {crew} 크루의 리더를 넘길까요?"),
     "admin.crew.leader.detail": ("The leader now, {leader}, stays a member.", "지금 리더인 {leader}도 크루원으로 남습니다."),

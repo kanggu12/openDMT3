@@ -841,6 +841,7 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SITE-281 | The tests' free ports | One port never handed out twice in a process, even when the system gives the one just let go | `tests/server/test_standalone.py#test_one_port_is_never_handed_out_twice_in_a_process` | unit |
 | SITE-282 | A first visit, the owner's first-run page too, from a Korean browser and from others, before and after the language switch | The browser's language first (Accept-Language by its weights; Korean when the browser puts it before English, English for any language the site does not have), the switch's choice from then on whatever the browser says; each page varies by Cookie and Accept-Language | `tests/server/test_first_run.py#BrowserLanguageTest`, `tests/server/test_first_run.py#FirstVisitLanguageTest` | unit |
 | SITE-283 | A long folder on the admin pages: the Status tab's line of the installer to hand out, the Server tab's data folder | Each breaks after its separators and nowhere inside a name (a phone's page no wider than the phone); the API's line keeps the folder plain | `tests/server/test_first_run.py#PathLinesTest` | unit |
+| SITE-284 | The admin's Crews on a server with no crew yet, in English and Korean, then with one | The head says there is no crew yet and that players make them under CREW; with one, the figures and the list, no such line | `tests/server/test_first_run.py#test_the_admins_crews_tab_says_there_is_no_crew_yet_and_where_crews_come_from` | unit |
 
 ## TS-TEXT: the words
 

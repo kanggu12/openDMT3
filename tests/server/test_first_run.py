@@ -106,3 +106,33 @@ class PathLinesTest(WebBase):
         self.sign_in(self.client, "BOSS")
         page = self.client.get("/admin/server").text
         self.assertIn('<code class="path">%s</code>' % broken_at_separators(self.site.data_dir), page)
+
+
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class EmptyStatesTest(WebBase):
+    """A new server's pages say their state: nothing there yet, and where it comes from."""
+
+    def make_crew(self, leader, name):
+        """A crew led by `leader` (an account row), made through the crews' service as CREW makes it."""
+        from opendmt3.server import db
+        from opendmt3.server.services import crews
+        connection = db.connect(self.site.db_path)
+        try:
+            return crews.Crews(connection).make(leader["id"], name, leader["login_id"])
+        finally:
+            connection.close()
+
+    def test_the_admins_crews_tab_says_there_is_no_crew_yet_and_where_crews_come_from(self):
+        self.make("BOSS", admin=True)
+        self.sign_in(self.client, "BOSS")
+        page = self.client.get("/admin/crews").text
+        self.assertIn('<p class="muted small head-note">No crew yet: players make them under CREW on the players&#39; '
+                      "site.</p>", page)
+        self.client.cookies.set("opendmt3_lang", "ko")
+        self.assertIn("아직 크루가 없습니다. 플레이어가 플레이어 사이트의 CREW에서 만듭니다.",
+                      self.client.get("/admin/crews").text)
+        # Once there is one, the head's figures and the list say it: no such line.
+        self.make_crew(self.make(), "FIRST")
+        page = self.client.get("/admin/crews").text
+        self.assertNotIn("head-note", page)
+        self.assertIn(">FIRST</a>", page)
