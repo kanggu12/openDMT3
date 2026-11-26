@@ -617,6 +617,10 @@ def signin_ways_check(app, out, tag, problems):
         shot(app, out, label)
         measure(app, label, problems)
         form = sign_in_form()
+        if browser_key.busy_now is not True or form is None or not (form.submit_button.enabled is False
+                                                                     and not form.submit_button.busy_now):
+            problems.append("%s: the browser's key does not show it works, or the form's own key can be pressed"
+                            % label)
         if not opened or form is None or form.line.text != w("online.browser.waiting") or form.line.link is None:
             problems.append("%s: the browser way does not open the address and wait with Cancel in the form's line "
                             "(%r)" % (label, form.line.text if form is not None else None))
@@ -642,6 +646,11 @@ def signin_ways_check(app, out, tag, problems):
             wait_out(app, 0.4)
             shot(app, out, label)
             problems.extend("%s: %s" % (label, p) for p in dialog.layout_problems())
+            # The QR code over the panel's picture (drawn under it, it would not show).
+            stack, panel, qr = (dialog.canvas.find_all(), dialog.canvas.find_withtag("panel"),
+                                dialog.canvas.find_withtag("qr"))
+            if not qr or not panel or stack.index(qr[0]) < stack.index(panel[0]):
+                problems.append("%s: the QR code is not drawn over the dialog's panel" % label)
             click_button(dialog, 0)
 
         app.root.after(300, look)
@@ -3355,11 +3364,11 @@ def main():
     guide = app.guide
     from opendmt3.client import guide as guide_module
     # Only the cards' screens (DISC CHECK, the unpacking, the Game page), or only the cards themselves (the variants'
-    # comparison: DISC CHECK's list and the Game page).
+    # comparison: DISC CHECK's list and the Game page), or only the sign-in on another server (signin).
     only = os.environ.get("OPENDMT3_SHOTS_ONLY", "")
     only_cards = only in ("cards", "variants")
     for i in range(len(guide_module.STEPS)):
-        if only_cards and i > 1:
+        if (only_cards or only == "signin") and i > 1:
             break
         if i == 1:
             # DISC CHECK on a PC with nothing in the usual places, first: the step says so and where to choose one,
@@ -3446,6 +3455,13 @@ def main():
     guide.finish(play=False)
     if only_cards:
         game_page_check(app, args.out, tag, problems)
+        app.root.destroy()
+        return finish(args.out, tag, problems)
+    if only == "signin":
+        # The sign-in on another server alone: each state a person meets, then the server's other ways in (the
+        # browser, a code and its QR dialog).
+        signin_states_check(app, args.out, tag, problems)
+        signin_ways_check(app, args.out, tag, problems)
         app.root.destroy()
         return finish(args.out, tag, problems)
     # NOVA's plays over the last weeks, for the Records page (its chart and lists).

@@ -1066,13 +1066,19 @@ class CodeDialog(Dialog):
         count = len(self.grid) + 2 * self.QUIET
         module = side / count
         left = (panel_w - side) // 2
-        c.create_rectangle(left, top, left + side, top + side, fill="#ffffff", outline="", tags=("card",))
+        c.create_rectangle(left, top, left + side, top + side, fill="#ffffff", outline="", tags=("card", "qr"))
         for r, row in enumerate(self.grid):
             for col, dark in enumerate(row):
                 if dark:
                     x, y = left + (col + self.QUIET) * module, top + (r + self.QUIET) * module
-                    c.create_rectangle(x, y, x + module, y + module, fill="#000000", outline="", tags=("card",))
+                    c.create_rectangle(x, y, x + module, y + module, fill="#000000", outline="",
+                                       tags=("card", "qr"))
         return lay
+
+    def _draw(self, rise=False):
+        super()._draw(rise)
+        # The code's squares are drawn with the layout, before the panel's picture, which lies over them: raised.
+        self.canvas.tag_raise("qr")
 
 
 def ask_path(app, kind, title, message, detail, label, path, confirm):

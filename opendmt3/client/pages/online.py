@@ -392,15 +392,16 @@ def _sign_in_form(app, parent, remembered, rerender, test_link, banned, ticked=F
     # Signing in is the group's main action: lit while PLAY waits, quiet beside a lit PLAY; a main key as every page's
     # and dialog's is, sized for its words (no key stretched across a card).
     form.button(w("online.signin"), sign_in, main=_main(app))
+    # The keys of the server's other ways in, by name (browser, code): the one pressed shows it works.
+    way_keys = {}
     if form.keys is not None:
         form.keys.configure(width=ui.px(SIGN_IN_WIDTH))
         # Beside the key, the server's other ways in, quiet (it signs in through the browser or a code on a phone).
-        if ways.get("browser"):
-            widgets.Button(form.keys, ui, w("online.signin.browser"), lambda: outside(browser=True),
-                           ).pack(side="left", padx=(ui.px(10), 0))
-        if ways.get("code"):
-            widgets.Button(form.keys, ui, w("online.signin.code"), lambda: outside(browser=False),
-                           ).pack(side="left", padx=(ui.px(10), 0))
+        for name, words in (("browser", "online.signin.browser"), ("code", "online.signin.code")):
+            if ways.get(name):
+                way_keys[name] = widgets.Button(form.keys, ui, w(words),
+                                                lambda name=name: outside(browser=name == "browser"))
+                way_keys[name].pack(side="left", padx=(ui.px(10), 0))
 
     def outside(browser):
         """The browser way or the code way (client/signing_in.py), on a thread of its own; Cancel stops the wait."""
@@ -410,6 +411,15 @@ def _sign_in_form(app, parent, remembered, rerender, test_link, banned, ticked=F
         asking["now"] = True
         form.clear()
         form.busy(True)
+        # The key pressed shows it works (its stripes); the form's own key and the other way wait, unpressable.
+        if form.submit_button is not None:
+            form.submit_button.busy(False)
+            form.submit_button.enable(False)
+        for name, key in way_keys.items():
+            if name == ("browser" if browser else "code"):
+                key.busy(True)
+            else:
+                key.enable(False)
         remember.enable(False)
         cancelled = threading.Event()
         shown = {}
@@ -417,6 +427,10 @@ def _sign_in_form(app, parent, remembered, rerender, test_link, banned, ticked=F
         def done(me=None, error=None):
             if shown.get("dialog") is not None and not shown["dialog"].closed:
                 shown["dialog"].close(None)
+            # The ways' keys themselves again (the form's own comes back with the form).
+            for key in way_keys.values():
+                if key.winfo_exists():
+                    key.busy(False)
             if me is not None:
                 form.tell(None)
                 signed_in(me, me["login_id"])

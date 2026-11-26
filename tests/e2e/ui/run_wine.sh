@@ -43,7 +43,9 @@ for combo in "${COMBOS[@]}"; do
   echo "== $combo: DPI $dpi, window ${w}x${h}"
   # The shots of one combo take about three minutes: a screen that waits for an answer no step gives would hold the
   # run for good, so each has 20.
+  # OPENDMT3_SHOTS_ONLY narrows a run as run.sh's does (signin: the sign-in on another server alone).
   docker run --rm --name "$NAME-$combo" --network none -e OPENDMT3_VIRTUAL_DISPLAY=1 -e PYTHONDONTWRITEBYTECODE=1 \
+    -e OPENDMT3_SHOTS_ONLY \
     -e 'OPENDMT3_7ZIP=Z:\out\7zip\7z.exe' -v "$REPO:/src:ro" -v "$OUT:/out" opendmt3-winbuild:local bash -c "
       export WINEDEBUG=-all DISPLAY=:99
       Xvfb :99 -screen 0 ${sw}x${sh}x24 -nolisten tcp >/dev/null 2>&1 &
