@@ -97,7 +97,7 @@ def main(argv):
             j += 1
         if j + 1 >= len(anchors) or anchors[j][0] > due:
             continue
-        (d0, c0, p0, rows, width, f0), (d1, c1, p1, _, _, _) = anchors[j], anchors[j + 1]
+        (d0, c0, p0, rows, width, _), (d1, c1, p1, _, _, _) = anchors[j], anchors[j + 1]
         if d1 <= d0:
             continue
         truth = c0 + (c1 - c0) * (due - d0) / float(d1 - d0)
