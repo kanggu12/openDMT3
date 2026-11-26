@@ -1071,7 +1071,9 @@ def _plays_csv(site, wanted, now=None):
     server's clock, with its offset from UTC)."""
     account, since, songs = _log_filter(site, wanted, now)
     catalog = cat.load(site.data_dir)
-    store = _records(site)
+    # A connection of its own for the whole file (its rows are read piece by piece, past the request's turns on a
+    # thread, after which a request's server connection goes back to its pool: web/work.py), closed with the file.
+    store = rec.Records(site.database.connect("site"))
     try:
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\r\n")

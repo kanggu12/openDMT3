@@ -85,6 +85,13 @@ def charged(fn):
                 # The thread's own processor time: SQLite's work in it included, a wait for anything not. A request's
                 # work goes to one thread at a time (each hand-over is awaited), so no two add at once.
                 work.cpu += time.thread_time() - started
+                lent = work.connection
+                if lent is not None and getattr(lent, "pooled", False) and not lent.in_transaction:
+                    # A server database's connection goes back to its pool at the end of each turn on a thread (the
+                    # request's next turn borrows one again): a request waiting for a thread holds none, so the
+                    # pool's few connections serve every request in flight (SQLite's, a file of its own, stays).
+                    work.connection = None
+                    lent.release()
     return counted
 
 

@@ -804,6 +804,7 @@ openDMT3 makes these files readable by their owner only (on Linux and macOS).
 | `--web-host ADDRESS` | The site's address to listen on, when not `--host`'s: `127.0.0.1` behind a proxy on the server PC |
 | `--port N`, `--web-port N` | The game's port (4725, `OPENDMT3_GAME_PORT`) and the site's (4730, `OPENDMT3_WEB_PORT`; 0 for no site) |
 | `--admin-port N`, `--admin-host ADDRESS` | The admin pages' port (4731, `OPENDMT3_ADMIN_PORT`; 0 for none) and the address they listen on (`127.0.0.1`, this PC alone, `OPENDMT3_ADMIN_HOST`; `0.0.0.0` for the network too) |
+| `--database URL` | The database to serve from: a server's address, `postgresql://`, `mysql://` or `mariadb://USER@HOST[:PORT]/NAME`, its password apart in `OPENDMT3_DB_PASSWORD` (`OPENDMT3_DATABASE`; without one, the data folder's SQLite file or what the Server tab kept). A start that changes the database copies the SQLite file there first ([Settings](#settings)) |
 | `--ops-port N`, `--ops-host ADDRESS` | The operations port, for health checks and the metrics (4729, `OPENDMT3_OPS_PORT`; 0 for none), and its address (`127.0.0.1`, this PC alone, `OPENDMT3_OPS_HOST`) ([Health and metrics](#health-and-metrics)) |
 | `--metrics` | The metrics at `/metrics` on the operations port (`OPENDMT3_METRICS=1`; a token asked for with `OPENDMT3_METRICS_TOKEN`) |
 | `--admin-on-site-port` | The admin pages on the site's port too, at `/admin/` (one port for both, as behind one Ingress; `OPENDMT3_ADMIN_ON_SITE_PORT`) |

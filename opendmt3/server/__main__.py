@@ -569,6 +569,12 @@ def parser():
                    default=(os.environ.get("OPENDMT3_METRICS") or "").strip().lower() in ON_WORDS,
                    help="serve /metrics on the operations port, Prometheus's text format (or OPENDMT3_METRICS=1; a "
                         "token asked for with OPENDMT3_METRICS_TOKEN)")
+    # The settings read it (database.url, server/settings.py): a server database's address, over the environment's
+    # and the data folder's settings.
+    p.add_argument("--database", metavar="URL", default=None,
+                   help="the database to serve from: a server's address, postgresql://, mysql:// or mariadb://USER@HOST"
+                        "[:PORT]/NAME (its password apart, in OPENDMT3_DB_PASSWORD; or OPENDMT3_DATABASE); without one "
+                        "the data folder's SQLite file, or what the Server tab kept")
     p.add_argument("--webhook", metavar="URL", default=os.environ.get("OPENDMT3_WEBHOOK"),
                    help="a Discord or Slack webhook told when someone takes a chart's first place from another player "
                         "(or OPENDMT3_WEBHOOK)")

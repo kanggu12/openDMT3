@@ -141,6 +141,9 @@ class Connection:
     lent: the site's request connection (db.Lent's way): close() leaves it open for the request's next part, and
     release() gives it back once the answer is sent. Otherwise close() gives it back."""
 
+    # A connection of a pool's (web/work.py gives a request's back between its turns on a thread; SQLite's has none).
+    pooled = True
+
     def __init__(self, database, purpose, lent=False):
         self.database = database
         self.dialect = database.dialect

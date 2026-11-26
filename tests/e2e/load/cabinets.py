@@ -525,6 +525,10 @@ def main():
     parser.add_argument("--site", type=int, default=20, help="visitors on the site at the same time (0: none)")
     parser.add_argument("--no-hog", dest="hog", action="store_false", help="without the greedy program")
     parser.add_argument("--no-bad", dest="bad", action="store_false", help="without the bad cabinet")
+    parser.add_argument("--keep-log", default=None, help="a file to keep the server's log in once the run ends")
+    parser.add_argument("--database", default=None,
+                        help="a server database's address for the server (postgresql://, mysql://, mariadb://): the "
+                             "history is made in SQLite as always and the server's start copies it there")
     args = parser.parse_args()
     data = tempfile.mkdtemp(prefix="opendmt3-load-")
     try:
@@ -535,12 +539,15 @@ def main():
         log = open(os.path.join(data, "server.log"), "w")
         # The C library's memory in two pools for all the server's threads, as the server's image sets it
         # (packaging/docker/Dockerfile): its memory is measured as it runs there.
+        # On a server database when one is named (its start's final copy moves the history there first).
         server = subprocess.Popen([sys.executable, "-m", "opendmt3.server", "--data", data, "--host", "127.0.0.1",
-                                   "--port", str(port), "--web-port", str(web), "--admin-port", str(admin)],
+                                   "--port", str(port), "--web-port", str(web), "--admin-port", str(admin)]
+                                  + (["--database", args.database] if args.database else []),
                                   stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, MALLOC_ARENA_MAX="2"))
         helpers = []
         try:
-            for _ in range(300):
+            # Up to 30 s, or 10 minutes on a server database: its start copies the history there first.
+            for _ in range(6000 if args.database else 300):
                 # Its three ports listening: the game's, the site's and the admin site's.
                 if all(listening(p) for p in (port, web, admin)):
                     break
@@ -600,9 +607,17 @@ def main():
         problems += ["server log: " + e for e in errors[:5]]
         # The sessions' stages, as the server kept them (the history's aside): three a session, but for each cabinet's
         # last session, whose results may have been on their way when the run ended.
-        connection = db.connect(os.path.join(data, "openDMT3.sqlite"))
+        # Read where the server kept them: the data folder's file, or the server database it served from (the
+        # history's plays copied there with their numbers, the new ones after them).
+        if args.database:
+            from opendmt3.server.db import config as dbconfig
+            served = db.open_database(dbconfig.parse(args.database), made_by="load")
+        else:
+            served = db.SQLiteDatabase(os.path.join(data, "openDMT3.sqlite"))
+        connection = served.connect("site")
         kept = connection.execute("SELECT COUNT(*) FROM plays WHERE id > ?", (newest,)).fetchone()[0]
         connection.close()
+        served.close()
         if not 3 * (stats["logins"] - good) <= kept <= 3 * stats["logins"]:
             problems.append("%d stages kept for %d sessions" % (kept, stats["logins"]))
         site_line = ""
@@ -667,6 +682,9 @@ def main():
         print("PASS" if not problems else "FAIL: %d problems" % len(problems))
         return 0 if not problems else 1
     finally:
+        if args.keep_log and os.path.isfile(os.path.join(data, "server.log")):
+            # The server's whole log, for what the problems' first lines leave out.
+            shutil.copyfile(os.path.join(data, "server.log"), args.keep_log)
         shutil.rmtree(data, ignore_errors=True)
 
 
