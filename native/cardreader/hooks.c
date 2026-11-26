@@ -1671,7 +1671,8 @@ static void smooth_subframes(IDirect3DDevice9 *dev, LONGLONG presented, const RE
     int parts, panels;
     post_layer_cost(&layer_cpu, &parts, &panels);
     LONGLONG start = next_frame_start();
-    if (!g_refresh_ticks || panels > 0 || layer_hold_wanted() || !start || !smooth_ready())
+    /* None where the native rate runs the songs (a reset may have turned it on since the recorder began). */
+    if (!g_refresh_ticks || panels > 0 || layer_hold_wanted() || !start || !smooth_ready() || native_on())
         return;
     /* A sub-frame's time before its first is known: half a refresh. */
     if (!longest)
@@ -2289,8 +2290,12 @@ static HRESULT STDMETHODCALLTYPE our_create_device(IDirect3D9 *d3d, UINT adapter
      * (press.c, chart.c, measuring only). */
     press_attach();
     chart_attach();
-    /* The smooth line, when chosen: the game's frames recorded and its line's draw followed (smooth.c). */
-    smooth_attach(*out, flip);
+    /* The smooth line, when chosen: the game's frames recorded and its line's draw followed (smooth.c); not where the
+     * native rate runs the songs at the display's refresh (native.c: its line then moves at the refresh by itself). */
+    if (!native_on())
+        smooth_attach(*out, flip);
+    else if (g_settings.motion == MOTION_SMOOTH)
+        ingame_log("smooth line: off: the native rate runs the songs at the display's refresh, its line with them");
     /* How the game draws, for study, when asked (after ours, so it sees the game's own calls). */
     trace_attach(*out, pp, flags);
     ingame_log("picture: device made for window %p", (void *)game);

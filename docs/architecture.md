@@ -1078,7 +1078,9 @@ frame rate chip counts the frames shown: R in a song, 60 elsewhere.
 ### The smooth line
 
 With **Smooth line** chosen (**Screen**, **Motion**; `OPENDMT3_MOTION_CLARITY=smooth`), on a display faster than
-60 Hz with VSync on and frames started just in time, the game's frame is drawn again at each refresh between its own,
+60 Hz with VSync on and frames started just in time, and where the native rate does not run the songs at the refresh
+itself (`native.c` `native_on`: on a build of the game other than the one measured; with it, the smooth line stays
+off, said in the log, and its recorder is not made), the game's frame is drawn again at each refresh between its own,
 with the judgement line where the game's own frame for that refresh would show it. The line is the one thing that sweeps
 across the picture
 (notes stand where they are and fade); the score counts its place on the system's interrupt time, not on frames
