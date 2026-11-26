@@ -313,6 +313,36 @@ class SiteWorkTest(unittest.TestCase):
         self.assertEqual(Site(self.tmp, database=served).lists.behind, cache.BEHIND_SECONDS)
         self.assertEqual(self.site.lists.behind, 0.0)
 
+    def test_the_cabinets_players_are_named_in_one_statement(self):
+        # SERVICES-06: the cabinets connected now (Home, the admin's pages) with their players' DJ names, looked up in
+        # one statement for all of them (an ID in any letter case its account's; none for a link not online, a player
+        # the server does not have, a cabinet nobody plays on).
+        from opendmt3.server.web import common
+        from opendmt3.server.web.app import Site
+
+        class Game:
+            def live(self):
+                return [{"address": "10.0.0.5:1", "version": "1.0", "online": True, "player": "nova"},
+                        {"address": "10.0.0.6:1", "version": "1.0", "online": True, "player": "RIO"},
+                        {"address": "10.0.0.7:1", "version": "1.0", "online": False, "player": "BOSS"},
+                        {"address": "10.0.0.8:1", "version": "1.0", "online": True, "player": "GHOST"},
+                        {"address": "10.0.0.9:1", "version": "1.0", "online": True, "player": None}]
+        site = Site(self.tmp, game_server=Game())
+        asked = []
+        original = site.accounts
+
+        def accounts():
+            store = original()
+            traced = store.db
+            store.db = mock.Mock(wraps=traced)
+            store.db.execute.side_effect = lambda *a: asked.append(a[0]) or traced.execute(*a)
+            return store
+        with mock.patch.object(site, "accounts", accounts):
+            found = common._cabinets(site)
+        self.assertEqual([(c["address"], c["player"]) for c in found],
+                         [("10.0.0.5:1", "DJ NOVA"), ("10.0.0.6:1", "RIO"), ("10.0.0.8:1", None), ("10.0.0.9:1", None)])
+        self.assertEqual(len(asked), 1)
+
     def test_a_requests_work_after_its_answer_runs_with_its_connection_then_gives_it_back(self):
         # SERVICES-05: Request.after (work.later) runs once the answer is sent, on the lists' own thread, the
         # request's connection still its own; then the connection is given back. The answer does not wait for it.

@@ -46,14 +46,8 @@ def export(database, path, batch=BATCH):
             for table in _tables(version):
                 names = [c.name for c in table.columns]
                 insert = "INSERT INTO %s (%s) VALUES (%s)" % (table.name, ", ".join(names), ", ".join("?" * len(names)))
-                # In the key's order where there is one (a row number the file gives again in the same order).
-                rows = source.execute("SELECT %s FROM %s%s" % (", ".join(names), table.name,
-                                                               " ORDER BY %s" % ", ".join(table.pk) if table.pk else ""))
                 count = 0
-                while True:
-                    chunk = rows.fetchmany(batch)
-                    if not chunk:
-                        break
+                for chunk in _batches(source, table, names, batch):
                     target.executemany(insert, [tuple(r) for r in chunk])
                     count += len(chunk)
                 there = _count(source, table.name)
@@ -74,6 +68,37 @@ def export(database, path, batch=BATCH):
         source.close()
     target.close()
     return {"rows": total, "tables": out}
+
+
+def _batches(source, table, names, batch):
+    """A table's rows in its key's order, `batch` a statement, each past the last one's key (inside the snapshot each
+    statement reads the same moment). A server's driver reads a statement's whole answer at once, and while the rows
+    were written here the server's transaction stood idle: under the crowd the plays took past PostgreSQL's minute
+    for that (idle_in_transaction_session_timeout ended the session: the daily backup failed, measured). A table
+    without a key is read in one statement (the small ones)."""
+    columns = ", ".join(names)
+    if not table.pk:
+        yield source.execute("SELECT %s FROM %s" % (columns, table.name)).fetchall()
+        return
+    key = list(table.pk)
+    order = ", ".join(key)
+    positions = [names.index(k) for k in key]
+    # Past the last row's key: one column's, or a row of them (PostgreSQL, MySQL and MariaDB compare rows in order).
+    past = "%s > ?" % key[0] if len(key) == 1 else "(%s) > (%s)" % (order, ", ".join("?" * len(key)))
+    last = None
+    while True:
+        if last is None:
+            rows = source.execute("SELECT %s FROM %s ORDER BY %s LIMIT ?" % (columns, table.name, order),
+                                  (batch,)).fetchall()
+        else:
+            rows = source.execute("SELECT %s FROM %s WHERE %s ORDER BY %s LIMIT ?" % (columns, table.name, past, order),
+                                  last + (batch,)).fetchall()
+        if not rows:
+            return
+        yield rows
+        if len(rows) < batch:
+            return
+        last = tuple(rows[-1][p] for p in positions)
 
 
 class CopyError(errors.Refused):

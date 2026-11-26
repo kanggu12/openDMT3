@@ -31,6 +31,7 @@ from opendmt3.server.db import errors as db_errors
 from opendmt3.server.messages import PATTERNS
 from opendmt3.core import errors, preset
 from opendmt3.core.errors import Worded
+from opendmt3.server.services import accounts as acc
 from opendmt3.server.services import activity as act
 from opendmt3.server.services import backups as bak
 from opendmt3.server.services import catalog as cat
@@ -751,13 +752,14 @@ def _cabinets(site):
     out = []
     store = site.accounts()
     try:
-        # A copy of the links (GameServer.live): the loop goes on opening and closing them meanwhile.
-        for conn in site.game_server.live():
-            if not conn["online"]:
-                continue
-            row = store.by_login(conn["player"]) if conn["player"] else None
+        # A copy of the links (GameServer.live): the loop goes on opening and closing them meanwhile. Their players'
+        # DJ names in one statement.
+        live = [conn for conn in site.game_server.live() if conn["online"]]
+        names = store.dj_names(conn["player"] for conn in live if conn["player"])
+        for conn in live:
             out.append({"address": conn["address"], "version": conn["version"],
-                        "player": row["dj_name"] if row else None, "login_id": conn["player"]})
+                        "player": names.get(acc.fold(conn["player"])) if conn["player"] else None,
+                        "login_id": conn["player"]})
     finally:
         store.db.close()
     return out

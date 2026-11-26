@@ -246,6 +246,19 @@ class Accounts:
         # By its key: an ID in any letter case is that account's, on every backend (fold).
         return self.db.execute("SELECT * FROM accounts WHERE login_key = ?", (fold(login_id),)).fetchone()
 
+    def dj_names(self, login_ids):
+        """{login key (fold): DJ name} of the accounts these IDs name, one statement for 500 of them: the pages' list
+        of the cabinets connected (64 of them each looked up alone took a round trip each on a server database, and
+        Home's 95th answer under the crowd came 38 % after SQLite's, measured)."""
+        keys = sorted({fold(i) for i in login_ids if i})
+        out = {}
+        for start in range(0, len(keys), 500):
+            part = keys[start:start + 500]
+            for key, name in self.db.execute("SELECT login_key, dj_name FROM accounts WHERE login_key IN (%s)"
+                                             % ", ".join("?" * len(part)), part):
+                out[key] = name
+        return out
+
     def by_card(self, card):
         return self.db.execute("SELECT * FROM accounts WHERE card = ?", (card,)).fetchone()
 

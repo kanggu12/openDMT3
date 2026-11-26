@@ -461,6 +461,34 @@ class Cases:
         finally:
             reader.release()
 
+    def test_an_export_in_small_batches_keeps_every_row_in_order(self):
+        # DB-16: a backup's export reads each table a batch a statement past the last row's key, inside its snapshot
+        # (copy._batches): batches of two give the file every row a single batch gives, key for key.
+        import sqlite3
+        import tempfile
+        from opendmt3.server.db import copy as dbcopy
+        players = [self.account("EXP%d" % n) for n in range(5)]
+        for n, player in enumerate(players * 3):
+            self.connection.execute(
+                "INSERT INTO plays (account_id, mode, song, pattern, score, counts, record, played_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (player, n % 2, n, 1, 1000 + n, "[0,0,0,0,0,0,0]", bytes(47),
+                                                     1700000000 + n))
+        folder = tempfile.mkdtemp()
+        whole, small = os.path.join(folder, "whole.sqlite"), os.path.join(folder, "small.sqlite")
+        made = dbcopy.export(self.database, whole)
+        self.assertEqual(dbcopy.export(self.database, small, batch=2)["tables"], made["tables"])
+
+        def rows(path):
+            connection = sqlite3.connect(path)
+            try:
+                return {t.name: connection.execute("SELECT * FROM %s ORDER BY 1, 2" % t.name).fetchall()
+                        for t in dbcopy._tables(db.VERSION)}
+            finally:
+                connection.close()
+        found = rows(small)
+        self.assertEqual(found, rows(whole))
+        self.assertEqual((len(found["accounts"]), len(found["plays"])), (5, 15))
+
     def test_a_full_pool_answers_busy_within_its_wait(self):
         database = servers.Database(self._with(pool=1, pool_wait=0.3), db.dialect_for(self.kind))
         try:
