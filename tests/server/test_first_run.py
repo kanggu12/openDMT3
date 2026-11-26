@@ -155,3 +155,60 @@ class EmptyStatesTest(WebBase):
         page = self.client.get("/crews").text
         self.assertNotIn("top-crews-none", page)
         self.assertIn('class="past-top top-crews"', page)
+
+    @staticmethod
+    def tabs(page, row):
+        """A Rankings page's row of tabs ("modes": what is ranked, "quiet": its views) as (class, label) pairs."""
+        part = page.split('<nav class="tabs %s">' % row, 1)[1].split("</nav>", 1)[0]
+        return re.findall(r'class="([^"]*)">([^<]+)</a>', part)
+
+    def clear(self, player, mode):
+        """One cleared stage of `player` (an account row) in `mode`, kept as the game server keeps it."""
+        from opendmt3.server import db
+        from opendmt3.server.services import records
+        connection = db.connect(self.site.db_path)
+        try:
+            records.Records(connection).add(player["id"], "198.51.100.7:50000", mode, {
+                "song": 4, "pattern": 1, "score": 812345, "counts": [0] * 7, "raw": bytes(47)})
+        finally:
+            connection.close()
+
+    def test_rankings_on_a_new_server_open_on_stars_empty_board_with_pop_beside_it(self):
+        nova = self.make()
+        self.sign_in(self.client)
+        page = self.client.get("/rankings").text
+        # STAR chosen, POP beside it, then the crews': no lone tab standing unchosen over the board's line.
+        self.assertEqual(self.tabs(page, "modes"), [("mode-0 on", "STAR"), ("mode-1", "POP"), ("", "Crews")])
+        # STAR's views, Total chosen, and its empty board said on the ranking's own line.
+        self.assertEqual(self.tabs(page, "quiet"), [("on", "Total"), ("", "Best 30 average"), ("", "This week"),
+                                                    ("", "This month"), ("", "By song")])
+        self.assertIn('<p class="page-note muted small">No cleared stage yet.</p>', page)
+        # Every view of either mode opens, saying its own empty state.
+        for path, line in (("/rankings?mode=1&by=total", '<p class="page-note muted small">No cleared stage yet.</p>'),
+                           ("/rankings?mode=0&by=best30", '<span class="note-more">No cleared stage yet.</span>'),
+                           ("/rankings?mode=0&by=week",
+                            '<span class="note-more">No cleared stage in this mode this week yet.</span>'),
+                           ("/rankings?mode=1&by=month",
+                            '<span class="note-more">No cleared stage in this mode this month yet.</span>'),
+                           ("/rankings/songs?mode=0&pattern=1",
+                            '<p class="page-note muted small">No song cleared on this pattern yet.</p>'),
+                           ("/rankings/crews", '<p class="page-note muted small">No crew yet.</p>')):
+            answer = self.client.get(path)
+            self.assertEqual(answer.status_code, 200, path)
+            self.assertIn(line, answer.text, path)
+            # The modes' tabs on every one of them, Crews' page included.
+            self.assertEqual([label for _, label in self.tabs(answer.text, "modes")], ["STAR", "POP", "Crews"], path)
+        self.client.cookies.set("opendmt3_lang", "ko")
+        page = self.client.get("/rankings").text
+        self.assertEqual(self.tabs(page, "modes"), [("mode-0 on", "STAR"), ("mode-1", "POP"), ("", "크루")])
+        self.assertIn('<p class="page-note muted small">아직 클리어한 스테이지가 없습니다.</p>', page)
+        self.client.cookies.set("opendmt3_lang", "en")
+        # A server whose first clear is POP's opens on POP (the first mode played, as the API's ranking), STAR beside.
+        self.clear(nova, 1)
+        self.assertEqual(self.tabs(self.client.get("/rankings").text, "modes"),
+                         [("mode-0", "STAR"), ("mode-1 on", "POP"), ("", "Crews")])
+        # With STAR's first clear it opens on STAR again; no tab comes or goes with a clear.
+        self.clear(nova, 0)
+        page = self.client.get("/rankings").text
+        self.assertEqual(self.tabs(page, "modes"), [("mode-0 on", "STAR"), ("mode-1", "POP"), ("", "Crews")])
+        self.assertIn('<span class="numeral">1</span>', page)

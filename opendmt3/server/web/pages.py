@@ -28,7 +28,7 @@ from opendmt3.server.services import players as pl
 from opendmt3.server.services import records as rec
 from opendmt3.server.services import tokens as tok
 # The game's four patterns of a mode: By song's tabs.
-from opendmt3.server.messages import PATTERNS
+from opendmt3.server.messages import PATTERNS, SONG_SELECT_MODES
 # The worker threads a handler hands its work to, its processor time counted (work.py).
 from opendmt3.server.web.work import long, threaded
 from opendmt3.server.web import control
@@ -317,11 +317,20 @@ def routes(site):
         return FileResponse(os.path.join(HERE, "static", "favicon.ico"), media_type="image/x-icon",
                             headers={"Cache-Control": "public, max-age=86400"})
 
+    def _tab_modes():
+        """The modes cleared on this server (the API's `modes`), and those the Rankings page's tabs offer: the two the
+        game keeps records for (STAR, POP) and any other mode cleared. A new server's page reads as STAR's empty
+        ranking (not one other tab standing unchosen over a line about the stages), and no tab comes or goes with a
+        first clear."""
+        played = _modes(site)
+        return played, sorted(set(played) | set(SONG_SELECT_MODES))
+
     def rankings(request):
-        modes = _modes(site)
-        mode = _mode_asked(request.query_params.get("mode"), modes)
+        played, modes = _tab_modes()
+        # Without a mode asked, the first mode played, as the API opens (STAR before any was).
+        mode = _mode_asked(request.query_params.get("mode"), played)
         if mode is None:
-            mode = _mode_asked(None, modes)
+            mode = _mode_asked(None, played)
         # By total (the default), by the best 30's average, this week's total, or this month's total with the months
         # before it.
         asked = request.query_params.get("by")
@@ -356,7 +365,8 @@ def routes(site):
     def rankings_levels(request):
         """The ranking by level, then the experience in it (the Platinum Crew service's DJ title ranking): every
         enabled DJ with experience, with their icon, level and the way to the next one."""
-        modes = _modes(site)
+        # The modes' tabs beside LEVEL, as every ranking's page offers them.
+        _, modes = _tab_modes()
         return site.render(request, "rankings.html", kind="levels", mode=None,
                            modes=[(m, _mode_name(m)) for m in modes], rows=_levels(site), shown=RANKING_SHOWN,
                            by=None, best_of=rec.Records.BEST_OF, month=None, week=None, **_ranking_tabs())
@@ -364,7 +374,8 @@ def routes(site):
     def rankings_crews(request):
         """The crews by their points (the Platinum Crew service's crew ranking): every crew by all of them, or this
         week's (?by=week: the crews that earned points since its Monday), the reader's own crew marked."""
-        modes = _modes(site)
+        # The modes' tabs beside Crews, as every ranking's page offers them.
+        _, modes = _tab_modes()
         by = "week" if request.query_params.get("by") == "week" else "total"
         user = site.account(request)
         board = crew_views.ranking(site, by)
@@ -381,15 +392,17 @@ def routes(site):
     def rankings_songs(request):
         """Each song's podium on one pattern of a mode (the Platinum Crew service's ranking by song): the first three
         DJs of every song cleared on it, the most played song first, narrowed by Find (?q=) as the Songs page is."""
-        modes = _modes(site)
-        mode = _mode_asked(request.query_params.get("mode"), modes)
+        played, modes = _tab_modes()
+        # Without a mode asked, the first mode played, as the API opens (STAR before any was).
+        mode = _mode_asked(request.query_params.get("mode"), played)
         if mode is None:
-            mode = _mode_asked(None, modes)
+            mode = _mode_asked(None, played)
         pattern = _pattern_asked(request.query_params.get("pattern"))
         if pattern is None:
             pattern = 1
         query = request.query_params.get("q", "").strip()
-        songs = _podiums(site, mode, pattern) if modes else []
+        # Nothing cleared yet: no podium to read.
+        songs = _podiums(site, mode, pattern) if played else []
         return site.render(request, "rankings.html", kind="songs", mode=mode, modes=[(m, _mode_name(m)) for m in modes],
                            rows=_songs_found(songs, query), songs_total=len(songs), query=query, pattern=pattern,
                            patterns=PATTERNS, shown=RANKING_SHOWN, by="songs", best_of=rec.Records.BEST_OF, month=None,
