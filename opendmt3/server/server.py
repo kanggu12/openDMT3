@@ -21,6 +21,7 @@ until it goes through (write): a player's results are never lost to a busy file,
 """
 
 import asyncio
+import base64
 import collections
 import concurrent.futures
 import contextlib
@@ -32,7 +33,7 @@ import time
 
 from opendmt3.server import connection, crypto, db, messages
 # A failed write's end (the local name `db` is a connection inside GameServer.write).
-from opendmt3.server.db import roll_back
+from opendmt3.server.db import errors as db_errors
 from opendmt3.server.services import accounts as accounts_service
 from opendmt3.server.services import cards, catalog, firsts, limits, maintenance, players
 # The crew points a session earns go to the player's crew (the game's count, or the server's by the game's table).
@@ -59,6 +60,12 @@ SWEEP_EVERY = 15.0          # seconds between tidying them (a minute that ended 
 # How long a write transaction of the game server is tried again while the database stays held past the busy timeout
 # (db.BUSY_SECONDS each try), before it gives up and the failure is logged: far past any restore or backup.
 WRITE_PATIENCE = 600.0
+# How long a cabinet's results wait for a database that is held or away before they go to the spool
+# (services/spool.py), so the database thread is free for the next cabinet; how often the spool is tried again while it
+# holds results; and keep_results' answer for results handed to it (written in order once the database is back).
+SPOOL_PATIENCE = 10.0
+SPOOL_RETRY_SECONDS = 5.0
+SPOOLED = "spooled"
 # A pause between two tries, so a held database is not asked again at once.
 WRITE_RETRY_PAUSE = 0.2
 # The longest paused() waits for the game server's threads to be free (a write waiting for a database another program
@@ -73,12 +80,6 @@ HOLD_MOST = 3600.0
 READ_THREADS = 2
 
 HANDLERS = {}
-
-
-def _busy(error):
-    """True for SQLite's "the database is held by another connection" (SQLITE_BUSY, "database is locked")."""
-    text = str(error).lower()
-    return isinstance(error, sqlite3.OperationalError) and ("locked" in text or "busy" in text)
 
 
 def handles(header):
@@ -143,7 +144,7 @@ class GameServer:
     """Listens for cabinets; keeps the live connections for the pages that list them."""
 
     def __init__(self, host="127.0.0.1", port=DEFAULT_PORT, rng=None, accounts=None, records=None, activity=None,
-                 webhook=None, data=None):
+                 webhook=None, data=None, spool=None):
         self.host, self.port = host, port
         # The data folder: the song list and the card tables read from the game, and whether the admin put the
         # server in maintenance (services/maintenance.py).
@@ -153,6 +154,8 @@ class GameServer:
         self.records = records           # services.records.Records; without it results are only logged
         self.activity = activity         # services.activity.Activity; without it cabinets and sessions go unrecorded
         self.webhook = webhook           # services.notify.Webhook: told when a first place changes hands
+        self.spool = spool               # services.spool.Spool: results kept while the database is away (None: none)
+        self._replayer = None            # the task that writes the spool's results back (while there is a spool)
         self.connections = set()
         self.messages = collections.deque(maxlen=MESSAGES_KEPT)
         # The site reads those two from its worker threads while the loop changes them: each change and each copy
@@ -249,7 +252,8 @@ class GameServer:
         """The file the game server's database is in, or None (no database, or one in memory: no other connection
         reaches it)."""
         shared = self._db()
-        if shared is None:
+        if shared is None or not isinstance(shared, sqlite3.Connection):
+            # No database, or a server's: no file, and the reads go on the database thread's own connection.
             return None
         for _, name, path in shared.execute("PRAGMA database_list").fetchall():
             if name == "main":
@@ -263,40 +267,28 @@ class GameServer:
                 return service.db
         return None
 
-    def write(self, work):
-        """work() inside one write transaction on the database thread: all of it is kept or none. The write lock is
-        taken first (BEGIN IMMEDIATE), waiting up to db.BUSY_SECONDS for another connection's write; while the
-        database stays held, the whole transaction is tried again (nothing of a failed try was kept), for up to
-        WRITE_PATIENCE seconds. The first places follow what it wrote (services/firsts.py)."""
-        db = self._db()
-        started, told = time.monotonic(), False
-        while True:
-            # What the connection had written before this transaction: the first places follow from there.
-            before = db.total_changes
-            try:
-                db.execute("BEGIN IMMEDIATE")
-            except sqlite3.OperationalError as e:
-                # Anything but a held database, or held for too long: the caller's failure (logged there).
-                if not _busy(e) or time.monotonic() - started >= WRITE_PATIENCE:
-                    raise
-                if not told:
-                    # Said once per write: the database is held by someone else (a restore, another program).
-                    log.warning("the database is busy; the game server's write waits for it")
-                    told = True
-                time.sleep(WRITE_RETRY_PAUSE)
-                continue
-            try:
-                result = work()
-                db.execute("COMMIT")
-            except BaseException:
-                # Nothing of it is kept: a later try (or the caller) starts from where the database was. SQLite may
-                # have ended the transaction itself (a full disk): the failure that did it goes on, not a rollback's.
-                roll_back(db)
-                raise
-            if self.firsts is not None:
-                # The game server's own write: the first places followed its plays already (offer).
-                self.firsts.follow(before)
-            return result
+    def write(self, work, mark=None, patience=WRITE_PATIENCE):
+        """work() inside one write transaction on the database thread: all of it is kept or none. The layer's write
+        (db.write) takes the write lock first (SQLite's BEGIN IMMEDIATE, a server's database-wide lock), waiting up to
+        db.BUSY_SECONDS for another connection's write; while the database stays held, or a server's is away, the whole
+        transaction is tried again (nothing of a failed try was kept), for up to `patience` seconds. mark: the guard a
+        server database keeps against doing it twice (a spooled result's key: errors.DONE then). The first places
+        follow what it wrote (services/firsts.py)."""
+        shared = self._db()
+        # What the connection had written before this transaction: the first places follow from there.
+        before = shared.total_changes
+        told = []
+
+        def waiting(error):
+            # Said once per write: the database is held by someone else (a restore, another program) or away.
+            if not told:
+                log.warning("the database is busy; the game server's write waits for it (%s)", error)
+                told.append(error)
+        result = db.write(shared, work, patience=patience, pause=WRITE_RETRY_PAUSE, mark=mark, waiting=waiting)
+        if self.firsts is not None and result is not db_errors.DONE:
+            # The game server's own write: the first places followed its plays already (offer).
+            self.firsts.follow(before)
+        return result
 
     # ------------------------------------------------------------------------- what the site reads of it
 
@@ -488,7 +480,66 @@ class GameServer:
 
         A session that kept a stage earns the player's crew its mode's crew points by the game's own table (the server's
         count, in the same transaction) when they are the server's to count (`count_crew`): not when the game counted
-        them itself for this login (0x7B), nor a second time in one login (the game counts once a session)."""
+        them itself for this login (0x7B), nor a second time in one login (the game counts once a session).
+
+        With a spool (services/spool.py), results the database does not take within SPOOL_PATIENCE (held, or a server's
+        away) are kept there instead, and after them every result while any waits (in order): (SPOOLED, None) then,
+        their stages written by the replay through this same work, once the database is back."""
+        work = self._keep_work(player, address, session, mode, records, kept_before, count_crew)
+        if self.spool is None:
+            return self.write(work)
+        if self.spool.counts()["waiting"]:
+            # Results wait in the spool already: these go after them, never before.
+            return self._spool(player, address, session, mode, records, kept_before, count_crew)
+        try:
+            return self.write(work, patience=SPOOL_PATIENCE)
+        except Exception as e:  # noqa: BLE001 - read: away or held (spooled), anything else raised
+            if not db_errors.retryable(e):
+                raise
+            log.warning("the database did not take %s's results within %g s (%s): kept in the spool", player,
+                        SPOOL_PATIENCE, e)
+            return self._spool(player, address, session, mode, records, kept_before, count_crew)
+
+    def _spool(self, player, address, session, mode, records, kept_before, count_crew):
+        """keep_results' inputs into the spool (the stages' raw bytes as base64: the body is JSON); (SPOOLED, None)."""
+        self.spool.put("results", {"player": player, "address": address, "session": session, "mode": mode,
+                                   "records": [dict(r, raw=base64.b64encode(r["raw"]).decode("ascii")) for r in records],
+                                   "kept_before": kept_before, "count_crew": bool(count_crew)})
+        return SPOOLED, None
+
+    def _replay_one(self, kind, body, key, at):
+        """One spooled result written through the same work as one written at once (the same checks), its key the
+        write's mark: a try after a crash between the commit and the entry's removal does nothing (spool.replay)."""
+        if kind != "results":
+            raise ValueError("the spool holds an entry of a kind the game server does not write: %s" % kind)
+        records = [dict(r, raw=base64.b64decode(r["raw"])) for r in body["records"]]
+        # At the moment the cabinet sent it: the plays and the session's end keep their own time.
+        result = self.write(self._keep_work(body["player"], body["address"], body["session"], body["mode"], records,
+                                            body["kept_before"], body["count_crew"], at=at),
+                            mark=key, patience=SPOOL_PATIENCE)
+        if result is not db_errors.DONE:
+            row, outcome = result
+            kept = sum(1 for _, why, _ in outcome or () if why is None)
+            log.info("%s %s: %d of %d stages kept from the spool (sent at %s)", body["address"], body["player"], kept,
+                     len(records), time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)))
+
+    async def _replay(self):
+        """While the server runs with a spool: what it holds written once the database takes it again, oldest first,
+        on the database thread (spool.replay stops at the first that meets the database away again)."""
+        while True:
+            await asyncio.sleep(SPOOL_RETRY_SECONDS)
+            try:
+                if self.spool.counts()["waiting"]:
+                    done = await self.database(self.spool.replay, self._replay_one)
+                    if done["done"] or done["refused"]:
+                        log.info("the spool: %d results written, %d refused, %d waiting", done["done"],
+                                 done["refused"], done["left"])
+            except Exception:  # noqa: BLE001 - logged, tried again at the next round
+                log.exception("the spool's replay failed")
+
+    def _keep_work(self, player, address, session, mode, records, kept_before, count_crew, at=None):
+        """keep_results' work for one write transaction (or a replay's: `at`, when the cabinet sent it; None: now): the
+        function db.write runs."""
         songs = self.songs()
 
         def keep():
@@ -509,7 +560,7 @@ class GameServer:
                     # The chart's first place before this play, for the players' chat (only when it is told).
                     before = self.records.top(mode, record["song"], record["pattern"]) if self.webhook else None
                     number, moment = self.records.add(row["id"], address, mode, record,
-                                                      session_id=self._session_kept(session))
+                                                      session_id=self._session_kept(session), at=at)
                     if self.firsts is not None:
                         # The first places follow the play at once: the next login sends it without a look.
                         self.firsts.offer(firsts.Place(mode, record["song"], record["pattern"], record["score"],
@@ -527,9 +578,9 @@ class GameServer:
             if self.activity is not None and session is not None:
                 # The results come when the player's game is over: the session ends here, not when the cabinet (left
                 # on for days) finally disconnects. The next card starts the next one.
-                self.activity.end(session)
+                self.activity.end(session, at=at)
             return row, outcome
-        return self.write(keep)
+        return keep
 
     def _crew_bonus(self, mode):
         """The crew points the game's table gives a session of `mode` (its win bonus: a session's total result counts
@@ -617,6 +668,9 @@ class GameServer:
         # Port 0 asks the system for a free one (the tests do); report the real one.
         self.port = self._server.sockets[0].getsockname()[1]
         self._sweeper = asyncio.ensure_future(self._sweep())
+        if self.spool is not None:
+            # What the spool holds (from this run, or one before it that ended with results kept) written back.
+            self._replayer = asyncio.ensure_future(self._replay())
         log.info("game server listening on %s:%d", self.host, self.port)
         return self
 
@@ -695,6 +749,10 @@ class GameServer:
             conn.queue(result)
 
     async def close(self):
+        if self._replayer is not None:
+            self._replayer.cancel()
+            await asyncio.gather(self._replayer, return_exceptions=True)
+            self._replayer = None
         if self._sweeper is not None:
             self._sweeper.cancel()
             # Waited for, so the loop closing next finds no task of ours still pending.
@@ -912,6 +970,17 @@ async def stage_results(server, conn, msg):
     if server.accounts is not None and conn.player:
         row, outcome = await server.database(server.keep_results, conn.player, conn.address, conn.session, mode,
                                              records, conn.stages_kept, not (conn.crew_by_game or conn.crew_counted))
+    if row == SPOOLED:
+        # Kept in the spool while the database is held or away: written in order once it answers, through the same
+        # checks (their stages counted for this login now, its crew points with them).
+        conn.stages_kept += len(records)
+        conn.crew_counted = True
+        if server.activity is not None and conn.session is not None:
+            # The session ends with the results at their replay; the next card starts the next one.
+            conn.session = None
+        log.info("%s %s: %d stages kept in the spool until the database answers", conn.address, conn.player,
+                 len(records))
+        return
     if outcome is None:
         _not_kept(conn, "%d stages of %s" % (len(records), "a guest" if row is None else "a disabled account"))
         return

@@ -129,6 +129,10 @@ class MigrationTest(unittest.TestCase):
                         connection.execute("INSERT INTO accounts (login_id, login_key, password, dj_name, card,"
                                            " created_at) VALUES ('Nova2', 'nova', 'x', 'X', '32345678901234567890', 1)")
                     self.assertEqual(connection.execute("SELECT COUNT(*) FROM server_state").fetchone()[0], 0)
+                    # The layer's marks, none yet: one a mark.
+                    connection.execute("INSERT INTO opendmt3_marks (mark, at) VALUES ('m', 3)")
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        connection.execute("INSERT INTO opendmt3_marks (mark, at) VALUES ('m', 4)")
                     connection.execute("INSERT INTO server_state (name, value, at, who) VALUES ('changes', 1, 3, 'x')")
                     connection.execute("INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card,"
                                        " created_at) VALUES ('RIO', 'rio', 'x', 'RIO', 'rio', '22345678901234567890', 1)")

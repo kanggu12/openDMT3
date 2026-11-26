@@ -177,3 +177,54 @@ class SpoolTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GameServerSpoolTest(unittest.TestCase):
+    """The game server's results through the spool (server.keep_results): the database held past SPOOL_PATIENCE (here
+    by another connection on the same file, as another program would), the results kept in the spool and the next ones
+    after them, never before; once the database takes writes again, each written once by the replay, through the same
+    checks, at the moment the cabinet sent it; a second replay finds nothing to do."""
+
+    def test_results_wait_in_the_spool_and_are_written_once_in_order_at_their_time(self):
+        # SPOOL-07
+        import time
+        from unittest import mock
+        from opendmt3.server import server as srv
+        from opendmt3.server.services import accounts as acc, activity as act, records as rec
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data)
+        path = os.path.join(data, "openDMT3.sqlite")
+        # A short wait for another connection's write lock (the layer's BUSY_SECONDS), so the test does not wait.
+        with mock.patch.object(db, "BUSY_SECONDS", 0.05):
+            shared, holder = db.connect(path), db.connect(path)
+        self.addCleanup(holder.close)
+        self.addCleanup(shared.close)
+        accounts = acc.Accounts(shared)
+        accounts.create("NOVA", "pass1234", "NOVA")
+        spool = sp.Spool(sp.path_for(data))
+        self.addCleanup(spool.close)
+        game = srv.GameServer(accounts=accounts, records=rec.Records(shared), activity=act.Activity(shared),
+                              spool=spool)
+
+        def stage(song, score):
+            return {"song": song, "pattern": 1, "score": score, "counts": [0] * 7, "raw": bytes(range(47))}
+        holder.execute("BEGIN IMMEDIATE")
+        with mock.patch.object(srv, "SPOOL_PATIENCE", 0.3):
+            first = game.keep_results("NOVA", "198.51.100.7", None, 0, [stage(56, 1000)], 0)
+        sent = int(time.time())
+        holder.execute("ROLLBACK")
+        # The database takes writes again, but a result waits: the next goes after it, never before.
+        second = game.keep_results("NOVA", "198.51.100.7", None, 0, [stage(57, 2000)], 1)
+        self.assertEqual((first, second), ((srv.SPOOLED, None), (srv.SPOOLED, None)))
+        self.assertEqual(shared.execute("SELECT COUNT(*) FROM plays").fetchone()[0], 0)
+        self.assertEqual(spool.counts()["waiting"], 2)
+        later = sent + 30
+        with mock.patch("time.time", return_value=later):
+            done = spool.replay(game._replay_one)
+        self.assertEqual(done, {"done": 2, "refused": 0, "left": 0})
+        plays = [tuple(r) for r in shared.execute("SELECT song, score, record FROM plays ORDER BY id")]
+        self.assertEqual([p[:2] for p in plays], [(56, 1000), (57, 2000)])
+        # The stage's bytes as the cabinet sent them, and each play at the moment it was sent, not the replay's.
+        self.assertEqual(plays[0][2], bytes(range(47)))
+        self.assertTrue(all(sent - 2 <= at <= sent + 1 for (at,) in shared.execute("SELECT played_at FROM plays")))
+        self.assertEqual(spool.replay(game._replay_one), {"done": 0, "refused": 0, "left": 0})

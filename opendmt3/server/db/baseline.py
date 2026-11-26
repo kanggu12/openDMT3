@@ -121,6 +121,9 @@ def _read(connection):
     for name, sql in connection.execute(
             "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
             " ORDER BY rowid"):
+        if name in LAYER_TABLES:
+            # The layer's own (SQLite's marks from step 14): a server's baseline makes its own, never from SQLite's.
+            continue
         columns = [Column(r[1], r[2], bool(r[3]), r[4], r[5])
                    for r in connection.execute("SELECT * FROM pragma_table_info(?) ORDER BY cid", (name,))]
         pk = tuple(c.name for c in sorted((c for c in columns if c.pk), key=lambda c: c.pk))

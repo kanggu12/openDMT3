@@ -268,6 +268,11 @@ STEPS = [
                at INTEGER,
                who TEXT
            )""",
+        # The layer's marks (db.write(mark=): the work of a mark already here is not done again), on SQLite too from
+        # this step: the game's spool replays a result under its key, and a crash between the result's commit and the
+        # entry's removal must not keep it twice. The layer's own table, as on a server: in no backup, copy or schema
+        # comparison (baseline.LAYER_TABLES).
+        "CREATE TABLE opendmt3_marks (mark TEXT NOT NULL PRIMARY KEY, at INTEGER NOT NULL)",
     ],
 ]
 VERSION = len(STEPS)
