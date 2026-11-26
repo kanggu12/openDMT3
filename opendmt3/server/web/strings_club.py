@@ -81,6 +81,9 @@ TEXT = {
     "crews.name.missing": ("Type a crew name.", "크루 이름을 입력하세요."),
     "crews.make.key": ("Make the crew", "크루 만들기"),
     "crews.top": ("Top crews", "상위 크루"),
+    # The same card while the server has no crew yet: its state, and what will stand there.
+    "crews.top.none": ("No crew yet: the first one made heads this list.",
+                       "아직 크루가 없습니다. 처음 만드는 크루가 이 목록의 1위입니다."),
     # One crew's page: the head's figures, the leader, an invite waiting for the reader.
     "crew.points": ("Crew points", "크루 포인트"),
     "crew.week": ("This week", "이번 주"),

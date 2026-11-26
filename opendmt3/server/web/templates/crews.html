@@ -8,8 +8,8 @@
 {% endblock %}
 {% block main %}
 {# CREW for a player in no crew: the invites waiting for them across the page (when any), then making a crew beside the
-   first crews of the ranking, the two ending on one line (while the server has no crew yet, making one stands alone in
-   the left column, on the head's left edge). #}
+   first crews of the ranking, the two ending on one line (while the server has no crew yet, that card says so: the pair
+   stays, never a form alone in half the page). #}
 <section class="grid crews-page">
   {% if invites %}
   <div class="card wide k-list" id="invites">
@@ -49,6 +49,12 @@
       {% for r in top %}<li><span class="past-place place-{{ r.place }}">{{ r.place }}</span><a class="crew-cell" href="/crews/{{ r.crew }}">{{ emblem_tile(r.emblem, r.name, 24) }}<span>{{ r.name }}</span></a><span class="score">{{ "{:,}".format(r.points) }}</span></li>{% endfor %}
     </ol>
     <p class="cut"><a href="/rankings/crews">{{ w("home.top.all") }}</a></p>
+  </div>
+  {% else %}
+  {# No crew on the server yet: the same card, its state in one line (the whole ranking has nothing to show). #}
+  <div class="card k-list top-crews-none">
+    <h3>{{ w("crews.top") }}</h3>
+    <p class="muted">{{ w("crews.top.none") }}</p>
   </div>
   {% endif %}
 </section>

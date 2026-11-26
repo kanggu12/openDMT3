@@ -136,3 +136,22 @@ class EmptyStatesTest(WebBase):
         page = self.client.get("/admin/crews").text
         self.assertNotIn("head-note", page)
         self.assertIn(">FIRST</a>", page)
+
+    def test_crew_on_a_server_with_no_crew_pairs_the_form_with_the_top_crews_saying_there_is_none(self):
+        self.make()
+        self.sign_in(self.client)
+        page = self.client.get("/crews").text
+        grid = page.split('<section class="grid crews-page">', 1)[1].split("</section>", 1)[0]
+        # Two cards side by side, as with crews: making one, and the top crews saying their state.
+        self.assertEqual(re.findall(r'<div class="card ([^"]+)"', grid), ["make-crew", "k-list top-crews-none"])
+        self.assertIn("<h3>Top crews</h3>", grid)
+        self.assertIn('<p class="muted">No crew yet: the first one made heads this list.</p>', grid)
+        # No way to a ranking that has nothing in it yet.
+        self.assertNotIn("/rankings/crews", grid)
+        self.client.cookies.set("opendmt3_lang", "ko")
+        self.assertIn("아직 크루가 없습니다. 처음 만드는 크루가 이 목록의 1위입니다.", self.client.get("/crews").text)
+        # With the first crew, the list in its place.
+        self.make_crew(self.make("KAI", dj="KAI"), "FIRST")
+        page = self.client.get("/crews").text
+        self.assertNotIn("top-crews-none", page)
+        self.assertIn('class="past-top top-crews"', page)
