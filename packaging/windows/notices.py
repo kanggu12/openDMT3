@@ -159,7 +159,9 @@ def bundled(names, owners, installed):
             # click-8.5.1.dist-info: the name before the version.
             found.add(_key(name[:-len(".dist-info")].rsplit("-", 1)[0]))
             continue
-        for owner in owners.get(name, ()):
+        # A module's own name, or a compiled module's file at the top (_cffi_backend.cp312-win_amd64.pyd: cffi's,
+        # carried without cffi's pure part when only its backend is imported).
+        for owner in owners.get(name, ()) or owners.get(name.split(".")[0], ()):
             found.add(_key(owner))
     # Only what is installed here has metadata to read; a name nothing owns is Python's own or openDMT3's.
     return sorted(found & set(installed))
@@ -348,7 +350,8 @@ def gather(dist, repo, modules, installed=None, owners=None, python_root=None, k
         notes.row("%s%s, %s" % (name, said, where), licence, [notes.copy(text, os.path.join(kept, text))])
 
     # The Python packages the build holds.
-    for key in bundled(set(modules) | set(names), owners, installed):
+    held = bundled(set(modules) | set(names), owners, installed)
+    for key in held:
         dist = installed[key]
         name = dist.metadata["Name"]
         own = licence_files(dist)
@@ -413,6 +416,11 @@ def gather(dist, repo, modules, installed=None, owners=None, python_root=None, k
     claimed = {p for _, files, _, _, _, _ in LIBRARIES for p in files} | {"vcruntime*.dll", "_tkinter.pyd", "tk86*.dll",
                                                                        "tcl86*.dll"}
     for name in names:
+        # A package's own compiled module at the top (cffi's _cffi_backend.cp312-win_amd64.pyd): claimed by that
+        # package's row, which names its licence and its texts.
+        module = name.split(".")[0]
+        if any(_key(owner) in held for owner in owners.get(module, ())):
+            continue
         if name.lower().endswith((".dll", ".pyd")) and name not in own and not _has([name], claimed):
             notes.problems.append("%s is in the program, and no part of NOTICES.txt claims it" % name)
     notes.write()

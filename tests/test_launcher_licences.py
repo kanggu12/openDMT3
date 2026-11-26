@@ -142,6 +142,18 @@ class LauncherLicencesTest(unittest.TestCase):
         problems = self.gather().problems
         self.assertIn("mystery.dll is in the program, and no part of NOTICES.txt claims it", problems)
 
+    def test_a_packages_own_compiled_module_at_the_top_brings_its_row(self):
+        # cffi's _cffi_backend.cp312-win_amd64.pyd sits at the top of the folder, carried without cffi's pure part
+        # (cryptography imports the backend alone): the package that owns it is held, with its row and its text.
+        write(os.path.join(self.dist, "_internal", "_made_backend.cp312-win_amd64.pyd"), "")
+        self.owners["_made_backend"] = ["made-tool"]
+        self.assertEqual(self.gather().problems, [])
+        self.assertIn("made-tool 4.0\n  License: MIT\n  Text:    made-tool-LICENSE", self.notices_text())
+        # One no package owns still stops the build.
+        write(os.path.join(self.dist, "_internal", "_stray.cp312-win_amd64.pyd"), "")
+        self.assertIn("_stray.cp312-win_amd64.pyd is in the program, and no part of NOTICES.txt claims it",
+                      self.gather().problems)
+
     def test_the_card_reader_library_without_its_notices_stops_the_build(self):
         os.remove(os.path.join(self.dist, "_internal", "opendmt3", "core", "cabinet", "bin", "card-reader-NOTICES.txt"))
         problems = self.gather().problems
