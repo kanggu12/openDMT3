@@ -147,24 +147,38 @@ def _prepare_mysql(connection, database, steps, sqlite_steps, version, statement
         raise errors.Busy("another openDMT3 kept the database's schema for more than %d s" % LOCK_SECONDS,
                           dialect=kind)
     try:
-        if not _meta_exists(connection, kind):
+        if _meta_exists(connection, kind):
+            meta = _meta(connection)
+        else:
             _refuse_not_ours(connection, kind, sqlite_steps, version)
+            meta = {}
+        if "making" not in meta and meta.get("version", (0, None))[0] == 0:
+            # A new database, or a first start cut short before its record said what it was making (the layer's
+            # tables made, or the first of them, its rows not yet; nothing of openDMT3's own made then): the layer's
+            # tables (one there counts as made), then version 0 with the version being made beside it, so a run cut
+            # short from here goes on where it stopped.
             for statement in baseline.layer_ddl(kind):
-                connection.execute(statement)
-            # Making: version 0 with the version being made beside it, so a run cut short goes on where it stopped.
+                _run_once(connection, statement)
             _set(connection, "version", 0)
             _set(connection, "making", version)
             _set(connection, "statement", 0)
-        meta = _meta(connection)
+            meta = _meta(connection)
         if "making" in meta:
             # The tables of a new database, one statement at a time, the count kept after each.
             target = meta["making"][0]
-            done = meta.get("statement", (0, None))[0]
             made = baseline.ddl(kind, sqlite_steps, target)[len(baseline.LAYER_TABLES):]
+            # Every statement done once the version is the one being made (a run cut short in the end's records).
+            done = len(made) if meta["version"][0] == target else meta.get("statement", (0, None))[0]
             for index in range(done, len(made)):
                 _run_once(connection, made[index])
                 _set(connection, "statement", index + 1)
-            _record_new(connection, target, made_by)
+            # The end's records in an order a cut anywhere in them leaves to finish: the rows the layer reads first,
+            # then the version (from here a start only finishes the end), the count back to 0, then the mark of
+            # making gone.
+            _set(connection, "made_by", 0, made_by)
+            _set(connection, "writer", 0)
+            _set(connection, "version", target)
+            _set(connection, "statement", 0)
             connection.execute("DELETE FROM %s WHERE name = 'making'" % baseline.META)
             return None
         before = meta["version"][0]

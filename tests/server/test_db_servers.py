@@ -14,6 +14,7 @@ import threading
 import time
 import unittest
 import uuid
+from unittest import mock
 
 from opendmt3.server import db
 from opendmt3.server.db import baseline, config, errors, servers, upgrade
@@ -523,6 +524,9 @@ class MySQLTest(Cases, unittest.TestCase):
     def test_an_upgrade_cut_short_goes_on_from_the_next_statement(self):
         _cut_short(self)
 
+    def test_a_first_start_cut_short_where_it_keeps_its_record_finishes_as_one_made_at_once(self):
+        _first_start_cut_short(self)
+
 
 @on_server("mariadb")
 class MariaDBTest(Cases, unittest.TestCase):
@@ -530,6 +534,9 @@ class MariaDBTest(Cases, unittest.TestCase):
 
     def test_an_upgrade_cut_short_goes_on_from_the_next_statement(self):
         _cut_short(self)
+
+    def test_a_first_start_cut_short_where_it_keeps_its_record_finishes_as_one_made_at_once(self):
+        _first_start_cut_short(self)
 
 
 def _cut_short(case):
@@ -553,6 +560,45 @@ def _cut_short(case):
             case.assertEqual(upgrade.version_of(connection, case.kind), db.VERSION + 1)
     finally:
         database.close()
+
+
+def _first_start_cut_short(case):
+    """DB-17: MySQL's DDL commits statement by statement, so a first start cut short leaves what it reached: the
+    layer's tables and no row of its record yet; version 0 alone; every table made, the version kept and the mark of
+    making still there (the cut before its removal). The next open finishes each as one made at once, the last without
+    running a table's statement again."""
+    def layer_alone(connection):
+        for statement in baseline.layer_ddl(case.kind):
+            connection.execute(statement)
+
+    def version_zero(connection):
+        layer_alone(connection)
+        upgrade._set(connection, "version", 0)
+
+    def mark_left(connection):
+        # A first start run whole, then the mark of making put back: as a cut just before its removal leaves it.
+        upgrade.prepare(database, db.STEPS, db.VERSION, db.statements, "test")
+        upgrade._set(connection, "making", db.VERSION)
+
+    for name, cut in (("the layer's tables alone", layer_alone), ("version 0 alone", version_zero),
+                      ("the mark of making left", mark_left)):
+        database = servers.Database(case.scratch.new(), db.dialect_for(case.kind))
+        try:
+            with database.connect() as connection:
+                cut(connection)
+            with mock.patch.object(upgrade, "_run_once", wraps=upgrade._run_once) as ran:
+                upgrade.prepare(database, db.STEPS, db.VERSION, db.statements, "test")
+            with database.connect() as connection:
+                found = baseline.read_server(connection, case.kind)
+                case.assertEqual(baseline.compare(SQLITE_STEPS, db.VERSION, case.kind, found), [], name)
+                meta = upgrade._meta(connection)
+            case.assertEqual((meta["version"][0], meta["statement"][0], "making" in meta, "writer" in meta,
+                              meta["made_by"][1]), (db.VERSION, 0, False, True, "test"), name)
+            if cut is mark_left:
+                # Every statement was done: none run again.
+                case.assertEqual(ran.call_count, 0, name)
+        finally:
+            database.close()
 
 
 if __name__ == "__main__":
