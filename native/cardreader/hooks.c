@@ -744,6 +744,17 @@ static double refresh_phase(IDirect3DDevice9 *dev)
     return phase > 1.0 ? 1.0 : phase;
 }
 
+/* Whether the game's device was made with the flip model (the smooth line follows its table's kind). */
+static int g_device_flip;
+
+/* The smooth line, on its own where the native rate does not run the songs at the display's refresh (native.c) and the
+ * display has refreshes between the game's 60 frames to draw the line at (above 61 Hz, VSync on and openDMT3's clock:
+ * its ticks kept to the refresh), with motion clarity off. */
+static int smooth_wanted(void)
+{
+    return !native_on() && g_settings.motion == MOTION_OFF && g_refresh_ticks && g_refresh_hz > 61;
+}
+
 /* The game's screen's rate followed during a game (with the counter's lines, every two seconds): a window moved to
  * another screen, or a mode changed with no reset of the device, gives the native rate and the display lock the new rate
  * from the next frame on; a screen that reports no rate (a virtual one) leaves it as it is. Measuring only
@@ -2261,6 +2272,10 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
     jit_rest();
     QueryPerformanceCounter(&t1);
     g_frame_start = t1.QuadPart;
+    /* The smooth line wanted since the device was made (a reset or the game's screen's new rate took the display above
+     * 61 Hz): attached here, before the next frame is recorded (once a process, as at the device's making). */
+    if (!smooth_on() && smooth_wanted())
+        smooth_attach(dev, g_device_flip);
     /* The smooth line: the game's next frame recorded from here. */
     smooth_frame_start(dev);
     return hr;
@@ -2416,11 +2431,10 @@ static HRESULT STDMETHODCALLTYPE our_create_device(IDirect3D9 *d3d, UINT adapter
      * (press.c, chart.c, measuring only). */
     press_attach();
     chart_attach();
-    /* The smooth line, on its own where the native rate does not run the songs at the display's refresh (native.c)
-     * and the display has refreshes between the game's 60 frames to draw the line at (above 61 Hz, VSync on and
-     * openDMT3's clock: its ticks kept to the refresh), with motion clarity off: the game's frames recorded and its
-     * line's draw followed (smooth.c). */
-    if (!native_on() && g_settings.motion == MOTION_OFF && g_refresh_ticks && g_refresh_hz > 61)
+    /* The smooth line where it is wanted (smooth_wanted): the game's frames recorded and its line's draw followed
+     * (smooth.c). */
+    g_device_flip = flip;
+    if (smooth_wanted())
         smooth_attach(*out, flip);
     /* How the game draws, for study, when asked (after ours, so it sees the game's own calls). */
     trace_attach(*out, pp, flags);

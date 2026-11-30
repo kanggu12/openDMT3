@@ -1094,12 +1094,13 @@ frame rate chip counts the frames shown: R in a song, 60 elsewhere.
 On a display faster than 61 Hz where the native rate does not run the songs at the refresh itself (`native.c`
 `native_on`: a build of the game other than the one measured; `OPENDMT3_NATIVE=off` to measure it on this one), with
 motion clarity off, VSync on and openDMT3's clock (frames started just in time), the smooth line runs on its own: no
-choice turns it on, and where the native rate runs its recorder is not made. The game's frame is drawn again at each
-refresh between its own,
-with the judgement line where the game's own frame for that refresh would show it. The line is the one thing that sweeps
-across the picture
-(notes stand where they are and fade); the score counts its place on the system's interrupt time, not on frames
-(`clock.c`), so its place at any moment is the game's own sum from the score's state (`linemath.c`).
+choice turns it on, and where the native rate runs its recorder is not made. It starts with the game's device, or at the
+first present after a reset or a new rate of the game's screen takes the display above 61 Hz (once a process; below
+62 Hz again, no refresh is left between the game's frames and it draws none). The game's frame is drawn again at each
+refresh between its own, with the judgement line where the game's own frame for that refresh would show it. The line is
+the one thing that sweeps across the picture (notes stand where they are and fade); the score counts its place on the
+system's interrupt time, not on frames (`clock.c`), so its place at any moment is the game's own sum from the score's
+state (`linemath.c`).
 
 - **The record** (`replay.c`): every entry of the device's method table is turned once. The calls a frame is drawn
   with (its states, textures, shaders and their constants, draws, clears and copies, a state block's Capture and
