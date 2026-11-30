@@ -166,9 +166,10 @@ class FirstReadTest(unittest.TestCase):
             made_with(**given).check()
         return str(caught.exception)
 
-    def start(self):
+    def start(self, *more):
         """The server's own start on the data folder (main(), as `python -m opendmt3.server`), up to serving
-        (--setup-only): its exit code, what it printed on its error output, and its log's lines."""
+        (--setup-only; more: other flags in its place): its exit code, what it printed on its error output, and its
+        log's lines."""
         from opendmt3.server import __main__ as server
         records = []
         handler = logging.Handler()
@@ -184,7 +185,7 @@ class FirstReadTest(unittest.TestCase):
             # basicConfig left out: the test process's own logging stays as it is.
             with mock.patch("logging.basicConfig"), contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(err):
-                code = server.main(["--data", self.data, "--setup-only"])
+                code = server.main(["--data", self.data] + (list(more) or ["--setup-only"]))
         finally:
             logger.removeHandler(handler)
             logger.setLevel(level)
@@ -249,6 +250,58 @@ class FirstReadTest(unittest.TestCase):
             self.assertTrue(err.startswith("refused: %s" % self.path), err)
             self.assertIn(said, err)
             self.assertNotIn("Traceback", err)
+
+    def test_a_data_folder_the_server_may_not_write_is_refused_in_one_line_with_the_next_step(self):
+        # SET-30: the folder refused as a container's folder from the host owned by another user refuses it.
+        import tempfile as temp
+        from opendmt3.server.services import sources
+        real_temporary, real_open = temp.TemporaryFile, os.open
+
+        def temporary(*args, **kwargs):
+            # The data folder itself refuses a new file; anywhere else as it is.
+            if os.path.abspath(kwargs.get("dir") or "") == os.path.abspath(self.data):
+                raise PermissionError(13, "Permission denied", self.data)
+            return real_temporary(*args, **kwargs)
+        for contained in (False, True):
+            with mock.patch("tempfile.TemporaryFile", temporary), \
+                    mock.patch.object(sources, "in_container", return_value=contained):
+                code, err, _ = self.start()
+            self.assertEqual((code, len(err.strip().splitlines())), (2, 1), err)
+            self.assertTrue(err.startswith("refused: the data folder %s cannot be written (Permission denied): "
+                                           % self.data), err)
+            self.assertNotIn("Traceback", err)
+            if contained and hasattr(os, "getuid"):
+                # In a container: the user's numbers, and chown for the folder on the host.
+                self.assertTrue(err.rstrip().endswith("chown -R %d:%d FOLDER" % (os.getuid(), os.getgid())), err)
+            elif not contained:
+                self.assertTrue(err.rstrip().endswith("or start the server with --data naming a folder that user may "
+                                                      "write"), err)
+            # Listing the backups only reads: not refused.
+            with mock.patch("tempfile.TemporaryFile", temporary), \
+                    mock.patch.object(sources, "in_container", return_value=contained):
+                self.assertEqual(self.start("--backups")[:2], (0, ""))
+        # The database's file there owned by another user (it would open read only and fail half way): named.
+        database = os.path.join(self.data, "openDMT3.sqlite")
+        open(database, "wb").close()
+
+        def opening(path, flags, *args):
+            if os.path.abspath(path) == os.path.abspath(database) and flags & os.O_WRONLY:
+                raise PermissionError(13, "Permission denied", path)
+            return real_open(path, flags, *args)
+        with mock.patch("os.open", opening), mock.patch.object(sources, "in_container", return_value=False):
+            code, err, _ = self.start()
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("refused: openDMT3.sqlite in the data folder %s cannot be written (Permission "
+                                       "denied): " % self.data), err)
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            # A folder its user may not write, for real (a user's own runner; root writes anywhere, Windows has no
+            # such mode).
+            os.remove(database)
+            os.chmod(self.data, 0o500)
+            self.addCleanup(os.chmod, self.data, 0o700)
+            code, err, _ = self.start()
+            self.assertEqual(code, 2, err)
+            self.assertTrue(err.startswith("refused: the data folder %s cannot be written" % self.data), err)
 
 
 if __name__ == "__main__":

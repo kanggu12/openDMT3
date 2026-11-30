@@ -422,6 +422,58 @@ def trust_command(args, data, settings):
     return 0
 
 
+# What a start writes in the data folder beside new files of its own: the database's file and SQLite's journals beside
+# it, and the folders it fills. Each one there is checked with the folder (one left owned by another user, after a run
+# as root or from another image, refuses the first write in it).
+WRITTEN = ("openDMT3.sqlite", "openDMT3.sqlite-wal", "openDMT3.sqlite-shm", "openDMT3.sqlite-journal", "downloads",
+           "backups", "logs", "certs", "updates")
+
+
+def unwritable(data):
+    """Why this run may not write its data folder (made first when it is not there), in one line with the one next
+    step, or None: the folder itself, then each file and folder of WRITTEN that is there."""
+    import tempfile
+
+    def refused(where, error):
+        return unwritable_words(data, where, error.strerror or str(error))
+    try:
+        os.makedirs(data, exist_ok=True)
+    except OSError as e:
+        return refused(data, e)
+    for path in [data] + [os.path.join(data, name) for name in WRITTEN]:
+        try:
+            if os.path.isdir(path):
+                # A file made in it and gone at once: what any write there needs (os.access says yes to root alone).
+                with tempfile.TemporaryFile(dir=path):
+                    pass
+            elif os.path.isfile(path):
+                # Opened to add to it, nothing written: a database file another user owns opens read only, and its
+                # first write would fail half way through the start.
+                os.close(os.open(path, os.O_WRONLY | os.O_APPEND))
+        except OSError as e:
+            return refused(path, e)
+    return None
+
+
+def unwritable_words(data, where, why):
+    """A part of the data folder this run may not write (`where`, the folder or something in it), in words with the
+    one next step: in a container, the host's folder given to the user the server runs as (its numbers, for chown);
+    elsewhere, the folder given to this user, or another folder named with --data."""
+    what = ("the data folder %s" % data if os.path.abspath(where) == os.path.abspath(data)
+            else "%s in the data folder %s" % (os.path.relpath(where, data), data))
+    if hasattr(os, "getuid") and sources.in_container():
+        ids = "%d:%d" % (os.getuid(), os.getgid())
+        return ("%s cannot be written (%s): the server runs as the user %s in its container; on the host, give it the "
+                "folder mounted at %s: chown -R %s FOLDER" % (what, why, ids, data, ids))
+    import getpass
+    try:
+        user = getpass.getuser()
+    except Exception:  # noqa: BLE001  (a user with no name on this system: its number says it)
+        user = "uid %d" % os.getuid() if hasattr(os, "getuid") else "this user"
+    return ("%s cannot be written (%s): give it to %s, the user this server runs as, or start the server with --data "
+            "naming a folder that user may write" % (what, why, user))
+
+
 def database_now(data, settings):
     """The database the server serves from now, opened (db.open_database), for a command that acts on it: the server's
     the settings name when the last start served from it, or on a data folder no start has served from yet (it opens
@@ -658,6 +710,15 @@ def main(argv=None):
         # Another version's setting, or a typo: kept as it is, and said once.
         logging.getLogger("opendmt3.server").info("%s holds %s, which is no setting of this server: left as it is",
                                                   settings_mod.FILE, key)
+    # A data folder this run may not write (a container's folder from the host owned by another user, a disk mounted
+    # read only): said in one line with the one next step before anything is made in it, unless the run only reads
+    # (a song list saved elsewhere, the backups or the authorities listed, the database's state).
+    reads_only = args.save or args.backups or args.database_state or (
+        args.trust and not (args.trust_add or args.trust_remove))
+    problem = None if reads_only else unwritable(data)
+    if problem:
+        print("refused: %s" % problem, file=sys.stderr)
+        return 2
     if args.save and not args.catalog:
         p.error("--save goes with --catalog PATH")
     if args.save:
@@ -759,6 +820,11 @@ def main(argv=None):
             # its host, its database or its user, a server that refuses it, too old, or an account without the
             # rights the first start needs: the command that gives them): said in one line, nothing served.
             print("refused: %s" % e, file=sys.stderr)
+            return 2
+        except PermissionError as e:
+            # A file or folder of the data folder the check before could not foresee (one made as another user while
+            # this run started): said as the check says it, never a traceback.
+            print("refused: %s" % unwritable_words(data, e.filename or data, e.strerror or str(e)), file=sys.stderr)
             return 2
         if asked["action"] != "restart":
             break
