@@ -220,8 +220,6 @@ LISTENERS = (("game", "game.host", "game.port"), ("site", "site.host", "site.por
 # The setting groups a restart takes, as the page's line names them (the site group's are the setup's and expose's).
 PARTS = (("database", "settings.part.database"), ("listeners", "settings.part.listeners"),
          ("metrics", "settings.part.metrics"), ("site", "settings.part.site"))
-# The sheets a page may have open (?edit=): one at a time, under the row or the group it changes.
-SHEETS = ("database", "copy", "listeners", "metrics", "trust")
 
 
 def next_database(site, settings=None):
@@ -254,45 +252,6 @@ def next_config(site):
         return settings_mod.database_config(_fresh(settings))
     except dbconfig.ConfigError:
         return None
-
-
-def copy_view(site, w):
-    """The Copy sheet, before and after: the database running now and the one the next start opens, each as its row
-    says it, what the target holds of openDMT3's now (read without changing it; its words when it does not answer),
-    and each table's rows here and there now."""
-    import sqlite3
-    from opendmt3.server.db import copy as dbcopy
-    settings = settings_of(site)
-    coming = next_database(site, settings)
-    if coming is None or "error" in coming:
-        return None
-    running = database_state(site, settings)
-    view = {"from": _sentence(w, running), "to": _sentence(w, coming), "rows": None, "error": None, "tables": []}
-    here = {}
-    if running["kind"] == "sqlite" and os.path.isfile(running["path"]):
-        # Each table's rows in the file now (read only; the copy for good is the switching start's).
-        connection = sqlite3.connect("file:%s?mode=ro" % running["path"], uri=True)
-        try:
-            from opendmt3.server import db
-            for table in dbcopy._tables(db.VERSION):
-                here[table.name] = connection.execute("SELECT COUNT(*) FROM %s" % table.name).fetchone()[0]
-        finally:
-            connection.close()
-    there = {}
-    try:
-        held = dbcopy.holds(next_config(site))
-        there = held["tables"]
-        view["rows"] = held["rows"]
-        # Rows of openDMT3's there; its tables alone (a try leaves an empty target's tables: no row of it is kept);
-        # nothing of openDMT3's yet.
-        view["holds"] = (w("settings.copy.holds", rows="{:,}".format(held["rows"]), version=held["version"])
-                         if held["rows"] else w("settings.copy.tables_only", version=held["version"])
-                         if held.get("version") else w("settings.copy.empty"))
-    except (errors.Error, OSError) as e:
-        view["error"] = w("settings.copy.unreachable", reason=str(e))
-    view["tables"] = [{"name": name, "here": rows, "there": there.get(name)} for name, rows in here.items()]
-    view["here"] = sum(here.values())
-    return view
 
 
 def check_database(site, changes):
@@ -430,13 +389,13 @@ def _last_backup(site):
     return found[0]["at"] if found else None
 
 
-def page(site, w, typed=None, tested=None, edit=None):
+def page(site, w, typed=None, tested=None):
     """What the Server tab's settings part shows (admin_server.html), in the reader's words `w`, composed as facts
     first: each row a lamp and a sentence (the database: its kind, where, its size and last backup; each listener:
-    where it listens and who reaches it; the metrics: on or off, where, last read), each group's Change opening its
-    few fields in place (`edit`: the sheet open), values rarely changed folded under More with theirs said as facts,
-    a Test's line (tested), the Copy sheet's before and after, and the head's lines of what waits for the next start
-    and of a switch that did not happen."""
+    where it listens and who reaches it; the metrics: on or off, where, last read), values rarely changed folded under
+    More with theirs said as facts, a Test's line (tested), and the head's lines of what waits for the next start and
+    of a switch that did not happen; the four tiles of the first screen (overview). Each change is a flow of its own
+    in the sheet (server_flows)."""
     from opendmt3.server import switch
     settings = settings_of(site)
     m = model(site)
@@ -548,14 +507,12 @@ def page(site, w, typed=None, tested=None, edit=None):
     if parts:
         restart = w("settings.restart_line", what=_together(w, parts))
         restart = restart[:1].upper() + restart[1:]
-    if edit == "database" and locked:
-        edit = None
     out = {"database": database, "main": main, "more": more, "database_more": database_more,
-            "test": _tested(w, tested) if tested is not None else None, "edit": edit if edit in SHEETS else None,
+            "test": _tested(w, tested) if tested is not None else None,
             "listeners": listeners, "ports": ports, "addresses": addresses,
             "listeners_more": w("settings.more.listeners", hosts=", ".join(hosts)), "metrics": metrics,
             "metric_fields": metric_fields, "restart": restart, "look": look,
-            "copying": copy_view(site, w) if edit == "copy" else None, "trust": trust_view(site, w),
+            "trust": trust_view(site, w),
             # Kept for the API's and the older tests' readers: the database's sheet as one list.
             "fields": main + more}
     out["tiles"] = overview(w, out, running, coming, values)

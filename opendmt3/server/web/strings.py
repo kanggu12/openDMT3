@@ -917,7 +917,6 @@ TEXT = {
     "settings.part.site": ("the players' site", "플레이어 사이트"),
     "settings.test": ("Test", "시험"),
     "settings.change": ("Change", "바꾸기"),
-    "settings.copy": ("Copy the data", "데이터 복사"),
     # The titles of the sheets that open under the pair (the others take their key's words).
     "settings.sheet.database": ("Change the database", "데이터베이스 바꾸기"),
     "settings.sheet.metrics": ("The metrics' token", "메트릭 토큰"),
@@ -1255,22 +1254,7 @@ TEXT = {
     "settings.tested.unsupported": ("Not usable here: {reason}", "여기서는 쓸 수 없습니다: {reason}"),
     "settings.tested.other": ("The test stopped: {reason}", "시험이 멈췄습니다: {reason}"),
     "settings.kept": ("Kept for the next start.", "다음 시작에 쓰도록 했습니다."),
-    "settings.copy.from": ("From", "원본"),
-    "settings.copy.to": ("To", "대상"),
-    "settings.copy.holds": ("It holds openDMT3's data of version {version}: {rows} rows.",
-                            "openDMT3 데이터(버전 {version})가 있습니다: {rows}행."),
-    "settings.copy.empty": ("It holds no openDMT3 data yet: the copy makes its tables.",
-                            "아직 openDMT3 데이터가 없습니다. 복사하면서 표를 만듭니다."),
-    "settings.copy.tables_only": ("It holds openDMT3's tables of version {version}, no rows yet: the copy fills them.",
-                                  "openDMT3 표(버전 {version})만 있고 행은 아직 없습니다. 복사가 채웁니다."),
-    "settings.copy.unreachable": ("It does not answer: {reason}", "응답하지 않습니다: {reason}"),
-    "settings.copy.replace": ("Replace what it holds at the switch", "전환할 때 있는 데이터를 바꾸기"),
-    "settings.copy.how": ("The copy is made for good by the start that switches, before anything is served; trying it "
-                          "here keeps no row in the target (an empty one keeps the tables it is given).",
-                          "실제 복사는 전환하는 시작에서 아무것도 열기 전에 합니다. 여기서 시험하면 대상에 행은 하나도 "
-                          "남지 않습니다(빈 대상에는 만든 표만 남습니다)."),
     "settings.switch_failed": ("The last start did not switch to {to}: {why}", "지난 시작에서 전환하지 못했습니다: {to}, {why}"),
-    "settings.copy.go": ("Try the copy", "복사 시험"),
     "settings.copy.done": ("The copy works: all {rows:,} rows went in, then were rolled back. The next start copies "
                            "them for good, then runs on that database.",
                            "복사가 됩니다: {rows:,}행이 모두 들어가는 것을 확인하고 되돌렸습니다. 다음 시작에 실제로 "
@@ -1278,7 +1262,6 @@ TEXT = {
     "settings.copy.table": ("Table", "표"),
     "settings.copy.rows_from": ("Rows here", "여기 행"),
     "settings.copy.rows_to": ("Rows it took", "대상에 들어간 행"),
-    "settings.copy.rows_there": ("There now", "대상에 지금"),
     "settings.listen.game": ("Game", "게임"),
     "settings.listen.site": ("Site and API", "사이트와 API"),
     "settings.listen.admin": ("Admin pages", "관리 페이지"),
