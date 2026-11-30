@@ -225,6 +225,15 @@ def own_ports(kept):
         [kept["admin_port"]] if behind_caddy(kept) else [])
 
 
+def run_ports(data):
+    """The ports a run of this data folder listens on, each needing its own: own_ports' with the admin listener's port
+    as the run will have it (the environment's, OPENDMT3_ADMIN_PORT, when the folder keeps none)."""
+    kept = settings(data)
+    run = server_args_namespace(data)
+    return [run.port, run.web_port] + ([run.admin_port] if run.admin_port else []) + (
+        [kept["admin_port"]] if behind_caddy(kept) else [])
+
+
 def keep(data, **changes):
     """Set these settings (None takes one out) and keep them for the next run."""
     os.makedirs(data, exist_ok=True)
@@ -282,6 +291,22 @@ def running(data):
     if record and alive(int(record.get("pid") or 0)):
         return record
     return None
+
+
+def listening(data):
+    """True once the running server's every listener listens (its record marked ready by the run: mark_ready): its
+    site answering alone is not enough, as a listener after it may still fail and end the run."""
+    record = running(data)
+    return bool(record and record.get("ready"))
+
+
+def mark_ready(data):
+    """The running server's record marked ready (serve's ready: every listener of this run listens), when the record
+    is this process's own."""
+    path = os.path.join(data, RUNNING)
+    record = read_json(path)
+    if record and record.get("pid") == os.getpid():
+        write_json(path, dict(record, ready=True))
 
 
 def port_free(port, host="0.0.0.0"):
@@ -479,11 +504,12 @@ def cmd_run(args):
         raise Refused("the server already runs on this data folder (process %s): %s stop stops it"
                       % (other["pid"], typed()))
     kept = settings(data)
-    if len(set(own_ports(kept))) != len(own_ports(kept)):
-        # Two of its own parts on one port (a site's port kept from before the admin pages had theirs): one of them
-        # could not listen.
+    ports = run_ports(data)
+    if len(set(ports)) != len(ports):
+        # Two of its own parts on one port (a site's port kept from before the admin pages had theirs, or an admin port
+        # from the environment that is the site's): one of them could not listen.
         raise Refused("each part needs a port of its own: %s (%s setup --game-port/--web-port/--admin-port moves one)"
-                      % (", ".join(str(port) for port in own_ports(kept)), typed()))
+                      % (", ".join(str(port) for port in ports), typed()))
     # The admin listener's port as the run will have it (behind Caddy the next one; the environment's when this
     # folder keeps none): a port another program holds would stop the server just after its start.
     admin = server_args_namespace(data).admin_port
@@ -526,8 +552,9 @@ def cmd_run(args):
         # The banner (server/banner.py) comes from the server once its site answers, with how this run stops.
         notes = [] if args.background else [
             "It runs while this window is open. To stop it: close the window, press Ctrl+C, or run %s stop." % typed()]
+        # Its record marked ready once every listener listens: start and restart say it runs only then.
         task = asyncio.ensure_future(server_cli.serve(server_args_namespace(data), data, until=until_asked,
-                                                      notes=notes, runner=run_by))
+                                                      notes=notes, runner=run_by, ready=lambda: mark_ready(data)))
         if first and not args.background and not args.no_browser and first_account_needed(data):
             for _ in range(100):
                 # Asked from a thread: the site answers on this same loop, which must not wait on the question.
@@ -650,7 +677,9 @@ def cmd_start(args):
     port = settings(data)["web_port"]
     deadline = time.monotonic() + START_SECONDS
     while time.monotonic() < deadline:
-        if health(port, timeout=0.5) and running(data):
+        # It runs once its site answers and its record says every listener listens: a listener that cannot listen
+        # ends the run just after the site answers, and the start then says so instead.
+        if health(port, timeout=0.5) and listening(data):
             show_banner(data)
             say("It runs in the background (process %d): %s stop stops it, %s logs shows its log."
                 % (process.pid, typed(), typed()))
@@ -670,9 +699,10 @@ def cmd_start(args):
     end_tree(process)
     with open(os.path.join(data, LOGS, "output.txt"), encoding="utf-8", errors="replace") as f:
         printed = f.read().strip()
-    say("The server did not start: %s" % why_not_started(data, printed, waited))
-    if printed:
-        # What the server printed, for the rest of the story (its last lines).
+    why = why_not_started(data, printed, waited)
+    say("The server did not start: %s" % why)
+    if printed and printed != "%s: %s" % (PROG, why):
+        # What the server printed, for the rest of the story (its last lines), unless its one refusal said it all.
         say(printed[-2000:])
     return 1
 
@@ -680,6 +710,8 @@ def cmd_start(args):
 # A listener that could not be bound, as asyncio says it (the game's, the site's and the admin pages' listeners alike):
 # the address, its port and the system's own reason.
 BIND_FAILED = re.compile(r"error while attempting to bind on address \('?([^',)]*)'?, (\d+)[^)]*\): (.+)")
+# A run's own refusal, as main prints it ("opendmt3-server: each part needs a port of its own: ..."): its last one.
+REFUSED = re.compile(r"(?:^|\n)%s: ([^\n]+)\s*$" % re.escape(PROG))
 
 
 def why_not_started(data, printed, waited):
@@ -698,6 +730,10 @@ def why_not_started(data, printed, waited):
                     next((name for name, _, on in parts if on == port), "a part of it"))
         return "%s could not listen on %s:%d (%s): stop the program that holds the port, or choose other ports " \
                "with %s setup --game-port/--web-port/--admin-port" % (part, host or "this PC", port, reason, typed())
+    refused = REFUSED.search(printed or "")
+    if refused:
+        # The run refused before it listened (two parts on one port, a port another program holds): its own words.
+        return refused.group(1).strip()
     if waited:
         return "it did not answer within %d seconds, and its process was ended" % START_SECONDS
     return "its process ended"
@@ -784,7 +820,9 @@ def cmd_restart(args):
         if not alive(int(record["pid"])):
             say("The server stopped instead of starting again; %s logs shows why." % typed())
             return 1
-        if now and now.get("started") != record.get("started") and health(int(now["web_port"]), timeout=0.5):
+        # The new run answers and every listener of it listens (its record marked ready).
+        if now and now.get("started") != record.get("started") and now.get("ready") \
+                and health(int(now["web_port"]), timeout=0.5):
             say("The server runs again (process %s)." % now["pid"])
             return 0
         time.sleep(0.2)
@@ -802,7 +840,9 @@ def run_record(data, background):
             # The admin port this process takes when the folder keeps none (its environment's, else the usual): a
             # restart asked from another window cannot see this process's environment.
             "admin_default": int(os.environ.get("OPENDMT3_ADMIN_PORT") or ADMIN_PORT), "started": time.time(),
-            "background": bool(background), "version": __version__}
+            "background": bool(background), "version": __version__,
+            # Not ready until every listener of the run listens (mark_ready).
+            "ready": False}
 
 
 def next_ports(data, record):

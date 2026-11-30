@@ -193,13 +193,15 @@ def banner_rows(args, game_port):
     return banner.rows(args.site_address, here, game_port, admin=admin)
 
 
-async def serve(args, data, until=None, notes=(), runner=None):
+async def serve(args, data, until=None, notes=(), runner=None, ready=None):
     """The game server and the site on args' addresses, until they are cancelled (Ctrl+C), or until `until` (a
     coroutine function, when given) returns: the server's own command line for a PC of its own (standalone.py) stops
     it that way when asked to from another window. Either way the site finishes the requests it has, and the game
     server and the database are closed. Once the site answers, the banner (banner.py) says where it is, with `notes`
     under it (the caller's own lines). runner: who started the server, which the admin's Server tab asks to stop,
-    restart or remove it (web/runner.py); without one, Docker Compose's in a container, else one it cannot tell."""
+    restart or remove it (web/runner.py); without one, Docker Compose's in a container, else one it cannot tell.
+    ready: called once, when every listener of this run listens (the game's, the site's and the admin pages'): a site
+    that answers alone is no server that runs, since a listener after it may still fail to listen and end it."""
     # The folder the Download page hands the installer out from, there to put the file in.
     os.makedirs(os.path.join(data, "downloads"), exist_ok=True)
     connection = db.connect(os.path.join(data, "openDMT3.sqlite"))
@@ -249,6 +251,9 @@ async def serve(args, data, until=None, notes=(), runner=None):
             # Once uvicorn listens (and the admin site's too): the addresses then work.
             while not web.started or (admin_web is not None and not admin_web.started):
                 await asyncio.sleep(0.05)
+            if ready is not None:
+                # Every listener listens: the one who started the server may now say that it runs.
+                ready()
             said = list(notes)
             first = connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 0
             if first and not sources.in_container():
@@ -258,6 +263,9 @@ async def serve(args, data, until=None, notes=(), runner=None):
                             % (admin or "http://%s:%d/" % (shown, args.web_port)))
             banner.show(__version__, banner_rows(args, game.port), said)
         announcing = asyncio.ensure_future(announce())
+    elif ready is not None:
+        # No site: the game server's listener, started above, is the run's only one.
+        ready()
     try:
         if until is None:
             await asyncio.gather(*tasks)

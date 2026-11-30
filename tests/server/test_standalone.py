@@ -810,14 +810,98 @@ class StartGivesUpTest(unittest.TestCase):
         self.assertIn("The server did not start: it did not answer within 1 seconds", said)
         self.assertEqual(self.left(), (None, []))
 
-    def test_a_start_whose_second_listener_cannot_bind_says_which_and_leaves_nothing(self):
-        # The admin pages on the site's own port: the site listens, the admin pages cannot (the system's reason).
+    def test_an_admin_port_from_the_environment_on_the_sites_is_refused_before_anything_listens(self):
+        # The admin pages on the site's own port, from the environment: refused before any listener (the site's
+        # first, which once answered while the admin pages could not listen), in the run's own words, said once.
         os.environ["OPENDMT3_ADMIN_PORT"] = str(self.web)
         code, said = quiet("--data", self.data, "start")
         self.assertEqual(code, 1)
-        self.assertIn("The server did not start: the admin pages could not listen on 127.0.0.1:%d (" % self.web, said)
-        self.assertIn("setup --game-port/--web-port/--admin-port", said)
+        self.assertIn("The server did not start: each part needs a port of its own: %d, %d, %d (" % (
+            self.game, self.web, self.web), said)
+        self.assertIn("setup --game-port/--web-port/--admin-port moves one)", said)
+        self.assertEqual(said.count("each part needs a port of its own"), 1)
         self.assertEqual(self.left(), (None, []))
+
+    def test_a_start_says_it_runs_only_once_every_listener_listens(self):
+        # The run as the start sees it, made up so its order is the same at any load: the site answers and the run's
+        # record is there, but a listener after the site has not listened (the record not ready); then the run ends,
+        # as when that listener cannot listen. The start must not say it runs.
+        state = {"started": False}
+        record = {"pid": 4242, "game_port": self.game, "web_port": self.web, "ready": False}
+
+        class Run:
+            """The run's process: running for the start's first looks, then ended."""
+            pid = 4242
+
+            def __init__(self, *args, **kwargs):
+                state["started"], self.looks = True, 0
+
+            def poll(self):
+                self.looks += 1
+                return None if self.looks < 4 else 1
+
+        # Before the start's own run, no record: none runs already.
+        with mock.patch.object(standalone.subprocess, "Popen", Run), \
+                mock.patch.object(standalone, "health", lambda port, timeout=2.0: {"ok": True}), \
+                mock.patch.object(standalone, "running", lambda data: record if state["started"] else None), \
+                mock.patch.object(standalone, "end_tree", lambda process, wait=5.0: None), \
+                mock.patch.object(standalone, "show_banner", lambda data: None):
+            code, said = quiet("--data", self.data, "start")
+            self.assertEqual(code, 1, said)
+            self.assertNotIn("It runs", said)
+            self.assertIn("The server did not start: its process ended", said)
+            # Every listener listening (the record marked ready): it runs.
+            state["started"], record["ready"] = False, True
+            code, said = quiet("--data", self.data, "start")
+        self.assertEqual(code, 0, said)
+        self.assertIn("It runs in the background (process 4242)", said)
+
+
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class ReadyTest(unittest.TestCase):
+    """The server's word that it runs (serve's ready, which marks the run's record): given once, only when every
+    listener of the run listens."""
+
+    def serve(self, *argv):
+        """The server run in this process on the test's ports until it is ready: what each listener said then."""
+        import asyncio
+        import socket
+        from opendmt3.server import __main__ as server_cli
+        data = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, data, True)
+        args = server_cli.parser().parse_args(["--data", data] + list(argv))
+        said = []
+
+        def connects(port):
+            # A listening socket takes the connection itself (its queue), whatever the server's loop is doing.
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=2).close()
+                return True
+            except OSError:
+                return False
+
+        # The run's listeners: the game's, and with a site the site's and the admin pages' (none without a site).
+        ports = [args.port] + ([args.web_port] + ([args.admin_port] if args.admin_port else []) if args.web_port else [])
+
+        def ready():
+            said.append([connects(port) for port in ports])
+
+        async def until():
+            # The run ends once it said it is ready.
+            while not said:
+                await asyncio.sleep(0.05)
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            asyncio.run(server_cli.serve(args, data, until=until, ready=ready))
+        return said
+
+    def test_ready_comes_once_the_game_the_site_and_the_admin_pages_all_listen(self):
+        game, web, admin = free_port(), free_port(), free_port()
+        self.assertEqual(self.serve("--port", str(game), "--web-port", str(web), "--admin-port", str(admin)),
+                         [[True, True, True]])
+
+    def test_with_no_site_ready_comes_once_the_game_server_listens(self):
+        self.assertEqual(self.serve("--port", str(free_port()), "--web-port", "0"), [[True]])
 
 
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
