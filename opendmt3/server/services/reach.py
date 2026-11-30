@@ -6,10 +6,15 @@ threads with it, and must not be asked again and again while it is down: each pr
 at once, a caller waits a short while for a turn and then hears that the provider is busy) and a Breaker (after a run
 of failures, calls are refused at once for a while, then one is let through to see whether the provider is back).
 Neither knows what the call does; the clients (oidc.py, directory.py) wrap their calls in them.
+
+A TLS failure is said by db/tls.py's explain(), knowing what this server's side sent (explain() here): a provider's
+context says whether it presents a client certificate (mark_client()), which a context does not tell by itself.
 """
 
 import threading
 import time
+
+from opendmt3.server.db import tls as tlsmod
 
 # Calls to one provider at once, at most: a sign-in is one or two calls, so four is several people signing in at the
 # same moment, and a directory's own connection limits are far above it.
@@ -104,3 +109,30 @@ class Breaker:
         """True while calls are held back (for the provider's row on the admin pages)."""
         with self._lock:
             return self._opened is not None and self.clock() - self._opened < self.pause
+
+
+# The attribute a provider's TLS context carries to say whether it presents a client certificate: an SSLContext tells
+# nothing of the certificate loaded into it, and the words of a refusal depend on it (explain()).
+SENDS_CLIENT = "opendmt3_sends_client_cert"
+
+
+def mark_client(context, sends):
+    """Say on a TLS context whether it presents a client certificate (the settings model's contexts with one, the
+    clients' own contexts without); None (no TLS) is left as it is."""
+    if context is not None:
+        # A plain attribute: SSLContext is a Python class, and this one is the server's own object.
+        setattr(context, SENDS_CLIENT, bool(sends))
+    return context
+
+
+def explain(error, host, context):
+    """db/tls.py's (code, words) of a TLS failure on a provider's connection made with `context`, or None for a failure
+    that is not TLS's. A connection that sent no client certificate cannot have one refused: a provider that answers
+    it with TLS's "bad certificate" or "unknown CA" alert is asking for one (Keycloak before 26 answers so where 26
+    says "certificate required"), and the admin's next step is to add one, not to change it."""
+    explained = tlsmod.explain(error, host)
+    # Marked as sending none (an unmarked context keeps the words as they are: nothing is known of it).
+    sent_none = getattr(context, SENDS_CLIENT, None) is False
+    if explained is not None and explained[0] == "client_cert_refused" and sent_none:
+        return "client_cert_required", tlsmod.WORDS["client_cert_required"]
+    return explained

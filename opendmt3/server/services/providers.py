@@ -31,6 +31,7 @@ import threading
 from opendmt3.server import settings as st
 from opendmt3.server import trust
 from opendmt3.server.db import tls as tlsmod
+from opendmt3.server.services import reach
 
 # A provider's key: what its settings, its links and its pages' addresses are named by.
 KEY = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
@@ -414,7 +415,10 @@ def _context(key, values, data, trusted):
         raise tlsmod.TLSError("unreadable", tlsmod.WORDS["unreadable"] % "a client certificate needs its key, and a "
                                                                           "key its certificate")
     certfile, keyfile = (trust.client_files(data, "signin-" + key, cert, private) if data and cert else (None, None))
-    return tlsmod.context(mode, cadata=trusted, cafile=cafile, certfile=certfile, keyfile=keyfile)
+    made = tlsmod.context(mode, cadata=trusted, cafile=cafile, certfile=certfile, keyfile=keyfile)
+    # Whether it presents a client certificate: a provider that refuses a connection over one is asking for one when
+    # none was sent, and refusing this one when it was (reach.explain()).
+    return reach.mark_client(made, bool(certfile))
 
 
 def _oidc(values, policy, context):

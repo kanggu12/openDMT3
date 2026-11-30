@@ -37,7 +37,7 @@ import jwt
 
 from opendmt3 import __version__
 from opendmt3.server.db import tls as tlsmod
-from opendmt3.server.services.reach import REACH, Breaker, Gate, Unreachable
+from opendmt3.server.services.reach import REACH, Breaker, Gate, Unreachable, explain, mark_client
 
 # PyJWT 2.4.0 closed an algorithm confusion (CVE-2022-29217), and 2.10.0 alone compared issuers by a part of them
 # (CVE-2024-53861, closed in 2.10.1): an older PyJWT, or that one, never checks a provider's tokens here. The server's
@@ -205,7 +205,10 @@ class Provider:
         # the mode and the settings' own authority beside the system's), no redirects.
         context = settings.context
         if context is None and settings.tls != "off":
-            context = tlsmod.context(settings.tls, cadata=settings.ca)
+            # Made here: no client certificate in it (a refusal of one is then the provider asking for one).
+            context = mark_client(tlsmod.context(settings.tls, cadata=settings.ca), False)
+        # Kept for the words of a TLS failure (whether this side sent a client certificate).
+        self._context = context
         self._opener = urllib.request.build_opener(_NoRedirects, urllib.request.HTTPSHandler(context=context))
         # The last failure to reach the provider (time.time(), Unreachable), for its Connection row; None once a call
         # goes through again.
@@ -267,7 +270,7 @@ class Provider:
         except urllib.error.URLError as e:
             # Connecting failed (urllib wraps the error it met: an ssl one for TLS).
             self.breaker.failed()
-            explained = tlsmod.explain(e.reason if isinstance(e.reason, BaseException) else e, _host(url))
+            explained = explain(e.reason if isinstance(e.reason, BaseException) else e, _host(url), self._context)
             if explained is not None:
                 raise Unreachable("%s: %s" % (url, explained[1]), reason="tls", code=explained[0],
                                   host=_host(url)) from None
@@ -276,7 +279,7 @@ class Provider:
             # A TLS failure after the handshake (a client certificate the provider asked for, TLS 1.3 says so on the
             # first read), a reset connection, a time limit (TimeoutError is an OSError), an answer that is no HTTP.
             self.breaker.failed()
-            explained = tlsmod.explain(e, _host(url)) if isinstance(e, ssl.SSLError) else None
+            explained = explain(e, _host(url), self._context) if isinstance(e, ssl.SSLError) else None
             if explained is not None:
                 raise Unreachable("%s: %s" % (url, explained[1]), reason="tls", code=explained[0],
                                   host=_host(url)) from None

@@ -35,7 +35,7 @@ from ldap3.utils.conv import escape_bytes, escape_filter_chars
 from ldap3.utils.dn import parse_dn
 
 from opendmt3.server.db import tls as tlsmod
-from opendmt3.server.services.reach import REACH, Breaker, Gate, Unreachable
+from opendmt3.server.services.reach import REACH, Breaker, Gate, Unreachable, explain, mark_client
 
 # Active Directory's rule that follows nested groups (LDAP_MATCHING_RULE_IN_CHAIN), which Samba has too.
 CHAIN = "1.2.840.113556.1.4.1941"
@@ -290,7 +290,8 @@ class Directory:
         # authorities, the provider's own file and its client certificate, or here from the mode and `ca` alone.
         context = settings.context
         if context is None and settings.tls != "off":
-            context = tlsmod.context(settings.tls, cadata=settings.ca)
+            # Made here: no client certificate in it (a refusal of one is then the directory asking for one).
+            context = mark_client(tlsmod.context(settings.tls, cadata=settings.ca), False)
         self._tls = _ContextTls(context) if context is not None else None
         # No schema read (Active Directory's is megabytes): values come raw and are read here. An ldaps:// address is
         # wrapped as it opens; an ldap:// one starts TLS after (_open).
@@ -307,6 +308,10 @@ class Directory:
     def close(self):
         self._service.close()
         self._people.close()
+
+    def _context(self):
+        """The TLS context of the directory's connections (None without TLS), for the words of a failure."""
+        return self._tls.context if self._tls is not None else None
 
     # ------------------------------------------------------------------------------------------------ connections
 
@@ -339,7 +344,7 @@ class Directory:
                 return connection
             except ldap_errors.LDAPException as e:
                 _close(connection)
-                last = _unreachable(server.host, e, getattr(connection, "tls_error", None))
+                last = _unreachable(server.host, e, getattr(connection, "tls_error", None), self._context())
         raise last or Unreachable("no address to reach", reason="network")
 
     def _with(self, pool, work):
@@ -374,7 +379,8 @@ class Directory:
                     _close(connection)
                     if attempt == 2:
                         self.breaker.failed()
-                        raise _unreachable(connection.server.host, e, getattr(connection, "tls_error", None)) from None
+                        raise _unreachable(connection.server.host, e, getattr(connection, "tls_error", None),
+                                           self._context()) from None
                     continue
                 except BaseException:
                     pool.give_back(connection)
@@ -684,16 +690,17 @@ def _said(connection):
     return " ".join(text.split())[:200]
 
 
-def _unreachable(host, error, original=None):
+def _unreachable(host, error, original=None, context=None):
     """ldap3's failure to reach a directory as Unreachable: "network" when it did not answer in time (a TLS handshake
     that times out included: the directory is not there for this purpose); "tls" when its certificate or the TLS
     handshake failed, with tls.explain()'s code, read from the ssl error the handshake met (`original`, which the
-    connection kept) when there is one; "network" otherwise."""
+    connection kept) when there is one, and said knowing whether the connection's `context` sent a client
+    certificate (reach.explain()); "network" otherwise."""
     text = " ".join(str(error).split())[:300]
     lower = text.lower()
     if "timed out" in lower or "timeout" in lower:
         return Unreachable("%s: %s" % (host, text), reason="network")
-    explained = tlsmod.explain(original if original is not None else error, host)
+    explained = explain(original if original is not None else error, host, context)
     if explained is not None:
         return Unreachable("%s: %s" % (host, explained[1]), reason="tls", code=explained[0], host=host)
     if isinstance(error, ldap_errors.LDAPStartTLSError) or any(

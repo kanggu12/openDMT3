@@ -5,12 +5,16 @@ mode on takes a certificate as it comes; a failure says which as tls.explain()'s
 name, an expired certificate, a client certificate asked for) and stays as the provider's last failure; a client
 certificate and its key are checked as a pair before they are kept, and written as the data folder's files, the key
 its owner's alone; the providers are made again when the trusted authorities or their own file change; their own
-files are listed beside the trusted authorities (the Server tab's)."""
+files are listed beside the trusted authorities (the Server tab's); a provider that refuses the handshake over a client
+certificate is said to ask for one when none was sent, and to refuse it when one was (SIGN-62)."""
 
 import os
 import shutil
+import socket
+import ssl
 import stat
 import tempfile
+import threading
 import time
 import unittest
 
@@ -49,6 +53,50 @@ class Base(unittest.TestCase):
     def made(self, key):
         """The provider `key` as load() makes it now."""
         return {p.key: p for p in pv.load(self.data, environ={})}[key]
+
+
+class AlertServer:
+    """A TLS server on this PC that answers every client's hello with one fatal alert (TLS's alert record: content type
+    21, the record's version, length 2, level 2 = fatal, the alert's number), as a provider that refuses a connection
+    over its client certificate does: Keycloak before 26 answers a connection without one with "bad certificate"
+    (42), where 26 says "certificate required" (116)."""
+
+    def __init__(self, alert):
+        self.alert = alert
+        self.socket = socket.create_server(("127.0.0.1", 0))
+        self.port = self.socket.getsockname()[1]
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                raw, _ = self.socket.accept()
+            except OSError:
+                # Closed: the test is over.
+                return
+            with raw:
+                try:
+                    raw.settimeout(5)
+                    # The hello's record whole (its header says its length), so nothing unread makes the close a reset.
+                    header = self._read(raw, 5)
+                    self._read(raw, int.from_bytes(header[3:5], "big"))
+                    raw.sendall(bytes([21, 3, 3, 0, 2, 2, self.alert]))
+                except OSError:
+                    pass
+
+    @staticmethod
+    def _read(raw, size):
+        """`size` bytes from the connection, however TCP cut them."""
+        got = b""
+        while len(got) < size:
+            part = raw.recv(size - len(got))
+            if not part:
+                raise OSError("closed")
+            got += part
+        return got
+
+    def close(self):
+        self.socket.close()
 
 
 @unittest.skipUnless(fx.HAVE, "needs the cryptography package")
@@ -235,6 +283,66 @@ class DirectoryTlsTest(Base):
         with self.assertRaises(reach.Unreachable) as caught:
             self.look(self.made("corp-ad"))
         self.assertIsNone(caught.exception.code, caught.exception)
+
+
+@unittest.skipUnless(CLIENTS and fx.HAVE, "needs PyJWT, cryptography and ldap3")
+class RefusedOverClientCertificateTest(Base):
+    """A provider that refuses the handshake over a client certificate with TLS's "bad certificate" alert (Keycloak 24
+    and 25 answer a connection without one so): asked for one when this side sent none, the one sent refused when it
+    sent one, for an OpenID Connect provider and a directory alike (SIGN-62)."""
+
+    def refusal(self, kind, address, **fields):
+        """The (reason, code) of the provider's first call, made as load() makes it with `fields`."""
+        values = ({"issuer": address, "client_id": CLIENT} if kind == "oidc" else
+                  {"urls": address, "base": "DC=example,DC=test", "connect_timeout": 2, "answer_timeout": 2})
+        pv.add(self.data, "p", kind, dict(values, tls_ca=self.ca.cert_file, **fields), environ={})
+        client = self.made("p").client
+        with self.assertRaises(reach.Unreachable) as caught:
+            if kind == "oidc":
+                client.discovery()
+            else:
+                self.addCleanup(client.close)
+                # The service's first connection: the handshake meets the alert.
+                client._with(client._service, lambda c: None)
+        pv.remove(self.data, "p", environ={})
+        return caught.exception.reason, caught.exception.code
+
+    def test_a_refusal_over_a_client_certificate_says_whether_one_was_sent(self):
+        # SIGN-62
+        server = AlertServer(42)
+        self.addCleanup(server.close)
+        pair = {"tls_cert": self.client.cert_pem, "tls_key": self.client.key_pem}
+        for kind, address in (("oidc", "https://localhost:%d/realms/odt3" % server.port),
+                              ("ldap", "ldaps://localhost:%d" % server.port)):
+            with self.subTest(kind=kind):
+                # None sent: the provider is asking for one (the admin's next step is to add one).
+                self.assertEqual(self.refusal(kind, address), ("tls", "client_cert_required"))
+                # One sent: that one is refused (its authority is not one the provider trusts).
+                self.assertEqual(self.refusal(kind, address, **pair), ("tls", "client_cert_refused"))
+        # A client made outside the settings model makes its own context, with no client certificate in it.
+        from opendmt3.server.services import oidc
+        with self.assertRaises(reach.Unreachable) as caught:
+            oidc.Provider(oidc.Settings("https://localhost:%d/realms/odt3" % server.port, CLIENT,
+                                        ca=self.ca.cert_pem)).discovery()
+        self.assertEqual(caught.exception.code, "client_cert_required")
+        # "Certificate required" (Keycloak 26's answer) says that whatever was sent.
+        asked = AlertServer(116)
+        self.addCleanup(asked.close)
+        self.assertEqual(self.refusal("oidc", "https://localhost:%d/realms/odt3" % asked.port),
+                         ("tls", "client_cert_required"))
+
+    def test_a_context_nothing_is_known_of_keeps_the_words_as_they_are(self):
+        # SIGN-62: only a context marked as sending none turns a refusal into a request for one.
+        refused = ssl.SSLError(1, "[SSL: SSLV3_ALERT_BAD_CERTIFICATE] sslv3 alert bad certificate")
+        unmarked = ssl.create_default_context()
+        self.assertEqual(reach.explain(refused, "localhost", unmarked)[0], "client_cert_refused")
+        self.assertEqual(reach.explain(refused, "localhost", None)[0], "client_cert_refused")
+        self.assertEqual(reach.explain(refused, "localhost", reach.mark_client(unmarked, False))[0],
+                         "client_cert_required")
+        self.assertEqual(reach.explain(refused, "localhost", reach.mark_client(unmarked, True))[0],
+                         "client_cert_refused")
+        # Marking no context (TLS off) is nothing.
+        self.assertIsNone(reach.mark_client(None, False))
 
 
 @unittest.skipUnless(fx.HAVE, "needs the cryptography package")
