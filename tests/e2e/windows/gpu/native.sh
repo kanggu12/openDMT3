@@ -9,14 +9,19 @@
 # native.py then judges each rate's run against the one at 60: the rate each ran at, every sequence the game steps a
 # frame at a time in a song as long at RATE as at 60 within a frame of each, the song's end from its music's start the
 # same, its counts by level and longest combo the same, the judge's windows the same (every note at the same level or
-# at the one its own judged distance gives) and each press read no later after its time. RATES is "120" unless given
+# at the one its own judged distance gives) and each press read no later after its time (a client of another build:
+# every state at 60 said once, the smooth line on above 61 Hz with VSync). RATES is "120" unless given
 # (empty: the run at 60 alone; a rate may be a display's exact one, 119.88, given to the virtual screen as a real one
-# gives it). RUN60, an earlier run's folder at 60, is judged against in place of a new one (a rate's run made again).
-# NATIVE_VARS, VAR=VALUE words for every run beyond these (OPENDMT3_VBLANK=wait, OPENDMT3_REFRESH_AT=300:144, ...). OPENDMT3_E2E_NOOP=1 on the CPU image (holds.sh) lets the game's own work, not llvmpipe's, set its
-# speed; VSYNC=off (holds.sh) runs every run with the game's own VSync off.
+# gives it; one under 62 runs every state at 60, as such a display does). RUN60, an earlier run's folder at 60, is
+# judged against in place of a new one (a rate's run made again). NATIVE_VARS, VAR=VALUE words for every run beyond
+# these (OPENDMT3_VBLANK=wait, OPENDMT3_REFRESH_EXACT=off, OPENDMT3_REFRESH_AT=SECONDS:HZ: the display's rate changes
+# during the run, judged at both rates); NATIVE_MINIMISE, holds.sh's MINIMISE for every run (the game minimised that
+# many seconds into the song's music and brought back, holds.sh judging the hold: give the run at 60 the same).
+# OPENDMT3_E2E_NOOP=1 on the CPU image (holds.sh) lets the game's own work, not llvmpipe's, set its speed; VSYNC=off
+# (holds.sh) runs every run with the game's own VSync off.
 #
-#   [RATES="120 144 240"] [RUN60=DIR] [NATIVE_VARS="VAR=VALUE ..."] [VSYNC=off] [OPENDMT3_WINE_GPU=1] [OPENDMT3_E2E_NOOP=1]
-#   [OPENDMT3_E2E_CPUS=N] [OPENDMT3_E2E_NAME=odt3-native]
+#   [RATES="120 144 240"] [RUN60=DIR] [NATIVE_VARS="VAR=VALUE ..."] [NATIVE_MINIMISE=SECONDS] [VSYNC=off]
+#   [OPENDMT3_WINE_GPU=1] [OPENDMT3_E2E_NOOP=1] [OPENDMT3_E2E_CPUS=N] [OPENDMT3_E2E_NAME=odt3-native]
 #     tests/e2e/windows/gpu/native.sh GAME_PARENT BUILD_DIR OUT_DIR [LINK_SOURCE] [WINE_DLLS]
 #
 # The arguments are holds.sh's. Exit 0 when every run played the song to its end and native.py's every line holds for
@@ -65,29 +70,42 @@ run() {
   echo "$(date +%T) native: the $name run"
   # Five seconds more after the song's music stops: its state ends half a second after it, its results then read.
   # The caller's words for every run (NATIVE_VARS), each one a VAR=VALUE.
-  local extra=()
-  read -r -a extra <<< "${NATIVE_VARS:-}"
-  if ! HOLDS= TUT_HOLDS= MINIMISE= AFTER_S=5 bash "$HERE/holds.sh" "$SRC" "$BUILD" "$OUT/$name" "$LINKS" "$DLLS" \
-      OPENDMT3_PRESS_LATE=0 'OPENDMT3_WATCH=Z:\out\watch.csv' "OPENDMT3_WATCH_ITEMS=$ITEMS" "${extra[@]}" "$@" \
-      > "$OUT/$name.txt" 2>&1; then
+  # The run at 60 judged against (REF set) keeps its display without a rate: no rate for it to change to.
+  local extra=() word
+  for word in ${NATIVE_VARS:-}; do
+    [ -n "${REF:-}" ] && [ "${word%%=*}" = OPENDMT3_REFRESH_AT ] && continue
+    extra+=("$word")
+  done
+  if ! HOLDS= TUT_HOLDS= MINIMISE=${NATIVE_MINIMISE:-} AFTER_S=5 bash "$HERE/holds.sh" "$SRC" "$BUILD" "$OUT/$name" \
+      "$LINKS" "$DLLS" OPENDMT3_PRESS_LATE=0 'OPENDMT3_WATCH=Z:\out\watch.csv' "OPENDMT3_WATCH_ITEMS=$ITEMS" \
+      "${extra[@]}" "$@" > "$OUT/$name.txt" 2>&1; then
     tail -5 "$OUT/$name.txt"
-    echo "FAIL: the $name run did not play the tutorial and the song to their ends"
+    # With a minimise, holds.sh's exit is its hold's judgement too.
+    echo "FAIL: the $name run did not play the tutorial and the song to their ends${NATIVE_MINIMISE:+ or hold}"
     return 1
   fi
-  grep -E "^[0-9]+ native: (turned|song states|every state|a song state|out of)" "$OUT/$name/ingame.log" | sed 's/^/  /'
+  # The layer's lines on the rate: the native rate's, the display's changes, the smooth line's start or why none.
+  local said="^[0-9]+ (native: (turned|song states|every state|a song state|out of)|display: the game's screen now"
+  said="$said|smooth line: (the game's frames|.*no smooth line))"
+  grep -E "$said" "$OUT/$name/ingame.log" | sed 's/^/  /'
 }
+# The rate a run's display changes to (OPENDMT3_REFRESH_AT=SECONDS:HZ in NATIVE_VARS), for native.py: none unless given.
+THEN=$(printf '%s\n' ${NATIVE_VARS:-} | sed -n 's/^OPENDMT3_REFRESH_AT=[^:]*://p' | tail -1)
 # The run at 60 the rates are judged against: an earlier one when given, else made now.
 if [ -n "${RUN60:-}" ]; then
   R60=$(realpath "$RUN60")
   [ -f "$R60/watch.csv" ] || { echo "FAIL: no watch.csv in $R60 (RUN60)"; exit 1; }
 else
-  run 60 || exit 1
+  REF=1 run 60 || exit 1
   R60=$OUT/60
 fi
 for rate in $RATES; do
-  if run "$rate" "OPENDMT3_REFRESH=$rate"; then
-    python3 "$HERE/native.py" "$R60" "$OUT/$rate" "$rate" | tee "$OUT/native-$rate.txt" | grep -v "^ok" || true
-    grep -qx PASS "$OUT/native-$rate.txt" || code=1
+  # A display at 60 (one whose rate then changes) beside this folder's own run at 60: a name of its own.
+  name=$rate
+  [ "$rate" = 60 ] && [ "$R60" = "$OUT/60" ] && name=60-display
+  if run "$name" "OPENDMT3_REFRESH=$rate"; then
+    python3 "$HERE/native.py" "$R60" "$OUT/$name" "$rate" $THEN | tee "$OUT/native-$name.txt" | grep -v "^ok" || true
+    grep -qx PASS "$OUT/native-$name.txt" || code=1
   else
     code=1
   fi

@@ -1,14 +1,23 @@
 """The native rate's proof (gpu/native.sh): two plays of the same flow, one with every state at 60 and one with the
 song states at the display's refresh R, compared from what the layer wrote of each (its in-game log, the watch's rows).
 
-    python3 native.py RUN60 RUNR RATE
+    python3 native.py RUN60 RUNR RATE [THEN]
     python3 native.py presses RUN60 RUNR RATE      the presses alone (gpu/judge.sh's runs at 60 and at R)
+
+RATE is the display's as given to the virtual screen (whole, or exact as a real display's signal: 119.88; its mode
+then the whole hertz under it, the layer's lines saying that); under 62 the display runs every state at 60 and RUNR is
+judged so. THEN, the rate the display changed to during RUNR (OPENDMT3_REFRESH_AT): the layer said each, the frames
+went at about the lower one's rate at least, and the frame's allowance is the lower one's.
 
 Each run folder holds ingame.log and watch.csv (native.sh's watch items: the state's class table `st`, the song HUD's
 phase `hud`, song visual players' frames `sp654`, `ui84`, `ui88`, `ui154`, the judge's counts by level `j0`..`j6`, its
 longest combo `maxc`). Judged, a line each:
-  rate       the layer said so: every state at 60 in RUN60, the song states at R in RUNR, and the song's frames (and
-             the guest's tutorial's) went at about that many a second there
+  rate       the layer said so: every state at 60 in RUN60, the song states at R in RUNR (the exact rate beside R
+             where it is not whole; every state at 60 for a display under 62; each rate for one that changed), and the
+             song's frames (and the guest's tutorial's) went at about that many a second there. On another build of
+             the game (nothing turned): every state at 60 in RUNR too, said once with the place found otherwise, no
+             song state at R, and the smooth line on where the display is above 61 Hz with VSync on, from the
+             display's change when it came above 61 Hz during the run
   sequences  each sequence the game steps a frame at a time in a song (the HUD's phase cycle, in the tutorial too, and
              each player's run from its start to its stop or to its start again) as long in milliseconds at R as at
              60, within one frame of each (1000/60 + 1000/R ms)
@@ -243,8 +252,13 @@ def main():
         compare_presses(sys.argv[2], sys.argv[3], int(sys.argv[4]), say_p)
         print("PASS" if ok else "FAIL")
         return 0 if ok else 1
-    # The rate as given: whole, or a display's exact one (119.88: its mode's whole hertz is what the layer says).
-    run60, runr, rate = sys.argv[1], sys.argv[2], float(sys.argv[3])
+    # The rate as given: whole, or a display's exact one (119.88: its mode's whole hertz is what the layer says); the
+    # one it changed to, if it did.
+    run60, runr, given = sys.argv[1], sys.argv[2], float(sys.argv[3])
+    then = float(sys.argv[4]) if len(sys.argv) > 4 else None
+    # The rate the song states ran at for each display rate (one under 62 runs them at 60), the lowest of them judged.
+    rates = [given] + ([then] if then is not None else [])
+    rate = min(r if int(r) >= 62 else 60.0 for r in rates)
     tol = 1000.0 / 60 + 1000.0 / rate
     ok = True
 
@@ -256,8 +270,40 @@ def main():
     log60 = open(run60 + "/ingame.log", errors="replace").read()
     logr = open(runr + "/ingame.log", errors="replace").read()
     say("native: every state at 60" in log60, "rate: every state at 60 in the run at 60")
-    say("native: song states at %d Hz" % int(rate) in logr,
-        "rate: the song states at %d Hz in the run at %g" % (int(rate), rate))
+    # Another build of the game than the one measured: its one line names the place found otherwise.
+    other = "native: every state at 60 (another build of the game:"
+    if other in logr:
+        # Every state at 60 there (nothing turned), so the run is judged as one at 60.
+        rate = 60.0
+        tol = 1000.0 / 60 + 1000.0 / rate
+        say(logr.count(other) == 1, "rate: every state at 60 on another build, said once: %s" %
+            (re.search(r"another build of the game: [^)\n]*", logr).group(0)))
+        say("native: song states at" not in logr, "rate: no song state at the display's rate on another build")
+        # The smooth line where the display has refreshes between the game's frames (above 61 Hz, VSync on): from the
+        # display's change when it came above 61 Hz during the run, else from the device's making.
+        last = then if then is not None else given
+        if "picture: vsync on" in logr and int(last) >= 62:
+            on = logr.find("smooth line: the game's frames recorded")
+            changed = logr.find("display: the game's screen now at %.2f Hz" % last) if int(given) < 62 else 0
+            say(on >= 0 and changed >= 0 and on > changed,
+                "smooth line: on with the display at %g Hz on another build%s" %
+                (last, " from its change" if int(given) < 62 else ""))
+    else:
+        for r in rates:
+            if int(r) >= 62 and r != int(r):
+                # An exact rate (119.88): the mode's whole hertz, the exact one beside it.
+                say("native: song states at %d Hz (%.2f exactly)" % (int(r), r) in logr,
+                    "rate: the song states at %d Hz (%.2f exactly) in the run at %g" % (int(r), r, given))
+            elif int(r) >= 62:
+                say("native: song states at %d Hz" % int(r) in logr,
+                    "rate: the song states at %d Hz in the run at %g" % (int(r), given))
+            else:
+                # A display under 62 (59.94's mode is 59): every state at 60, the display's rate said.
+                say("native: every state at 60 (the display at %.2f Hz)" % r in logr,
+                    "rate: every state at 60 with the display at %.2f Hz in the run at %g" % (r, given))
+    if then is not None:
+        say("display: the game's screen now at %.2f Hz" % then in logr,
+            "rate: the display's change to %g Hz followed in the run at %g" % (then, given))
     w60, wr = rows(run60), rows(runr)
     # The guest's tutorial (a song state too, playing itself): its rate and the HUD's cycle.
     t60, tr = songs(w60, TUTORIAL), songs(wr, TUTORIAL)
