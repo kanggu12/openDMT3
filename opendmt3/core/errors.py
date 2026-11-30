@@ -176,6 +176,15 @@ TEXT = {
     "error.signin.door": ("{provider} does not sign people in here", "여기서는 {provider} 로그인을 쓸 수 없습니다."),
     "error.signin.outside": ("{provider} has you in none of the groups this server takes",
                              "{provider} 계정이 이 서버가 받는 그룹에 속해 있지 않습니다."),
+    # The right password, the directory not letting the account in now (services/signin.py _not_now).
+    "error.signin.directory.password": ("{provider} asks you for a new password first: change it there, then sign "
+                                        "in here", "{provider}에서 먼저 새 비밀번호를 정하라고 합니다. 그곳에서 바꾼 "
+                                                   "다음 여기서 로그인하세요."),
+    "error.signin.directory.locked": ("{provider} has your account locked for now: try again later",
+                                      "{provider}에서 계정이 잠시 잠겨 있습니다. 나중에 다시 시도하세요."),
+    "error.signin.directory.not_now": ("{provider} does not let your account sign in now: ask its admin",
+                                       "{provider}에서 지금 이 계정의 로그인을 막고 있습니다. 그곳의 관리자에게 "
+                                       "물어보세요."),
     "error.signin.invitation": ("this server takes people from {provider} by invitation",
                                 "이 서버는 {provider} 사용자를 초대로만 받습니다."),
     "error.signin.closed": ("{provider} makes no accounts on this server",

@@ -74,7 +74,9 @@ def by_password(site, door, typed, password):
         if e.reason == "disabled":
             # Disabled here: a ban's reason is said to its person as a local account's is; else the one answer.
             return None, getattr(e, "ban_reason", None)
-        log.info("a sign-in through a directory refused: %s", e.reason)
+        # The directory's own reason beside it, when it said one (a first password to change, locked out).
+        log.info("a sign-in through a directory refused: %s%s", e.reason,
+                 " (%s)" % e.detail if getattr(e, "detail", None) else "")
         raise Refused(403, e.reason, e, proven=True) from None
     finally:
         connection.close()

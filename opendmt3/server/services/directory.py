@@ -140,7 +140,8 @@ class DirectoryError(Exception):
     """A sign-in the directory does not complete. `reason`: "wrong" (no such person, several, or a wrong password:
     one answer for all, as the site's door gives), "disabled" (the right password of a person the directory has
     disabled, expired, locked or asks for a new password), "outside" (in none of the required groups). `detail` says
-    more for the log and the admin's test (Active Directory's own reason), never for the person."""
+    more for the log and the admin's test (Active Directory's own reason); the person is told its kind in words of
+    their own (services/signin.py), never the directory's."""
 
     def __init__(self, reason, detail=""):
         super().__init__("%s: %s" % (reason, detail) if detail else reason)

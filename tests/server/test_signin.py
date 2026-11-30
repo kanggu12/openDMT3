@@ -13,6 +13,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from opendmt3.server import db
 from opendmt3.server.services import accounts as acc
@@ -301,16 +302,32 @@ class ByPasswordTest(Base):
         self.assertEqual(len(self.ad.calls), 3)
 
     def test_the_right_password_of_a_person_disabled_there_blocks_their_account(self):
-        tried = signin.by_password(self.db, [self.corp], "bob", "Dir-Pass-3", "site", signin.Guesses())
-        self.assertEqual(tried.why, "wrong")
+        # SIGN-60: told in plain words (the right password proved who they are), no account made.
+        with self.assertRaises(signin.SignInRefused) as caught:
+            signin.by_password(self.db, [self.corp], "bob", "Dir-Pass-3", "site", signin.Guesses())
+        self.assertEqual((caught.exception.key, caught.exception.reason), ("error.signin.directory.not_now", "provider"))
         self.assertIsNone(self.account("BOB"))
-        # Linked and then disabled in the directory: the account is blocked at its next sign-in.
+        # Linked and then disabled in the directory: the account is blocked at its next sign-in, and said so.
         self.ad.people["bob"] = ("Dir-Pass-3", "c3" * 16, False)
         signin.by_password(self.db, [self.corp], "bob", "Dir-Pass-3", "site", signin.Guesses())
         self.ad.people["bob"] = ("Dir-Pass-3", "c3" * 16, True)
-        self.assertEqual(signin.by_password(self.db, [self.corp], "BOB", "Dir-Pass-3", "site", signin.Guesses()).why,
-                         "wrong")
+        with self.assertRaises(signin.SignInRefused):
+            signin.by_password(self.db, [self.corp], "BOB", "Dir-Pass-3", "site", signin.Guesses())
         self.assertEqual(self.account("BOB")["blocked_by"], "corp-ad")
+
+    def test_a_first_password_to_change_and_a_lock_are_said_as_what_to_do(self):
+        # SIGN-60: a new person's temporary password (Active Directory's "must change password") and a lock, each in
+        # its own words; a wrong password stays the one answer.
+        for detail, key in (("must change password", "error.signin.directory.password"),
+                            ("password expired", "error.signin.directory.password"),
+                            ("locked out", "error.signin.directory.locked")):
+            with self.subTest(detail=detail):
+                with mock.patch.object(self.ad, "_check", side_effect=directory.DirectoryError("disabled", detail)):
+                    with self.assertRaises(signin.SignInRefused) as caught:
+                        signin.by_password(self.db, [self.corp], "erin", "Temp-Pass-1", "site", signin.Guesses())
+                self.assertEqual(caught.exception.key, key)
+        self.assertEqual(signin.by_password(self.db, [self.corp], "erin", "Not-Hers-1", "site",
+                                            signin.Guesses()).why, "wrong")
 
     def test_a_directory_that_does_not_answer_says_so(self):
         self.ad.down = True

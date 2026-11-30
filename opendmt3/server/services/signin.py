@@ -222,20 +222,22 @@ def by_password(connection, providers, typed, password, door, guesses, now=None)
         tries += [(i, i.name) for i in identities.of_account(account["id"]) if i.provider_key in by_key]
     # A directory name a link holds (another account's link may answer to the same name).
     tries += [(i, i.name) for i in identities.by_name(typed) if i.provider_key in by_key and (i, i.name) not in tries]
-    unreachable, outside = False, None
+    unreachable, outside, not_now = False, None, None
     for identity, name in tries:
         configured = by_key[identity.provider_key]
         if not guesses.allowed(configured.key, name or typed):
             continue
-        person, why = _bind(configured, lambda c=configured, i=identity: c.client.authenticate_stable(
+        person, why, detail = _bind(configured, lambda c=configured, i=identity: c.client.authenticate_stable(
             i.subject, password))
         if person is None:
             unreachable = unreachable or why == "unreachable"
             if why == "wrong":
                 guesses.wrong(configured.key, name or typed)
             elif why == "provider":
-                # The right password of a person the directory has disabled: their standing ends here too.
+                # The right password of a person the directory has disabled: their standing ends here too, and they
+                # are told why (a new password asked first, locked for now, turned off there).
                 Identities(connection).block(identity.account_id, configured.key, "disabled in the directory")
+                not_now = not_now or _not_now(configured, detail)
             elif why == "outside":
                 # The right password of a person taken out of every group the server takes: blocked as the standing
                 # check blocks them, and told so (they proved who they are).
@@ -249,13 +251,17 @@ def by_password(connection, providers, typed, password, door, guesses, now=None)
     for configured in directories:
         if configured.policy["provisioning"] not in ("first", "held") or not guesses.allowed(configured.key, typed):
             continue
-        person, why = _bind(configured, lambda c=configured: c.client.authenticate(typed, password))
+        person, why, detail = _bind(configured, lambda c=configured: c.client.authenticate(typed, password))
         if person is None:
             unreachable = unreachable or why == "unreachable"
             if why == "wrong":
                 guesses.wrong(configured.key, typed)
             elif why == "outside":
                 outside = outside or configured
+            elif why == "provider":
+                # A new person with the right password their directory does not let in now (a first password to
+                # change, most often): told so, never "wrong".
+                not_now = not_now or _not_now(configured, detail)
             continue
         who = who_from_directory(configured, person)
         found = identities.find(configured.key, who.subject)
@@ -264,20 +270,46 @@ def by_password(connection, providers, typed, password, door, guesses, now=None)
             return Tried(_signed_in(connection, configured, who, found, now), None, None)
         outcome = through(connection, configured, who, door, page=False, now=now)
         return Tried(outcome.account, outcome.pending, None)
+    if not_now is not None:
+        raise not_now
     if outside is not None:
         raise SignInRefused("%s has you in none of the groups this server takes" % outside.name,
                             "error.signin.outside", "outside", provider=outside.name)
     return Tried(None, None, "unreachable" if unreachable else "wrong")
 
 
+# What a directory's "not now" (the right password, the account not usable there now: services/directory.NOT_NOW) is
+# said as to the person: a new password asked first, locked for a while, or turned off there.
+NOT_NOW_WORDS = {"must change password": "password", "password expired": "password", "locked out": "locked"}
+
+
 def _bind(configured, attempt):
-    """(Person, None), or (None, why): "wrong" (no such person, several, a wrong password: the one answer),
-    "provider" (the right password of a person the directory has disabled), "outside" (the right password of a person
-    in none of the groups the server takes), "unreachable"."""
+    """(Person, None, None), or (None, why, detail): "wrong" (no such person, several, a wrong password: the one
+    answer), "provider" (the right password of a person the directory does not let in now: `detail` its reason),
+    "outside" (the right password of a person in none of the groups the server takes), "unreachable"."""
     from opendmt3.server.services.directory import DirectoryError
     try:
-        return attempt(), None
+        return attempt(), None, None
     except DirectoryError as e:
-        return None, {"disabled": "provider", "outside": "outside"}.get(e.reason, "wrong")
+        return None, {"disabled": "provider", "outside": "outside"}.get(e.reason, "wrong"), e.detail
     except Unreachable:
-        return None, "unreachable"
+        return None, "unreachable", None
+
+
+def _not_now(configured, detail):
+    """The refusal of a person who gave the right password to a directory that does not let them in now: told in
+    plain words what to do (Windows' own sign-in says it after the right password too), the directory's own reason
+    kept beside the words for the log (`detail`)."""
+    kind, name = NOT_NOW_WORDS.get(detail or "", "not_now"), configured.name
+    # One sentence a kind, each its own words' English (errors.py: a test holds every raise site to them).
+    if kind == "password":
+        refused = SignInRefused("%s asks you for a new password first: change it there, then sign in here" % name,
+                                "error.signin.directory.password", "provider", provider=name)
+    elif kind == "locked":
+        refused = SignInRefused("%s has your account locked for now: try again later" % name,
+                                "error.signin.directory.locked", "provider", provider=name)
+    else:
+        refused = SignInRefused("%s does not let your account sign in now: ask its admin" % name,
+                                "error.signin.directory.not_now", "provider", provider=name)
+    refused.detail = detail or "disabled"
+    return refused
