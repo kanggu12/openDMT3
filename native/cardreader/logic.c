@@ -230,6 +230,18 @@ int64_t rate_period(int64_t frequency, double rate)
     return (int64_t)((double)frequency / rate);
 }
 
+int present_handed(int every, long frame)
+{
+    /* Every frame, as ever: the switch unset (below 0) or 1. */
+    if (every < 0 || every == 1)
+        return 1;
+    /* None at all: every frame made and timed, none shown. */
+    if (every == 0)
+        return 0;
+    /* The Nth, the 2Nth and on (the first frames not: the count needs no start of its own). */
+    return frame > 0 && frame % every == 0;
+}
+
 int64_t refresh_follow(int64_t *refresh, int64_t *kept, int64_t ticks)
 {
     /* No period (no rate read): nothing changes, nor do the sub-frames. */

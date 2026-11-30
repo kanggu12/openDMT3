@@ -103,6 +103,11 @@ void pacer_period(Pacer *p, int64_t period);
 /* The counter's ticks a frame at `rate` frames a second, cut as pacer_rate's whole division is (a whole rate's period
  * the one it always had; 0 for no rate or counter). */
 int64_t rate_period(int64_t frequency, double rate);
+/* Measuring only (OPENDMT3_PRESENT_EVERY=N): whether the game's frame `frame` (counted from 1) is handed to the
+ * display when only every Nth is: `every` 1 (or unset, below 0) every frame as ever, 0 none, N the Nth, the 2Nth
+ * and on. A frame not handed over is made, waited for and timed as ever: what the frames cost without the display's
+ * own path (under Wine each frame shown is copied to the virtual screen, on the GPU read back from the card). */
+int present_handed(int every, long frame);
 /* The display lock's refresh when the game's screen changes rate during a game (hooks.c follow_display), `ticks` the
  * new rate's period in the counter's ticks: a lock that runs (`*refresh` set) takes it; one kept aside while the display
  * follows the frames (`*kept` set, `*refresh` 0) stays aside at the new period, for when the display keeps its own

@@ -559,6 +559,13 @@ static void test_native_rate(void)
               rate_period(10000000, 240.0) == 41666 && rate_period(10000000, 240.0) == whole.period &&
               rate_period(10000000, 0.0) == 0 && rate_period(0, 120.0) == 0,
           "native: a frame's ticks at an exact rate, cut as a whole rate's");
+    /* Measuring: the frames handed to the display, every one unless asked (1 or unset), none (0), or every Nth. */
+    int handed = 1;
+    for (long f = 1; f <= 12; f++)
+        handed &= present_handed(-1, f) && present_handed(1, f) && !present_handed(0, f) &&
+                  present_handed(4, f) == (f % 4 == 0);
+    check(handed && !present_handed(4, 0) && present_handed(3, 300) && !present_handed(3, 301),
+          "native: only every Nth frame handed to the display when measuring");
     /* The display lock at the game's screen's new rate (119.88 to 143.98 or 240 Hz): one running takes it; one kept
      * aside while the display follows the frames stays aside at it (given back at the new rate, never the old); one
      * stopped since the raster did not move stays stopped, and so do the sub-frames; no period changes nothing. */

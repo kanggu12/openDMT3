@@ -842,11 +842,14 @@ button down (a photodiode's target: a click to light is the game's own way from 
 none, `OPENDMT3_STROBE_WATCH` reads motion clarity's sub-frames back, one frame in 120, and logs them,
 `OPENDMT3_CATCHUP=off` keeps the lock as before on a display that shows no frame sooner (every step taken, nothing left
 unshown), `OPENDMT3_VBLANK=wait` brings each present back at the display's next refresh by its raster position (with
-`OPENDMT3_REFRESH=60`, Wine's virtual screen, which shows every present at once, then shows no frame sooner, as a
-60 Hz display with VSync), and `OPENDMT3_STALL=MS[,MS...]` stalls a frame that many milliseconds in every song, the
-n-th n times 20 s into its music (four at most), as the game's own hiccups do; `OPENDMT3_LINE_WATCH=FILE` writes a
-row a frame of the score into that file (`line.c`: its clock and ticks, counted and shown, its tempo, the line's place
-by the game's own fields, the music's position), which `tests/e2e/windows/gpu/line.py` reads.
+`OPENDMT3_REFRESH=60`, Wine's virtual screen, which shows every present at once, then shows no frame sooner, as a 60 Hz
+display with VSync), `OPENDMT3_PRESENT_EVERY=N` hands only every Nth of the game's frames to the display (0: none), each
+frame still made, waited for and timed as ever (what the frames cost without showing them: under Wine each frame shown
+is copied to the virtual screen, on the GPU read back from the card first, which a player's PC never does), and
+`OPENDMT3_STALL=MS[,MS...]` stalls a frame that many milliseconds in every song, the n-th n times 20 s into its music
+(four at most), as the game's own hiccups do; `OPENDMT3_LINE_WATCH=FILE` writes a row a frame of the score into that
+file (`line.c`: its clock and ticks, counted and shown, its tempo, the line's place by the game's own fields, the
+music's position), which `tests/e2e/windows/gpu/line.py` reads.
 `OPENDMT3_WATCH=FILE` with `OPENDMT3_WATCH_ITEMS=NAME=BASE>OFF[@TABLE]...[:TYPE];...` writes a row a frame of the values
 found from each fixed address through pointers into that file (`watch.c`: a pointer of 0, or an object whose table is
 not the one asked, leaves the value empty; memory not committed is never read), which `tests/e2e/windows/gpu/native.py`

@@ -720,6 +720,27 @@ static int vblank_waits(void)
     return g_vblank_wait > 0;
 }
 
+/* Measuring only (OPENDMT3_PRESENT_EVERY=N, logic.c present_handed): only every Nth of the game's frames handed to the
+ * display (0: none), read once and said; -1 when unset or not a number (every frame, as ever). */
+static int present_every(void)
+{
+    static int every = -2;
+    if (every == -2) {
+        char v[16] = "";
+        DWORD got = GetEnvironmentVariableA("OPENDMT3_PRESENT_EVERY", v, sizeof v);
+        char *end = v;
+        long n = got > 0 && got < sizeof v ? strtol(v, &end, 10) : -1;
+        /* Only a whole number of its own: anything else leaves every frame shown. */
+        every = end != v && !*end && n >= 0 && n <= 1000000 ? (int)n : -1;
+        if (every == 0)
+            ingame_log("picture: no frame handed to the display, each made and timed as ever (measuring)");
+        else if (every > 1)
+            ingame_log("picture: one frame in %d handed to the display, the rest made and timed as ever (measuring)",
+                       every);
+    }
+    return every;
+}
+
 /* Where in its refresh the display is now (0 its start, 1 its end; the blank at the end counts as the end), or -1;
  * measuring (OPENDMT3_VBLANK=wait), the virtual screen's own refreshes at the rate OPENDMT3_REFRESH gave it. */
 static double refresh_phase(IDirect3DDevice9 *dev)
@@ -2229,7 +2250,9 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
     g_layer_frame = 0;
     /* Measuring only: the refresh after the present asked for, to come back at (OPENDMT3_VBLANK=wait). */
     LONGLONG vblank = vblank_due(dev, now.QuadPart);
-    HRESULT hr = present_now(dev, src, dst, window, dirty, 1);
+    /* Measuring only (OPENDMT3_PRESENT_EVERY): a frame not handed to the display goes back to the game as if shown, its
+     * work, its waits (the refresh's above too) and its event as ever. */
+    HRESULT hr = present_handed(present_every(), g_presented) ? present_now(dev, src, dst, window, dirty, 1) : D3D_OK;
     if (vblank) {
         /* Back at that refresh, not sooner (a present that took longer comes back when it does). */
         QueryPerformanceCounter(&t1);
