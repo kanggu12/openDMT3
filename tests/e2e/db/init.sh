@@ -20,6 +20,14 @@ NAME=${OPENDMT3_E2E_NAME:-odt3-db}-init-$$
 NET=$NAME-net
 # A made-up password for servers that live as long as the run.
 PASSWORD=made-up-$$
+# Where a PostgreSQL image keeps its data, for the tmpfs: /var/lib/postgresql/data up to 17; from 18 the image keeps
+# it under /var/lib/postgresql/MAJOR/docker and refuses a mount at the old place, so all of /var/lib/postgresql then.
+pg_mount() {
+  case $(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | sed -n 's/^PGDATA=//p') in
+    /var/lib/postgresql/data) echo /var/lib/postgresql/data ;;
+    *) echo /var/lib/postgresql ;;
+  esac
+}
 cleanup() {
   for c in "$NAME-db" "$NAME-load"; do docker rm -f -v "$c" >/dev/null 2>&1; done
   docker network rm "$NET" >/dev/null 2>&1
@@ -39,7 +47,7 @@ for image in $IMAGES; do
   case $image in
     postgres*)
       kind=postgresql
-      docker run -d --name "$NAME-db" --network "$NET" --cpus 2 --memory 1g --tmpfs /var/lib/postgresql/data:size=2g \
+      docker run -d --name "$NAME-db" --network "$NET" --cpus 2 --memory 1g --tmpfs "$(pg_mount "$image"):size=2g" \
         -e POSTGRES_USER=odt3admin -e POSTGRES_PASSWORD="$PASSWORD" -e POSTGRES_DB=odt3admin "$image" >/dev/null \
         || exit 2
       admin="postgresql://odt3admin:$PASSWORD@$NAME-db:5432/odt3admin" ;;

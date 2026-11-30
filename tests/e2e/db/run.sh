@@ -7,16 +7,19 @@
 # three servers again with certificates an internal CA of the run's own signed (tests/e2e/db/make_certs.py), verify
 # mode and PostgreSQL's client certificate (tests/server/test_db_tls.py).
 #
-#   tests/e2e/db/run.sh                   the newest maintained release of each (POSTGRES, MYSQL, MARIADB below)
-#   OPENDMT3_DB_IMAGES=oldest tests/e2e/db/run.sh     the oldest each still maintains (the release gate's)
+#   tests/e2e/db/run.sh                   the release of each the layer was made on (POSTGRES, MYSQL, MARIADB below)
+#   OPENDMT3_DB_IMAGES=oldest tests/e2e/db/run.sh     the oldest openDMT3 takes (OLDEST in db/postgresql.py and
+#                                                     db/mysql.py; docs/server.md names them): the release gate's
+#   OPENDMT3_DB_IMAGES=latest tests/e2e/db/run.sh     the latest release of each
 #
 # Exit 0 when every test passes; the containers and the network go when the run ends, whatever its end.
 set -u
 REPO=${OPENDMT3_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}
 case ${OPENDMT3_DB_IMAGES:-newest} in
   newest) POSTGRES=postgres:17 MYSQL=mysql:8.4 MARIADB=mariadb:11.8 ;;
-  oldest) POSTGRES=postgres:15 MYSQL=mysql:8.0 MARIADB=mariadb:10.11 ;;
-  *) echo "FAIL: OPENDMT3_DB_IMAGES is newest or oldest"; exit 2 ;;
+  oldest) POSTGRES=postgres:13 MYSQL=mysql:8.0.23 MARIADB=mariadb:10.11 ;;
+  latest) POSTGRES=postgres:19.0 MYSQL=mysql:9.7.4 MARIADB=mariadb:12.3.3 ;;
+  *) echo "FAIL: OPENDMT3_DB_IMAGES is newest, oldest or latest"; exit 2 ;;
 esac
 PYTHON=python:3.12-slim-bookworm
 # The libraries the server needs (packaging/docker/Dockerfile's) and the drivers with what they need, exact versions.
@@ -28,6 +31,14 @@ NAME=${OPENDMT3_E2E_NAME:-odt3-db}-$$
 NET=$NAME-net
 # Made-up passwords for databases that live as long as the run.
 PASSWORD=made-up-$$
+# Where a PostgreSQL image keeps its data, for the tmpfs: /var/lib/postgresql/data up to 17; from 18 the image keeps
+# it under /var/lib/postgresql/MAJOR/docker and refuses a mount at the old place, so all of /var/lib/postgresql then.
+pg_mount() {
+  case $(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | sed -n 's/^PGDATA=//p') in
+    /var/lib/postgresql/data) echo /var/lib/postgresql/data ;;
+    *) echo /var/lib/postgresql ;;
+  esac
+}
 cleanup() {
   for c in "$NAME-pg" "$NAME-my" "$NAME-maria" "$NAME-pgtls" "$NAME-mytls" "$NAME-mariatls" "$NAME-tests"; do
     docker rm -f -v "$c" >/dev/null 2>&1
@@ -37,7 +48,7 @@ cleanup() {
 }
 trap cleanup EXIT
 docker network create "$NET" >/dev/null || { echo "FAIL: no network"; exit 2; }
-docker run -d --name "$NAME-pg" --network "$NET" --cpus 2 --memory 1g --tmpfs /var/lib/postgresql/data:size=2g \
+docker run -d --name "$NAME-pg" --network "$NET" --cpus 2 --memory 1g --tmpfs "$(pg_mount "$POSTGRES"):size=2g" \
   -e POSTGRES_USER=odt3 -e POSTGRES_PASSWORD="$PASSWORD" -e POSTGRES_DB=odt3 "$POSTGRES" >/dev/null || exit 2
 docker run -d --name "$NAME-my" --network "$NET" --cpus 2 --memory 1500m --tmpfs /var/lib/mysql:size=2g \
   -e MYSQL_ROOT_PASSWORD="$PASSWORD" "$MYSQL" >/dev/null || exit 2
@@ -82,7 +93,7 @@ status=$?
 # asks its user odt3cert for a client certificate (pg_hba.conf's cert).
 docker exec "$NAME-tests" python tests/e2e/db/make_certs.py /certs "$NAME-pgtls" "$NAME-mytls" "$NAME-mariatls" \
   || exit 2
-docker run -d --name "$NAME-pgtls" --network "$NET" --cpus 2 --memory 1g --tmpfs /var/lib/postgresql/data:size=1g \
+docker run -d --name "$NAME-pgtls" --network "$NET" --cpus 2 --memory 1g --tmpfs "$(pg_mount "$POSTGRES"):size=1g" \
   -v "$NAME-certs:/certs:ro" -e POSTGRES_USER=odt3 -e POSTGRES_PASSWORD="$PASSWORD" -e POSTGRES_DB=odt3 "$POSTGRES" \
   -c ssl=on -c "ssl_cert_file=/certs/$NAME-pgtls.crt" -c "ssl_key_file=/certs/$NAME-pgtls.key" \
   -c ssl_ca_file=/certs/ca.crt -c hba_file=/certs/pg_hba.conf >/dev/null || exit 2
