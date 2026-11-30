@@ -33,11 +33,12 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - Each of these is in the API too ([api.md](docs/api.md#crews)).
 - On a display faster than 60 Hz, a song, the tutorial and the attract loop's demo run a frame each refresh of the
   display (120, 144, 180, 240 Hz, and at the exact rate a display's signal has, such as 119.88 or 239.76), VSync on or
-  off, following the display when the game's window moves to another screen or its rate changes: the notes, the judgement line and the judging move at its rate and
-  a touch is read that often, and the game's animations (the judgement words, the rings, the combo, the HUD's effects)
-  keep their own pace while they move each refresh too, their pictures changing 60 times a second as they were made.
-  Every song ends, judges and scores as it does at 60. The menus, the song select and the results stay at 60. With
-  **Frame pacing** set to the game's own, or with the CRT beam or black frames, every state stays at 60.
+  off, following the display when the game's window moves to another screen or its rate changes: the notes, the
+  judgement line and the judging move at its rate and a touch is read that often, and the game's animations (the
+  judgement words, the rings, the combo, the HUD's effects) keep their own pace while they move each refresh too, their
+  pictures changing 60 times a second as they were made. Every song ends, judges and scores as it does at 60. The menus,
+  the song select and the results stay at 60. With **Frame pacing** set to the game's own, or with the CRT beam or black
+  frames, every state stays at 60.
 - Where a song cannot run a frame each refresh (a client other than the one openDMT3 was measured on), its
   judgement line still moves at a faster display's refresh between the game's frames, the frame drawn again at each
   refresh with the line where it is then (VSync on, **Frame pacing** by openDMT3's clock, motion clarity off). The FPS
