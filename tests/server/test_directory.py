@@ -25,8 +25,10 @@ try:
 except ImportError:
     LIBS = False
 
-# Real directories (tests/e2e/auth/run.sh starts them and gives their names, authorities and the run's passwords).
+# Real directories (tests/e2e/auth/run.sh starts them and gives their names, authorities and the run's passwords):
+# OpenLDAP with its memberOf overlay, the same OpenLDAP without it, Samba AD.
 OPENLDAP, AD = os.environ.get("OPENDMT3_TEST_LDAP"), os.environ.get("OPENDMT3_TEST_AD")
+OPENLDAP_PLAIN = os.environ.get("OPENDMT3_TEST_LDAP_PLAIN")
 BASE = "dc=odt3,dc=test"
 SERVICE, SERVICE_PASSWORD = "cn=svc,dc=odt3,dc=test", "made-up-svc-1"
 PLAYERS, ADMINS, CREW = ("cn=players,ou=groups,dc=odt3,dc=test", "cn=admins,ou=groups,dc=odt3,dc=test",
@@ -55,7 +57,9 @@ def dn_of(name):
 class MockBase(unittest.TestCase):
     """A Directory on ldap3's mock, with the made-up people and groups in it."""
 
-    def make(self, **settings):
+    def make(self, overlay=True, listed=True, **settings):
+        """overlay: the people's entries carry memberOf (OpenLDAP's memberof overlay); listed: the groups list their
+        members (a directory that keeps only memberOf has neither member nor memberUid)."""
         values = dict(urls="ldap://mock.odt3.test", base=BASE, kind="ldap", tls="off", bind=SERVICE,
                       password=SERVICE_PASSWORD, required=(PLAYERS,), admins=(ADMINS,))
         values.update(settings)
@@ -68,15 +72,16 @@ class MockBase(unittest.TestCase):
         for name, (password, stable, groups, extra) in PEOPLE.items():
             entry = {"objectClass": ["inetOrgPerson"], "uid": name, "cn": name.title() + " Example", "sn": "Example",
                      "mail": name + "@odt3.test", "userPassword": password, "entryUUID": stable}
-            if groups:
+            if groups and overlay:
                 entry["memberOf"] = groups
             entry.update(extra)
             filler.strategy.add_entry(dn_of(name), entry)
-        filler.strategy.add_entry(PLAYERS, {"objectClass": ["groupOfNames"], "cn": "players",
-                                            "member": [dn_of("alice"), dn_of("bob")]})
-        filler.strategy.add_entry(ADMINS, {"objectClass": ["groupOfNames"], "cn": "admins", "member": [dn_of("alice")]})
-        filler.strategy.add_entry(CREW, {"objectClass": ["posixGroup"], "cn": "crew", "gidNumber": "5000",
-                                         "memberUid": ["carol"]})
+        filler.strategy.add_entry(PLAYERS, dict({"objectClass": ["groupOfNames"], "cn": "players"},
+                                                **({"member": [dn_of("alice"), dn_of("bob")]} if listed else {})))
+        filler.strategy.add_entry(ADMINS, dict({"objectClass": ["groupOfNames"], "cn": "admins"},
+                                               **({"member": [dn_of("alice")]} if listed else {})))
+        filler.strategy.add_entry(CREW, dict({"objectClass": ["posixGroup"], "cn": "crew", "gidNumber": "5000"},
+                                             **({"memberUid": ["carol"]} if listed else {})))
         # Every connection the Directory opens, counted.
         self.opened = []
         real = directory._open
@@ -146,6 +151,23 @@ class SignInTest(MockBase):
             self.make(disabled="(description=locked)").authenticate("bob", PEOPLE["bob"][0])
         self.assertEqual(caught.exception.reason, "disabled")
 
+    def test_by_default_groups_are_found_with_or_without_the_overlay(self):
+        # SIGN-58: another LDAP directory's default (auto): memberOf where the directory writes it, the groups that
+        # list the person where it does not, and either alone.
+        for overlay, listed in ((True, True), (False, True), (True, False)):
+            with self.subTest(overlay=overlay, listed=listed):
+                directory = self.make(overlay=overlay, listed=listed)
+                self.assertEqual(directory.settings.groups, "auto")
+                alice = directory.authenticate("alice", PEOPLE["alice"][0])
+                self.assertEqual(sorted(alice.groups), sorted([PLAYERS, ADMINS]))
+                self.assertEqual((alice.allowed, alice.admin), (True, True))
+                with self.assertRaises(d.DirectoryError) as caught:
+                    directory.authenticate("carol", PEOPLE["carol"][0])
+                self.assertEqual(caught.exception.reason, "outside")
+        # A posixGroup's memberUid too, with no overlay.
+        carol = self.make(overlay=False, required=(CREW,)).authenticate("carol", PEOPLE["carol"][0])
+        self.assertEqual(carol.groups, [CREW])
+
     def test_groups_read_from_the_groups_side(self):
         alice = self.make(groups="member").authenticate("alice", PEOPLE["alice"][0])
         self.assertEqual(sorted(alice.groups), sorted([PLAYERS, ADMINS]))
@@ -179,7 +201,9 @@ class SignInTest(MockBase):
 class StandingTest(MockBase):
 
     def test_each_person_is_found_by_their_stable_id_in_a_few_searches(self):
-        directory = self.make(disabled="(description=locked)")
+        # By memberOf (as an overlay's directory is read): the groups' people by paged searches alone; the default
+        # (auto) also reads each group's own entry once (test_the_standing_check_finds_groups_with_or_without_...).
+        directory = self.make(disabled="(description=locked)", groups="memberof")
         searches = []
         real = directory._search
 
@@ -203,6 +227,28 @@ class StandingTest(MockBase):
         seen = directory.standing(many)
         self.assertEqual(seen[PEOPLE["carol"][1]].state, "ok")
         self.assertEqual(sum(1 for s in seen.values() if s.state == "gone"), 120)
+
+    def test_the_standing_check_finds_groups_with_or_without_the_overlay(self):
+        for overlay, listed in ((True, True), (False, True), (True, False)):
+            with self.subTest(overlay=overlay, listed=listed):
+                seen = self.make(overlay=overlay, listed=listed, disabled=None).standing(
+                    [PEOPLE["alice"][1], PEOPLE["carol"][1]])
+                self.assertEqual((seen[PEOPLE["alice"][1]].state, seen[PEOPLE["alice"][1]].admin), ("ok", True))
+                self.assertEqual(seen[PEOPLE["carol"][1]].state, "outside")
+        seen = self.make(overlay=False, required=(CREW,), admins=()).standing([PEOPLE["carol"][1]])
+        self.assertEqual(seen[PEOPLE["carol"][1]], d.Standing("ok", False, dn_of("carol"), "carol"))
+        # A few searches whatever the people: the batch, and each group's own entry once (beside the paged ones).
+        directory = self.make(overlay=False, disabled=None)
+        searches = []
+        real = directory._search
+
+        def counted(connection, base, query, *args, **kwargs):
+            searches.append(base)
+            return real(connection, base, query, *args, **kwargs)
+        directory._search = counted
+        directory.standing([PEOPLE[name][1] for name in ("alice", "bob", "carol")])
+        self.assertEqual(sorted(b for b in searches if b in (PLAYERS, ADMINS)), sorted([PLAYERS, ADMINS]))
+        self.assertEqual(len(searches), 3)
 
     def test_the_groups_side_ways_in_the_standing_check(self):
         seen = self.make(groups="member", disabled=None).standing([PEOPLE["alice"][1], PEOPLE["carol"][1]])
@@ -430,6 +476,47 @@ class OpenLdapTest(unittest.TestCase):
         with self.assertRaises(reach.Unreachable) as caught:
             self.make("ldap://%s:389" % OPENLDAP, "off").authenticate("alice", password("LDAP_ALICE"))
         self.assertEqual(caught.exception.reason, "answer", caught.exception)
+
+
+@unittest.skipUnless(LIBS and OPENLDAP_PLAIN, "needs an OpenLDAP without memberOf (tests/e2e/auth/run.sh)")
+class OpenLdapPlainTest(unittest.TestCase):
+    """Against the same OpenLDAP without its memberOf overlay (tests/e2e/auth/run.sh), as many installs leave it: the
+    default way (auto) finds each person's groups on the groups' side, at a sign-in and in the standing check; memberOf
+    alone finds none there (why it is not the default)."""
+
+    def make(self, **settings):
+        values = dict(kind="ldap", ca=read(os.environ["OPENDMT3_TEST_LDAP_CA"]), bind="cn=svc," + BASE,
+                      password=password("LDAP_SVC"), required=(PLAYERS,), admins=(ADMINS,))
+        values.update(settings)
+        directory = d.Directory(d.Settings("ldaps://%s:636" % OPENLDAP_PLAIN, BASE, **values))
+        self.addCleanup(directory.close)
+        return directory
+
+    def test_the_default_finds_the_groups_by_search(self):
+        # SIGN-58 (on a real directory without the overlay)
+        directory = self.make()
+        self.assertEqual(directory.settings.groups, "auto")
+        alice = directory.authenticate("alice", password("LDAP_ALICE"))
+        self.assertEqual(sorted(d.same_dn(g) for g in alice.groups), sorted(d.same_dn(g) for g in (PLAYERS, ADMINS)))
+        self.assertEqual((alice.allowed, alice.admin), (True, True))
+        with self.assertRaises(d.DirectoryError) as caught:
+            directory.authenticate("carol", password("LDAP_CAROL"))
+        self.assertEqual(caught.exception.reason, "outside")
+        carol = self.make(required=(CREW,)).authenticate("carol", password("LDAP_CAROL"))
+        self.assertEqual([d.same_dn(g) for g in carol.groups], [d.same_dn(CREW)])
+
+    def test_memberof_alone_finds_no_group_here(self):
+        with self.assertRaises(d.DirectoryError) as caught:
+            self.make(groups="memberof").authenticate("alice", password("LDAP_ALICE"))
+        self.assertEqual(caught.exception.reason, "outside")
+
+    def test_the_standing_check_by_search(self):
+        directory = self.make()
+        alice = directory.authenticate("alice", password("LDAP_ALICE"))
+        carol = self.make(required=(CREW,)).authenticate("carol", password("LDAP_CAROL"))
+        seen = directory.standing([alice.stable, carol.stable])
+        self.assertEqual((seen[alice.stable].state, seen[alice.stable].admin), ("ok", True))
+        self.assertEqual(seen[carol.stable].state, "outside")
 
 
 AD_BASE = "DC=odt3,DC=test"

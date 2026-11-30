@@ -344,6 +344,9 @@ TEXT = {
     "signin.choice.groups.memberof": ("The person's memberOf", "사람 항목의 memberOf"),
     "signin.choice.groups.member": ("The groups' member", "그룹 항목의 member"),
     "signin.choice.groups.memberuid": ("The groups' memberUid", "그룹 항목의 memberUid"),
+    # Another LDAP directory's default: memberOf when it writes it, and the groups that list the person either way.
+    "signin.choice.groups.auto": ("Found by itself (memberOf, or the groups that list the person)",
+                                  "알아서 찾음(memberOf, 또는 사람을 담은 그룹)"),
     "signin.choice.userinfo.auto": ("When the ID token lacks a claim", "ID 토큰에 없을 때"),
     "signin.choice.userinfo.always": ("Always", "항상"),
     "signin.choice.userinfo.never": ("Never", "읽지 않음"),

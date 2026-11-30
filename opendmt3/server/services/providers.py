@@ -121,7 +121,7 @@ FIELDS = (
     _field("names", ("ldap",), "text", None, ("Sign-in names", "로그인 이름 속성")),
     _field("stable", ("ldap",), "text", None, ("Stable ID", "고정 ID 속성")),
     _field("groups", ("ldap",), "choice", None, ("Groups read by", "그룹 읽는 방법"),
-           choices=("chain", "memberof", "member", "memberuid")),
+           choices=("chain", "memberof", "member", "memberuid", "auto")),
     _field("group_base", ("ldap",), "text", None, ("Where groups are", "그룹을 찾을 위치")),
     _field("disabled", ("ldap",), "text", None, ("Disabled when", "비활성 판단")),
     _field("connect_timeout", ("ldap",), "int", 3, ("Connect within (seconds)", "연결 제한(초)"), low=1, high=60),

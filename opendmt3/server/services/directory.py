@@ -66,10 +66,14 @@ PRESETS = {
     "ad": {"people": "(&(objectCategory=person)(objectClass=user))", "names": ("sAMAccountName", "userPrincipalName"),
            "stable": "objectGUID", "groups": "chain", "disabled": "ad", "id_from": "sAMAccountName",
            "dj_from": "displayName"},
+    # Groups "auto": an OpenLDAP keeps memberOf only with its overlay, which many installs leave out.
     "ldap": {"people": "(objectClass=inetOrgPerson)", "names": ("uid", "mail"), "stable": "entryUUID",
-             "groups": "memberof", "disabled": None, "id_from": "uid", "dj_from": "cn"},
+             "groups": "auto", "disabled": None, "id_from": "uid", "dj_from": "cn"},
 }
-GROUP_WAYS = ("chain", "memberof", "member", "memberuid")
+GROUP_WAYS = ("chain", "memberof", "member", "memberuid", "auto")
+# The groups that list a person, by the three kinds an LDAP directory keeps (auto, member and memberuid's searches).
+LISTING = ("(|(&(objectClass=groupOfNames)(member={dn}))(&(objectClass=groupOfUniqueNames)(uniqueMember={dn}))"
+           "{uid})")
 
 # A person the directory knows: their stable ID (as text: objectGUID's 32 hex digits, entryUUID as it is), DN, the
 # values of the sign-in names and of the ID and DJ name attributes, their groups' DNs, whether the directory has them
@@ -96,7 +100,8 @@ class Settings:
     people        the filter every person matches
     names         the attributes a typed name is looked up in
     stable        the attribute that names a person for good
-    groups        "chain" (AD's nesting), "memberof", "member" (groups listing the person's DN) or "memberuid"
+    groups        "chain" (AD's nesting), "memberof", "member" (groups listing the person's DN), "memberuid", or
+                  "auto" (memberOf when the directory writes it, with the groups that list the person either way)
     group_base    where groups are searched (default: the base)
     required      group DNs one of which a person must be in to sign in (none: everyone the filter finds)
     admins        group DNs that make an admin
@@ -408,9 +413,9 @@ class Directory:
         wanted = set(self.settings.names) | {self.settings.stable, self.settings.id_from, self.settings.dj_from}
         if self.settings.disabled == "ad":
             wanted |= {"userAccountControl", "accountExpires"}
-        if self.settings.groups == "memberof":
+        if self.settings.groups in ("memberof", "auto"):
             wanted.add("memberOf")
-        if self.settings.groups == "memberuid":
+        if self.settings.groups in ("memberuid", "auto"):
             wanted.add("uid")
         return sorted(wanted)
 
@@ -516,6 +521,16 @@ class Directory:
                                                                          scope=ldap3.BASE))
                 found = values(entry[0][1], "memberOf") if entry else []
             return [v.decode("utf-8", "replace") for v in found]
+        if mode == "auto":
+            # Whatever the directory keeps: memberOf as written with the entry (the overlay, 389 DS, FreeIPA), and the
+            # groups that list the person (groupOfNames, groupOfUniqueNames, posixGroup), found with or without it.
+            found = {same_dn(g): g for g in (v.decode("utf-8", "replace") for v in values(raw, "memberOf"))}
+            uid = _first_text(raw, "uid")
+            query = LISTING.format(dn=escape_filter_chars(dn), uid="(&(objectClass=posixGroup)(memberUid=%s))"
+                                   % escape_filter_chars(uid) if uid else "")
+            for group, _ in self._with(self._service, lambda c: self._paged(c, base, query, ["1.1"])):
+                found.setdefault(same_dn(group), group)
+            return list(found.values())
         if mode == "chain":
             query = "(&(objectClass=group)(member:%s:=%s))" % (CHAIN, escape_filter_chars(dn))
         elif mode == "member":
@@ -608,6 +623,20 @@ class Directory:
         """A test of whether a person (stable ID, DN, raw entry) is in the group, with the group's members read once:
         through every nesting (chain) or memberOf as stable IDs, the group's own member lists as DNs or uids."""
         mode, stable = self.settings.groups, self.settings.stable
+        if mode == "auto":
+            # The group's own lists (member, uniqueMember, memberUid) and the people whose memberOf names it (a
+            # directory that keeps only that side), one read and one search a group.
+            entry = self._with(self._service, lambda c: self._search(c, group, "(objectClass=*)",
+                                                                     ["member", "uniqueMember", "memberUid"],
+                                                                     scope=ldap3.BASE))
+            raw = entry[0][1] if entry else {}
+            dns = {same_dn(v.decode("utf-8", "replace")) for v in values(raw, "member") + values(raw, "uniqueMember")}
+            uids = {v.decode("utf-8", "replace").lower() for v in values(raw, "memberUid")}
+            query = "(&%s(memberOf=%s))" % (self.settings.people, escape_filter_chars(group))
+            entries = self._with(self._service, lambda c: self._paged(c, self.settings.base, query, [stable]))
+            ids = {stable_text(stable, values(raw, stable)[0]) for _, raw in entries if values(raw, stable)}
+            return lambda person, dn, entry_raw: (person in ids or same_dn(dn) in dns
+                                                  or (_first_text(entry_raw, "uid") or "").lower() in uids)
         if mode in ("chain", "memberof"):
             rule = "memberOf:%s:" % CHAIN if mode == "chain" else "memberOf"
             query = "(&%s(%s=%s))" % (self.settings.people, rule, escape_filter_chars(group))
