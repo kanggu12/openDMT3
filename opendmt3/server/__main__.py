@@ -648,10 +648,16 @@ def main(argv=None):
     # then the data folder's settings.json, then the default; the Server tab shows the same and changes the file.
     try:
         run_settings = settings_mod.Settings(data, argv=given, environ=os.environ)
+        # Every value read once now: a value of the wrong kind is said in one line at the start, where it is given.
+        run_settings.check()
         settings_mod.apply(args, run_settings)
     except settings_mod.SettingsError as e:
         print("refused: %s" % e, file=sys.stderr)
         return 2
+    for key in run_settings.unknown():
+        # Another version's setting, or a typo: kept as it is, and said once.
+        logging.getLogger("opendmt3.server").info("%s holds %s, which is no setting of this server: left as it is",
+                                                  settings_mod.FILE, key)
     if args.save and not args.catalog:
         p.error("--save goes with --catalog PATH")
     if args.save:

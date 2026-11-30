@@ -2,12 +2,16 @@
 default, in that order; a value the deployment gives fixed, a secret never read back out, a start setting's change
 waiting for the next start."""
 
+import contextlib
+import io
 import json
+import logging
 import os
 import shutil
 import stat
 import tempfile
 import unittest
+from unittest import mock
 
 from opendmt3.server import settings as st
 
@@ -138,6 +142,113 @@ class SettingsTest(unittest.TestCase):
     def test_a_key_is_defined_once(self):
         with self.assertRaises(ValueError):
             st.register(st.Setting("game.port", "int"))
+
+
+class FirstReadTest(unittest.TestCase):
+    """The data folder's files as a first start finds them, read alone and by the server's own start."""
+
+    def setUp(self):
+        self.data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.data)
+        self.path = os.path.join(self.data, st.FILE)
+
+    def write(self, raw):
+        # The file's bytes as an editor or a cut-short copy left them.
+        with open(self.path, "wb") as f:
+            f.write(raw)
+
+    def made(self, argv=(), environ=None):
+        return st.Settings(self.data, argv=argv, environ=environ or {})
+
+    def refused(self, made_with, **given):
+        """The words a SettingsError says, from made_with(**given) and its check()."""
+        with self.assertRaises(st.SettingsError) as caught:
+            made_with(**given).check()
+        return str(caught.exception)
+
+    def start(self):
+        """The server's own start on the data folder (main(), as `python -m opendmt3.server`), up to serving
+        (--setup-only): its exit code, what it printed on its error output, and its log's lines."""
+        from opendmt3.server import __main__ as server
+        records = []
+        handler = logging.Handler()
+        # Every line the start logs, kept here alone (none reaches the run's own output).
+        handler.emit = records.append
+        logger = logging.getLogger("opendmt3.server")
+        level, propagate = logger.level, logger.propagate
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        logger.propagate = False
+        err = io.StringIO()
+        try:
+            # basicConfig left out: the test process's own logging stays as it is.
+            with mock.patch("logging.basicConfig"), contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(err):
+                code = server.main(["--data", self.data, "--setup-only"])
+        finally:
+            logger.removeHandler(handler)
+            logger.setLevel(level)
+            logger.propagate = propagate
+        return code, err.getvalue(), [r.getMessage() for r in records]
+
+    def test_none_empty_and_a_byte_order_mark_are_read_and_the_rest_refused_where_it_is_given(self):
+        # SET-28
+        self.assertEqual(self.made().value("game.port").source, "default")
+        for raw in (b"", b"  \r\n"):
+            # Nothing in it (an editor's empty save), only blanks: the defaults.
+            self.write(raw)
+            self.assertEqual(self.made().value("game.port").source, "default", raw)
+        # Saved with a byte-order mark (Windows' Notepad did): read as written.
+        self.write(b'\xef\xbb\xbf{"game_port": 5100}')
+        self.assertEqual(self.made().get("game.port"), 5100)
+        for raw, said in ((b'{"game_port": 51', " is not JSON ("), (b"[4725]", " is not a table of settings")):
+            # Cut short, or not a table: refused, the file named with what to do, nothing taken from it.
+            self.write(raw)
+            with self.assertRaises(st.SettingsError) as caught:
+                self.made()
+            self.assertTrue(str(caught.exception).startswith(self.path + said), str(caught.exception))
+            self.assertTrue(str(caught.exception).endswith(": put it right, or move it away to start with the "
+                                                           "defaults"), str(caught.exception))
+        # Keys no setting has (a typo, a later version's): listed, kept, the rest read.
+        self.write(json.dumps({"game_port": 5100, "gmae_port": 1, "later.setting": "x"}).encode())
+        made = self.made()
+        made.check()
+        self.assertEqual((made.get("game.port"), made.unknown()), (5100, ["gmae_port", "later.setting"]))
+        # A value of the wrong kind: refused once read, named where it was given (the file with its own name of the
+        # setting and what to do there; the variable; the flag).
+        self.write(json.dumps({"game_port": "forty"}).encode())
+        self.assertEqual(self.refused(self.made), "%s: game_port (game.port) is a whole number; put it right there, "
+                                                  "or take it out for the default" % self.path)
+        self.assertEqual(self.refused(self.made, environ={"OPENDMT3_GAME_PORT": "forty"}),
+                         "OPENDMT3_GAME_PORT: game.port is a whole number")
+        self.assertEqual(self.refused(self.made, argv=["--port", "forty"]), "--port: game.port is a whole number")
+        # A secret's file variable naming no file: its own words name the variable and the file, once.
+        none = os.path.join(self.data, "none")
+        said = self.refused(self.made, environ={"OPENDMT3_DB_PASSWORD_FILE": none})
+        self.assertTrue(said.startswith("OPENDMT3_DB_PASSWORD_FILE names %s, which cannot be read" % none), said)
+
+    def test_the_servers_start_on_each_says_one_line_and_never_a_traceback(self):
+        # SET-29: the server's own start (main()) up to serving.
+        for raw in (None, b"", b'\xef\xbb\xbf{"game_port": 5100}'):
+            if raw is not None:
+                self.write(raw)
+            code, err, logged = self.start()
+            self.assertEqual((code, err), (0, ""), raw)
+        self.write(json.dumps({"game_port": 5100, "gmae_port": 1}).encode())
+        code, err, logged = self.start()
+        self.assertEqual((code, err), (0, ""))
+        # The key no setting has said once in the log, left in the file.
+        self.assertEqual([line for line in logged if "gmae_port" in line],
+                         ["settings.json holds gmae_port, which is no setting of this server: left as it is"])
+        for raw, said in ((b'{"game_port": 51', "is not JSON"), (b"[4725]", "is not a table of settings"),
+                          (json.dumps({"game_port": "forty"}).encode(), "game_port (game.port) is a whole number")):
+            self.write(raw)
+            code, err, _ = self.start()
+            # Refused in one line naming the file, exit 2, never a traceback.
+            self.assertEqual((code, len(err.strip().splitlines())), (2, 1), err)
+            self.assertTrue(err.startswith("refused: %s" % self.path), err)
+            self.assertIn(said, err)
+            self.assertNotIn("Traceback", err)
 
 
 if __name__ == "__main__":

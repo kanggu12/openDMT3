@@ -344,6 +344,39 @@ class Settings:
         """The value a setting runs with."""
         return self.value(key).value
 
+    def check(self):
+        """Every setting read once, as the start runs with it: SettingsError at once, naming where the value refused
+        was given (the command line's flag, the variable, the data folder's file), rather than half way through."""
+        for key, setting in self.registry.items():
+            try:
+                self.value(key)
+            except SettingsError as e:
+                raise SettingsError(self._where(setting, str(e)), key) from None
+
+    def _where(self, setting, words):
+        """A refused value's words with where it was given, as value() read it: the command line's flag, a secret's
+        file variable (its own words name it and its file when that file cannot be read), the variable, or the data
+        folder's file with its own name of the setting and what to do there."""
+        if self._given(setting) is not None and setting.flag not in self.copied:
+            return "%s: %s" % (setting.flag, words)
+        if (setting.secret or setting.kind == "pem") and secret_env(setting) in self.environ:
+            name = secret_env(setting)
+            return words if name in words else "%s: %s" % (name, words)
+        if setting.env and setting.env in self.environ:
+            return "%s: %s" % (setting.env, words)
+        path = os.path.join(self.data, SECRETS if setting.secret else FILE)
+        if setting.file != setting.key:
+            # The file's own name of it (the standalone package's: web_port for site.port), the key beside it.
+            words = words.replace(setting.key, "%s (%s)" % (setting.file, setting.key), 1)
+        return "%s: %s; put it right there, or take it out for the default" % (path, words)
+
+    def unknown(self):
+        """The keys the data folder's files hold that are no setting of this server (another version's, or a typo):
+        left as they are, and said in the start's log."""
+        known = {s.file for s in self.registry.values()}
+        values, secrets = self._started
+        return sorted(k for k in list(values) + list(secrets) if k not in known)
+
     def values(self):
         """Every setting's Value, with a start setting's value waiting for the next start beside it."""
         now = self._files()
@@ -395,15 +428,27 @@ class Settings:
 
 
 def _read(path):
+    """A settings file's table: none (no file, or one with nothing in it) is no setting; one that is not JSON, or not
+    a table, is refused with what to do about it (the server never starts on defaults the owner did not choose)."""
     try:
-        with open(path, encoding="utf-8") as f:
-            found = json.load(f)
+        # utf-8-sig: a file an editor saved with a byte-order mark (Windows' Notepad did) reads as one without.
+        with open(path, encoding="utf-8-sig") as f:
+            text = f.read()
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as e:
-        raise SettingsError("%s cannot be read (%s)" % (path, e)) from None
+        raise SettingsError("%s cannot be read (%s): put it right, or move it away to start with the defaults"
+                            % (path, e)) from None
+    if not text.strip():
+        return {}
+    try:
+        found = json.loads(text)
+    except ValueError as e:
+        raise SettingsError("%s is not JSON (%s): put it right, or move it away to start with the defaults"
+                            % (path, e)) from None
     if not isinstance(found, dict):
-        raise SettingsError("%s is not a table of settings" % path)
+        raise SettingsError("%s is not a table of settings ({\"key\": value, ...}): put it right, or move it away to "
+                            "start with the defaults" % path)
     return found
 
 
