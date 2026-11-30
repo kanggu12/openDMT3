@@ -26,12 +26,17 @@ class FakeProvider:
 
     def __init__(self):
         self.groups, self.sids, self.unreachable = ["dmt3-players"], {}, False
+        # The people it gives no offline token (Keycloak without their offline_access role): a code asked with it is
+        # refused (not_allowed), one asked without it goes through; and each begin's offline_access.
+        self.no_offline, self.asked = set(), []
 
-    def begin(self, redirect_uri):
-        state = "state-%d" % len(self.sids)
+    def begin(self, redirect_uri, offline=True):
+        state = "state-%d-%d" % (len(self.sids), len(self.asked))
         self.redirect_uri = redirect_uri
+        self.asked.append(offline)
         return ("https://sso.example.test/auth?state=" + state,
-                {"state": state, "nonce": "n", "verifier": "v", "redirect_uri": redirect_uri, "at": 0})
+                {"state": state, "nonce": "n", "verifier": "v", "redirect_uri": redirect_uri, "at": 0,
+                 "offline": offline})
 
     def finish(self, answer, pending):
         if answer.get("state") != pending["state"]:
@@ -39,6 +44,8 @@ class FakeProvider:
         if answer.get("error"):
             raise oidc.SignInError("refused", code=answer["error"])
         name = answer["code"]
+        if name in self.no_offline and pending.get("offline"):
+            raise oidc.SignInError("offline", "no offline token for this person", code="not_allowed")
         sid = "sid-%s-%d" % (name, len(self.sids))
         self.sids[sid] = name
         claims = {"sub": "sub-" + name, "preferred_username": name, "name": name.title() + " Example"}
@@ -108,6 +115,29 @@ class OidcPagesTest(WebBase):
         other = self.local
         self.assertEqual(self.through(client=other).headers["location"], "/rankings")
         self.assertEqual(self.client.post("/signin/first", data={"t": "x"}).status_code, 400)
+
+    def test_a_person_the_provider_gives_no_offline_token_signs_in_without_one(self):
+        # SIGN-59: Keycloak without the person's offline_access role refuses the code asked with it (not_allowed): the
+        # same sign-in goes again without asking it, their first page then, and no refresh token is kept.
+        self.provider.no_offline.add("alice")
+        r = self.through()
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(r.headers["location"].startswith("https://sso.example.test/auth?state="))
+        self.assertEqual(self.provider.asked, [True, False])
+        # The new sign-in's own values in the cookie, not the spent ones taken away.
+        state = urllib.parse.parse_qs(urllib.parse.urlparse(r.headers["location"]).query)["state"][0]
+        r = self.client.get("/signin/oidc/keycloak/back?" + urllib.parse.urlencode({"state": state, "code": "alice"}),
+                            follow_redirects=False)
+        self.assertEqual((r.status_code, r.headers["location"]), (303, "/signin/first"))
+        made, r = self.first()
+        self.assertEqual((made, r.status_code, r.headers["location"]), ("ALICE", 303, "/rankings"))
+        self.assertTrue(self.signed_in_as())
+        from opendmt3.server import db
+        connection = db.connect(self.site.db_path)
+        try:
+            self.assertIsNone(connection.execute("SELECT refresh FROM sign_in_identities").fetchone()[0])
+        finally:
+            connection.close()
 
     def test_an_answer_for_another_sign_in_or_used_twice_signs_nobody_in(self):
         r = self.client.get("/signin/oidc/keycloak", follow_redirects=False)

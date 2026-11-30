@@ -349,6 +349,32 @@ class SignInTest(ProviderBase):
         address, _ = self.make(offline=True).begin(REDIRECT)
         self.assertIn("offline_access", dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(address).query))["scope"])
 
+    def test_no_offline_token_for_the_person_is_its_own_refusal_and_a_sign_in_without_it_goes_through(self):
+        # SIGN-59: Keycloak refuses a code asked with offline_access for a person without its role (not_allowed), and
+        # a provider that takes no such scope says invalid_scope at once: each a refusal of its own ("offline"), never
+        # a provider that is not answering; asked again without it, the sign-in goes through.
+        provider = self.make(offline=True)
+        address, pending = provider.begin(REDIRECT)
+        self.assertTrue(pending["offline"])
+        answer = self.fake.authorize(address)
+        self.fake.change.update(token_status=400, token_error="not_allowed")
+        with self.assertRaises(oidc.SignInError) as caught:
+            provider.finish(answer, pending)
+        self.assertEqual((caught.exception.reason, caught.exception.code), ("offline", "not_allowed"))
+        with self.assertRaises(oidc.SignInError) as caught:
+            provider.finish({"state": pending["state"], "error": "invalid_scope"}, pending)
+        self.assertEqual((caught.exception.reason, caught.exception.code), ("offline", "invalid_scope"))
+        # Without offline_access asked, the same answer is the client's trouble with the provider.
+        address, pending = provider.begin(REDIRECT, offline=False)
+        self.assertNotIn("offline_access",
+                         dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(address).query))["scope"].split())
+        self.assertFalse(pending["offline"])
+        with self.assertRaises(reach.Unreachable):
+            provider.finish(self.fake.authorize(address), pending)
+        self.fake.change.clear()
+        address, pending = provider.begin(REDIRECT, offline=False)
+        self.assertEqual(provider.finish(self.fake.authorize(address), pending).subject, PEOPLE["alice"]["sub"])
+
     def test_an_answer_for_another_sign_in_or_too_late_is_refused(self):
         address, pending = self.provider.begin(REDIRECT)
         answer = self.fake.authorize(address)

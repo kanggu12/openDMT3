@@ -122,7 +122,8 @@ def routes(site):
         """To the provider's page, the sign-in's values sealed in this path's cookie."""
         names = cookies(request)
         try:
-            address, pending = configured.client.begin(back_address(site, request, configured.key))
+            address, pending = configured.client.begin(back_address(site, request, configured.key),
+                                                       offline=purpose.get("offline", True))
         except Unreachable as e:
             log.warning("%s is not answering: %s", configured.key, e)
             w = strings.words(site.language(request))
@@ -179,8 +180,9 @@ def routes(site):
             response = provider_said(request, configured, signin_expired())
         else:
             response = _answered(request, configured, state)
-        # The sign-in's values work once: gone whatever came of them.
-        response.delete_cookie(names.oidc, path="/signin/oidc/")
+        # The sign-in's values work once: gone whatever came of them (a sign-in started again keeps its own new ones).
+        if not getattr(response, "started_again", False):
+            response.delete_cookie(names.oidc, path="/signin/oidc/")
         return response
 
     def _answered(request, configured, state):
@@ -189,10 +191,24 @@ def routes(site):
         try:
             signed = configured.client.finish(dict(request.query_params), state)
         except oidc.SignInError as e:
+            if e.reason == "offline" and state.get("offline"):
+                # The provider gives this person (or this client) no offline token: the same sign-in again without
+                # asking one (the person is signed in there already, so no page of its comes between). Their standing
+                # is then read at their next sign-in, the standing check passing them by.
+                log.info("%s gives no offline token here (%s): signing in again without one", configured.key, e.code)
+                purpose = {k: state[k] for k in ("do", "next", "invite", "uid", "g") if k in state}
+                response = _start(request, configured, dict(purpose, offline=False))
+                # Its own new values in the cookie (a provider that stopped answering meanwhile says so instead).
+                response.started_again = response.status_code == 302
+                return response
             return provider_said(request, configured, e)
         except Unreachable as e:
             log.warning("%s is not answering: %s", configured.key, e)
             return said(request, 503, w("signin.oidc.unreachable", provider=configured.name))
+        if not state.get("offline"):
+            # Asked without offline_access: a refresh token that came is the provider's session's, which ends with it;
+            # the standing check reads offline tokens alone (a session's ending is no one's leaving).
+            signed = signed._replace(refresh_token=None)
         who = signin.who_from_oidc(configured, signed)._replace(refresh=None)
         connection = site.connect()
         try:

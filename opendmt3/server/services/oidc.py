@@ -135,7 +135,8 @@ class SignInError(Exception):
     "expired" (no state kept, or too old), "state" (the answer is not for this sign-in), "refused" (the provider said
     no: `code` is its error code), "issuer" (the answer names another issuer), "code" (the provider would not trade the
     code: used or expired), "token" (the ID token failed a check: `detail` says which), "userinfo" (userinfo is for
-    another person, or not JSON). Nothing in it is a secret: the log may keep it whole."""
+    another person, or not JSON), "offline" (no offline token for this person or client: the sign-in goes again
+    without asking one). Nothing in it is a secret: the log may keep it whole."""
 
     def __init__(self, reason, detail="", code=None):
         super().__init__("%s: %s" % (reason, detail) if detail else reason)
@@ -449,22 +450,25 @@ class Provider:
 
     # ------------------------------------------------------------------------------------------------ sign-in
 
-    def begin(self, redirect_uri):
+    def begin(self, redirect_uri, offline=True):
         """The address to send the browser to, and the values the caller keeps (sealed) until it comes back:
-        {"state", "nonce", "verifier", "redirect_uri", "at"}."""
+        {"state", "nonce", "verifier", "redirect_uri", "at", "offline"}. offline=False leaves the offline token out
+        of the scopes even when the standing check asks it (the sign-in again after a provider gave the person
+        none: finish()'s SignInError "offline")."""
         doc = self.discovery()
+        scopes = [s for s in self.settings.scopes if offline or s != "offline_access"]
         # 32 random bytes for the state and the nonce; 48 for the PKCE verifier (64 characters, RFC 7636 asks 43-128).
         state, nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(48)
         query = urllib.parse.urlencode({
             "response_type": "code", "client_id": self.settings.client_id, "redirect_uri": redirect_uri,
-            "scope": " ".join(self.settings.scopes), "state": state, "nonce": nonce,
+            "scope": " ".join(scopes), "state": state, "nonce": nonce,
             # The challenge is the verifier's SHA-256: only the one who keeps the verifier can trade the code.
             "code_challenge": _b64url(hashlib.sha256(verifier.encode("ascii")).digest()),
             "code_challenge_method": "S256"})
         endpoint = doc["authorization_endpoint"]
         address = endpoint + ("&" if urllib.parse.urlsplit(endpoint).query else "?") + query
         return address, {"state": state, "nonce": nonce, "verifier": verifier, "redirect_uri": redirect_uri,
-                         "at": int(self.clock())}
+                         "at": int(self.clock()), "offline": "offline_access" in scopes}
 
     def finish(self, answer, pending):
         """The provider's answer to begin()'s address (its query, as a dict) with what begin() gave to keep: the
@@ -482,6 +486,9 @@ class Provider:
         if answer.get("error"):
             # The provider said no (the person cancelled, or may not use this client): its code, short and printable.
             code = "".join(ch for ch in str(answer["error"])[:64] if ch.isprintable())
+            if code == "invalid_scope" and pending.get("offline"):
+                # A provider that takes no offline_access scope from this client: the sign-in goes again without it.
+                raise SignInError("offline", "the provider takes no offline_access scope here", code=code)
             raise SignInError("refused", code=code)
         doc = self.discovery()
         if "iss" in answer:
@@ -495,7 +502,8 @@ class Provider:
             raise SignInError("token", "the answer has no code")
         form = {"grant_type": "authorization_code", "code": code, "redirect_uri": pending["redirect_uri"],
                 "code_verifier": pending["verifier"]}
-        tokens = self._token(form, SignInError("code", "the provider would not trade the code"))
+        tokens = self._token(form, SignInError("code", "the provider would not trade the code"),
+                             offline=bool(pending.get("offline")))
         raw = tokens.get("id_token")
         if not isinstance(raw, str):
             raise SignInError("token", "the provider sent no ID token")
@@ -506,10 +514,11 @@ class Provider:
         sid = claims.get("sid") if isinstance(claims.get("sid"), str) else None
         return SignedIn(claims["sub"], claims, groups_of(claims, self.settings.groups_claim), sid, refresh, raw)
 
-    def _token(self, form, refused):
+    def _token(self, form, refused, offline=False):
         """A call of the token endpoint with the client's own sign-in: the answer's JSON object, `refused` raised for
-        invalid_grant (the code, or the refresh token, is not good: an answer about the person), Unreachable for
-        anything else (the client's settings, the provider's own trouble)."""
+        invalid_grant (the code, or the refresh token, is not good: an answer about the person), SignInError "offline"
+        when a code asked with offline_access is refused for it (Keycloak's not_allowed: the person or the client has
+        no offline_access role), Unreachable for anything else (the client's settings, the provider's own trouble)."""
         doc = self.discovery()
         form = dict(form, client_id=self.settings.client_id)
         if self.settings.client_secret is not None and self._auth() == "post":
@@ -520,6 +529,8 @@ class Provider:
         error = (answer or {}).get("error")
         if error == "invalid_grant":
             raise refused
+        if offline and error == "not_allowed":
+            raise SignInError("offline", "the provider gives no offline token to this person or client", code=error)
         # invalid_client, unauthorized_client, invalid_request...: the provider and this server do not agree, which no
         # person's standing says anything about.
         raise Unreachable("the token endpoint answered %d %s" % (status, str(error or "")[:64]), reason="answer")
