@@ -2432,6 +2432,41 @@ int native_rate(int refresh_hz, int own_clock, int motion)
     return refresh_hz;
 }
 
+void native_line(char *out, size_t n, int rate, int refresh_hz, double refresh_exact, int own_clock, int motion,
+                 int off, const char *not_turned)
+{
+    if (!out || !n)
+        return;
+    if (rate) {
+        /* The exact rate said only where it is not the whole hertz (a hundredth apart or more: 164.8 for 164). */
+        double apart = refresh_exact - (double)refresh_hz;
+        if (refresh_exact > 0.0 && (apart >= 0.005 || apart <= -0.005))
+            snprintf(out, n, "song states at %d Hz (%.2f exactly), a frame each refresh; every other state at 60", rate,
+                     refresh_exact);
+        else
+            snprintf(out, n, "song states at %d Hz, a frame each refresh; every other state at 60", rate);
+        return;
+    }
+    /* The rate the display would give the songs, for the reasons that come after the player's own choices. */
+    int asked = native_rate(refresh_hz, own_clock, motion);
+    if (!own_clock)
+        snprintf(out, n, "every state at 60 (the client's own steps)");
+    else if (motion == MOTION_CRT || motion == MOTION_BFI)
+        snprintf(out, n, "every state at 60 (the CRT beam or black frames)");
+    else if (!asked && refresh_hz > 0)
+        /* The display's rate as it was read: 59.94 says why better than its mode's 59. */
+        snprintf(out, n, "every state at 60 (the display at %.2f Hz)",
+                 refresh_exact > 0.0 ? refresh_exact : (double)refresh_hz);
+    else if (!asked)
+        snprintf(out, n, "every state at 60 (the display's rate not known)");
+    else if (off)
+        snprintf(out, n, "every state at 60 (OPENDMT3_NATIVE=off, measuring)");
+    else
+        /* The turns not made: native.c says why (another build's place, a turn not written). */
+        snprintf(out, n, "every state at 60 (%s)", not_turned && *not_turned ? not_turned
+                 : "the game's code is not as measured");
+}
+
 void tick_clock_start(TickClock *c, int64_t at)
 {
     /* The stretch's first tick at `at`, taken by the frame that began it. */

@@ -72,8 +72,10 @@ static const BYTE FIXED_BYTES[12] = {0xe8, 0xdd, 0x04, 0x00, 0x00, 0x0f, 0xb6, 0
 #define FIXED_JE (FIXED_AT + 10)
 
 /* The display's refresh the song states run at (0: off), whether the turns were made, and the frame's state; whether
- * the native rate is kept off to measure (OPENDMT3_NATIVE=off). */
+ * the native rate is kept off to measure (OPENDMT3_NATIVE=off); why the turns were not made, for native_attach's one
+ * line (logic.c native_line). */
 static int g_rate, g_turned, g_checked, g_off;
+static const char *g_not_turned = "";
 /* The state the last present saw (its class table), whether it is a song state, and whether a song stretch began with
  * the frame now due (its ticks then count from that frame's time). */
 static uint32_t g_state;
@@ -173,7 +175,8 @@ static int write_at(ULONG_PTR at, const void *bytes, size_t n)
     return 1;
 }
 
-/* The three turns, all or none: each place checked first, then each made; a line either way. */
+/* The three turns, all or none: each place checked first, then each made; a line when made (when not, why is kept for
+ * native_attach's one line, which says every state stays at 60). */
 static int turn_all(void)
 {
     uint32_t slot = 0;
@@ -190,7 +193,10 @@ static int turn_all(void)
              !bytes_are(RT_TEST, RT_TEST_BYTES, sizeof RT_TEST_BYTES))
         left = "the visual players' layout";
     if (left) {
-        ingame_log("native: %s is not where it was measured: every state at 60, nothing turned", left);
+        /* Another build of the game than the one measured: the first place found otherwise, for the one line. */
+        static char why[128];
+        snprintf(why, sizeof why, "another build of the game: %s is not where it was measured, nothing turned", left);
+        g_not_turned = why;
         return 0;
     }
     vp_gather_start(&g_gather);
@@ -199,7 +205,8 @@ static int turn_all(void)
     uint32_t div_at = (uint32_t)(ULONG_PTR)&g_hud_div;
     BYTE jmp = 0xeb;
     if (!write_at(VP_SLOT, &ours, 4) || !write_at(HUD_DIV_AT + 2, &div_at, 4) || !write_at(FIXED_JE, &jmp, 1)) {
-        ingame_log("native: a turn could not be written: every state at 60");
+        /* Said in the one line (the places held the build's bytes, but one could not be written). */
+        g_not_turned = "a turn could not be written";
         return 0;
     }
     ingame_log("native: turned the visual players' update (table 0x%08lx), the song HUD's phase step (0x%08lx) and "
@@ -209,10 +216,11 @@ static int turn_all(void)
     return 1;
 }
 
-void native_attach(int refresh_hz, int own_clock, int motion)
+void native_attach(int refresh_hz, double refresh_exact, int own_clock, int motion)
 {
-    /* Said once: why the song states stay at 60 (a new mode that changes it is said again). */
-    static int said;
+    /* The last line said: a line is said again only when what it says changes (a new rate, a new exact rate at the
+     * same whole hertz, or a new reason for 60: a display at 60 that turns to 144 on another build says so). */
+    static char said[256];
     int rate = native_rate(refresh_hz, own_clock, motion);
     if (rate && !g_checked) {
         /* The turns once a process, the first time a rate is asked for; a build not measured is never turned. */
@@ -224,18 +232,15 @@ void native_attach(int refresh_hz, int own_clock, int motion)
         g_off = GetEnvironmentVariableA("OPENDMT3_NATIVE", v, sizeof v) > 0 && !lstrcmpiA(v, "off");
         g_turned = !g_off && turn_all();
     }
-    int was = g_rate;
     g_rate = rate && g_turned ? rate : 0;
-    if (g_rate && g_rate != was) {
-        ingame_log("native: song states at %d Hz, a frame each refresh; every other state at 60", g_rate);
-    } else if (!g_rate && (was || !said)) {
-        ingame_log("native: every state at 60 (%s)", !own_clock ? "the client's own steps"
-                   : motion == MOTION_CRT || motion == MOTION_BFI ? "the CRT beam or black frames"
-                   : !rate ? "the display at 60, or its rate not known"
-                   : g_off ? "OPENDMT3_NATIVE=off, measuring"
-                   : "the game's code is not as measured");
+    /* One line: the song states' rate, or every state at 60 and why; the first time, and whenever it says otherwise
+     * (a reset at the same mode says nothing new). */
+    char line[sizeof said];
+    native_line(line, sizeof line, g_rate, refresh_hz, refresh_exact, own_clock, motion, g_off, g_not_turned);
+    if (strcmp(line, said)) {
+        ingame_log("native: %s", line);
+        snprintf(said, sizeof said, "%s", line);
     }
-    said = 1;
     if (!g_rate) {
         /* Back to the game's own steps everywhere (a turned HUD and players then act as at 60). */
         g_ticks = 1;

@@ -808,7 +808,7 @@ static void follow_display(void)
         g_sub_ticks = g_refresh_ticks;
         strobe_refresh(g_refresh_ticks ? g_refresh_hz : 0, g_vsync);
     }
-    native_attach(g_mode_hz, g_own_clock, g_settings.motion);
+    native_attach(g_mode_hz, g_mode_exact, g_own_clock, g_settings.motion);
 }
 
 /* The native rate's switch (native.c), before this frame's wait: the rate the next frame runs at by the state the game
@@ -2322,7 +2322,7 @@ static HRESULT STDMETHODCALLTYPE our_reset(IDirect3DDevice9 *dev, D3DPRESENT_PAR
     /* The display's mode may have changed with it (the display lock's refresh, and the native rate with it). */
     if (SUCCEEDED(hr)) {
         take_refresh(dev);
-        native_attach(g_mode_hz, g_own_clock, g_settings.motion);
+        native_attach(g_mode_hz, g_mode_exact, g_own_clock, g_settings.motion);
     }
     return hr;
 }
@@ -2389,7 +2389,7 @@ static HRESULT STDMETHODCALLTYPE our_create_device(IDirect3D9 *d3d, UINT adapter
         take_parameters(pp);
     take_refresh(*out);
     /* The native rate at the display's refresh (native.c). */
-    native_attach(g_mode_hz, g_own_clock, g_settings.motion);
+    native_attach(g_mode_hz, g_mode_exact, g_own_clock, g_settings.motion);
     guard_start(&g_guard);
     /* Present (17) and Reset (16) in IDirect3DDevice9's table. */
     hook_method(*out, 17, (void *)our_present, (void **)&real_present, "Present");

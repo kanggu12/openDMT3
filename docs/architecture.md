@@ -1054,7 +1054,10 @@ rate changed), and with `OPENDMT3_VBLANK=wait` the virtual screen's refreshes ar
 In a song the game moves its chart, its notes, its judging, its videos, its fades and its state timers by time (the
 interrupt time, Bink's own clock, the state timer's whole milliseconds). What it steps a frame at a time there is held
 to 60 a second by three turns of its code, made only when every place holds the bytes of the build measured (else
-every state stays at 60), with a line in the log either way:
+every state stays at 60), with one line in the log either way (`logic.c` `native_line`): the song states' rate, the
+display's exact one beside it where it is not whole, or every state at 60 and the first reason (the client's own
+steps, the CRT beam or black frames, the display's rate as read, 59.94 Hz, another build named with the first place
+found otherwise; the smooth line then runs where the display allows):
 
 - **The visual players** (AMLib's `CVisualPlayer`, every `.vce` key-frame visual: the judgement words, the rings, the
   combo, the HUD's effects): their update (the class table's slot 3) runs only on a frame with a 60 Hz tick, with

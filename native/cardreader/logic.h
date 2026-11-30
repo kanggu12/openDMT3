@@ -925,6 +925,14 @@ int native_song_state(uint32_t table);
  * otherwise (60 everywhere, as before). */
 #define NATIVE_HIGHEST 1000
 int native_rate(int refresh_hz, int own_clock, int motion);
+/* The native rate's one line in the log (native.c native_attach), into `out` (`n` bytes, cut to fit): the song states
+ * at `rate` Hz (the rate they run at), the display's exact rate beside it where that is not its whole hertz (119.88 for
+ * a mode of 119); or, with `rate` 0, every state at 60 and the first reason of these: the client's own steps
+ * (`own_clock` 0), the CRT beam or black frames, the display's rate as read (`refresh_exact`, else its mode's whole
+ * `refresh_hz`) where it is none of native_rate's, no rate read at all, the measuring switch (`off`), or why the game's
+ * code was not turned (`not_turned`: another build's place found otherwise, a turn not written). */
+void native_line(char *out, size_t n, int rate, int refresh_hz, double refresh_exact, int own_clock, int motion,
+                 int off, const char *not_turned);
 /* The 60 Hz ticks of a song state's frames, by the times the frames are shown (their ticks on the frame clock), so
  * its frame-counted parts step 60 a second in time at any rate, and on time again after a frame that came late: the
  * stretch's tick m is due m/60 s after its first (taken by the state's first frame, the one at 60 that began it); a

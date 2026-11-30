@@ -299,6 +299,60 @@ static void test_native_rate(void)
     /* A motion value of another kind (no choice now: an unreleased build's smooth line reads as off) leaves the songs
      * to the native rate. */
     check(native_rate(144, 1, MOTION_BFI + 1) == 144, "native: another motion choice leaves the songs at the refresh");
+    /* The one line: the song states' rate, the exact one beside it only where it is not the whole hertz. */
+    char line[256];
+    native_line(line, sizeof line, 119, 119, 119.88, 1, MOTION_OFF, 0, "");
+    int on = !strcmp(line, "song states at 119 Hz (119.88 exactly), a frame each refresh; every other state at 60");
+    native_line(line, sizeof line, 180, 180, 180.0, 1, MOTION_OFF, 0, "");
+    on &= !strcmp(line, "song states at 180 Hz, a frame each refresh; every other state at 60");
+    native_line(line, sizeof line, 164, 164, 164.8, 1, MOTION_OFF, 0, "");
+    on &= !strcmp(line, "song states at 164 Hz (164.80 exactly), a frame each refresh; every other state at 60");
+    /* A mode of 240 with no signal read (its exact rate its whole hertz, or none given): the whole hertz alone. */
+    native_line(line, sizeof line, 240, 240, 240.0, 1, MOTION_OFF, 0, "");
+    on &= !strcmp(line, "song states at 240 Hz, a frame each refresh; every other state at 60");
+    native_line(line, sizeof line, 240, 240, 0.0, 1, MOTION_OFF, 0, "");
+    on &= !strcmp(line, "song states at 240 Hz, a frame each refresh; every other state at 60");
+    check(on, "native: the line says the song states' rate, the exact one where it is not whole");
+    /* Every state at 60: the first reason, in the order the choices and the display give it. */
+    const char *other = "another build of the game: the game's manager is not where it was measured, nothing turned";
+    struct {
+        int hz;
+        double exact;
+        int own, motion, off;
+        const char *not_turned, *said;
+    } why[] = {
+        {144, 143.98, 0, MOTION_OFF, 0, "", "every state at 60 (the client's own steps)"},
+        {0, 0.0, 0, MOTION_CRT, 0, "", "every state at 60 (the client's own steps)"},
+        {144, 144.0, 1, MOTION_CRT, 0, "", "every state at 60 (the CRT beam or black frames)"},
+        {240, 239.76, 1, MOTION_BFI, 0, other, "every state at 60 (the CRT beam or black frames)"},
+        {59, 59.94, 1, MOTION_OFF, 0, "", "every state at 60 (the display at 59.94 Hz)"},
+        {60, 60.0, 1, MOTION_OFF, 0, "", "every state at 60 (the display at 60.00 Hz)"},
+        {61, 0.0, 1, MOTION_OFF, 0, "", "every state at 60 (the display at 61.00 Hz)"},
+        {NATIVE_HIGHEST + 1, 0.0, 1, MOTION_OFF, 0, "", "every state at 60 (the display at 1001.00 Hz)"},
+        {0, 0.0, 1, MOTION_OFF, 0, "", "every state at 60 (the display's rate not known)"},
+        {144, 144.0, 1, MOTION_OFF, 1, "", "every state at 60 (OPENDMT3_NATIVE=off, measuring)"},
+        {144, 143.98, 1, MOTION_OFF, 0, other,
+         "every state at 60 (another build of the game: the game's manager is not where it was measured, nothing "
+         "turned)"},
+        {120, 120.0, 1, MOTION_OFF, 0, "a turn could not be written", "every state at 60 (a turn could not be written)"},
+        {120, 120.0, 1, MOTION_OFF, 0, "", "every state at 60 (the game's code is not as measured)"},
+        {120, 120.0, 1, MOTION_OFF, 0, NULL, "every state at 60 (the game's code is not as measured)"},
+    };
+    int all_why = 1;
+    for (size_t i = 0; i < sizeof why / sizeof why[0]; i++) {
+        native_line(line, sizeof line, 0, why[i].hz, why[i].exact, why[i].own, why[i].motion, why[i].off,
+                    why[i].not_turned);
+        if (strcmp(line, why[i].said)) {
+            printf("  native line %d: \"%s\"\n", (int)i, line);
+            all_why = 0;
+        }
+    }
+    check(all_why, "native: the line says why every state stays at 60, the first reason");
+    /* A room too small: cut, and ended. */
+    char small[12];
+    memset(small, 'x', sizeof small);
+    native_line(small, sizeof small, 0, 59, 59.94, 1, MOTION_OFF, 0, "");
+    check(!strcmp(small, "every state"), "native: the line cut to its room");
     /* The 60 Hz ticks by the frames' times (the frame clock's ticks, as the pacer gives them on a 10 MHz counter): on
      * time, 60 a second at every rate, never two in a frame, each tick in the frame nearest it. */
     const int64_t hz = 10000000;
