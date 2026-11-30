@@ -1762,7 +1762,7 @@ COMMANDS = [
     ("backup", "back the database up now"),
     ("backups", "list the backups"),
     ("restore", "put the database back to a backup (the current one is backed up first)"),
-    ("add-player", "make an account; its password is printed"),
+    ("add-player", "make an account; a password made for it is printed"),
     ("check", "the running server answers /health and its game port takes a connection"),
     ("invite", "the address players open, with its QR code"),
     ("ports", "the game's port, the site's and the admin pages' (4725, 4730 and 4731 unless changed here)"),

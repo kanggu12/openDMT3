@@ -651,6 +651,92 @@ class OperationsReview2Test(unittest.TestCase):
             self.assertTrue(sources.in_container())
 
 
+class FirstWordsTest(unittest.TestCase):
+    """The server's words at a first install, as the first-run audit of 0.5.0 found them: a password the owner typed
+    was printed back, and the commands were named by a name that no PATH found (the one-line install's ~/.local/bin,
+    a package run by hand). A data folder of the test's own; PATH's answer made up."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.base)
+        self.data = os.path.join(self.base, "data")
+        os.makedirs(self.data)
+        # Neither the install's command nor a package's, whatever the test's own environment has.
+        cleared = mock.patch.dict(os.environ)
+        cleared.start()
+        self.addCleanup(cleared.stop)
+        for name in (standalone.COMMAND_ENV, standalone.PACKAGE_ENV):
+            os.environ.pop(name, None)
+
+    def command(self, folder):
+        """A command file named as the server's, in `folder` (made): its whole path."""
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, standalone.PROG)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\n")
+        return path
+
+    def test_a_password_typed_or_given_is_never_printed_back_only_one_made(self):
+        # Typed twice at the terminal: the account said, the password not.
+        with mock.patch.object(standalone, "at_terminal", return_value=True), \
+                mock.patch("builtins.input", return_value="nova"), \
+                mock.patch.object(standalone.getpass, "getpass", return_value="pass1234"):
+            code, said = quiet("--data", self.data, "setup")
+        self.assertEqual(code, 0, said)
+        self.assertIn("made NOVA, DJ name NOVA, admin pages\n", said)
+        self.assertNotIn("pass1234", said)
+        # Given on the command line: the same.
+        other = os.path.join(self.base, "other")
+        code, said = quiet("--data", other, "setup", "--admin", "BOSS", "--password", "boss5678")
+        self.assertEqual(code, 0, said)
+        self.assertIn("made BOSS, DJ name BOSS, admin pages\n", said)
+        self.assertNotIn("boss5678", said)
+        # Made here: printed, as the only time anyone sees it.
+        code, said = quiet("--data", other, "add-player", "HANA")
+        self.assertEqual(code, 0, said)
+        self.assertRegex(said, r"made HANA, DJ name HANA, password [0-9a-f]{8}\n")
+
+    def test_the_commands_in_the_servers_words_are_named_as_the_person_can_type_them(self):
+        # No install's command and no package (Windows' packages, Python): by the name.
+        self.assertEqual(standalone.typed(), "opendmt3-server")
+        # The one-line install's command, its folder on no PATH: its whole path, in every line that names it.
+        own = self.command(os.path.join(self.base, "home", "bin"))
+        os.environ[standalone.COMMAND_ENV] = own
+        with mock.patch.object(standalone.shutil, "which", return_value=None):
+            self.assertEqual(standalone.typed(), own)
+            code, said = quiet("--data", self.data, "status")
+        self.assertIn("The server is not running (data in %s). %s start starts it." % (self.data, own), said)
+        # Its folder on PATH: by the name. Another command of that name first on PATH: the whole path again.
+        with mock.patch.object(standalone.shutil, "which", return_value=own):
+            self.assertEqual(standalone.typed(), "opendmt3-server")
+        another = self.command(os.path.join(self.base, "elsewhere"))
+        with mock.patch.object(standalone.shutil, "which", return_value=another):
+            self.assertEqual(standalone.typed(), own)
+        # A variable left naming no file counts for nothing.
+        os.environ[standalone.COMMAND_ENV] = os.path.join(self.base, "gone", standalone.PROG)
+        self.assertEqual(standalone.typed(), "opendmt3-server")
+        del os.environ[standalone.COMMAND_ENV]
+        # A Linux or macOS package run by hand: its own program, ./ in its folder, the whole path elsewhere.
+        package = os.path.join(self.base, "opendmt3-server-0.0.0-linux-x64")
+        program = self.command(package)
+        os.environ[standalone.PACKAGE_ENV] = package
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        with mock.patch.object(standalone.shutil, "which", return_value=None):
+            os.chdir(package)
+            self.assertEqual(standalone.typed(), "./opendmt3-server")
+            os.chdir(self.base)
+            self.assertEqual(standalone.typed(), program)
+        os.chdir(here)
+
+    @unittest.skipIf(os.name == "nt", "a POSIX shell's quoting")
+    def test_a_whole_path_with_a_space_is_quoted_for_the_shell(self):
+        own = self.command(os.path.join(self.base, "my home", "bin"))
+        os.environ[standalone.COMMAND_ENV] = own
+        with mock.patch.object(standalone.shutil, "which", return_value=None):
+            self.assertEqual(standalone.typed(), "'%s'" % own)
+
+
 class FreePortTest(unittest.TestCase):
     """The tests' ports (tests/ports.py): a process never hands one port out twice."""
 

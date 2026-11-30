@@ -73,13 +73,15 @@ sha256() {
 }
 
 # The command, opendmt3-server, for the package in $1: the package's own program, with the install's data folder
-# (OPENDMT3_DATA still wins), so every version finds the same data.
+# (OPENDMT3_DATA still wins), so every version finds the same data, and its own whole path, so the server's words name
+# it as it can be typed (by its whole path while its folder is on no PATH).
 write_command() {
   cat > "$BIN/opendmt3-server.new" <<EOF
 #!/bin/sh
 # The openDMT3 server $VERSION, installed by opendmt3-server-$VERSION-$system-installer.sh into $DIR.
 OPENDMT3_DATA="\${OPENDMT3_DATA:-$DIR/data}"
-export OPENDMT3_DATA
+OPENDMT3_SERVER_COMMAND="$BIN/opendmt3-server"
+export OPENDMT3_DATA OPENDMT3_SERVER_COMMAND
 exec "$1/opendmt3-server" "\$@"
 EOF
   chmod 0755 "$BIN/opendmt3-server.new"
@@ -212,7 +214,8 @@ install() {
   say "Next:"
   # A server this install did not start (one stopped before an update, or a start that failed).
   [ -n "$started" ] || say "  $cmd start                       the server, in the background"
-  say "  $cmd setup --game PATH           the song list from your client data (a folder or an archive)"
+  # The song list by the one command every guide names for it, as setup's own line does.
+  say "  $cmd catalog PATH                the song list from your client data (a folder or an archive)"
   say "  $cmd firewall                    the commands that open its ports"
   say "  $cmd --help                      every command"
   say "  $cmd setup --admin-host 0.0.0.0  the admin pages for the other PCs of the network too"

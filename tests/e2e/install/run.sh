@@ -150,6 +150,12 @@ docker run --rm --name "$C" --network none -v "$OUT/files:/files:ro" -v "$OUT:/o
   [ $asked = 0 ] && [ $ran = 0 ] && [ $r1 = 0 ] && grep -q "made NOVA" /tmp/tty.txt && ! grep -q "First start: open" /tmp/tty.txt \
     && grep -q "^The admin pages: http://127.0.0.1:4731/" /tmp/tty.txt
   r=$?; step "a first install at a terminal: the owner'"'"'s account asked for there and made, the server started with it" $r
+  # Its words: the password typed never shown back; owner2'"'"'s ~/.local/bin on no PATH, so every command it names
+  # (the server'"'"'s start line, the next steps) by its whole path; the song list by one command.
+  own=/home/owner2/.local/bin/opendmt3-server
+  ! grep -q pass1234 /tmp/tty.txt && grep -q "$own stop stops it, $own logs shows its log" /tmp/tty.txt \
+    && grep -q "^  $own catalog PATH " /tmp/tty.txt && ! grep -q "setup --game" /tmp/tty.txt
+  r=$?; step "a first install at a terminal says no typed password, and every command as it can be typed" $r
   su owner2 -c "sh /files/opendmt3-server-$VERSION-linux-installer.sh --uninstall" > /out/uninstall-tty.txt 2>&1
   echo "failed: $failed"
   exit $failed

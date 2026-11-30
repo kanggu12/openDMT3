@@ -30,6 +30,7 @@ import logging
 import logging.handlers
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -48,6 +49,9 @@ PROG = "opendmt3-server"
 # The variable a Linux or macOS package's program sets to its own folder for the package's Python (packaging/server/
 # opendmt3-server.sh), so the server knows the package it runs from.
 PACKAGE_ENV = "OPENDMT3_SERVER_PACKAGE"
+# The variable the one-line install's command (packaging/server/install.sh) sets to its own whole path, so the server's
+# words name that command as the person can type it (typed()).
+COMMAND_ENV = "OPENDMT3_SERVER_COMMAND"
 # The two ports the server listens on by default: the game's, then the site's (server/__main__.py).
 GAME_PORT, WEB_PORT = 4725, 4730
 # The admin pages, a site of their own (docs/admin.md): their port, and the address they listen on (this PC alone
@@ -99,6 +103,33 @@ def unix_package():
     if folder and os.path.isfile(os.path.join(folder, PROG)):
         return os.path.abspath(folder)
     return None
+
+
+def typed():
+    """The command as the person types it next, as the server's words name it: by its name when PATH finds this very
+    command, else by its whole path: the one-line install's (its ~/.local/bin is on no PATH yet on many systems, macOS
+    among them), or a package's own program run by hand (./opendmt3-server in its folder, as its README has it). The
+    Windows packages and a server run with Python are named by the name."""
+    # The one-line install's command names itself; else a Linux or macOS package's own program.
+    own = os.environ.get(COMMAND_ENV)
+    if not (own and os.path.isfile(own)):
+        package = unix_package()
+        own = os.path.join(package, PROG) if package else None
+    if not own:
+        return PROG
+    try:
+        # PATH finds this command by its name (another one first there would run instead: the whole path then).
+        found = shutil.which(PROG)
+        if found and os.path.samefile(found, own):
+            return PROG
+        # In the command's own folder, as a package's README has it typed.
+        if os.path.samefile(os.path.dirname(own), os.getcwd()):
+            return "./" + PROG
+    except OSError:
+        # A folder gone from under the terminal: the whole path, which works from anywhere.
+        pass
+    # Quoted for the shell it is typed in when it holds a space (Windows' paths are typed as they are).
+    return own if os.name == "nt" else shlex.quote(own)
 
 
 def frozen():
@@ -427,7 +458,7 @@ def admin_line(data):
     --admin-public), on the network too (setup --admin-host 0.0.0.0), or on this PC alone."""
     kept = settings(data)
     if not kept["admin_port"]:
-        return "The admin pages: off (%s setup --admin-port %d turns them on)." % (PROG, ADMIN_PORT)
+        return "The admin pages: off (%s setup --admin-port %d turns them on)." % (typed(), ADMIN_PORT)
     if behind_caddy(kept):
         return "The admin pages: https://%s:%d/ (through Caddy)." % (kept["edge"]["name"], kept["admin_port"])
     here = admin_here(data)
@@ -446,20 +477,20 @@ def cmd_run(args):
     other = running(data)
     if other and other.get("pid") != os.getpid():
         raise Refused("the server already runs on this data folder (process %s): %s stop stops it"
-                      % (other["pid"], PROG))
+                      % (other["pid"], typed()))
     kept = settings(data)
     if len(set(own_ports(kept))) != len(own_ports(kept)):
         # Two of its own parts on one port (a site's port kept from before the admin pages had theirs): one of them
         # could not listen.
         raise Refused("each part needs a port of its own: %s (%s setup --game-port/--web-port/--admin-port moves one)"
-                      % (", ".join(str(port) for port in own_ports(kept)), PROG))
+                      % (", ".join(str(port) for port in own_ports(kept)), typed()))
     # The admin listener's port as the run will have it (behind Caddy the next one; the environment's when this
     # folder keeps none): a port another program holds would stop the server just after its start.
     admin = server_args_namespace(data).admin_port
     for port in [kept["game_port"], kept["web_port"]] + ([admin] if admin else []):
         if not port_free(port):
             raise Refused("port %d is taken by another program: stop it, or choose other ports with %s setup "
-                          "--game-port/--web-port/--admin-port" % (port, PROG))
+                          "--game-port/--web-port/--admin-port" % (port, typed()))
     log_to(data, console=not args.background)
     brought = hand_out_bundled(data)
     if brought:
@@ -494,7 +525,7 @@ def cmd_run(args):
     async def serve(first):
         # The banner (server/banner.py) comes from the server once its site answers, with how this run stops.
         notes = [] if args.background else [
-            "It runs while this window is open. To stop it: close the window, press Ctrl+C, or run %s stop." % PROG]
+            "It runs while this window is open. To stop it: close the window, press Ctrl+C, or run %s stop." % typed()]
         task = asyncio.ensure_future(server_cli.serve(server_args_namespace(data), data, until=until_asked,
                                                       notes=notes, runner=run_by))
         if first and not args.background and not args.no_browser and first_account_needed(data):
@@ -536,7 +567,7 @@ def cmd_run(args):
             if taken:
                 logging.getLogger("opendmt3.server").error(
                     "port %d is taken by another program: the server stops (stop that program, then %s start)",
-                    taken, PROG)
+                    taken, typed())
                 break
     except KeyboardInterrupt:
         pass
@@ -562,7 +593,7 @@ def cmd_run(args):
         kept_copy = server_cli.remove_data(data)
         say("The server's data in %s is deleted; its last backup is %s" % (data, kept_copy))
         if os.name == "nt":
-            say("Its firewall rules stay: %s firewall --remove takes them out." % PROG)
+            say("Its firewall rules stay: %s firewall --remove takes them out." % typed())
     return 0
 
 
@@ -622,7 +653,7 @@ def cmd_start(args):
         if health(port, timeout=0.5) and running(data):
             show_banner(data)
             say("It runs in the background (process %d): %s stop stops it, %s logs shows its log."
-                % (process.pid, PROG, PROG))
+                % (process.pid, typed(), typed()))
             if getattr(args, "browser", False) and first_account_needed(data):
                 # Asked for (the Windows one-line install's first start), and no account yet: the admin pages'
                 # first-run page in the browser, where the owner's account is made, as run's first start opens it.
@@ -666,7 +697,7 @@ def why_not_started(data, printed, waited):
         part = next((name for name, at, on in parts if (at, on) == (host, port)),
                     next((name for name, _, on in parts if on == port), "a part of it"))
         return "%s could not listen on %s:%d (%s): stop the program that holds the port, or choose other ports " \
-               "with %s setup --game-port/--web-port/--admin-port" % (part, host or "this PC", port, reason, PROG)
+               "with %s setup --game-port/--web-port/--admin-port" % (part, host or "this PC", port, reason, typed())
     if waited:
         return "it did not answer within %d seconds, and its process was ended" % START_SECONDS
     return "its process ended"
@@ -744,20 +775,20 @@ def cmd_restart(args):
         # Asked before the server is: it runs on as it is, and the line says what to do (a restart would stop it
         # halfway, the port not its to take).
         raise Refused("port %d is taken by another program: stop it first (Caddy, when it still has its settings "
-                      "from before expose --off), then %s restart" % (taken, PROG))
+                      "from before expose --off), then %s restart" % (taken, typed()))
     with open(os.path.join(data, RESTART), "w", encoding="utf-8") as f:
         f.write("%d\n" % int(record["pid"]))
     deadline = time.monotonic() + STOP_SECONDS + 30
     while time.monotonic() < deadline:
         now = running(data)
         if not alive(int(record["pid"])):
-            say("The server stopped instead of starting again; %s logs shows why." % PROG)
+            say("The server stopped instead of starting again; %s logs shows why." % typed())
             return 1
         if now and now.get("started") != record.get("started") and health(int(now["web_port"]), timeout=0.5):
             say("The server runs again (process %s)." % now["pid"])
             return 0
         time.sleep(0.2)
-    say("The server did not answer again within %d seconds; %s logs shows why." % (STOP_SECONDS + 30, PROG))
+    say("The server did not answer again within %d seconds; %s logs shows why." % (STOP_SECONDS + 30, typed()))
     return 1
 
 
@@ -801,7 +832,7 @@ def cmd_status(args):
     data = os.path.abspath(args.data)
     record = running(data)
     if not record:
-        say("The server is not running (data in %s). %s start starts it." % (data, PROG))
+        say("The server is not running (data in %s). %s start starts it." % (data, typed()))
         return 3
     answer = health(int(record["web_port"]))
     say("The server runs (process %s%s), version %s." % (record["pid"], ", in the background" if record.get(
@@ -907,7 +938,7 @@ def cmd_setup(args):
             say("")
     if args.admin:
         if not first_account_needed(data):
-            say("accounts are there already: no first account is made (%s add-player makes one)" % PROG)
+            say("accounts are there already: no first account is made (%s add-player makes one)" % typed())
         else:
             argv = ["--data", data, "--add-player", args.admin, "--admin"]
             code = server_cli.main(argv + (["--password", args.password] if args.password else []))
@@ -915,10 +946,10 @@ def cmd_setup(args):
                 return code
     if not (args.game or settings(data)["game"]):
         say("The song list: %s catalog PATH reads it from your client data (a folder or an archive), or the admin "
-            "pages' Song list." % PROG)
+            "pages' Song list." % typed())
     if first_account_needed(data):
         say("The owner's account: %s setup --admin ID makes it here (its password printed), or start the server and "
-            "open the admin pages, %s, on this PC." % (PROG, admin_here(data) or "http://127.0.0.1:%d/" % settings(
+            "open the admin pages, %s, on this PC." % (typed(), admin_here(data) or "http://127.0.0.1:%d/" % settings(
                 data)["web_port"]))
     return 0
 
@@ -988,7 +1019,7 @@ def cmd_invite(args):
     address = players_address(os.path.abspath(args.data))
     say("Players open %s" % address)
     if "//127." in address or "//localhost" in address:
-        say("(that is this PC's own address: %s setup --address gives the one other PCs reach)" % PROG)
+        say("(that is this PC's own address: %s setup --address gives the one other PCs reach)" % typed())
     say(qr.terminal(address))
     return 0
 
@@ -1050,7 +1081,7 @@ def firewall_follow(data, close, open_):
             left = 1
         if left:
             say("Windows' firewall %s TCP %s: %s firewall%s does it later." % (
-                "still opens" if remove else "does not open", ", ".join(str(p) for p in ports), PROG,
+                "still opens" if remove else "does not open", ", ".join(str(p) for p in ports), typed(),
                 " --remove" if remove else ""))
 
 
@@ -1160,20 +1191,20 @@ def cmd_expose(args):
         if behind_caddy(was):
             # Caddy holds the admin port until it stops: the admin listener can have it back only then.
             say("The site is on its own port again for other PCs: stop Caddy (it has port %d), then restart the "
-                "server (%s restart)." % (was["admin_port"], PROG))
+                "server (%s restart)." % (was["admin_port"], typed()))
         else:
-            say("The site is on its own port again for other PCs (restart the server: %s restart)." % PROG)
+            say("The site is on its own port again for other PCs (restart the server: %s restart)." % typed())
         say(admin_line(data))
         follow_admin_rule(data, was)
         return 0
     if not args.name:
-        raise Refused("expose needs the site's name: %s expose dmt3.example.org" % PROG)
+        raise Refused("expose needs the site's name: %s expose dmt3.example.org" % typed())
     # What expose chose, kept so Caddy's settings can be written again when a port moves (setup).
     choice = {"email": args.email, "ca": "staging" if args.staging else args.ca, "local_ca": args.local_ca or None,
               "admin_public": args.admin_public or None}
     if args.admin_public and not was["admin_port"]:
         # Off (setup --admin-port 0): nothing to put behind Caddy.
-        raise Refused("the admin pages are off: %s setup --admin-port %d turns them on" % (PROG, ADMIN_PORT))
+        raise Refused("the admin pages are off: %s setup --admin-port %d turns them on" % (typed(), ADMIN_PORT))
     # The admin port is Caddy's then, and the admin listener moves to the next one: neither may be another part's.
     would = dict(was, proxy="127.0.0.1", admin_public=bool(args.admin_public))
     if len(set(own_ports(would))) != len(own_ports(would)) or own_ports(would)[2] > 65535:
@@ -1195,7 +1226,8 @@ def cmd_expose(args):
     say("The players' address: https://%s/" % name)
     say(admin_line(data))
     say("Caddy's settings: %s" % path)
-    server = "Restart the server (%s stop, then %s start): the site then answers through Caddy only." % (PROG, PROG)
+    server = "Restart the server (%s stop, then %s start): the site then answers through Caddy only." % (
+        typed(), typed())
     caddy = ("Run Caddy (https://caddyserver.com/download) beside it: caddy run --config \"%s\" (caddy reload, with the "
              "same --config, while it runs)" % path)
     if behind_caddy(was) and not behind_caddy(now):
@@ -1210,7 +1242,7 @@ def cmd_expose(args):
     # The admin pages' HTTPS port too, only when they are behind Caddy (--admin-public), in ./dmt3's words.
     admin = " and TCP %d (the admin pages, HTTPS)" % now["admin_port"] if behind_caddy(now) else ""
     say("  3. On the router, forward TCP 80 and 443 (Caddy)%s and %d (the game) to this PC; %s firewall opens them "
-        "here." % (admin, now["game_port"], PROG))
+        "here." % (admin, now["game_port"], typed()))
     follow_admin_rule(data, was)
     return 0
 
@@ -1307,7 +1339,7 @@ def cmd_repair(args):
         else:
             problems += 1
             say("port %d is taken by another program (fix: stop it, or %s setup --game-port/--web-port/--admin-port)"
-                % (port, PROG))
+                % (port, typed()))
     return 1 if problems else 0
 
 
@@ -1355,7 +1387,7 @@ def cmd_remove(args):
                 left = 1
             if left:
                 say("Its firewall rules stay (TCP %s): %s firewall --remove takes them out."
-                    % (", ".join(str(p) for p in there), PROG))
+                    % (", ".join(str(p) for p in there), typed()))
     where = package_folder() if frozen() else "this copy"
     say("The server is stopped%s. To remove it, delete %s." % ("" if args.delete_data else " and its data kept in %s"
                                                                % data, where))
@@ -1376,7 +1408,7 @@ COMMANDS = [
     ("invite", "the address players open, with its QR code"),
     ("firewall", "open the server's ports in the firewall (Windows asks for an administrator's yes)"),
     ("expose", "the site over HTTPS at a name, behind Caddy on this PC"),
-    ("add-player", "make an account; its password is printed"),
+    ("add-player", "make an account; a password made for it is printed"),
     ("repair", "check the program's files, the data folder and the ports, with the fix for each problem"),
     ("remove", "stop the server and take its firewall rules out; --delete-data deletes its data too"),
     ("backup", "back the database up now"),

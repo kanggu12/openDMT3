@@ -385,8 +385,10 @@ def main(argv=None):
             return 2
         finally:
             connection.close()
-        print("made %s, DJ name %s%s, password %s" % (row["login_id"], row["dj_name"],
-                                                      ", admin pages" if args.admin else "", password))
+        # The password said only when it was made here: one typed or given is the person's own, never written back to
+        # a terminal's scrollback or a script's log.
+        print("made %s, DJ name %s%s%s" % (row["login_id"], row["dj_name"], ", admin pages" if args.admin else "",
+                                           "" if args.password else ", password " + password))
     database = os.path.join(data, "openDMT3.sqlite")
     if args.backup or args.backups or args.restore:
         # The same as the admin page's Backups (and the API's /api/v1/backups); each ends the run.

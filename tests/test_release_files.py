@@ -414,6 +414,81 @@ class BundleTest(unittest.TestCase):
         lines = [line for line in script.splitlines() if line and not line.startswith("#")]
         self.assertEqual((lines[0], lines[-1]), ("& {", "}"))
 
+
+# The machine as the one-line install names its package (install.sh's target()), or None where it has none.
+SYSTEM = {"Linux": "linux", "Darwin": "macos"}.get(__import__("platform").system())
+PROCESSOR = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(
+    __import__("platform").machine().lower())
+# A made-up package's program: it answers as the server's does where the install asks it something (its version, a
+# server that is not running), and says what it was started with (the command the install's command names).
+FAKE_SERVER = """#!/bin/sh
+case "$1" in
+  --version) echo "openDMT3 server %s" ;;
+  status) exit 3 ;;
+  start) echo "start names: ${OPENDMT3_SERVER_COMMAND:-nothing}" ;;
+esac
+exit 0
+""" % V
+
+
+@unittest.skipUnless(shutil.which("sh") and SYSTEM and PROCESSOR, "the one-line install runs on Linux and macOS")
+class OneLineInstallTest(unittest.TestCase):
+    """packaging/server/install.sh run whole, from a folder of release files holding a made-up package, into a home of
+    the test's own, with no terminal: the command it puts in place and the words it ends with."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+
+    def release(self):
+        """The release's files for this machine, as release.sh names them: the package, its sums and the installer."""
+        import tarfile
+        files = self.tmp / "files"
+        files.mkdir()
+        name = "opendmt3-server-%s-%s-%s" % (V, SYSTEM, PROCESSOR)
+        archive = files / (name + ".tar.gz")
+        with tarfile.open(archive, "w:gz") as tar:
+            # The package's one folder, its program in it, runnable.
+            program = tarfile.TarInfo(name + "/opendmt3-server")
+            program.size, program.mode = len(FAKE_SERVER.encode()), 0o755
+            tar.addfile(program, io.BytesIO(FAKE_SERVER.encode()))
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        (files / ("opendmt3-%s-sha256sums.txt" % V)).write_text("%s  %s\n" % (digest, archive.name))
+        installer = files / ("opendmt3-server-%s-%s-installer.sh" % (V, SYSTEM))
+        script = Path(ROOT, "packaging", "server", "install.sh").read_text(encoding="utf-8")
+        installer.write_text(script.replace("@VERSION@", V), encoding="utf-8")
+        return installer
+
+    def install(self, on_path):
+        """The installer run as the one line runs it, ~/.local/bin on PATH or not: (its words, the command's path)."""
+        import subprocess
+        installer = self.release()
+        home = self.tmp / "home"
+        command = home / ".local" / "bin" / "opendmt3-server"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("OPENDMT3_")}
+        env.update(HOME=str(home), OPENDMT3_SERVER_FILES=str(installer.parent), OPENDMT3_SERVER_AS_ROOT="1",
+                   PATH=(str(command.parent) + os.pathsep if on_path else "") + os.environ.get("PATH", ""))
+        done = subprocess.run(["sh", str(installer)], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout, str(command)
+
+    def test_its_folder_on_no_path_every_command_it_names_is_its_whole_path(self):
+        said, command = self.install(on_path=False)
+        self.assertIn("(%s is not on PATH: add it, or type the whole path)" % os.path.dirname(command), said)
+        # The server's own words get the whole path from the command (its start line, its setup's).
+        self.assertIn("start names: %s\n" % command, said)
+        # The song list by the one command the guides and setup's own line name.
+        self.assertIn("  %s catalog PATH  " % command, said)
+        self.assertNotIn("setup --game", said)
+
+    def test_its_folder_on_path_every_command_it_names_is_its_name(self):
+        said, command = self.install(on_path=True)
+        self.assertNotIn("is not on PATH", said)
+        self.assertIn("  opendmt3-server catalog PATH  ", said)
+        # The server finds the command by its name on PATH, so it names it by its name.
+        self.assertIn("start names: %s\n" % command, said)
+
 class DocVersionsTest(unittest.TestCase):
     def test_the_guides_name_the_code_s_version(self):
         version = doc_versions.code_version(Path(ROOT))

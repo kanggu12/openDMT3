@@ -123,8 +123,10 @@ window. The same commands run on Linux and macOS ([On Linux or macOS](#on-linux-
 On a Linux machine, x64 or arm64, with the GNU C library 2.28 or newer (Debian 10, Ubuntu 20.04, RHEL 8 and newer), or
 a Mac, Intel or Apple silicon, without Docker or Python. One line installs the release's package for the machine,
 checked against the release's SHA-256 sums, into `~/.local/share/opendmt3-server`, and puts the command
-`opendmt3-server` in `~/.local/bin`. A first install then asks for the owner's account in the terminal (its ID, then
-its password twice; left empty, one is made and printed) and starts the server:
+`opendmt3-server` in `~/.local/bin`. That command hands the server its own path (`OPENDMT3_SERVER_COMMAND`, written by
+the install, never set by hand), so while the folder is on no PATH every command the server names is its whole path.
+A first install then asks for the owner's account in the terminal (its ID, then its password twice; left empty, one is
+made and printed, and one typed is never shown back) and starts the server:
 
 ```sh
 curl -fsSL https://github.com/kanggu12/openDMT3/releases/download/v0.4.2/opendmt3-server-0.4.2-linux-installer.sh | sh
@@ -711,7 +713,7 @@ openDMT3 makes these files readable by their owner only (on Linux and macOS).
 | `--catalog PATH --save FILE` | Saves the song list from `PATH` into `FILE` (a folder: `opendmt3-song-list.zip` in it) instead, checked as a server takes it, and exits; the server's data is not touched |
 | `--game FOLDER` | The folder holding the client data, which the admin pages' **Song list** finds and imports again (`OPENDMT3_GAME`; in Docker, `GAME_DIR`) |
 | `--site-address URL` | The site's address as the players reach it, for the message to send a player, the invite and the admin pages' links to the players' site (`OPENDMT3_SITE_ADDRESS`; in Docker, `SITE_ADDRESS`); without it, the host the admin's browser used, on the site's port |
-| `--add-player ID [--password P] [--dj NAME] [--admin]` | Makes an account, prints it, and exits |
+| `--add-player ID [--password P] [--dj NAME] [--admin]` | Makes an account, prints it (its password only when made here), and exits |
 | `--backup`, `--backups`, `--restore NAME` | Backs up now, lists the backups, puts the database back to one |
 | `--proxy ADDRESS` | The reverse proxy in front of the site and the admin pages, by the address its connections come from (several with commas): its forwarded headers are believed from there alone |
 | `--webhook URL` | The chat webhook for new first places |

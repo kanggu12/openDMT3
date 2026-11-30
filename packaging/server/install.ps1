@@ -233,7 +233,8 @@
   if (-not $started) { Say '  opendmt3-server start                the server, in the background' }
   # The owner's account in this window instead of the browser's page (setup makes none where accounts are).
   if ($firstInstall) { Say '  opendmt3-server setup --admin BOSS   the owner''s account here instead (its password printed)' }
-  Say '  opendmt3-server setup --game PATH    the song list from your client data (a folder or an archive)'
+  # The song list by the one command every guide names for it (the admin pages' Song list is the other way).
+  Say '  opendmt3-server catalog PATH         the song list from your client data (a folder or an archive)'
   Say '  opendmt3-server firewall             its ports opened (Windows asks for an administrator''s yes)'
   Say '  opendmt3-server --help               every command'
   Say "The program: $exe"

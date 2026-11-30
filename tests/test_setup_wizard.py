@@ -415,6 +415,16 @@ class SetupRunTest(unittest.TestCase):
         self.assertIn("The admin pages:  http://192.168.0.20:4731/ (on this PC also http://127.0.0.1:4731/)", done)
         self.assertIn("  1. Open the admin pages, http://192.168.0.20:4731/, and sign in.", done)
 
+    def test_a_password_the_owner_typed_is_never_shown_back(self):
+        # The server says the account without the password it was given (server/__main__.py).
+        env = FakeEnv(outputs={"account": (0, "made BOSS, DJ name BOSS, admin pages\n")})
+        a = self.answers(password="pass1234", again="pass1234")
+        self.assertTrue(wizard.run_setup(a, env, lambda: None))
+        done = [text for text, _ in page(wizard.Done).body(a, env)]
+        self.assertIn("The admin account:", done)
+        self.assertIn("  password  the one you typed", done)
+        self.assertNotIn("pass1234", "\n".join(done))
+
     def test_an_address_of_this_pc_alone_is_said_as_one_no_other_pc_reaches(self):
         env = FakeEnv()
         a = self.answers(address="127.0.0.1")

@@ -760,10 +760,15 @@ class Done(Page):
         out += [good("The admin pages:  " + admin_where), plain()]
         if a.accounts:
             out.append(plain("Sign in with the admin account you have."))
+        elif a.password:
+            # A password the owner typed is their own: never shown back on the screen.
+            out.append(plain("The admin account:"))
+            out.append(plain("  ID        " + a.admin.strip().upper()))
+            out.append(plain("  password  the one you typed"))
         else:
             out.append(plain("The admin account (the password is shown only this once):"))
             out.append(plain("  ID        " + a.admin.strip().upper()))
-            out.append(plain("  password  " + (a.made_password or a.password or "(see the setup's log)")))
+            out.append(plain("  password  " + (a.made_password or "(see the setup's log)")))
         # The admin pages first: the players' accounts are made there, and each account's message carries the site's
         # address chosen above (the one players reach).
         out += [plain(),
@@ -1339,5 +1344,7 @@ def run(env):
         print("The site: %s%s" % (site("127.0.0.1", a), "" if host_of(chosen).startswith("127.") else
                                   " (from other PCs: %s)" % site(chosen, a)))
         if not a.accounts:
-            print("Admin %s, password %s" % (a.admin.strip().upper(), a.made_password or a.password))
+            # The password made for the owner once more where it stays; one they typed is never shown back.
+            print("Admin %s, %s" % (a.admin.strip().upper(), "with the password you typed" if a.password else
+                                    "password %s" % (a.made_password or "(see the setup's log)")))
     return code
