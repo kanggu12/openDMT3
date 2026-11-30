@@ -37,6 +37,8 @@ from opendmt3.server.terminal_words import tr
 from opendmt3.server import metrics, ops, switch, trust
 # Settings that make no database (a server's kind without its host): the start's refusal in one line, as a switch's.
 from opendmt3.server.db.config import ConfigError as DatabaseConfigError
+# A database server's own refusals (an account's rights, a version too old, no answer) at the start: said in one line.
+from opendmt3.server.db import errors as db_errors
 # Where each setting's value comes from (the command line, the environment, the data folder's file, the default).
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.server import DEFAULT_PORT, GameServer
@@ -746,9 +748,10 @@ def main(argv=None):
                               settings=run_settings))
         except KeyboardInterrupt:
             pass
-        except (switch.SwitchError, DatabaseConfigError) as e:
+        except (switch.SwitchError, DatabaseConfigError, db_errors.Error) as e:
             # A database this start cannot open as its settings say (a switch it cannot make, a server named without
-            # its host, its database or its user): said in one line, nothing served.
+            # its host, its database or its user, a server that refuses it, too old, or an account without the
+            # rights the first start needs: the command that gives them): said in one line, nothing served.
             print("refused: %s" % e, file=sys.stderr)
             return 2
         if asked["action"] != "restart":

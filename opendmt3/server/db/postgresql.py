@@ -16,6 +16,7 @@ rollback, nothing to release, and it works through PgBouncer's transaction pooli
 """
 
 import decimal
+import re
 import socket
 import ssl
 
@@ -31,9 +32,19 @@ IDLE_IN_TRANSACTION = 60
 # spell "odt3" and a digit.
 WRITE_KEY = 0x6F647433_00000001
 SCHEMA_KEY = 0x6F647433_00000002
-# The oldest PostgreSQL taken, and the encoding the database must have.
-OLDEST = 150000
+# The oldest PostgreSQL taken (the oldest the first start's matrix and the layer's tests run on: tests/e2e/db/init.sh,
+# run.sh), and the encoding the database must have.
+OLDEST = 130000
 ENCODING = "UTF8"
+
+
+def _quoted(name):
+    """A name as an identifier in PostgreSQL's words: as it is when plain lower-case letters, digits and _, else in
+    double quotes (its own doubled)."""
+    text = str(name)
+    return text if re.fullmatch(r"[a-z_][a-z0-9_]*", text) else '"%s"' % text.replace('"', '""')
+
+
 # The OIDs whose text this module reads as SQLite would give it.
 NUMERIC, BOOL = 1700, 16
 
@@ -152,6 +163,46 @@ class Dialect(servers.Dialect):
     def write_lock(self):
         return "SELECT pg_advisory_xact_lock(%d)" % WRITE_KEY
 
+    # postgres, every account's to connect to as PostgreSQL makes it (PUBLIC's CONNECT); template1 where it is not.
+    maintenance_names = ("postgres", "template1")
+
+    def maintenance(self, config):
+        # The server's own database every account may connect to (PUBLIC's CONNECT, as PostgreSQL makes it).
+        import copy
+        found = copy.copy(config)
+        found.name = "postgres"
+        return found
+
+    def make_database(self, name):
+        # UTF8 whatever the server's own locale (C for its order: the tables give each text column "C" anyway), from
+        # template0, which takes any encoding.
+        return "CREATE DATABASE %s ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0" % _quoted(name)
+
+    def may_make(self, raw, name):
+        cursor = raw.cursor()
+        cursor.execute("SELECT rolcreatedb OR rolsuper FROM pg_roles WHERE rolname = current_user")
+        found = cursor.fetchone()
+        return bool(found and found[0])
+
+    def make_command(self, config, name=None, grantee=None):
+        # The account its owner, in UTF8 whatever the server's own locale (template0 takes any encoding); a role is
+        # named by its name alone (grantee: MySQL's).
+        return ("CREATE DATABASE %s OWNER %s ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0;"
+                % (_quoted(name or config.name), _quoted(config.user)))
+
+    def grant_command(self, config, grantee=None):
+        # PostgreSQL 15 gives no account but the database's owner CREATE on its schema public (an older one gives it
+        # to every account, unless its admin took it back).
+        return "GRANT CREATE ON SCHEMA public TO %s;" % _quoted(config.user), "public_create"
+
+    def access_command(self, config, grantee=None):
+        # The database's CONNECT right (PUBLIC has it as PostgreSQL makes a database; an admin may take it back), and
+        # the schema's CREATE beside it, in the same breath: an account that is not the database's owner has none
+        # from PostgreSQL 15 on, and would be refused again one step later.
+        user = _quoted(config.user)
+        return "no_access", ("GRANT CONNECT ON DATABASE %s TO %s; GRANT CREATE ON SCHEMA public TO %s;"
+                             % (_quoted(config.name), user, user))
+
     def schema_lock(self):
         """The upgrade's lock, taken inside the upgrade's one transaction."""
         return "SELECT pg_advisory_xact_lock(%d)" % SCHEMA_KEY
@@ -168,11 +219,22 @@ class Dialect(servers.Dialect):
         return int(row[0]), row[1], row[2]
 
     def refusal(self, connection):
-        """Why this server cannot hold openDMT3's database, in words, or None."""
+        """Why this server cannot hold openDMT3's database, or None: errors.Unsupported, its code (too_old, encoding)
+        and values for the pages, its words the log's English with what to do (servers.FIRST_START's way)."""
         number, words, encoding = self.server(connection)
         if number < OLDEST:
-            return "PostgreSQL %d.%d is older than the 15 openDMT3 needs" % (number // 10000, number % 10000 // 100)
+            # server_version_num: 130022 is 13.22 (from 10 on, two numbers).
+            version, oldest = "%d.%d" % (number // 10000, number % 10000), "%d" % (OLDEST // 10000)
+            return errors.Unsupported(
+                "PostgreSQL %s is older than %s, the oldest openDMT3 runs on: upgrade the server, or keep the SQLite "
+                "file" % (version, oldest), code="too_old", dialect=self.name,
+                values={"kind": "PostgreSQL", "version": version, "oldest": oldest})
         if encoding.upper() != ENCODING:
-            return ("the database's encoding is %s; openDMT3 needs UTF8 (CREATE DATABASE ... ENCODING 'UTF8'"
-                    " TEMPLATE template0)" % encoding)
+            # Another database of the account's in UTF8 (the one named stays as it is: it may hold another's data).
+            config = connection.database.config
+            command = self.make_command(config, name="%s_utf8" % config.name)
+            return errors.Unsupported(
+                "the database %s is in %s, and openDMT3 keeps its names in UTF8; as the server's admin, make one in "
+                "UTF8 and name it in the address: %s" % (config.name, encoding, command), code="encoding",
+                dialect=self.name, values={"name": config.name, "encoding": encoding, "command": command})
         return None

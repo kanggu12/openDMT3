@@ -14,12 +14,15 @@ import sqlite3
 
 
 class Error(Exception):
-    """A server backend's error: `code` is its SQLSTATE or error number (a string), `dialect` the backend's name."""
+    """A server backend's error: `code` is its SQLSTATE or error number (a string), `dialect` the backend's name.
+    values: what a refusal of the layer's own names (a first start's: servers.FIRST_START, a dialect's refusal), for
+    the pages to say it in the reader's words (strings: db.refusal.<code>); the message is the log's English."""
 
-    def __init__(self, message, code=None, dialect=None):
+    def __init__(self, message, code=None, dialect=None, values=None):
         super().__init__(message)
         self.code = code
         self.dialect = dialect
+        self.values = dict(values or {})
 
 
 class Busy(Error):

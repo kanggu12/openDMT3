@@ -76,11 +76,20 @@ def prepare(database, steps, version, statements, made_by, backup=None):
     connection = database.connect("game")
     try:
         refusal = dialect.refusal(connection)
-        if refusal:
-            raise errors.Unsupported(refusal, dialect=kind)
-        if kind == "postgresql":
-            return _prepare_postgresql(connection, steps, sqlite_steps, version, statements, made_by, backup)
-        return _prepare_mysql(connection, database, steps, sqlite_steps, version, statements, made_by, backup)
+        if refusal is not None:
+            # Too old, a database in another encoding, no InnoDB: said with what to do (its code for the pages).
+            raise refusal
+        try:
+            if kind == "postgresql":
+                return _prepare_postgresql(connection, steps, sqlite_steps, version, statements, made_by, backup)
+            return _prepare_mysql(connection, database, steps, sqlite_steps, version, statements, made_by, backup)
+        except errors.Error as e:
+            from opendmt3.server.db import servers
+            if str(e.code) not in servers.DENIED:
+                raise
+            # An account that may not make the tables: the right it needs and the one command, in words (the server's
+            # own words kept in the log's chain).
+            raise database.no_tables() from e
     finally:
         connection.release()
 

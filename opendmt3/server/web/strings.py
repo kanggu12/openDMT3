@@ -1022,7 +1022,6 @@ TEXT = {
     "db.password": ("the password is not the one {user} signs in with, or the server has no user {user}",
                     "{user}의 비밀번호가 맞지 않거나 그런 사용자가 없습니다"),
     "db.no_database": ("the server has no database {name}", "{name} 데이터베이스가 없습니다"),
-    "db.no_access": ("{user} may not open the database {name}", "{user}에게 {name} 데이터베이스를 열 권한이 없습니다"),
     "db.not_allowed": ("its access rules take no connection for {user} from this server's address",
                        "그 서버의 접속 규칙이 이 서버 주소에서 오는 {user}의 접속을 받지 않습니다"),
     "tls.unreadable": ("a certificate or key file cannot be read: {why}", "인증서나 키 파일을 읽을 수 없습니다: {why}"),
@@ -1127,6 +1126,35 @@ TEXT = {
     "flow.check.sign_in.yes": ("Signed in", "로그인됨"),
     "flow.check.write.yes": ("A table made and dropped", "표를 만들고 지움"),
     "flow.check.holds.empty": ("Empty", "비어 있음"),
+    "flow.check.holds.new": ("New: made empty", "새로 만들어 비어 있음"),
+    # A database not there, and an account that may not make tables: what is missing, and the one command.
+    "db.no_database.make": ("the database {name} is not there yet; {user} may make it, and Next makes it",
+                            "{name} 데이터베이스가 아직 없습니다. {user} 계정이 만들 수 있어 다음 단계에서 만듭니다"),
+    # A server's refusals the page words for itself (db/servers.py FIRST_START's and the dialects' refusal codes), each
+    # with what to do: the one command the server's admin runs, or the way on.
+    "db.refusal.not_made": ("the database {name} does not exist, and {user} may not make one; as the server's admin: "
+                            "{command}", "{name} 데이터베이스가 없고 {user} 계정은 만들 수 없습니다. 서버 관리자 계정으로 "
+                            "실행하세요: {command}"),
+    "db.refusal.no_access": ("{user} may not connect to the database {name}; as the server's admin, in the database "
+                             "{name}: {command}", "{user} 계정은 {name} 데이터베이스에 접속할 수 없습니다. 서버 관리자 "
+                             "계정으로 {name}에서 실행하세요: {command}"),
+    "db.refusal.no_access_or_missing": ("{user} may not open the database {name}, or it is not there yet; as the "
+                                        "server's admin: {command}", "{user} 계정이 {name} 데이터베이스를 열 수 없거나 "
+                                        "아직 그 데이터베이스가 없습니다. 서버 관리자 계정으로 실행하세요: {command}"),
+    "db.refusal.no_tables": ("{user} may not make tables in the database {name} (it needs {right}); as the server's "
+                             "admin, in the database {name}: {command}", "{user} 계정은 {name}에 표를 만들 수 "
+                             "없습니다({right} 필요). 서버 관리자 계정으로 {name}에서 실행하세요: {command}"),
+    "db.refusal.too_old": ("{kind} {version} is older than {oldest}, the oldest openDMT3 runs on: upgrade the server, "
+                           "or keep the SQLite file", "{kind} {version}에서는 돌지 않습니다. {oldest} 이상으로 서버를 "
+                           "올리거나 SQLite 파일을 계속 쓰세요"),
+    "db.refusal.encoding": ("the database {name} is in {encoding}, and openDMT3 keeps its names in UTF8; as the "
+                            "server's admin, make one in UTF8 and name it in the address: {command}",
+                            "{name} 데이터베이스의 인코딩이 {encoding}입니다. 이름을 담으려면 UTF8이어야 합니다. 서버 "
+                            "관리자 계정으로 UTF8 데이터베이스를 만들고 주소에 그 이름을 쓰세요: {command}"),
+    "db.refusal.no_innodb": ("this server has no InnoDB, which openDMT3's tables need: turn it on in the server's "
+                             "settings", "이 서버에 InnoDB가 없습니다. 서버 설정에서 InnoDB를 켜세요"),
+    "db.right.public_create": ("CREATE on the schema public", "public 스키마의 CREATE 권한"),
+    "db.right.create": ("the CREATE privilege there", "CREATE 권한"),
     "flow.check.holds.rows": ("openDMT3's data already: {rows} rows", "openDMT3 데이터가 이미 있음: {rows}행"),
     "flow.check.version.yes": ("{kind} {version}", "{kind} {version}"),
     "flow.check.not_tried": ("Not tried", "확인 전"),

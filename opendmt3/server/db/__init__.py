@@ -600,10 +600,22 @@ def open_database(config, made_by=None, backup=None):
     before a step runs). made_by: this openDMT3's version, kept with a server database it makes."""
     if config.kind == "sqlite":
         return SQLiteDatabase(config.path)
-    from opendmt3.server.db import servers, upgrade
+    from opendmt3.server.db import errors, servers, upgrade
     database = servers.Database(config, dialect_for(config.kind))
     try:
-        upgrade.prepare(database, STEPS, VERSION, statements, made_by or "openDMT3", backup=backup)
+        try:
+            upgrade.prepare(database, STEPS, VERSION, statements, made_by or "openDMT3", backup=backup)
+        except errors.Error as e:
+            if str(e.code) in servers.DENIED:
+                # The server refused the account the database it names (its connection's first statement): the one
+                # command its admin runs (the right to make tables is upgrade.prepare's own words).
+                raise database.no_access() from e
+            if str(e.code) not in servers.MISSING:
+                raise
+            # No database of that name on the server: made now when the account may (its owner the account, in the
+            # encoding the tables need), else refused with the one command its admin runs; then made ready as any.
+            database.make()
+            upgrade.prepare(database, STEPS, VERSION, statements, made_by or "openDMT3", backup=backup)
     except BaseException:
         database.close()
         raise

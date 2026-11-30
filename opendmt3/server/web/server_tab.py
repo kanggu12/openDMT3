@@ -115,8 +115,10 @@ def test_database(site, given, clock=time.monotonic):
                 # (flavor, (major, minor, patch), words, charset): a mysql:// address may name a MariaDB server.
                 out["flavor"], out["version"] = words[0], ".".join(str(n) for n in words[1])
             out["tls"] = _encrypted(connection)
-            if refusal:
-                out.update(ok=False, error="unsupported", reason=refusal, ms=round((clock() - started) * 1000))
+            if refusal is not None:
+                # Too old, a database in another encoding, no InnoDB: its code and values for the reader's words.
+                out.update(ok=False, error="unsupported", reason=str(refusal), ms=round((clock() - started) * 1000),
+                           refusal={"code": refusal.code, "values": refusal.values})
                 return out
             probe = "opendmt3_test_%s" % uuid.uuid4().hex[:8]
             connection.execute("CREATE TABLE %s (n BIGINT)" % probe)
@@ -127,25 +129,76 @@ def test_database(site, given, clock=time.monotonic):
         kind = type(e).__name__.lower()
         out.update(ok=False, error="refused" if kind in ("refused", "unsupported") else kind, reason=str(e),
                    ms=round((clock() - started) * 1000))
-        if e.code and str(e.code).startswith("tls_"):
+        if e.code in REFUSALS:
+            # Refused as it is as it signed in (a MySQL or MariaDB too old for its session's settings): its code and
+            # values for the reader's words.
+            out["refusal"] = {"code": e.code, "values": e.values}
+        elif e.code and str(e.code).startswith("tls_"):
             # A TLS failure's own code (db/tls.py), for its words in the reader's language, and the name connected to.
             out["tls_problem"], out["host"] = str(e.code)[4:], config.host
-        elif str(e.code) in SIGN_IN_PROBLEMS:
-            # A refusal the server says by its own code (a wrong password, no such database, no entry for here): its
-            # words in the reader's language, the user and the database named (the server's English stays in reason).
-            out["sign_in_problem"] = SIGN_IN_PROBLEMS[str(e.code)]
+        elif not out.get("version") and (str(e.code) in SIGN_IN_PROBLEMS or str(e.code) in servers.DENIED):
+            # A refusal the server says by its own code as it signs in (a wrong password, no such database, no right
+            # on it, no entry for here): its words in the reader's language, the user and the database named, with
+            # the one command the server's admin runs where one does it (the server's English stays in reason).
+            out["user"], out["name"] = config.user, config.name
+            if str(e.code) in servers.MISSING:
+                # No database of that name: whether the account may make it (the first start makes it then), else the
+                # one command the server's admin runs.
+                out["sign_in_problem"] = "no_database"
+                try:
+                    out["may_make"] = database.may_make()
+                except errors.Error:
+                    out["may_make"] = False
+                out["command"] = database.make_command()
+            elif str(e.code) in servers.DENIED:
+                # No right on the database it names: PostgreSQL's CONNECT, or MySQL's and MariaDB's any (which they
+                # say alike of a database not there).
+                out["sign_in_problem"], out["command"] = database.access_command()
+            else:
+                out["sign_in_problem"] = SIGN_IN_PROBLEMS[str(e.code)]
+        elif str(e.code) in servers.DENIED:
+            # Signed in, but a table may not be made there: the right it needs and the command that gives it.
+            command, right = database.grant_command()
+            out["no_tables"] = {"right": right, "command": command}
             out["user"], out["name"] = config.user, config.name
     finally:
         database.close()
     return out
 
 
-# The refusals a database server says by its own code that the page words for itself (strings: db.*): PostgreSQL's
-# SQLSTATE (28P01 a password that fails, also for a user it does not have; 28000 no entry of its access rules for this
-# address; 3D000 no such database), MySQL's and MariaDB's error numbers (1045 a password, or a user, refused; 1044 the
-# user may not open that database; 1049 no such database; 1130 this address may not connect).
-SIGN_IN_PROBLEMS = {"28P01": "password", "28000": "not_allowed", "3D000": "no_database", "1045": "password",
-                    "1044": "no_access", "1049": "no_database", "1130": "not_allowed"}
+def refusal_words(w, found):
+    """A Test's refusal (found: test_database's answer) in the reader's words, or None when it has none of its own:
+    the sign-in's (a database the account may make, or not; a right on it; a password; the address), a right to make
+    tables, a server too old or a database in another encoding; each with the one command the server's admin runs
+    where one does it."""
+    names = {"user": found.get("user") or "", "name": found.get("name") or "", "command": found.get("command") or ""}
+    problem = found.get("sign_in_problem")
+    if problem == "no_database":
+        return w("db.no_database.make" if found.get("may_make") else "db.refusal.not_made", **names)
+    if problem in ("no_access", "no_access_or_missing"):
+        return w("db.refusal." + problem, **names)
+    if problem:
+        return w("db." + problem, **names)
+    if found.get("no_tables"):
+        return w("db.refusal.no_tables", user=names["user"], name=names["name"],
+                 right=w("db.right." + found["no_tables"]["right"]), command=found["no_tables"]["command"])
+    refusal = found.get("refusal")
+    if refusal and refusal.get("code") in REFUSALS:
+        return w("db.refusal." + refusal["code"], **refusal.get("values") or {})
+    return None
+
+
+# The dialects' refusals of a server the page words for itself (db/postgresql.py's, db/mysql.py's refusal()).
+REFUSALS = ("too_old", "encoding", "no_innodb")
+
+
+# The refusals a database server says by its own code as it signs in that the page words for itself (strings: db.*):
+# PostgreSQL's SQLSTATE (28P01 a password that fails, also for a user it does not have; 28000 no entry of its access
+# rules for this address; 3D000 no such database; 42501 no CONNECT right on it), MySQL's and MariaDB's error numbers
+# (1045 a password, or a user, refused; 1044 no right on that database, or none there; 1049 no such database; 1130
+# this address may not connect). A database not there and a missing right also carry the command that does it.
+SIGN_IN_PROBLEMS = {"28P01": "password", "28000": "not_allowed", "3D000": "no_database", "42501": "no_access",
+                    "1045": "password", "1044": "no_access_or_missing", "1049": "no_database", "1130": "not_allowed"}
 
 
 def _encrypted(connection):
@@ -320,10 +373,12 @@ def _tested(w, found):
         # A certificate that does not check out, a client certificate asked for: its own words, the host named.
         return {"ok": False, "text": w("settings.tested.refused", kind=kind, reason=w(
             "tls." + found["tls_problem"], host=found.get("host", ""), why=found.get("reason", "")))}
-    if found.get("sign_in_problem"):
-        # A password, a database or this address refused by the server's own code: in the reader's words.
-        return {"ok": False, "text": w("settings.tested.refused", kind=kind, reason=w(
-            "db." + found["sign_in_problem"], user=found.get("user") or "", name=found.get("name") or ""))}
+    words = refusal_words(w, found)
+    if words is not None:
+        # A refusal the page has words of (signing in, a missing right, too old, another encoding), with the command
+        # that does it where one does: in the reader's words. A database the account may make is no failure.
+        return {"ok": found.get("sign_in_problem") == "no_database" and bool(found.get("may_make")),
+                "text": w("settings.tested.refused", kind=kind, reason=words)}
     error = found.get("error") if found.get("error") in ("refused", "gone", "unsupported") else "other"
     return {"ok": False, "text": w("settings.tested." + error, kind=kind, reason=found.get("reason", ""))}
 

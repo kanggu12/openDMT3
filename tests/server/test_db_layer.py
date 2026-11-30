@@ -308,6 +308,91 @@ class BaselineTest(unittest.TestCase):
             baseline.ddl("mysql", [["CREATE TABLE odd (id INTEGER PRIMARY KEY, label TEXT UNIQUE)"]], 1)
 
 
+class _Answers:
+    """A connection (or a driver's connection and its cursor) that answers each statement with the rows the test
+    gives for the first words found in it."""
+
+    def __init__(self, answers, database=None):
+        self.answers = answers
+        self.database = database
+        self.rows = []
+
+    def cursor(self):
+        return self
+
+    def execute(self, sql, parameters=()):
+        self.rows = next(rows for words, rows in self.answers.items() if words in sql)
+        return self
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+
+class FirstStartWordsTest(unittest.TestCase):
+    """DB-18: a first start's refusals said alike in the log's English and on the pages, each with the one command
+    the server's admin runs: the account the server took ('user'@'host') on MySQL and MariaDB, a role and a database
+    quoted where their names need it on PostgreSQL; MariaDB's version read through its handshake's 5.5.5- prefix."""
+
+    @staticmethod
+    def dialect(module, kind):
+        # The dialect's words without its driver (the unit tests' Python has none; its commands need none).
+        found = module.Dialect.__new__(module.Dialect)
+        found.name = found.flavor = kind
+        return found
+
+    def test_each_command_names_the_account_the_server_took_and_quotes_what_needs_it(self):
+        from opendmt3.server.db import mysql, postgresql, servers
+        my = self.dialect(mysql, "mysql")
+        named = config.Config("mysql", host="db", name="odt3", user="dj")
+        # CURRENT_USER()'s answer, a host pattern of the admin's: the account the commands name.
+        self.assertEqual(my.grantee(_Answers({"CURRENT_USER": [("dj@10.0.0.%",)]})), "'dj'@'10.0.0.%'")
+        self.assertEqual(my.make_command(named, grantee="'dj'@'10.0.0.%'"),
+                         "CREATE DATABASE IF NOT EXISTS `odt3` CHARACTER SET utf8mb4; GRANT ALL PRIVILEGES ON `odt3`.*"
+                         " TO 'dj'@'10.0.0.%';")
+        # Without the server's word: the settings' user from any host.
+        self.assertEqual(my.grant_command(named), ("GRANT ALL PRIVILEGES ON `odt3`.* TO 'dj'@'%';", "create"))
+        self.assertEqual(my.access_command(named, grantee="'dj'@'%'"),
+                         ("no_access_or_missing", my.make_command(named)))
+        pg = self.dialect(postgresql, "postgresql")
+        odd = config.Config("postgresql", host="db", name="DMT3-Test", user="dj")
+        # The database's CONNECT and the schema's CREATE in one breath, the odd name in quotes.
+        self.assertEqual(pg.access_command(odd), ("no_access", 'GRANT CONNECT ON DATABASE "DMT3-Test" TO dj; GRANT'
+                                                               ' CREATE ON SCHEMA public TO dj;'))
+        self.assertEqual(pg.make_command(odd), 'CREATE DATABASE "DMT3-Test" OWNER dj ENCODING \'UTF8\' LC_COLLATE'
+                                               ' \'C\' LC_CTYPE \'C\' TEMPLATE template0;')
+        # PostgreSQL names a role by its name: no server asked for it.
+        database = servers.Database.__new__(servers.Database)
+        database.dialect = pg
+        self.assertIsNone(database._grantee())
+        # MariaDB before 11 says 5.5.5- before its version in the handshake.
+        self.assertEqual(mysql.version_of("5.5.5-10.6.21-MariaDB-ubu2004"), ("mariadb", (10, 6, 21)))
+        self.assertEqual(mysql.version_of("8.0.23"), ("mysql", (8, 0, 23)))
+
+    def test_the_logs_english_and_the_pages_words_say_each_refusal_alike(self):
+        from opendmt3.server.db import mysql, postgresql, servers
+        from opendmt3.server.web import strings
+        en, ko = strings.words("en"), strings.words("ko")
+        values = {"name": "odt3", "user": "dj", "command": "GRANT ...;"}
+        for code in servers.FIRST_START:
+            for right in ("public_create", "create"):
+                logged = str(servers.refused(code, "postgresql", right=right, **values))
+                self.assertEqual(logged, en("db.refusal." + code, right=en("db.right." + right), **values), code)
+                # In Korean with the same command.
+                self.assertIn("GRANT ...;", ko("db.refusal." + code, right=ko("db.right." + right), **values))
+        # The dialects' own: a server too old, a database in another encoding, no InnoDB.
+        aged = self.dialect(mysql, "mysql")._too_old("mysql", (5, 7, 44))
+        latin = self.dialect(postgresql, "postgresql").refusal(_Answers(
+            {"server_version_num": [("170002", "PostgreSQL 17.2", "LATIN1")]},
+            database=type("Database", (), {"config": config.Config("postgresql", host="db", name="odt3",
+                                                                   user="dj")})))
+        none = self.dialect(mysql, "mysql").refusal(_Answers({"VERSION()": [("8.4.13", "utf8mb4")],
+                                                              "ENGINES": [("NO",)]}))
+        for refusal in (aged, latin, none):
+            self.assertEqual(str(refusal), en("db.refusal." + refusal.code, **refusal.values), refusal.code)
+            self.assertTrue(ko("db.refusal." + refusal.code, **refusal.values), refusal.code)
+        self.assertEqual(aged.values, {"kind": "MySQL", "version": "5.7.44", "oldest": "8.0.23"})
+
+
 class WriteTest(unittest.TestCase):
     def test_a_held_database_is_tried_again_and_any_other_error_raised_at_once(self):
         connection = sqlite3.connect(":memory:", isolation_level=None)

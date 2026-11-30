@@ -324,7 +324,8 @@ def check_rows(w, tested, holds, kind, on_server=False, where=None):
     def row(key, state, words):
         rows.append({"key": key, "name": w("flow.check." + key), "state": state, "words": words})
     error = tested.get("error")
-    reached = error not in ("gone", "unsupported") or tested.get("tls_problem") or tested.get("sign_in_problem")
+    reached = (error not in ("gone", "unsupported") or tested.get("tls_problem") or tested.get("sign_in_problem")
+               or tested.get("refusal"))
     if error == "refused" and not (tested.get("tls_problem") or tested.get("sign_in_problem")) and not tested.get("ms"):
         reached = False
     if not reached:
@@ -339,23 +340,38 @@ def check_rows(w, tested, holds, kind, on_server=False, where=None):
         row("encryption", "bad", w("tls." + tested["tls_problem"], host=tested.get("host", ""),
                                    why=tested.get("reason", "")))
         failed = True
-    elif tested.get("ok") or tested.get("sign_in_problem"):
+    elif tested.get("ok") or tested.get("sign_in_problem") or "tls" in tested:
+        # Known once the link was made (a refusal after it too).
         row("encryption", "on" if tested.get("tls") else "quiet",
             w("flow.check.encryption.yes") if tested.get("tls") else w("flow.check.encryption.no"))
     else:
         row("encryption", "quiet", w("flow.check.not_tried"))
+    missing = tested.get("sign_in_problem") == "no_database"
     if failed:
         row("sign_in", "quiet", w("flow.check.not_tried"))
+    elif missing and tested.get("may_make"):
+        # Not there yet, and the account may make it: Next makes it (as a first start would).
+        row("sign_in", "wait", tab.refusal_words(w, tested))
     elif tested.get("sign_in_problem"):
-        row("sign_in", "bad", w("db." + tested["sign_in_problem"], user=tested.get("user") or "",
-                                name=tested.get("name") or ""))
+        # A password, the address, a database not there or no right on it: in the reader's words, with the one
+        # command the server's admin runs where one does it.
+        row("sign_in", "bad", tab.refusal_words(w, tested))
         failed = True
-    elif tested.get("ok") or tested.get("tables") or tested.get("version"):
+    elif tested.get("ok") or tested.get("tables") or tested.get("version") or tested.get("refusal"):
+        # Signed in (a server refused as it is took the sign-in first).
         row("sign_in", "on", w("flow.check.sign_in.yes"))
     else:
         row("sign_in", "bad", tab._tested(w, tested)["text"])
         failed = True
-    if failed:
+    if failed or missing:
+        row("write", "quiet", w("flow.check.not_tried"))
+    elif tested.get("no_tables") or (tested.get("refusal") or {}).get("code") == "encoding":
+        # No right to make tables, or a database whose encoding cannot keep the names: what to do, in the reader's
+        # words.
+        row("write", "bad", tab.refusal_words(w, tested))
+        failed = True
+    elif tested.get("refusal"):
+        # Refused as it is (too old, no InnoDB): its version's row says why; no table tried.
         row("write", "quiet", w("flow.check.not_tried"))
     elif tested.get("tables"):
         row("write", "on", w("flow.check.write.yes"))
@@ -363,7 +379,9 @@ def check_rows(w, tested, holds, kind, on_server=False, where=None):
         row("write", "bad", tab._tested(w, tested)["text"])
         failed = True
     if not on_server:
-        if failed or holds is None:
+        if missing and not failed:
+            row("holds", "on", w("flow.check.holds.new"))
+        elif failed or holds is None:
             row("holds", "quiet", w("flow.check.not_tried"))
         elif holds.get("error"):
             row("holds", "bad", holds["error"])
@@ -372,7 +390,11 @@ def check_rows(w, tested, holds, kind, on_server=False, where=None):
             row("holds", "wait", w("flow.check.holds.rows", rows="{:,}".format(holds["rows"])))
         else:
             row("holds", "on", w("flow.check.holds.empty"))
-    if tested.get("version"):
+    refusal = tested.get("refusal") or {}
+    if refusal.get("code") in ("too_old", "no_innodb"):
+        # The server itself refused as it is: in the reader's words, with the way on.
+        row("version", "bad", tab.refusal_words(w, tested))
+    elif tested.get("version"):
         name = dbconfig.NAMES.get(tested.get("flavor") or kind, kind)
         row("version", "on", w("flow.check.version.yes", kind=name, version=tested["version"]))
     elif not failed and error == "unsupported":
@@ -381,7 +403,12 @@ def check_rows(w, tested, holds, kind, on_server=False, where=None):
 
 
 def _checks_passed(found):
-    return bool(found["tested"].get("ok")) and not (found["holds"] or {}).get("error")
+    """The checks passed: the server took everything, or it has no database of that name yet and the account may
+    make it (Next makes it)."""
+    tested = found["tested"]
+    if tested.get("sign_in_problem") == "no_database" and tested.get("may_make"):
+        return True
+    return bool(tested.get("ok")) and not (found["holds"] or {}).get("error")
 
 
 def check_content(ctx):
@@ -423,6 +450,21 @@ def check_accept(ctx, form):
     found = _run_checks(ctx)
     if not _checks_passed(found):
         return {"base": ctx.w("flow.check.failed")}
+    if found["tested"].get("sign_in_problem") == "no_database":
+        # Not there yet and the account may make it: made now (its owner the account, in the encoding the tables
+        # need), then checked again as any database.
+        from opendmt3.server import db
+        from opendmt3.server.db import errors, servers
+        target = servers.Database(_config(ctx), db.dialect_for(_kind(ctx)))
+        try:
+            target.make()
+        except errors.Error as e:
+            return {"base": str(e)}
+        finally:
+            target.close()
+        found = _run_checks(ctx, again=True)
+        if not _checks_passed(found):
+            return {"base": ctx.w("flow.check.failed")}
     holds = (found["holds"] or {}).get("rows") or 0
     ctx.values["replace"] = form.get("replace") == "on"
     if holds and not _on_server(ctx) and not ctx.values["replace"]:

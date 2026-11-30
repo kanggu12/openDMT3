@@ -658,14 +658,53 @@ class TrustGroupTest(PageHelpers, ApiBase):
         from opendmt3.server.db import errors, servers
         given = {"kind": "postgresql", "host": "db", "name": "made", "user": "dj", "password": "not-the-one"}
 
-        def refusing(code, message):
+        def refusing(code, message, at="sign_in", refusal=None):
+            """A database server that refuses with its own code as it signs in, or at the first table made (at), or
+            one the dialect refuses as it is (refusal: an errors.Unsupported)."""
+            class Words:
+                """The dialect's own, as the real one gives it."""
+                server = staticmethod(lambda connection: (150000, "PostgreSQL 15.0", "UTF8"))
+
+                @staticmethod
+                def refusal(connection):
+                    return refusal
+
+            class Signed:
+                """A connection signed in: its first table refused."""
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+                def _raw_now(self):
+                    return None
+
+                def execute(self, sql, parameters=()):
+                    raise errors.Refused(message, code=code, dialect="postgresql")
+
             class Refusing:
-                """A database server that refuses the sign-in with its own code."""
                 def __init__(self, config, dialect):
-                    pass
+                    self.dialect = Words
 
                 def connect(self, role):
-                    raise errors.Refused(message, code=code, dialect="postgresql")
+                    if at == "sign_in":
+                        raise errors.Refused(message, code=code, dialect="postgresql")
+                    return Signed()
+
+                def may_make(self):
+                    return False
+
+                # The commands, as the real ones give them (a database not there: one the account may not make; no
+                # right on it; no right to make tables).
+                def make_command(self):
+                    return "CREATE ...;"
+
+                def access_command(self):
+                    return "no_access_or_missing" if code == "1044" else "no_access", "GRANT ...;"
+
+                def grant_command(self):
+                    return "GRANT CREATE ON SCHEMA public TO dj;", "public_create"
 
                 def close(self):
                     pass
@@ -673,15 +712,31 @@ class TrustGroupTest(PageHelpers, ApiBase):
 
         said = {}
         for code, problem in (("28P01", "password"), ("3D000", "no_database"), ("1045", "password"),
-                              ("1044", "no_access"), ("1130", "not_allowed"), ("28000", "not_allowed")):
+                              ("1044", "no_access_or_missing"), ("42501", "no_access"), ("1130", "not_allowed"),
+                              ("28000", "not_allowed")):
             with mock.patch.object(servers, "Database", refusing(code, "the server's own words")), \
                     mock.patch.object(db, "dialect_for", lambda kind: object()):
                 found = server_tab.test_database(self.site, given)
             self.assertEqual((found["ok"], found["sign_in_problem"], found["user"], found["name"], found["reason"]),
                              (False, problem, "dj", "made", "the server's own words"), code)
             said[code] = found
-        # Another code: the server's own words, as before.
-        with mock.patch.object(servers, "Database", refusing("42501", "permission denied for schema public")), \
+        # Signed in, no right to make tables (42501, PostgreSQL 15's public schema): the right and the command.
+        with mock.patch.object(servers, "Database", refusing("42501", "permission denied for schema public",
+                                                             at="table")), \
+                mock.patch.object(db, "dialect_for", lambda kind: object()):
+            denied = server_tab.test_database(self.site, given)
+        self.assertNotIn("sign_in_problem", denied)
+        self.assertEqual(denied["no_tables"], {"right": "public_create",
+                                               "command": "GRANT CREATE ON SCHEMA public TO dj;"})
+        # Refused as it is (too old): its code and values, for the reader's words.
+        old = errors.Unsupported("PostgreSQL 12.22 is older than 13 ...", code="too_old", dialect="postgresql",
+                                 values={"kind": "PostgreSQL", "version": "12.22", "oldest": "13"})
+        with mock.patch.object(servers, "Database", refusing(None, "", at="table", refusal=old)), \
+                mock.patch.object(db, "dialect_for", lambda kind: object()):
+            aged = server_tab.test_database(self.site, given)
+        self.assertEqual((aged["error"], aged["refusal"]["code"]), ("unsupported", "too_old"))
+        # A code the page has no words of: the server's own words, as before.
+        with mock.patch.object(servers, "Database", refusing("42P01", "permission denied for schema public")), \
                 mock.patch.object(db, "dialect_for", lambda kind: object()):
             found = server_tab.test_database(self.site, given)
         self.assertNotIn("sign_in_problem", found)
@@ -690,10 +745,25 @@ class TrustGroupTest(PageHelpers, ApiBase):
                          "PostgreSQL refused it: the password is not the one dj signs in with, or the server has no "
                          "user dj")
         self.assertIn("permission denied for schema public", server_tab._tested(w, found)["text"])
+        self.assertEqual(server_tab._tested(w, aged)["text"].split(": ", 1)[1],
+                         "PostgreSQL 12.22 is older than 13, the oldest openDMT3 runs on: upgrade the server, or keep "
+                         "the SQLite file")
         k = strings.words("ko")
-        self.assertEqual(server_tab._tested(k, said["3D000"])["text"].split(": ", 1)[1], "made 데이터베이스가 없습니다")
+        # A database not there that the account may not make, no right on it, no right to make tables: the one
+        # command the server's admin runs.
+        self.assertEqual(server_tab._tested(k, said["3D000"])["text"].split(": ", 1)[1],
+                         "made 데이터베이스가 없고 dj 계정은 만들 수 없습니다. 서버 관리자 계정으로 실행하세요: CREATE ...;")
         self.assertEqual(server_tab._tested(k, said["1044"])["text"].split(": ", 1)[1],
-                         "dj에게 made 데이터베이스를 열 권한이 없습니다")
+                         "dj 계정이 made 데이터베이스를 열 수 없거나 아직 그 데이터베이스가 없습니다. 서버 관리자 계정으로 "
+                         "실행하세요: GRANT ...;")
+        self.assertEqual(server_tab._tested(k, said["42501"])["text"].split(": ", 1)[1],
+                         "dj 계정은 made 데이터베이스에 접속할 수 없습니다. 서버 관리자 계정으로 made에서 실행하세요: "
+                         "GRANT ...;")
+        self.assertEqual(server_tab._tested(k, denied)["text"].split(": ", 1)[1],
+                         "dj 계정은 made에 표를 만들 수 없습니다(public 스키마의 CREATE 권한 필요). 서버 관리자 계정으로 "
+                         "made에서 실행하세요: GRANT CREATE ON SCHEMA public TO dj;")
+        self.assertEqual(server_tab._tested(k, aged)["text"].split(": ", 1)[1],
+                         "PostgreSQL 12.22에서는 돌지 않습니다. 13 이상으로 서버를 올리거나 SQLite 파일을 계속 쓰세요")
 
     def test_a_tls_failure_is_said_in_words_on_the_tests_line(self):
         # SET-22

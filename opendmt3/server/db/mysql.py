@@ -36,8 +36,10 @@ RECURSION = 1000000
 # The session's SQL modes: values never cut or bent to fit, a GROUP BY that names what it shows, no silent engine.
 SQL_MODE = ("STRICT_TRANS_TABLES,ONLY_FULL_GROUP_BY,NO_ENGINE_SUBSTITUTION,ERROR_FOR_DIVISION_BY_ZERO,"
             "NO_ZERO_DATE,NO_ZERO_IN_DATE")
-# The oldest of each taken: MySQL 8.0.19 (the row alias of an upsert), MariaDB 10.11 (the oldest it maintains).
-OLDEST = {"mysql": (8, 0, 19), "mariadb": (10, 11, 0)}
+# The oldest of each taken: MySQL 8.0.23 (an upsert's row alias is 8.0.19's, the invisible column that stands for a
+# partial unique index 8.0.23's), MariaDB 10.6 (the oldest the first start's matrix and the layer's tests run on:
+# tests/e2e/db/init.sh, run.sh).
+OLDEST = {"mysql": (8, 0, 23), "mariadb": (10, 6, 0)}
 # Each flavor's binary collation without padding (a trailing space counts, as in SQLite).
 COLLATION = {"mysql": "utf8mb4_0900_bin", "mariadb": "utf8mb4_nopad_bin"}
 # The write lock's statement.
@@ -51,8 +53,12 @@ def _number(text):
 
 
 def version_of(words):
-    """(flavor, (major, minor, patch)) from the server's version words: "8.4.13", "11.8.9-MariaDB-ubu2404"."""
+    """(flavor, (major, minor, patch)) from the server's version words: "8.4.13", "11.8.9-MariaDB-ubu2404", and the
+    handshake's "5.5.5-10.6.21-MariaDB" (MariaDB before 11 puts 5.5.5- before its version there, for old replication
+    clients: SELECT VERSION() says it without)."""
     flavor = "mariadb" if "mariadb" in words.lower() else "mysql"
+    if flavor == "mariadb" and words.startswith("5.5.5-"):
+        words = words[len("5.5.5-"):]
     found = re.match(r"(\d+)\.(\d+)\.(\d+)", words)
     return flavor, tuple(int(n) for n in found.groups()) if found else (0, 0, 0)
 
@@ -99,8 +105,12 @@ class Dialect(servers.Dialect):
             if config.tls in ("on", "verify") and not isinstance(getattr(raw, "_sock", None), ssl.SSLSocket):
                 raise errors.Refused("the server at %s gave no TLS, and tls=%s asks for it" % (config.host, config.tls),
                                      dialect=self.name)
-            flavor, _ = version_of(raw.get_server_info())
+            flavor, version = version_of(raw.get_server_info())
             self.flavor = flavor
+            aged = self._too_old(flavor, version)
+            if aged is not None:
+                # Older than the oldest taken: said so before its session's settings (an older one lacks some).
+                raise aged
             settings = ["SESSION sql_mode = '%s'" % SQL_MODE, "SESSION innodb_lock_wait_timeout = %d" % BUSY]
             if flavor == "mariadb":
                 settings.append("SESSION max_recursive_iterations = %d" % RECURSION)
@@ -119,6 +129,18 @@ class Dialect(servers.Dialect):
                 raise (self.error(e) or e) from e
             raise
         return raw
+
+    def _too_old(self, flavor, version):
+        """errors.Unsupported (code too_old) of a server older than the oldest taken of its flavor, or None."""
+        oldest = OLDEST[flavor]
+        if version >= oldest:
+            return None
+        kind = "MariaDB" if flavor == "mariadb" else "MySQL"
+        shown, least = ".".join(map(str, version)), ".".join(map(str, oldest))
+        return errors.Unsupported(
+            "%s %s is older than %s, the oldest openDMT3 runs on: upgrade the server, or keep the SQLite file"
+            % (kind, shown, least), code="too_old", dialect=self.name,
+            values={"kind": kind, "version": shown, "oldest": least})
 
     def ping(self, raw):
         raw.ping(reconnect=False)
@@ -154,6 +176,63 @@ class Dialect(servers.Dialect):
             return errors.Refused("this MySQL's sign-in (caching_sha2_password) needs TLS or the cryptography package",
                                   dialect=self.name)
         return None
+
+    def maintenance(self, config):
+        # No database: the server's own words are asked without one.
+        import copy
+        found = copy.copy(config)
+        found.name = None
+        return found
+
+    def make_database(self, name):
+        # utf8mb4 whatever the server's defaults (latin1 on some): the tables give their own collation anyway.
+        return "CREATE DATABASE `%s` CHARACTER SET utf8mb4" % str(name).replace("`", "``")
+
+    # The server's grants name an account by its user and the host it signs in from: the commands name that one.
+    grants_by_host = True
+
+    def grantee(self, raw):
+        # The account the server took ('user'@'host' as CREATE USER made it: the host part may be a pattern).
+        cursor = raw.cursor()
+        cursor.execute("SELECT CURRENT_USER()")
+        user, _, host = cursor.fetchone()[0].rpartition("@")
+        return "'%s'@'%s'" % (user.replace("'", "''"), host.replace("'", "''"))
+
+    def may_make(self, raw, name):
+        # The account's CREATE on every database, or on this one (a grant on a database not made yet lets it make
+        # it), as the server's information_schema lists them for the account it signed in as.
+        grantee = self.grantee(raw)
+        cursor = raw.cursor()
+        cursor.execute("SELECT COUNT(*) FROM information_schema.USER_PRIVILEGES WHERE GRANTEE = %s"
+                       " AND PRIVILEGE_TYPE = 'CREATE'", (grantee,))
+        if cursor.fetchone()[0]:
+            return True
+        # A grant's database is a pattern (_ and % match, \_ is a _ itself): the name matched against it as the server
+        # matches it.
+        cursor.execute("SELECT COUNT(*) FROM information_schema.SCHEMA_PRIVILEGES WHERE GRANTEE = %s"
+                       " AND PRIVILEGE_TYPE = 'CREATE' AND %s LIKE TABLE_SCHEMA", (grantee, name))
+        return bool(cursor.fetchone()[0])
+
+    @staticmethod
+    def _account(config, grantee):
+        """The account a command names: the one the server took, else the settings' user from any host."""
+        return grantee or "'%s'@'%%'" % str(config.user).replace("'", "''")
+
+    def make_command(self, config, grantee=None):
+        # Made if it is not there (the server says the same of a database not there and one the account has no right
+        # on), in utf8mb4, and the account's every right on it.
+        name = str(config.name).replace("`", "``")
+        return ("CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4; GRANT ALL PRIVILEGES ON `%s`.* TO %s;"
+                % (name, name, self._account(config, grantee)))
+
+    def grant_command(self, config, grantee=None):
+        return ("GRANT ALL PRIVILEGES ON `%s`.* TO %s;" % (str(config.name).replace("`", "``"),
+                                                           self._account(config, grantee)), "create")
+
+    def access_command(self, config, grantee=None):
+        # The server says "access denied" alike for a database not there and one the account has no right on: the
+        # command that makes it if need be and gives the rights does both.
+        return "no_access_or_missing", self.make_command(config, grantee=grantee)
 
     def write_lock(self):
         return WRITE_LOCK
@@ -206,14 +285,15 @@ class Dialect(servers.Dialect):
         return flavor, version, row[0], row[1]
 
     def refusal(self, connection):
-        """Why this server cannot hold openDMT3's database, in words, or None."""
+        """Why this server cannot hold openDMT3's database, or None: errors.Unsupported, its code (too_old,
+        no_innodb) and values for the pages, its words the log's English with what to do."""
         flavor, version, words, _ = self.server(connection)
-        oldest = OLDEST[flavor]
-        if version < oldest:
-            return "%s %s is older than the %s openDMT3 needs" % (
-                "MariaDB" if flavor == "mariadb" else "MySQL", words, ".".join(map(str, oldest)))
+        aged = self._too_old(flavor, version)
+        if aged is not None:
+            return aged
         engines = connection.execute("SELECT SUPPORT FROM information_schema.ENGINES WHERE ENGINE = 'InnoDB'"
                                      ).fetchone()
         if engines is None or engines[0] not in ("YES", "DEFAULT"):
-            return "this server has no InnoDB, which openDMT3's tables need"
+            return errors.Unsupported("this server has no InnoDB, which openDMT3's tables need: turn it on in the "
+                                      "server's settings", code="no_innodb", dialect=self.name)
         return None

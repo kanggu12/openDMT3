@@ -23,6 +23,11 @@ from opendmt3.server.db import errors, pool as pools, qmark, rows
 # What a connection is borrowed for, and the session each one gets (Dialect.session): the site's requests have a
 # time limit on every statement, the game server's never (its writes go through, however long a restore holds them).
 PURPOSES = ("site", "game")
+# The servers' own codes for a database of that name not there (PostgreSQL's 3D000, MySQL's and MariaDB's 1049), and
+# for a right the account does not have (PostgreSQL's 42501; MySQL's and MariaDB's 1044 for a database, 1142 for a
+# table's command).
+MISSING = frozenset(("3D000", "1049"))
+DENIED = frozenset(("42501", "1044", "1142"))
 
 
 class Dialect:
@@ -50,6 +55,47 @@ class Dialect:
 
     def write_lock(self):
         """The statement that takes the database-wide write lock inside a transaction (db.immediate)."""
+        raise NotImplementedError
+
+    # A first start's words (Database.make, upgrade.prepare): the database made when it is not there, or the one
+    # command the server's admin runs, and the right the account lacks to make tables, with its command.
+
+    # The server's own databases to connect to for making another, in the order tried.
+    maintenance_names = (None,)
+
+    def maintenance(self, config):
+        """A copy of `config` naming the server's own database, to make the one `config` names from."""
+        raise NotImplementedError
+
+    def make_database(self, name):
+        """The statement that makes the database `name` in the encoding openDMT3's tables need."""
+        raise NotImplementedError
+
+    def may_make(self, raw, name):
+        """Whether the account on the driver's connection `raw` may make the database `name`."""
+        raise NotImplementedError
+
+    # Whether the server's grants name an account by its user and the host it signs in from (MySQL's and MariaDB's
+    # 'user'@'host'): the commands then name the one the server took (grantee()), never a guess of '%'.
+    grants_by_host = False
+
+    def grantee(self, raw):
+        """The account the driver's connection `raw` signed in as, as the server's grants name it, or None where its
+        user's name alone names it."""
+        return None
+
+    def make_command(self, config, grantee=None):
+        """What the server's admin runs to make the database `config` names for its account (one line); grantee: the
+        account as the server's grants name it (grantee()), else the settings' user."""
+        raise NotImplementedError
+
+    def grant_command(self, config, grantee=None):
+        """What gives the account of `config` the right to make tables in its database (one line), and that right's
+        code (RIGHTS)."""
+        raise NotImplementedError
+
+    def access_command(self, config, grantee=None):
+        """(FIRST_START's code, the one line) for an account the server refused its database: what lets it in."""
         raise NotImplementedError
 
     def lastrowid(self, raw_cursor):
@@ -382,6 +428,35 @@ class Connection:
         return error
 
 
+# A first start's refusals by their codes, in the log's English: what is missing, and the one command the server's
+# admin runs (the pages say the same codes in the reader's words: strings' db.refusal.<code>, from the values).
+FIRST_START = {
+    # No database of that name, and the account may not make one.
+    "not_made": "the database {name} does not exist, and {user} may not make one; as the server's admin: {command}",
+    # PostgreSQL: the account may not connect to that database (its CONNECT right).
+    "no_access": ("{user} may not connect to the database {name}; as the server's admin, in the database {name}: "
+                  "{command}"),
+    # MySQL and MariaDB: no right of the account's on that name (the server says the same whether it is there or not).
+    "no_access_or_missing": ("{user} may not open the database {name}, or it is not there yet; as the server's admin: "
+                             "{command}"),
+    # Signed in, but a table may not be made there.
+    "no_tables": ("{user} may not make tables in the database {name} (it needs {right}); as the server's admin, in "
+                  "the database {name}: {command}"),
+}
+# The rights an account may lack to make tables (Dialect.grant_command's codes), as the log's English says them; the
+# pages say them in the reader's words (strings: db.right.*).
+RIGHTS = {"public_create": "CREATE on the schema public", "create": "the CREATE privilege there"}
+
+
+def refused(code, dialect, **values):
+    """errors.Refused of a first start's `code` (FIRST_START), its words the log's English, its values kept for the
+    pages (the right by its code)."""
+    shown = dict(values)
+    if "right" in shown:
+        shown["right"] = RIGHTS.get(shown["right"], shown["right"])
+    return errors.Refused(FIRST_START[code].format(**shown), code=code, dialect=dialect, values=values)
+
+
 class Database:
     """One configured server: its dialect and a pool for each purpose (PURPOSES)."""
 
@@ -406,6 +481,91 @@ class Database:
     def connect(self, purpose="site", lent=False):
         """A connection borrowed for `purpose`; lent: a request's (see Connection)."""
         return Connection(self, purpose, lent=lent)
+
+    def _maintenance(self):
+        """A driver connection to the server's own database (PostgreSQL's postgres, else template1 where an account
+        may not connect to that one; MySQL's and MariaDB's none)."""
+        names = self.dialect.maintenance_names
+        for i, name in enumerate(names):
+            config = self.dialect.maintenance(self.config)
+            config.name = name
+            try:
+                return self.dialect.open(config, "game")
+            except errors.Error as e:
+                if i + 1 == len(names) or str(e.code) not in MISSING | DENIED:
+                    raise
+        raise errors.Refused("no database of the server's own to connect to", dialect=self.dialect.name)
+
+    def may_make(self):
+        """Whether the account may make the database the settings name (it is not there): asked of the server's own
+        database (the server's own word, never a database made to see)."""
+        raw = self._maintenance()
+        try:
+            return self.dialect.may_make(raw, self.config.name)
+        except Exception as e:  # noqa: BLE001  (the driver's errors, said as the database's)
+            raise (self.dialect.error(e) or e) from e
+        finally:
+            self.dialect.close(raw)
+
+    def _grantee(self, raw=None):
+        """The account as the server's grants name it (Dialect.grantee), asked on `raw` or on a connection to the
+        server's own database; None where the user's name alone names it, or when the server does not say (the
+        commands then name the settings' user)."""
+        if not self.dialect.grants_by_host:
+            return None
+        own = raw is None
+        try:
+            if own:
+                raw = self._maintenance()
+            return self.dialect.grantee(raw)
+        except Exception:  # noqa: BLE001  (a server that does not say: the settings' user serves)
+            return None
+        finally:
+            if own and raw is not None:
+                self.dialect.close(raw)
+
+    def make_command(self):
+        """What the server's admin runs to make the database the settings name for this account (one line)."""
+        return self.dialect.make_command(self.config, grantee=self._grantee())
+
+    def access_command(self):
+        """(FIRST_START's code, the one line) that lets this account into the database the settings name."""
+        return self.dialect.access_command(self.config, grantee=self._grantee())
+
+    def grant_command(self):
+        """(the one line, the right's code) that lets this account make tables in the database the settings name."""
+        return self.dialect.grant_command(self.config, grantee=self._grantee())
+
+    def make(self):
+        """Make the database the settings name, its account its owner, in the encoding openDMT3's tables need (a first
+        start on a server that has none of that name). errors.Refused (code "not_made") in words with the one command
+        the server's admin runs when the account may not."""
+        raw = self._maintenance()
+        try:
+            raw.cursor().execute(self.dialect.make_database(self.config.name))
+        except Exception as e:  # noqa: BLE001  (the driver's errors, said as the database's)
+            found = self.dialect.error(e) or e
+            if isinstance(found, errors.Error) and str(found.code) in DENIED:
+                # Not the account's to make: the one command its admin runs (the account its owner, in UTF-8).
+                command = self.dialect.make_command(self.config, grantee=self._grantee(raw))
+                raise refused("not_made", self.dialect.name, name=self.config.name, user=self.config.user,
+                              command=command) from e
+            raise found from e
+        finally:
+            self.dialect.close(raw)
+
+    def no_access(self):
+        """errors.Refused (code no_access, or no_access_or_missing where the server says the same for a database not
+        there) of an account the server refused the database it names, with the one command its admin runs."""
+        code, command = self.access_command()
+        return refused(code, self.dialect.name, name=self.config.name, user=self.config.user, command=command)
+
+    def no_tables(self):
+        """errors.Refused (code no_tables) of an account that may not make tables in its database: the right it
+        needs and the one command that gives it."""
+        command, right = self.grant_command()
+        return refused("no_tables", self.dialect.name, name=self.config.name, user=self.config.user, right=right,
+                       command=command)
 
     def counts(self):
         """{purpose: (lent, waiting)} for the metrics and the Server page."""
