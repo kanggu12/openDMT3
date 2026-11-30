@@ -1045,7 +1045,8 @@ through its manager and sets the pacer's period for the next frame from its next
 the just-in-time clocks learning the new rate afresh. With the counter's lines every two seconds it reads the rate of
 the screen the game's window is on: a window moved to another screen, or a mode changed with no reset of the device,
 gives the native rate and the display lock the new rate from the next frame on (a reset reads the mode again as
-ever). The client's own steps (Pacing: the client's own) keep 60 everywhere, as before. Under Wine the virtual screen
+ever); a lock kept aside while the display follows the frames stays aside at the new rate, and one stopped since the
+raster did not move stays stopped (`logic.c` `refresh_follow`). The client's own steps (Pacing: the client's own) keep 60 everywhere, as before. Under Wine the virtual screen
 reports no rate: `OPENDMT3_REFRESH` gives it one for the tests, whole or exact (`119.88`: its mode then says 119 and
 its cable 119.88, as a real display), `OPENDMT3_REFRESH_EXACT=off` paces at the whole hertz as before the exact rate,
 `OPENDMT3_REFRESH_AT=SECONDS:HZ` makes the rate change that many seconds after the first counter line (a screen whose

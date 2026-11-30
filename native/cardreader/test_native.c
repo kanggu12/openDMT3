@@ -559,6 +559,22 @@ static void test_native_rate(void)
               rate_period(10000000, 240.0) == 41666 && rate_period(10000000, 240.0) == whole.period &&
               rate_period(10000000, 0.0) == 0 && rate_period(0, 120.0) == 0,
           "native: a frame's ticks at an exact rate, cut as a whole rate's");
+    /* The display lock at the game's screen's new rate (119.88 to 143.98 or 240 Hz): one running takes it; one kept
+     * aside while the display follows the frames stays aside at it (given back at the new rate, never the old); one
+     * stopped since the raster did not move stays stopped, and so do the sub-frames; no period changes nothing. */
+    int64_t lock = 83416, aside = 0;
+    int64_t subs = refresh_follow(&lock, &aside, 69453);
+    int follows = lock == 69453 && aside == 0 && subs == 69453;
+    lock = 0, aside = 83416;
+    subs = refresh_follow(&lock, &aside, 41666);
+    follows &= lock == 0 && aside == 41666 && subs == 41666;
+    lock = 0, aside = 0;
+    subs = refresh_follow(&lock, &aside, 69453);
+    follows &= lock == 0 && aside == 0 && subs == 0;
+    lock = 83416, aside = 0;
+    subs = refresh_follow(&lock, &aside, 0);
+    follows &= lock == 83416 && aside == 0 && subs == 0;
+    check(follows, "native: the display lock at the screen's new rate keeps its own state");
     /* The measuring display's refreshes: exact in whole numbers an hour on, and the phase through each refresh. */
     int64_t pm = 83416750;   /* 119.88 Hz on a 10 MHz counter, in thousandths of ticks */
     double ph0 = refresh_phase_at(1000, 1000, pm), ph_half = refresh_phase_at(1000 + 41708, 1000, pm);

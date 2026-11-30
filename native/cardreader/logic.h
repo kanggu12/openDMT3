@@ -103,6 +103,13 @@ void pacer_period(Pacer *p, int64_t period);
 /* The counter's ticks a frame at `rate` frames a second, cut as pacer_rate's whole division is (a whole rate's period
  * the one it always had; 0 for no rate or counter). */
 int64_t rate_period(int64_t frequency, double rate);
+/* The display lock's refresh when the game's screen changes rate during a game (hooks.c follow_display), `ticks` the
+ * new rate's period in the counter's ticks: a lock that runs (`*refresh` set) takes it; one kept aside while the display
+ * follows the frames (`*kept` set, `*refresh` 0) stays aside at the new period, for when the display keeps its own
+ * refresh again; one stopped since the raster did not move (both 0) stays stopped. Returns the period motion clarity's
+ * sub-frames go on at: the new one where the lock runs or is kept aside, 0 where it stopped (or no period given), the
+ * sub-frames then as they were. */
+int64_t refresh_follow(int64_t *refresh, int64_t *kept, int64_t ticks);
 /* A display's exact rate: its mode's whole hertz (as Direct3D and Windows' modes give it: 119.88 Hz is 119, 59.94 is
  * 59), unless the signal on its cable (QueryDisplayConfig's rational rate) is within 1 Hz of it, which is then the
  * exact one (119.88, 143.98, 239.76); a signal further away (Windows 11's dynamic rate gives programs 60 while the cable

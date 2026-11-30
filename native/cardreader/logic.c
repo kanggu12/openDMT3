@@ -230,6 +230,21 @@ int64_t rate_period(int64_t frequency, double rate)
     return (int64_t)((double)frequency / rate);
 }
 
+int64_t refresh_follow(int64_t *refresh, int64_t *kept, int64_t ticks)
+{
+    /* No period (no rate read): nothing changes, nor do the sub-frames. */
+    if (ticks <= 0)
+        return 0;
+    /* Kept aside for a display that follows the frames: aside still, at the new rate for when it is given back. */
+    if (*kept)
+        *kept = ticks;
+    /* Running: at the new rate from the next frame on. */
+    else if (*refresh)
+        *refresh = ticks;
+    /* Stopped (the raster did not move): stays stopped, and so do the sub-frames that stopped with it. */
+    return *refresh || *kept ? ticks : 0;
+}
+
 double display_rate_exact(int mode_hz, double signal_hz)
 {
     if (mode_hz <= 0)

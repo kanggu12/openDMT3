@@ -776,6 +776,8 @@ static void follow_display(void)
             return;
         hz = (int)at_hz;
         exact = at_hz;
+        /* The virtual screen's own refreshes (OPENDMT3_VBLANK=wait) at its new rate too. */
+        g_virtual_hz = at_hz;
     } else {
         HWND game = layer_window();
         HMONITOR m = game ? MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST) : NULL;
@@ -802,11 +804,16 @@ static void follow_display(void)
                g_mode_exact);
     g_mode_hz = hz;
     g_mode_exact = exact;
-    if (g_vsync) {
+    /* The display lock and motion clarity's sub-frames at the new rate where they run (VSync on, a rate read before):
+     * a lock stopped since (a raster that does not move) stays stopped, one kept aside for a display that follows the
+     * frames stays aside, at the new rate for when it keeps its own refresh again (logic.c refresh_follow). */
+    if (g_vsync && g_refresh_hz) {
         g_refresh_hz = hz;
-        g_refresh_ticks = rate_period(g_frequency.QuadPart, exact);
-        g_sub_ticks = g_refresh_ticks;
-        strobe_refresh(g_refresh_ticks ? g_refresh_hz : 0, g_vsync);
+        LONGLONG sub = refresh_follow(&g_refresh_ticks, &g_vrr_kept, rate_period(g_frequency.QuadPart, exact));
+        if (sub) {
+            g_sub_ticks = sub;
+            strobe_refresh(hz, g_vsync);
+        }
     }
     native_attach(g_mode_hz, g_mode_exact, g_own_clock, g_settings.motion);
 }
