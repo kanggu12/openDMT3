@@ -225,8 +225,9 @@ int64_t rate_period(int64_t frequency, double rate)
 {
     if (frequency <= 0 || !(rate > 0.0))
         return 0;
-    /* Rounded, not cut: 10 MHz at 119.88 is 83 416.75 ticks. */
-    return (int64_t)((double)frequency / rate + 0.5);
+    /* Cut, as pacer_rate's whole division cuts it (a whole rate's period exactly as before): 10 MHz at 119.88 is
+     * 83 416.75 ticks, 83 416. */
+    return (int64_t)((double)frequency / rate);
 }
 
 double display_rate_exact(int mode_hz, double signal_hz)

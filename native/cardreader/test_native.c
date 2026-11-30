@@ -497,10 +497,14 @@ static void test_native_rate(void)
               display_rate_exact(60, 120.0) == 60.0 && display_rate_exact(175, 0.0) == 175.0 &&
               display_rate_exact(0, 120.0) == 0.0,
           "native: the display's exact rate from its cable where it is its mode's");
-    /* The periods: 10 MHz at 119.88 is 83 417 ticks (119 would be 84 034); none with no rate. */
-    check(rate_period(10000000, 119.88) == 83417 && rate_period(10000000, 119.0) == 84034 &&
-              rate_period(10000000, 240.0) == 41667 && rate_period(10000000, 0.0) == 0 && rate_period(0, 120.0) == 0,
-          "native: a frame's ticks at an exact rate, rounded");
+    /* The periods, cut as a whole rate's always were: 10 MHz at 119.88 is 83 416 ticks (119 would be 84 033), 240 the
+     * 41 666 of pacer_rate's; none with no rate. */
+    Pacer whole;
+    pacer_start(&whole, 10000000, 240);
+    check(rate_period(10000000, 119.88) == 83416 && rate_period(10000000, 119.0) == 84033 &&
+              rate_period(10000000, 240.0) == 41666 && rate_period(10000000, 240.0) == whole.period &&
+              rate_period(10000000, 0.0) == 0 && rate_period(0, 120.0) == 0,
+          "native: a frame's ticks at an exact rate, cut as a whole rate's");
     /* The measuring display's refreshes: exact in whole numbers an hour on, and the phase through each refresh. */
     int64_t pm = 83416750;   /* 119.88 Hz on a 10 MHz counter, in thousandths of ticks */
     double ph0 = refresh_phase_at(1000, 1000, pm), ph_half = refresh_phase_at(1000 + 41708, 1000, pm);
@@ -515,7 +519,7 @@ static void test_native_rate(void)
     pacer_wait(&pp, 500);
     int64_t keep = pp.next;
     pacer_period(&pp, rate_period(10000000, 143.981));
-    check(pp.next == keep && pp.period == 69454, "native: the pacer at an exact rate keeps its next tick");
+    check(pp.next == keep && pp.period == 69453, "native: the pacer at an exact rate keeps its next tick");
     /* The pacer's new rate keeps its next tick. */
     Pacer p;
     pacer_start(&p, 10000000, 60);
