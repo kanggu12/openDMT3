@@ -695,7 +695,8 @@ The deployment may give them too, fixed there: `OPENDMT3_TRUST_CA` (the PEM text
 `OPENDMT3_TRUST_CA_FILE` (a file of them: a Docker or Kubernetes secret mounted). A connection's own authority file
 (`OPENDMT3_DB_TLS_CA` for the database) still works, and the tab shows it beside them.
 
-The database's TLS is `off`, `prefer` (TLS when the server offers it, its certificate as it comes, the default), `on`
+The database's TLS is `off`, `prefer` (TLS when the server offers it, its certificate as it comes, the default: a
+MariaDB before 11.4 offers none as installed), `on`
 (TLS, its certificate as it comes) or `verify` (signed by an authority the server trusts, valid now, for the name
 connected to). For a database server that asks for a client certificate, its certificate and key go under the
 database's **More** (pasted as PEM: the key is never shown again and its file is its owner's alone), or

@@ -37,9 +37,12 @@ RECURSION = 1000000
 SQL_MODE = ("STRICT_TRANS_TABLES,ONLY_FULL_GROUP_BY,NO_ENGINE_SUBSTITUTION,ERROR_FOR_DIVISION_BY_ZERO,"
             "NO_ZERO_DATE,NO_ZERO_IN_DATE")
 # The oldest of each taken: MySQL 8.0.23 (an upsert's row alias is 8.0.19's, the invisible column that stands for a
-# partial unique index 8.0.23's), MariaDB 10.6 (the oldest the first start's matrix and the layer's tests run on:
-# tests/e2e/db/init.sh, run.sh).
-OLDEST = {"mysql": (8, 0, 23), "mariadb": (10, 6, 0)}
+# partial unique index 8.0.23's), MariaDB 10.11 (the first long-term release that keeps an index's descending
+# column: 10.6 builds the plays' index by chart ascending, the first start's matrix showed, and its support ended).
+OLDEST = {"mysql": (8, 0, 23), "mariadb": (10, 11, 0)}
+# PyMySQL's number for a server that has no TLS when the connection asks for it (the client library's
+# CR_SSL_CONNECTION_ERROR).
+NO_TLS = 2026
 # Each flavor's binary collation without padding (a trailing space counts, as in SQLite).
 COLLATION = {"mysql": "utf8mb4_0900_bin", "mariadb": "utf8mb4_nopad_bin"}
 # The write lock's statement.
@@ -93,12 +96,18 @@ class Dialect(servers.Dialect):
         self._host = config.host
         context = self._ssl(config)
         try:
-            raw = driver.connect(host=config.host, port=config.port, user=config.user,
-                                 password=config.password or "", database=config.name, charset="utf8mb4",
-                                 autocommit=True, client_flag=driver.constants.CLIENT.FOUND_ROWS, conv=self._conversions,
-                                 connect_timeout=config.connect_timeout, ssl=context,
-                                 ssl_disabled=True if context is None else None,
-                                 program_name="opendmt3-%s" % purpose)
+            try:
+                raw = self._connect(config, context, purpose)
+            except driver.err.OperationalError as e:
+                # A server without TLS (MariaDB before 11.4 as installed, or one an admin left without it): PyMySQL
+                # given a context asks for TLS and says 2026 when the server has none. prefer goes on without it, as
+                # PostgreSQL's does; on and verify stop there, the settings' to change.
+                if context is None or not e.args or e.args[0] != NO_TLS:
+                    raise
+                if config.tls != "prefer":
+                    raise errors.Refused("the server at %s gave no TLS, and tls=%s asks for it"
+                                         % (config.host, config.tls), dialect=self.name) from None
+                raw = self._connect(config, None, purpose)
         except Exception as e:  # noqa: BLE001  (the driver's and the socket's errors, said as the database's)
             raise (self.error(e) or e) from e
         try:
@@ -130,13 +139,23 @@ class Dialect(servers.Dialect):
             raise
         return raw
 
+    def _connect(self, config, context, purpose):
+        # Named in the server's own lists (its processlist's program) as this program and what the connection is for.
+        driver = self._driver
+        return driver.connect(host=config.host, port=config.port, user=config.user, password=config.password or "",
+                              database=config.name, charset="utf8mb4", autocommit=True,
+                              client_flag=driver.constants.CLIENT.FOUND_ROWS, conv=self._conversions,
+                              connect_timeout=config.connect_timeout, ssl=context,
+                              ssl_disabled=True if context is None else None, program_name="opendmt3-%s" % purpose)
+
     def _too_old(self, flavor, version):
         """errors.Unsupported (code too_old) of a server older than the oldest taken of its flavor, or None."""
         oldest = OLDEST[flavor]
         if version >= oldest:
             return None
         kind = "MariaDB" if flavor == "mariadb" else "MySQL"
-        shown, least = ".".join(map(str, version)), ".".join(map(str, oldest))
+        # The oldest as people name a release: 10.11 (its first), 8.0.23 (a release within 8.0).
+        shown, least = ".".join(map(str, version)), ".".join(map(str, oldest[:2] if oldest[2] == 0 else oldest))
         return errors.Unsupported(
             "%s %s is older than %s, the oldest openDMT3 runs on: upgrade the server, or keep the SQLite file"
             % (kind, shown, least), code="too_old", dialect=self.name,

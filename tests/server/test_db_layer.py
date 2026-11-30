@@ -393,6 +393,58 @@ class FirstStartWordsTest(unittest.TestCase):
         self.assertEqual(aged.values, {"kind": "MySQL", "version": "5.7.44", "oldest": "8.0.23"})
 
 
+class NoTLSTest(unittest.TestCase):
+    """DB-19: a MySQL or MariaDB server without TLS (MariaDB before 11.4 as installed): the connection that asks for
+    TLS refused by the driver with its 2026."""
+
+    def driver(self):
+        """A stand-in for PyMySQL: connect() refuses a connection given a TLS context as PyMySQL does for a server
+        without TLS, and takes one without; the calls kept."""
+        import types
+
+        class MySQLError(Exception):
+            pass
+
+        class OperationalError(MySQLError):
+            pass
+        calls = []
+
+        def connect(**given):
+            calls.append(given)
+            if given.get("ssl") is not None:
+                raise OperationalError(2026, "SSL is required but the server doesn't support it")
+            raw = types.SimpleNamespace(get_server_info=lambda: "10.11.9-MariaDB", close=lambda: None,
+                                        cursor=lambda: types.SimpleNamespace(execute=lambda sql: None))
+            return raw
+        found = types.SimpleNamespace(connect=connect, constants=types.SimpleNamespace(
+            CLIENT=types.SimpleNamespace(FOUND_ROWS=2)), err=types.SimpleNamespace(
+            MySQLError=MySQLError, OperationalError=OperationalError, InterfaceError=type("InterfaceError",
+                                                                                          (MySQLError,), {})))
+        return found, calls
+
+    def test_prefer_goes_on_without_tls_and_on_or_verify_refuse_in_words(self):
+        from opendmt3.server.db import mysql
+        dialect = mysql.Dialect.__new__(mysql.Dialect)
+        dialect.name = dialect.flavor = "mariadb"
+        dialect._conversions = {}
+        dialect._driver, calls = self.driver()
+        prefer = config.Config("mariadb", host="db.example.lan", name="odt3", user="dj", password="pw")
+        dialect.open(prefer, "game")
+        # Asked with TLS first, then once more without it.
+        self.assertEqual([c["ssl"] is not None for c in calls], [True, False])
+        self.assertIs(calls[1]["ssl_disabled"], True)
+        for mode in ("on", "verify"):
+            calls.clear()
+            asked = config.Config("mariadb", host="db.example.lan", name="odt3", user="dj", password="pw", tls=mode,
+                                  tls_cadata=None)
+            with self.assertRaises(errors.Refused) as caught:
+                dialect.open(asked, "game")
+            self.assertEqual(str(caught.exception), "the server at db.example.lan gave no TLS, and tls=%s asks for "
+                                                    "it" % mode)
+            # Never tried without it.
+            self.assertEqual(len(calls), 1)
+
+
 class WriteTest(unittest.TestCase):
     def test_a_held_database_is_tried_again_and_any_other_error_raised_at_once(self):
         connection = sqlite3.connect(":memory:", isolation_level=None)
