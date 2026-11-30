@@ -43,7 +43,7 @@
       </div>
       <p class="tile-sentence">{{ tile.sentence }}</p>
       <dl class="tile-facts">
-        {% for f in tile.facts %}<div><dt>{{ f.name }}</dt><dd>{% if f.path %}<code class="path">{{ data_dir }}</code>{% elif f.when %}{{ f.when|when }}{% else %}{{ f.value }}{% endif %}</dd></div>{% endfor %}
+        {% for f in tile.facts %}<div><dt>{{ f.name }}</dt><dd>{% if f.path %}<code class="path">{{ data_dir|path }}</code>{% elif f.when %}{{ f.when|when }}{% else %}{{ f.value }}{% endif %}</dd></div>{% endfor %}
       </dl>
       {% if tile.fixed %}<p class="row-note tile-fixed">{{ tile.fixed }}</p>{% endif %}
       <div class="tile-foot">
@@ -72,7 +72,7 @@
         </div>
         <div class="row">
           <p class="row-label">{{ w("settings.files") }}</p>
-          <div class="row-value"><p class="fact"><span><code class="path">{{ data_dir }}</code></span></p><p class="row-note">{{ w("settings.files.what") }}</p></div>
+          <div class="row-value"><p class="fact"><span><code class="path">{{ data_dir|path }}</code></span></p><p class="row-note">{{ w("settings.files.what") }}</p></div>
         </div>
         {% elif tile.key == "network" %}
         {% for l in p.listeners %}

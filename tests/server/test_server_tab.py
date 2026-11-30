@@ -238,8 +238,11 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertRegex(page, r'<section class="card tile-rows" id="more-data"[^>]* hidden>')
         rows = self.page("/admin/server?more=data")
         self.assertRegex(rows, r'<section class="card tile-rows" id="more-data"[^>]*">')
-        self.assertIn("<strong>SQLite</strong> in the file %s" % os.path.join(os.path.abspath(self.tmp),
-                                                                              "openDMT3.sqlite"), rows)
+        # The file's path breaks only after its separators, as the data folder's (SITE-283): the words the same.
+        sqlite_file = os.path.join(os.path.abspath(self.tmp), "openDMT3.sqlite")
+        breakable = lambda path: "<wbr>".join(part for part in re.split(r"(?<=/)", path) if part)
+        self.assertIn("<strong>SQLite</strong> in the file %s" % breakable(sqlite_file), rows)
+        self.assertIn('<code class="path">%s</code>' % breakable(os.path.abspath(self.tmp)), rows)
         network = self.page("/admin/server?more=network")
         for words in ("Game", "Site and API", "Admin pages", "Operations"):
             self.assertIn('<p class="row-label">%s</p>' % words, network)

@@ -264,12 +264,21 @@ def check_database(site, changes):
         raise settings_mod.SettingsError(str(e), "database.kind") from None
 
 
-def _sentence(w, state):
-    """A database as its row says it: the kind (in bold on the page) and the rest of the sentence."""
+def _sentence(w, state, page=False):
+    """A database as its row says it: the kind (in bold on the page) and the rest of the sentence. For the page
+    itself (page) a file's path is HTML that breaks only after its separators, as the data folder's (a long one on a
+    phone made the page wider than the phone); every other use keeps the plain words."""
     if "error" in state:
         return w("settings.db.unreadable"), state["error"]
     kind = w("settings.kind." + state["kind"])
     if state["kind"] == "sqlite":
+        if page:
+            # Imported here as _size's helper is: common imports the web app's modules.
+            from markupsafe import Markup, escape
+            from opendmt3.server.web.common import breakable_path
+            # The words escaped as any text is, the path put in as the HTML it is (common._look_html's way).
+            return kind, Markup(escape(w("settings.db.sqlite"))).format(path=breakable_path(state["path"]),
+                                                                        size=_size(state["bytes"]))
         return kind, w("settings.db.sqlite", path=state["path"], size=_size(state["bytes"]))
     return kind, w("settings.db.server", host=state["host"], port=state["port"], name=state["name"],
                    user=state["user"], tls=w("settings.tls." + state["tls"]))
@@ -387,7 +396,8 @@ def page(site, w, typed=None, tested=None, edit=None):
         if by and by not in fixed:
             fixed.append(by)
     locked = bool(values["database.url"].get("fixed_by") or values["database.kind"].get("fixed_by"))
-    kind, rest = _sentence(w, running)
+    # The running database's sentence for the page: its file's path breakable (_sentence).
+    kind, rest = _sentence(w, running, page=True)
     notes, look = [], []
     if fixed:
         notes.append(w("settings.set_by", by=_together(w, fixed)))
