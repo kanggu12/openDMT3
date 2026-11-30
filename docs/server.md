@@ -617,7 +617,8 @@ they are, the owner's first account always among them.
 
 A person of a provider is tied to an account by the provider and the person's own ID there (an OpenID Connect
 `sub`, a directory's `objectGUID` or `entryUUID`), never by a name or an e-mail address. A new person gets an ID made
-from their name there (8 letters and digits) and a DJ name, which their first sign-in's page lets them keep or change.
+from their name there (8 letters and digits, numbered when taken: `ALEXANDR`, then `ALEXAND2`) and a DJ name, which
+their first sign-in's page lets them keep or change (at a directory's form the account is made at once).
 An account a provider made lives by that provider: a person removed or disabled there, or out of every group the
 server takes, is blocked here (a disable with the provider's name on it, never an admin's ban: their sign-ins and
 tokens end and their card is replaced) within one standing check, and let back in by the next one once the provider
@@ -628,14 +629,26 @@ has them again. A provider's admin groups can give the admin pages too.
 back-channel logout address `.../signin/oidc/<key>/logout`; the Sign-in tab shows both. Its fields are the issuer
 (as the provider names itself), the client ID and secret (none for a public client: PKCE alone), the scopes, the claim
 the groups come in, required groups and admin groups. With `standing` `offline` (the default), the server keeps each
-person's offline refresh token, sealed with a key made from its own secret, and renews it at each check: Keycloak's
-people need the `offline_access` role for it.
+person's offline refresh token, sealed with a key made from its own secret, and renews it at each check. Keycloak
+gives one to people with its `offline_access` role (a realm's default); a person without it signs in all the same,
+their standing then read at their next sign-in.
 
 **A directory** needs its addresses (`ldaps://dc1.corp.example` for LDAPS, `ldap://dc1.corp.example` for StartTLS,
 several tried in order), a service account and its password, and the base its people are under. The form at each door
 it serves then takes its people's names there (`alice`, `alice@corp.example`, `CORP\alice`) and their directory
 password. The directory is asked at most 3 times in 30 minutes for one person's wrong passwords, below Active
-Directory's lockout, so guesses sent to this server never lock anyone out of their company account.
+Directory's lockout, so guesses sent to this server never lock anyone out of their company account. A person whose
+directory asks for a new password first (a new account's, or an expired one), or has them locked or turned off, is
+told so after the right password. Groups need no setting: Active Directory's nested ones, an OpenLDAP's `memberOf`
+when its overlay writes it, and otherwise the groups that list the person (`groupOfNames`, `groupOfUniqueNames`,
+`posixGroup`).
+
+Tested with Keycloak 24, 25 and 26 (24.0.5, 25.0.6 and 26.8.2), OpenLDAP 2.6 (2.6.10) with and without its `memberOf`
+overlay, and Samba 4.22 as an Active Directory domain controller, each from a new server's first start: the first
+provider added and checked, each way of letting new people in, and the launcher's first sign-in
+([tests/e2e/auth](../tests/e2e/auth/run.sh)). An OpenID Connect provider is used when its discovery lists the code flow
+with PKCE (`S256`) and one of the ID token signatures RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 or
+EdDSA; a directory when it speaks LDAP v3 over LDAPS or StartTLS.
 
 The environment can give providers too (on Kubernetes the chart's `signIn` values, [On
 Kubernetes](kubernetes.md#signing-in-through-other-services)): `OPENDMT3_SIGNIN_PROVIDERS` names

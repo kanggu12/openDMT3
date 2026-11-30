@@ -19,6 +19,7 @@ import http.server
 import ipaddress
 import json
 import os
+import queue
 import re
 import secrets
 import shutil
@@ -835,8 +836,9 @@ class Browser:
 
 @unittest.skipUnless(LIBS and KEYCLOAK, "needs a Keycloak (tests/e2e/auth/run.sh)")
 class KeycloakTest(unittest.TestCase):
-    """Against a real Keycloak 26.8 (tests/e2e/auth/run.sh): its own sign-in page, its tokens, its refresh refusals, its
-    back-channel logout and a key rolled in, each read by the module as the made-up provider's are."""
+    """Against a real Keycloak 24, 25 or 26 (tests/e2e/auth/run.sh, OPENDMT3_E2E_KEYCLOAK): its own sign-in page, its
+    tokens, its refresh refusals, its back-channel logout and a key rolled in, each read by the module as the made-up
+    provider's are."""
 
     def setUp(self):
         self.provider = oidc.Provider(oidc.Settings(KEYCLOAK, CLIENT, os.environ["OPENDMT3_TEST_KEYCLOAK_SECRET"],
@@ -849,15 +851,16 @@ class KeycloakTest(unittest.TestCase):
         answer = Browser().sign_in(address, who, os.environ["OPENDMT3_TEST_KEYCLOAK_" + who.upper()])
         return provider.finish(answer, pending), answer, pending
 
-    def admin(self, method, path, body=None):
-        """A call of Keycloak's admin API as the run's bootstrap admin: (status, JSON or None, Location)."""
+    def admin(self, method, path, body=None, under="/admin/realms/odt3"):
+        """A call of Keycloak's admin API as the run's bootstrap admin: (status, JSON or None, Location). `under`: the
+        API's part the path is in (the realm's by default)."""
         form = urllib.parse.urlencode({"grant_type": "password", "client_id": "admin-cli", "username": "e2eadmin",
                                        "password": os.environ["OPENDMT3_TEST_KEYCLOAK_ADMIN"]}).encode()
         with urllib.request.urlopen(self.base + "/realms/master/protocol/openid-connect/token", form,
                                     timeout=30) as answer:
             token = json.loads(answer.read())["access_token"]
         data = json.dumps(body).encode() if body is not None else (b"" if method in ("POST", "PUT") else None)
-        request = urllib.request.Request(self.base + "/admin/realms/odt3" + path, data=data, method=method)
+        request = urllib.request.Request(self.base + under + path, data=data, method=method)
         request.add_header("Authorization", "Bearer " + token)
         request.add_header("Content-Type", "application/json")
         with urllib.request.urlopen(request, timeout=30) as answer:
@@ -866,6 +869,10 @@ class KeycloakTest(unittest.TestCase):
 
     def person(self, who):
         return self.admin("GET", "/users?exact=true&username=" + who)[1][0]["id"]
+
+    def major(self):
+        """Keycloak's major version, from its own server information (the run tests 24, 25 and 26)."""
+        return int(self.admin("GET", "/admin/serverinfo", under="")[1]["systemInfo"]["version"].split(".")[0])
 
     def test_it_describes_itself_as_a_provider_this_server_takes(self):
         seen = self.provider.describe()
@@ -908,12 +915,14 @@ class KeycloakTest(unittest.TestCase):
         self.assertEqual(self.provider.refresh(kept.refresh_token, person.subject).groups, ["dmt3-players"])
 
     def test_its_back_channel_logout_names_the_session(self):
-        tokens = []
+        # Each logout token as it comes: one per session of the person's the logout ends (earlier tests' sign-ins of
+        # bob's too, in any order), taken here as they arrive.
+        tokens = queue.Queue()
 
         class Logout(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
-                tokens.append(dict(urllib.parse.parse_qsl(body)).get("logout_token"))
+                tokens.put(dict(urllib.parse.parse_qsl(body)).get("logout_token"))
                 self.send_response(200)
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -931,26 +940,32 @@ class KeycloakTest(unittest.TestCase):
         online = oidc.Provider(oidc.Settings(KEYCLOAK, CLIENT, os.environ["OPENDMT3_TEST_KEYCLOAK_SECRET"]))
         person, _, _ = self.sign_in("bob", online)
         self.admin("POST", "/users/%s/logout" % self.person("bob"))
-        for _ in range(100):
-            if tokens:
+        # Until the token naming this sign-in's session comes (each checked as the site checks it), ten seconds at
+        # most: Keycloak sends them as it ends the sessions, before its answer or just after.
+        out, ends = [], time.monotonic() + 10
+        while person.sid not in [o.sid for o in out]:
+            try:
+                out.append(online.check_logout(tokens.get(timeout=max(0.0, ends - time.monotonic()))))
+            except queue.Empty:
                 break
-            time.sleep(0.1)
-        out = [online.check_logout(t) for t in tokens]
         self.assertIn(person.sid, [o.sid for o in out])
         self.assertTrue(all(o.subject == person.subject for o in out))
         # The online sign-in ended there: its refresh is refused.
         with self.assertRaises(oidc.Ended):
             online.refresh(person.refresh_token, person.subject)
 
-    def test_an_offline_sign_in_has_no_online_session_and_an_admins_sign_out_ends_it(self):
-        # What the standing check rests on. Keycloak keeps an offline sign-in as an offline session alone: no online
-        # session of this client's, so no back-channel logout ever names it (another client's sign-in of bob's may be
-        # there, from another test). An admin's sign-out of the person sets a not-before time (in whole seconds) that
-        # every older token fails, the offline refresh too: the standing check follows it within one run.
+    def test_an_admins_sign_out_ends_an_offline_sign_in(self):
+        # What the standing check rests on: an admin's sign-out of the person sets a not-before time (in whole seconds)
+        # that every older token fails, the offline refresh too, so the standing check follows it within one run.
         person, _, _ = self.sign_in("bob")
         uid = self.person("bob")
-        online = self.admin("GET", "/users/%s/sessions" % uid)[1]
-        self.assertFalse([s for s in online if CLIENT in s["clients"].values()], online)
+        if self.major() >= 26:
+            # Keycloak 26 keeps an offline sign-in as an offline session alone: no online session of this client's,
+            # so no back-channel logout ever names it (another client's sign-in of bob's may be there, from another
+            # test). Before 26 an online session stands beside it until it ends (a logout there names it then, which
+            # ends nothing more than the not-before time does).
+            online = self.admin("GET", "/users/%s/sessions" % uid)[1]
+            self.assertFalse([s for s in online if CLIENT in s["clients"].values()], online)
         self.assertEqual(self.provider.refresh(person.refresh_token, person.subject).groups, ["dmt3-players"])
         # A second later than the sign-in, so the not-before time is past the token's.
         time.sleep(1.1)

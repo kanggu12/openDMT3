@@ -9,6 +9,16 @@ cp /certs/ca.pem /certs/ldap.pem /certs/ldap.key /etc/ldap/tls/
 chown -R openldap:openldap /etc/ldap/tls
 chmod 600 /etc/ldap/tls/ldap.key
 sed "s|@ROOTPW@|$(slappasswd -s "$LDAP_ROOT_PASSWORD")|" /setup/slapd-config.ldif > /tmp/config.ldif
+if [ "${ODT3_MEMBEROF:-1}" = 0 ]; then
+  # A directory as many installs leave it: no memberOf overlay (its module, its entry), the password policy then the
+  # first overlay. Its people's groups are only on the groups' side (member, memberUid).
+  awk '/^dn: olcOverlay=\{0\}memberof,/ {skip = 1} skip && /^$/ {skip = 0; next} skip {next}
+       /^olcModuleLoad: memberof$/ {next} {print}' /tmp/config.ldif \
+    | sed -e 's/olcOverlay={1}ppolicy/olcOverlay={0}ppolicy/' -e 's/^olcOverlay: {1}ppolicy/olcOverlay: {0}ppolicy/' \
+          -e 's/^olcDbIndex: member,memberOf,memberUid eq$/olcDbIndex: member,memberUid eq/' \
+    > /tmp/config-plain.ldif
+  mv /tmp/config-plain.ldif /tmp/config.ldif
+fi
 slapadd -n 0 -F /etc/ldap/slapd.d -l /tmp/config.ldif
 chown -R openldap:openldap /etc/ldap/slapd.d /var/lib/ldap /run/slapd
 slapd -h "ldap:/// ldaps:/// ldapi:///" -u openldap -g openldap -F /etc/ldap/slapd.d -d 256 &

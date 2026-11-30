@@ -43,7 +43,7 @@ def main(out):
         key = ec.generate_private_key(ec.SECP256R1())
         # The OpenLDAP and Keycloak containers' names on the run's network; the expired one answers as localhost
         # inside the tester.
-        names = {"ldap": ["ldap.odt3.test"], "kc": ["kc.odt3.test"]}.get(name, ["localhost"])
+        names = {"ldap": ["ldap.odt3.test", "ldap-plain.odt3.test"], "kc": ["kc.odt3.test"]}.get(name, ["localhost"])
         cert = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, names[0])]))
                 .issuer_name(ca_name).public_key(key.public_key()).serial_number(x509.random_serial_number())
                 .not_valid_before(start).not_valid_after(end)
