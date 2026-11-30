@@ -479,7 +479,7 @@ CALLS = [
          params=(body("pem", "string", "One certificate's PEM text, or several.", required=True),),
          answer={"added": "array"}, status=201,
          errors=((400, "bad_request"), (400, "not_pem"), (400, "not_ca"), (400, "expired"), (400, "not_yet_valid"),
-                 (400, "too_large"), (400, "no_library"), (409, "known"))),
+                 (400, "too_large"), (400, "no_library"), (400, "bad_serial"), (409, "known"))),
     Call("DELETE", "/api/v1/server/trust/{fingerprint}", "admin", ADMIN,
          "An authority added here no longer trusted, by its SHA-256 fingerprint (its hex digits, 16 at least; colons "
          "may stay).",

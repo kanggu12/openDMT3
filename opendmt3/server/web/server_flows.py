@@ -875,6 +875,10 @@ def trust_review_content(ctx):
                              "until": ctx.w("trust.until", day=clock_day(facts["not_after"])),
                              "days": ctx.w("flow.trust.days", n=max(facts["days_left"], 0)), "left": round(left, 3),
                              "soon": facts["state"] == "soon",
+                             # A serial number outside RFC 5280 (a Samba domain's own authority): taken, said with
+                             # the next step (it works now; a later version of the library will not read it).
+                             "serial": None if facts.get("serial_ok", True) else ctx.w("trust.serial",
+                                                                                       serial=facts.get("serial")),
                              "fingerprint": facts["shown_fingerprint"].replace(":", ":\u200b")})
     return {"certificates": certificates, "lines": [ctx.w("flow.trust.will")]}
 

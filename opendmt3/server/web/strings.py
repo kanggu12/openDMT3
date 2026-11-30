@@ -1000,6 +1000,20 @@ TEXT = {
                          "인증서를 읽으려면 cryptography 패키지가 필요한데 이 설치에는 없습니다."),
     "trust.too_large": ("A PEM text of trusted authorities is 256 KB at most.",
                         "신뢰 기관 PEM 텍스트는 256KB까지입니다."),
+    # An authority whose serial number is outside RFC 5280 (a Samba domain's own): taken and said with the next step;
+    # bad_serial when a later cryptography no longer reads it.
+    "trust.serial": ("Its serial number ({serial}) is outside the standard (RFC 5280): it works now, but later "
+                     "versions will not read it. Next: replace it with your organisation's authority (for a Samba "
+                     "domain, make a new self-issued one) and add that certificate.",
+                     "일련번호({serial})가 규격(RFC 5280)에 맞지 않습니다. 지금은 쓸 수 있지만 다음 판부터 읽히지 "
+                     "않게 됩니다. 다음 한 걸음: 조직의 인증 기관으로 바꾸고(Samba 도메인이면 자체 발급 인증 기관을 "
+                     "새로 만들어) 그 인증서를 넣으세요."),
+    "trust.bad_serial": ("This authority's serial number is outside the standard (RFC 5280), and this version no "
+                         "longer reads it. Next: replace it with your organisation's authority (for a Samba domain, "
+                         "make a new self-issued one) and add that certificate.",
+                         "이 인증 기관의 일련번호가 규격(RFC 5280)에 맞지 않아 이 판에서는 읽을 수 없습니다. 다음 한 "
+                         "걸음: 조직의 인증 기관으로 바꾸고(Samba 도메인이면 자체 발급 인증 기관을 새로 만들어) 그 "
+                         "인증서를 넣으세요."),
     "trust.key_mismatch": ("The client key does not match the client certificate.",
                            "클라이언트 키가 클라이언트 인증서와 맞지 않습니다."),
     "trust.unreadable_pem": ("The certificate or the key cannot be read: {why}", "인증서나 키를 읽을 수 없습니다: {why}"),

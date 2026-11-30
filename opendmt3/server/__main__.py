@@ -392,6 +392,9 @@ def trust_command(args, data, settings):
             print(w("trust.added", subjects=", ".join(a["subject"] for a in added)))
             for each in added:
                 print("  %s  %s" % (each["fingerprint"], w("trust.until", day=trust._day(each["not_after"]))))
+                if not each.get("serial_ok", True):
+                    # A serial number outside RFC 5280: taken, with the next step (as the page says it).
+                    print("  " + w("trust.serial", serial=each.get("serial")))
             return 0
         if args.trust_remove:
             gone = trust.remove(data, args.trust_remove, settings)
@@ -415,6 +418,8 @@ def trust_command(args, data, settings):
             {"expired": "trust.expired_on", "not_yet": "trust.not_yet"}.get(each["state"], "trust.until"),
             day=trust._day(each["not_after"] if each["state"] != "not_yet" else each["not_before"])),
             "%d days left" % each["days_left"] if each["state"] == "soon" else each["state"], where))
+        if not each.get("serial_ok", True):
+            print("  " + w("trust.serial", serial=each.get("serial")))
     for each in trust.own_authorities(settings):
         # Whose: the connection's name before its part when its reader gives one ("own (PostgreSQL database)").
         whose = " ".join(part for part in (each.get("label"), each["what"]) if part)

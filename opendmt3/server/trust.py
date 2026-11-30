@@ -28,6 +28,7 @@ import os
 import re
 import ssl
 import time
+import warnings
 
 # The folder in the data folder, and its client certificates' own.
 FOLDER = "certs"
@@ -43,7 +44,8 @@ PEM_BLOCK = re.compile(r"-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+?-----EN
 
 class TrustError(ValueError):
     """An authority not kept, in words: `code` not_pem, not_ca, expired, not_yet_valid, known, unknown, fixed,
-    no_library, too_large; `subject` the certificate's when one was read."""
+    no_library, too_large, bad_serial (a serial number the cryptography package no longer reads); `subject` the
+    certificate's when one was read."""
 
     def __init__(self, code, words, subject=None):
         super().__init__(words)
@@ -91,16 +93,32 @@ def _name(name):
     return name.rfc4514_string() or "-"
 
 
+# A serial number outside RFC 5280 (0 or below: a Samba domain controller's own authority has one), in the log's
+# English with the next step; the pages say it in the reader's words (strings: trust.serial, trust.bad_serial).
+SERIAL_WORDS = ("its serial number (%s) is outside the standard (RFC 5280), and later versions of the library that "
+                "reads certificates will not read it: replace it with your organisation's authority (for a Samba "
+                "domain, make a new self-issued one) and add that certificate")
+
+
 def describe(block, now=None):
     """The facts of one certificate: {"subject", "issuer", "not_before", "not_after" (seconds), "days_left",
     "state" (ok, soon: in its last SOON_DAYS days, expired, not_yet), "ca" (a certificate authority's), "self_signed",
-    "fingerprint", "shown_fingerprint"}."""
+    "serial_ok" (its serial number within RFC 5280: above 0), "fingerprint", "shown_fingerprint"}."""
     x509 = _x509()
     now = time.time() if now is None else now
-    try:
-        cert = x509.load_pem_x509_certificate(block.encode("ascii"))
-    except ValueError as e:
-        raise TrustError("not_pem", "the certificate cannot be read: %s" % e) from None
+    with warnings.catch_warnings():
+        # cryptography warns each time it reads a serial number of 0 or below (it will refuse it in a later version):
+        # serial_ok says it here, and the page with the next step, never a line of the log at each read.
+        warnings.simplefilter("ignore", _deprecation())
+        try:
+            cert = x509.load_pem_x509_certificate(block.encode("ascii"))
+            number = cert.serial_number
+        except ValueError as e:
+            if "serial" in str(e).lower():
+                # A later cryptography that no longer reads such a serial number: the same words, and the next step.
+                words = SERIAL_WORDS % "0 or below"
+                raise TrustError("bad_serial", words[0].upper() + words[1:]) from None
+            raise TrustError("not_pem", "the certificate cannot be read: %s" % e) from None
     try:
         constraints = cert.extensions.get_extension_for_class(x509.BasicConstraints).value
         ca = bool(constraints.ca)
@@ -113,7 +131,18 @@ def describe(block, now=None):
     digest = fingerprint(block)
     return {"subject": _name(cert.subject), "issuer": _name(cert.issuer), "subject_full": cert.subject.rfc4514_string(),
             "not_before": int(start), "not_after": int(end), "days_left": days, "state": state, "ca": ca,
-            "self_signed": cert.subject == cert.issuer, "fingerprint": digest, "shown_fingerprint": shown_fingerprint(digest)}
+            # The serial number as text (a positive one is up to 159 bits: no JSON reader's number holds it).
+            "self_signed": cert.subject == cert.issuer, "serial": str(number), "serial_ok": number > 0,
+            "fingerprint": digest, "shown_fingerprint": shown_fingerprint(digest)}
+
+
+def _deprecation():
+    """cryptography's warning of what a later version refuses (Warning when this cryptography has none)."""
+    try:
+        from cryptography.utils import CryptographyDeprecationWarning
+        return CryptographyDeprecationWarning
+    except ImportError:
+        return Warning
 
 
 def check(block, now=None):

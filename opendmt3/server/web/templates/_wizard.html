@@ -123,7 +123,7 @@
    example to copy. #}
 {% macro review(s) %}
 {% for c in s.certificates or [] %}
-<div class="cert-card{{ ' soon' if c.soon }}">
+<div class="cert-card{{ ' soon' if c.soon or c.serial }}">
   {{ icon("seal", "cert-icon") }}
   <div class="cert-words">
     <p class="cert-subject">{{ c.subject }}</p>
@@ -131,6 +131,7 @@
     <p class="cert-line">{{ c.until }} · {{ c.days }}</p>
     <span class="cert-bar" role="img" aria-label="{{ c.days }}"><i style="width: {{ (c.left * 100)|round(1) }}%"></i></span>
     <p class="cert-line mono">SHA-256 {{ c.fingerprint }}</p>
+    {% if c.serial %}<p class="fact cert-note"><i class="dot wait" aria-hidden="true"></i><span>{{ c.serial }}</span></p>{% endif %}
   </div>
 </div>
 {% endfor %}

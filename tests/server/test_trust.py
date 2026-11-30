@@ -78,6 +78,35 @@ class StoreTest(unittest.TestCase):
             return e
         self.fail("kept")
 
+    def test_a_serial_number_outside_rfc_5280_is_taken_as_a_fact_and_never_warned_at_each_read(self):
+        # TRUST-14: a Samba domain's own authority has a serial number of 0 or below.
+        import warnings
+        from unittest import mock
+        for serial in (0, -12345):
+            made = fx.authority(self.made, "Made-up Domain CA %d" % serial, serial=serial, name="dc%d" % abs(serial))
+            with warnings.catch_warnings(record=True) as said:
+                warnings.simplefilter("always")
+                facts = trust.check(made.cert_pem)
+                listed = trust.add(self.data, made.cert_pem)
+                trust.authorities(self.data)
+            self.assertEqual((facts["serial_ok"], facts["serial"], facts["ca"]), (False, str(serial), True))
+            self.assertEqual(listed[0]["fingerprint"], facts["fingerprint"])
+            # Said once as a fact, never a warning of cryptography's at each read.
+            self.assertEqual([str(w.message) for w in said], [])
+        self.assertTrue(trust.check(self.ca.cert_pem)["serial_ok"])
+        # A later cryptography that no longer reads it: its own code, the next step in the words.
+        with mock.patch("cryptography.x509.load_pem_x509_certificate",
+                        side_effect=ValueError("error parsing asn1 value: invalid serial number")):
+            with self.assertRaises(trust.TrustError) as caught:
+                trust.check(made.cert_pem)
+            listed = trust.authorities(self.data)
+        self.assertEqual(caught.exception.code, "bad_serial")
+        self.assertIn("replace it with your organisation's authority", str(caught.exception))
+        # The list still has each, said as one that cannot be read, its PEM still handed to the connections.
+        self.assertEqual(len(listed), 2)
+        self.assertTrue(all("error" in each for each in listed))
+        self.assertIn(made.cert_pem.strip(), trust.bundle(self.data))
+
     def test_its_last_thirty_days_turn_amber_and_the_deployments_are_fixed(self):
         # TRUST-03
         soon = fx.authority(self.made, "Ending Made-up CA", days=10, name="soon")
@@ -171,6 +200,17 @@ class HandshakeTest(unittest.TestCase):
         self.assertEqual(server.ask(tls.context("on")), b"ok")
         self.assertEqual(server.ask(tls.context("prefer"), host="db.example"), b"ok")
         self.assertIsNone(tls.context("off"))
+
+    def test_an_authority_with_a_serial_outside_rfc_5280_still_verifies_even_strictly(self):
+        # TRUST-14: a server whose certificate a Samba domain's own authority (serial 0) signed, in verify mode.
+        domain = fx.authority(self.made, "Made-up Domain CA", serial=0, name="dc")
+        server = self.serve(fx.signed(self.made, domain, name="dcleaf"))
+        trusted = tls.context("verify", cadata=domain.cert_pem)
+        self.assertEqual(server.ask(trusted), b"ok")
+        # With the strict checks Python 3.13 turns on by default (its RFC 5280 profile): the same.
+        strict = tls.context("verify", cadata=domain.cert_pem)
+        strict.verify_flags |= ssl.VERIFY_X509_STRICT
+        self.assertEqual(server.ask(strict), b"ok")
 
     def test_a_client_certificate_asked_for_given_and_refused(self):
         # TRUST-05

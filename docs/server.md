@@ -689,7 +689,10 @@ the same rule) trusts the system's certificate authorities, and with `verify` al
 authorities: an internal CA's, say. The admin's **Server** tab lists them, each with its subject, who issued it, when
 it stops being valid (its lamp turns amber in its last 30 days) and its SHA-256 fingerprint. **Add** takes a PEM
 certificate pasted or as a file, checked first: a certificate authority (not a server's own certificate), valid now.
-Each one added there is removed in its row. They are kept in the data folder's `certs/`, never in the database.
+Each one added there is removed in its row. They are kept in the data folder's `certs/`, never in the database. An
+authority whose serial number is 0 or below (a Samba domain controller's own makes one; RFC 5280 does not allow it)
+is taken, since connections verify with it today, and its row says so in amber with the next step: later versions
+of the library that reads certificates will not read it, so replace it with your organisation's authority.
 
 The deployment may give them too, fixed there: `OPENDMT3_TRUST_CA` (the PEM text, one certificate or several) or
 `OPENDMT3_TRUST_CA_FILE` (a file of them: a Docker or Kubernetes secret mounted). A connection's own authority file

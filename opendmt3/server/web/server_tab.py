@@ -670,6 +670,10 @@ def _authority_row(w, entry, now):
     notes = ["%s · SHA-256 %s" % (issuer, entry["shown_fingerprint"].replace(":", ":\u200b"))]
     if entry.get("source") == "deployment":
         notes.append(w("settings.set_by", by=entry.get("by") or ""))
+    if not entry.get("serial_ok", True):
+        # A serial number outside RFC 5280 (a Samba domain's own authority): amber while it works, with the next step.
+        notes.append(w("trust.serial", serial=entry.get("serial")))
+        lamp = "wait" if lamp == "on" else lamp
     return {"subject": entry["subject"], "lamp": lamp, "fact": fact, "notes": notes,
             "fingerprint": entry["fingerprint"], "source": entry.get("source"), "by": entry.get("by")}
 

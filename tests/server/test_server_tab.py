@@ -609,6 +609,29 @@ class TrustGroupTest(PageHelpers, ApiBase):
         self.assertIn("No longer trusted: Made-up Arcade Root CA.", page)
         self.assertIn('<p class="tile-sentence">The system&#39;s authorities only</p>', page)
 
+    def test_an_authority_with_a_serial_outside_rfc_5280_is_taken_and_said_with_the_next_step(self):
+        # SET-31: a Samba domain's own authority (its serial number 0).
+        domain = self.fx.authority(self.made, "Made-up Domain CA", serial=0, name="dc")
+        review = self.step(self.flow("trust")[0], {"pem": domain.cert_pem})
+        self.assertEqual(self.at(review), "review")
+        said = ("Its serial number (0) is outside the standard (RFC 5280): it works now, but later versions will not "
+                "read it. Next: replace it with your organisation&#39;s authority (for a Samba domain, make a new "
+                "self-issued one) and add that certificate.")
+        self.assertIn('<p class="fact cert-note"><i class="dot wait" aria-hidden="true"></i><span>%s</span></p>' % said,
+                      review)
+        done = self.step(review, {})
+        self.assertIn("Trusted: Made-up Domain CA.", done)
+        # Its row: amber while it works, the same words under it; in Korean too.
+        page = self.page("/admin/server?more=trust")
+        self.assertRegex(page, r'<p class="row-label">Made-up Domain CA</p>\s*<div class="row-body">\s*'
+                               r'<div class="row-value">\s*<p class="fact"><i class="dot wait" aria-hidden="true">')
+        self.assertIn('<p class="row-note">%s</p>' % said, page)
+        self.client.get("/lang/ko")
+        page = self.page("/admin/server?more=trust")
+        self.assertIn("일련번호(0)가 규격(RFC 5280)에 맞지 않습니다. 지금은 쓸 수 있지만 다음 판부터 읽히지 않게 됩니다. "
+                      "다음 한 걸음: 조직의 인증 기관으로 바꾸고(Samba 도메인이면 자체 발급 인증 기관을 새로 만들어) 그 "
+                      "인증서를 넣으세요.", page)
+
     def test_what_is_no_authority_is_refused_on_the_sheet_in_the_readers_words(self):
         # SET-20
         leaf = self.fx.signed(self.made, self.ca)

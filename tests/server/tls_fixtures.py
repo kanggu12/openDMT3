@@ -21,11 +21,12 @@ NOW = datetime.datetime.now(datetime.timezone.utc)
 
 
 class Made:
-    """A certificate and its key, as PEM text and as files in `where`."""
+    """A certificate and its key, as PEM text and as files in `where` (pem: the certificate's text when it is not the
+    one `cert` gives: one cryptography would not make)."""
 
-    def __init__(self, cert, key, where, name):
+    def __init__(self, cert, key, where, name, pem=None):
         self.cert, self.key = cert, key
-        self.cert_pem = cert.public_bytes(serialization.Encoding.PEM).decode("ascii")
+        self.cert_pem = pem or cert.public_bytes(serialization.Encoding.PEM).decode("ascii")
         self.key_pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                          serialization.NoEncryption()).decode("ascii")
         self.cert_file = os.path.join(where, name + ".crt")
@@ -40,20 +41,68 @@ def _name(common):
                       x509.NameAttribute(NameOID.COMMON_NAME, common)])
 
 
-def authority(where, common="Made-up Arcade Root CA", days=3650, start=-1, ca=True, name="ca"):
+def authority(where, common="Made-up Arcade Root CA", days=3650, start=-1, ca=True, name="ca", serial=None):
     """A self-signed authority (ca=False: a self-signed server's own, no authority), valid from `start` days to
-    `days` days from now."""
+    `days` days from now. serial: its serial number when it is 0 or below (as a Samba domain controller's own
+    authority has: outside RFC 5280, which cryptography's builder refuses to make)."""
     key = ec.generate_private_key(ec.SECP256R1())
     builder = (x509.CertificateBuilder().subject_name(_name(common)).issuer_name(_name(common))
                .public_key(key.public_key()).serial_number(x509.random_serial_number())
                .not_valid_before(NOW + datetime.timedelta(days=start)).not_valid_after(NOW + datetime.timedelta(days=days))
-               .add_extension(x509.BasicConstraints(ca=ca, path_length=None if ca else None), critical=True))
+               .add_extension(x509.BasicConstraints(ca=ca, path_length=None if ca else None), critical=True)
+               # Its key's identifier, which RFC 5280 asks of an authority (Python 3.13's strict checks too).
+               .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False))
     if ca:
         builder = builder.add_extension(x509.KeyUsage(digital_signature=True, key_cert_sign=True, crl_sign=True,
                                                       content_commitment=False, key_encipherment=False,
                                                       data_encipherment=False, key_agreement=False,
                                                       encipher_only=False, decipher_only=False), critical=True)
-    return Made(builder.sign(key, hashes.SHA256()), key, where, name)
+    cert = builder.sign(key, hashes.SHA256())
+    if serial is None:
+        return Made(cert, key, where, name)
+    return Made(cert, key, where, name, pem=_with_serial(cert, key, serial))
+
+
+def _element(at, der):
+    """(tag, where its content starts, where it ends) of the DER element starting at `at`."""
+    tag, length, at = der[at], der[at + 1], at + 2
+    if length & 0x80:
+        # The long form: the length in the next (length & 0x7f) bytes.
+        count = length & 0x7F
+        length, at = int.from_bytes(der[at:at + count], "big"), at + count
+    return tag, at, at + length
+
+
+def _encoded(tag, content):
+    """A DER element: its tag, its length (short form under 128, else long), its content."""
+    size = len(content)
+    if size < 0x80:
+        return bytes([tag, size]) + content
+    body = size.to_bytes((size.bit_length() + 7) // 8, "big")
+    return bytes([tag, 0x80 | len(body)]) + body + content
+
+
+def _with_serial(cert, key, serial):
+    """The PEM of `cert` with its serial number replaced by `serial` (any integer, as two's complement), signed
+    again with `key` (ECDSA, SHA-256: as the certificate was): what a Samba domain controller's own authority is."""
+    import base64
+    der = cert.public_bytes(serialization.Encoding.DER)
+    _, body, _ = _element(0, der)
+    # The certificate: the part signed (tbsCertificate), the signature's algorithm, the signature.
+    _, tbs_start, tbs_end = _element(body, der)
+    _, _, algorithm_end = _element(tbs_end, der)
+    # In the part signed: its version ([0]), then its serial number (INTEGER).
+    tag, _, version_end = _element(tbs_start, der)
+    serial_tag, _, serial_end = _element(version_end, der)
+    if tag != 0xA0 or serial_tag != 0x02:
+        raise ValueError("not a version 3 certificate")
+    number = serial.to_bytes(max(1, (serial.bit_length() + 8) // 8), "big", signed=True)
+    tbs = _encoded(0x30, der[tbs_start:version_end] + _encoded(0x02, number) + der[serial_end:tbs_end])
+    signature = key.sign(tbs, ec.ECDSA(hashes.SHA256()))
+    whole = _encoded(0x30, tbs + der[tbs_end:algorithm_end] + _encoded(0x03, b"\x00" + signature))
+    lines = base64.encodebytes(whole).decode("ascii").replace("\n", "")
+    return ("-----BEGIN CERTIFICATE-----\n" + "\n".join(lines[i:i + 64] for i in range(0, len(lines), 64))
+            + "\n-----END CERTIFICATE-----\n")
 
 
 def signed(where, by, common="localhost", names=("localhost",), days=365, start=-1, client=False, name="leaf"):
@@ -71,6 +120,8 @@ def signed(where, by, common="localhost", names=("localhost",), days=365, start=
                .public_key(key.public_key()).serial_number(x509.random_serial_number())
                .not_valid_before(NOW + datetime.timedelta(days=start)).not_valid_after(NOW + datetime.timedelta(days=days))
                .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+               # The authority's key named, which RFC 5280 asks (Python 3.13's strict checks too).
+               .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(by.key.public_key()), critical=False)
                .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH if client
                                                      else ExtendedKeyUsageOID.SERVER_AUTH]), critical=False))
     if alternatives and not client:
