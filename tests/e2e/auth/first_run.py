@@ -191,8 +191,9 @@ def main(out):
     status, page, _ = owner.follow(ADMIN_SITE + "/admin/sign_in")
     run.keep("sign-in-tab-empty", page)
     words = text_of(page)
-    run.case("no provider: the Sign-in tab's empty state", status == 200 and "/admin/sign_in/new" in page,
-             words[words.find("Sign-in"):][:300])
+    run.case("no provider: the Sign-in tab's empty state and its one key",
+             status == 200 and "No sign-in service yet" in words and "/admin/sign_in?flow=new#sheet" in page,
+             words[words.find("No sign-in service"):][:300])
 
     # ---- a provider that cannot be reached when it is added: the check says so, nothing is kept
     for kind, fields, name in (
@@ -223,35 +224,70 @@ def main(out):
     run.case("its removal leaves nothing", status in (200, 204) and model.get("providers") == [],
              "%s providers=%s" % (status, [p["key"] for p in model.get("providers", [])]))
 
-    # ---- the first provider, through the admin pages' new-provider steps: its kind, its connection (checked: one
-    # that cannot be reached is said there and nothing is kept), who comes in, then it is added
-    def step(page, values):
-        return owner.follow(ADMIN_SITE + "/admin/sign_in/new", dict(values, csrf=field(page, "csrf") or "",
-                                                                    move="next"))
-    status, page, _ = owner.follow(ADMIN_SITE + "/admin/sign_in/new")
-    status, page, _ = step(page, {"kind": "oidc"})
+    # ---- the first provider, through the admin pages' sheet for a new sign-in service: its kind, its connection,
+    # the check (one that cannot be reached is said there in plain words, Next refused and nothing kept), who comes
+    # in, its name and places, then it is added
+    def sheet_step(page, values):
+        """The sheet's step on `page` answered as a browser answers it: its hidden fields and what is checked, then
+        `values` over them, posted to the sheet's own form (its next step, or the same with what was wrong)."""
+        sheet = page[page.find('<aside class="wizard-sheet"'):]
+        action = html.unescape(re.search(r'<form method="post" action="([^"]+)" class="sheet-frame"', sheet).group(1))
+        sent = {}
+        for tag in re.findall(r"<input [^>]*>", sheet):
+            name, value = re.search(r'name="([^"]+)"', tag), re.search(r'value="([^"]*)"', tag)
+            kind = re.search(r'type="(\w+)"', tag)
+            if not name or (kind and kind.group(1) in ("radio", "checkbox") and " checked" not in tag):
+                continue
+            if kind and kind.group(1) in ("file", "password"):
+                continue
+            sent[name.group(1)] = html.unescape(value.group(1)) if value else ""
+        sent.update(go="next")
+        sent.update(values)
+        return owner.follow(urllib.parse.urljoin(ADMIN_SITE, action), sent)
+
+    def checks(page):
+        """The sheet's check rows: (lamp, words) each."""
+        return [(state, html.unescape(words)) for state, words in re.findall(
+            r'<li class="check-row (\w+)">.*?<span class="check-words">([^<]*)</span>', page or "")]
+
+    def at(page):
+        found = re.search(r'<input type="hidden" name="step" value="([^"]*)"', page or "")
+        return found.group(1) if found else None
+
+    status, page, _ = owner.follow(ADMIN_SITE + "/admin/sign_in?flow=new")
+    status, page, _ = sheet_step(page, {"choice": "oidc"})
     connection = {"client_id": "opendmt3-site", "client_secret": secret("KEYCLOAK_SITE")}
-    status, page, _ = step(page, dict(connection, issuer="http://%s:8080/realms/odt3" % NOWHERE))
+    status, page, _ = sheet_step(page, dict(connection, issuer="http://%s:8080/realms/odt3" % NOWHERE))
     run.keep("new-provider-unreachable", page)
+    refused = checks(page)
+    status, again, _ = sheet_step(page, {})
     _, model = api("GET", "/api/v1/server/sign_in", token=token)
-    words = text_of(page)
-    run.case("the admin pages' steps: an issuer that cannot be reached is said at its connection, nothing kept",
-             'name="issuer"' in page and NOWHERE in words and model.get("providers") == [],
-             words[words.find("nowhere") - 120 if "nowhere" in words else 0:][:260])
-    status, page, _ = step(page, dict(connection, issuer=KEYCLOAK))
-    run.case("the admin pages' steps: Keycloak's connection checked, on to who comes in",
-             'name="provisioning"' in page, text_of(page)[:200])
-    status, page, _ = step(page, {"name": "Keycloak", "provisioning": "first", "site": "on", "launcher": "on",
-                                  "required": ""})
-    run.keep("new-provider-done-step", page)
-    status, page, url = step(page, {})
+    run.case("the admin pages' sheet: an issuer that cannot be reached is said at its check in plain words, Next "
+             "refused, nothing kept",
+             at(page) == "check" and refused and refused[0][0] == "bad" and NOWHERE in refused[0][1]
+             and "Errno" not in refused[0][1] and at(again) == "check" and model.get("providers") == [],
+             refused[0][1] if refused else text_of(page)[:200])
+    # Back to the connection (the sheet's Back), Keycloak's own address there.
+    back = html.unescape(re.search(r'<a class="btn quiet" href="([^"]+)"', page).group(1))
+    status, page, _ = owner.follow(urllib.parse.urljoin(ADMIN_SITE, back))
+    status, page, _ = sheet_step(page, dict(connection, issuer=KEYCLOAK))
+    run.keep("new-provider-checked", page)
+    passed = checks(page)
+    run.case("the admin pages' sheet: Keycloak's connection checked, each check lit",
+             at(page) == "check" and passed and all(state in ("on", "wait") for state, _ in passed),
+             "; ".join("%s %s" % row for row in passed))
+    status, page, _ = sheet_step(page, {})
+    status, page, _ = sheet_step(page, {"provisioning": "first"})
+    status, page, _ = sheet_step(page, {"name": "Keycloak", "site": "on", "launcher": "on"})
+    run.keep("new-provider-review", page)
+    status, page, url = sheet_step(page, {})
     run.keep("new-provider-added", page)
     status, added = api("GET", "/api/v1/server/sign_in/providers/keycloak", token=token)
     _, tried = api("POST", "/api/v1/server/sign_in/providers/keycloak/test", token=token)
     run.case("the first provider (Keycloak) added end to end by the admin pages: ready, its Test answers",
-             url.endswith("/admin/sign_in/keycloak?added=1") and added.get("state") == "ready"
+             at(page) == "done" and "/signin/oidc/keycloak/back" in page and added.get("state") == "ready"
              and tried.get("ok") is True,
-             "%s %s state=%s test ok=%s" % (status, url[-40:], added.get("state"), tried.get("ok")))
+             "%s step=%s state=%s test ok=%s" % (status, at(page), added.get("state"), tried.get("ok")))
     status, page, _ = Session().follow(SITE + "/signin")
     run.case("the players' sign-in page offers it", "/signin/oidc/keycloak" in page, text_of(page)[:160])
 
