@@ -1,7 +1,11 @@
-# A MariaDB beside the split's services (compose.split.yaml), its data in a volume of its own, each service started once
-# it answers:
+# A MariaDB beside the server, its data in a volume of its own: with the one process (compose.yaml) or the services
+# apart (compose.split.yaml), which ./dmt3 layout split chooses and names for you:
+#   ./dmt3 layout split --database mariadb
+# By hand, .env names it to the server (the services wait for it at their start) and gives it its passwords:
+#   DATABASE_URL=mariadb://opendmt3@db:3306/opendmt3
+#   DB_PASSWORD=<a password of your own making>
+#   DB_ROOT_PASSWORD=<another, the database root's>
 #   docker compose -f compose.split.yaml -f packaging/docker/mariadb.yaml up -d
-# .env: DB_PASSWORD, the database's password (one of your own making), and DB_ROOT_PASSWORD, its root's.
 services:
   db:
     image: mariadb:11.8
@@ -13,28 +17,11 @@ services:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD is the database root's password}
     volumes:
       - database:/var/lib/mysql
+    # Ready once it takes connections with its tables' engine up (./dmt3 layout waits for it before the data moves).
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
       timeout: 5s
       retries: 60
-  game:
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      OPENDMT3_DATABASE: mariadb://opendmt3@db:3306/opendmt3
-  site:
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      OPENDMT3_DATABASE: mariadb://opendmt3@db:3306/opendmt3
-  admin:
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      OPENDMT3_DATABASE: mariadb://opendmt3@db:3306/opendmt3
 volumes:
   database:

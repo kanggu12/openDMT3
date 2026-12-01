@@ -13,6 +13,7 @@ import http.client
 import io
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -20,6 +21,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import urllib.error
 import urllib.parse
@@ -36,6 +38,21 @@ IMAGE = "opendmt3-server:local"
 # The recipe of that image, read after compose.yaml only to build it: compose.yaml has none, so no command run while
 # the published image is missing builds this clone under the published name (it pulls the image instead).
 BUILD_FILE = os.path.join(ROOT, "packaging", "docker", "build.yaml")
+# The services apart (docs/server.md "The services apart"): game, site and admin each a container of its own on one
+# database server (compose.split.yaml). ./dmt3 layout keeps which layout runs in .env (LAYOUT: one, the default, or
+# split) and every command acts on it; a database server in a container beside the server is a Compose file of its own
+# (DATABASE_BESIDE names which), named to the server with either layout in .env (DATABASE_URL, DB_PASSWORD).
+SPLIT_FILE = os.path.join(ROOT, "compose.split.yaml")
+LAYOUT_ENV, BESIDE_ENV = "LAYOUT", "DATABASE_BESIDE"
+DATABASE_URL_ENV, DB_PASSWORD_ENV, DB_ROOT_PASSWORD_ENV = "DATABASE_URL", "DB_PASSWORD", "DB_ROOT_PASSWORD"
+# Each database ./dmt3 layout split can start beside the server: its Compose file, its address from the server's
+# containers (the service's name on the project's network), and its name in the steps' words.
+BESIDE = {"postgresql": (os.path.join(ROOT, "packaging", "docker", "postgres.yaml"),
+                         "postgresql://opendmt3@db:5432/opendmt3", "PostgreSQL"),
+          "mariadb": (os.path.join(ROOT, "packaging", "docker", "mariadb.yaml"),
+                      "mariadb://opendmt3@db:3306/opendmt3", "MariaDB")}
+# A split's services, in the order the steps name them.
+SPLIT_SERVICES = ("game", "site", "admin")
 # Where each release's server image is published (for amd64 and arm64, by .github/workflows/release.yml): the one a
 # clone uses unless --build is asked for, at the version the clone carries.
 REGISTRY_IMAGE = "ghcr.io/kanggu12/opendmt3-server"
@@ -201,12 +218,39 @@ def web_port():
 
 
 def compose(*args, files=()):
-    """A docker compose command on this clone's compose.yaml, and on edge.yaml after it while the site is exposed (or
-    when named in files, as a removal names it to take Caddy's volumes), edge-admin.yaml after that while the admin
-    pages are exposed too, then the other files named."""
-    named = [COMPOSE_FILE] + ([EDGE_FILE] if exposed() and EDGE_FILE not in files else []) + (
+    """A docker compose command on this clone's compose.yaml (compose.split.yaml while the services run apart), the
+    database server's file beside it while there is one, edge.yaml after them while the site is exposed (or when named
+    in files, as a removal names it to take Caddy's volumes), edge-admin.yaml after that while the admin pages are
+    exposed too, then the other files named."""
+    beside = beside_file()
+    named = [SPLIT_FILE if split() else COMPOSE_FILE] + ([beside] if beside else []) + (
+        [EDGE_FILE] if exposed() and EDGE_FILE not in files else []) + (
         [EDGE_ADMIN_FILE] if exposed() and admin_public() and EDGE_ADMIN_FILE not in files else []) + list(files)
     return ["docker", "compose"] + [part for name in named for part in ("-f", name)] + list(args)
+
+
+def split():
+    """True while the server's services run apart (./dmt3 layout split): game, site and admin, a container each."""
+    return read_env().get(LAYOUT_ENV) == "split"
+
+
+def beside_file():
+    """The Compose file of the database server in a container beside the server (./dmt3 layout split's), or None."""
+    found = BESIDE.get(read_env().get(BESIDE_ENV) or "")
+    return found[0] if found else None
+
+
+def service(port=None):
+    """The service a command runs in, or the one listening on `port`: the one process's server; apart, the admin
+    service (it holds the backups and the data's commands), or the service of the game's, the site's or the admin
+    pages' port."""
+    if not split():
+        return SERVICE
+    if port is not None and int(port) == game_port():
+        return "game"
+    if port is not None and int(port) == web_port():
+        return "site"
+    return "admin"
 
 
 def admin_port():
@@ -297,8 +341,8 @@ def in_server(cli_args, running, env=()):
     handed = [word for name in env if os.environ.get(name) for word in ("-e", name)]
     if running:
         # -T: no terminal needed, so it works from scripts and pipes too.
-        return compose("exec", "-T", *handed, SERVICE, *SERVER_CLI, *cli_args)
-    return compose("run", "--rm", "-T", *handed, SERVICE, *cli_args)
+        return compose("exec", "-T", *handed, service(), *SERVER_CLI, *cli_args)
+    return compose("run", "--rm", "-T", *handed, service(), *cli_args)
 
 
 def player_args(args):
@@ -315,13 +359,9 @@ def player_args(args):
 
 
 def count_accounts():
-    """A command that prints how many accounts the server's database has (0 before the first start)."""
-    code = ("import os, sqlite3\n"
-            "p = '/data/openDMT3.sqlite'\n"
-            # Only an existing file is opened: sqlite3 would otherwise make an empty one.
-            "print(sqlite3.connect(p).execute('SELECT COUNT(*) FROM accounts').fetchone()[0] if os.path.exists(p) "
-            "else 0)\n")
-    return compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "python", SERVICE, "-c", code)
+    """A command that prints how many accounts the server's database has (0 before the first start): the server's own
+    count, in the database it serves from (a database server's as much as the data folder's SQLite file)."""
+    return compose("run", "--rm", "-T", "--no-deps", service(), "--count-accounts")
 
 
 def setup_plan(args, accounts):
@@ -330,7 +370,7 @@ def setup_plan(args, accounts):
     # The image first (./dmt3 image: the published one of this version, or this clone's own built with --build).
     steps = [("image", "the server image", image_command(getattr(args, "build", False))),
              # The data volume and its downloads folder, made by the image's own user, who owns /data.
-             ("data", "the data folder", compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "mkdir", SERVICE,
+             ("data", "the data folder", compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "mkdir", service(),
                                                  "-p", "/data/downloads"))]
     if accounts == 0:
         # The owner's account: through Docker's network the site never sees a visit from the server PC, so its
@@ -338,7 +378,7 @@ def setup_plan(args, accounts):
         made = ["--add-player", args.admin, "--admin"] + (["--password", args.password]
                                                           if getattr(args, "password", None) else [])
         steps.append(("account", "the first account, %s, with the admin pages" % args.admin,
-                      compose("run", "--rm", "-T", SERVICE, *made)))
+                      compose("run", "--rm", "-T", service(), *made)))
     if args.game:
         # The song list (with its jackets and the DJ cards), from the owner's game folder, an archive holding it or a
         # song list the launcher saved (never kept: only what the server needs is read).
@@ -350,10 +390,10 @@ def setup_plan(args, accounts):
         steps.append(("installer", "the installer for the Download page",
                       compose("run", "--rm", "-T", "--no-deps", "-v", "%s:/in/%s:ro" % (os.path.abspath(installer),
                                                                                          INSTALLER),
-                              "--entrypoint", "cp", SERVICE, "/in/" + INSTALLER, "/data/downloads/" + INSTALLER)))
+                              "--entrypoint", "cp", service(), "/in/" + INSTALLER, "/data/downloads/" + INSTALLER)))
     if not args.no_start:
         # Last, the server itself.
-        steps.append(("server", "the server", compose("up", "-d", SERVICE)))
+        steps.append(("server", "the server", compose("up", "-d", *([] if split() else [SERVICE]))))
     return steps
 
 
@@ -437,8 +477,8 @@ def catalog_command(path, save=None):
     user = ["--user", "root"] if needs_root(path, folder) else []
     if save:
         return compose("run", "--rm", "-T", "--no-deps", *user, *mounts, "-v", "%s:%s" % (folder, folder),
-                       *password, SERVICE, "--catalog", os.path.abspath(path), "--save", out)
-    return compose("run", "--rm", "-T", "--no-deps", *user, *mounts, *password, SERVICE,
+                       *password, service(), "--catalog", os.path.abspath(path), "--save", out)
+    return compose("run", "--rm", "-T", "--no-deps", *user, *mounts, *password, service(),
                    "--catalog", os.path.abspath(path), "--setup-only")
 
 
@@ -668,7 +708,7 @@ def site_lines():
         if not is_running():
             return None
         return "The site: https://%s/ (through Caddy).\n%s" % (exposed(), admin_line())
-    code, out = run(compose("port", SERVICE, str(web_port())), capture=True)
+    code, out = run(compose("port", service(web_port()), str(web_port())), capture=True)
     if code != 0 or not out.strip():
         return None
     port = published(out)[1]
@@ -774,12 +814,14 @@ def simple_command(args, running):
         return compose("up", "-d", "--no-build", "--pull", "never")
     if name == "down":
         return compose("down")
+    # Apart, the three services (and a database beside them) together.
+    one = [] if split() else [SERVICE]
     if name == "restart":
-        return compose("restart", SERVICE)
+        return compose("restart", *one)
     if name == "status":
-        return compose("ps", SERVICE)
+        return compose("ps", *one)
     if name == "logs":
-        return compose("logs", "--tail", str(args.tail)) + (["-f"] if args.follow else []) + [SERVICE]
+        return compose("logs", "--tail", str(args.tail)) + (["-f"] if args.follow else []) + one
     if name == "backup":
         return in_server(["--backup"], running)
     if name == "backups":
@@ -852,7 +894,7 @@ def run(cmd, capture=False, stdin=None):
 
 def is_running():
     """True when the server's container is up."""
-    code, out = run(compose("ps", "--status", "running", "-q", SERVICE), capture=True)
+    code, out = run(compose("ps", "--status", "running", "-q", service()), capture=True)
     return code == 0 and bool(out.strip())
 
 
@@ -1059,7 +1101,8 @@ def build_image():
     # The build's version label: this clone's (build.yaml passes it on), as the published images carry theirs.
     os.environ[VERSION_ENV] = version()
     # compose.yaml, then the recipe, which names the build this clone's own (build.yaml's image).
-    code = run(compose("build", SERVICE, files=[BUILD_FILE]))[0]
+    # compose.yaml's server whatever the layout: the same image runs one process or the services apart.
+    code = run(["docker", "compose", "-f", COMPOSE_FILE, "-f", BUILD_FILE, "build", SERVICE])[0]
     if code == 0:
         write_env({IMAGE_ENV: IMAGE})
         os.environ[IMAGE_ENV] = IMAGE
@@ -1148,6 +1191,10 @@ def cmd_expose(args):
     """./dmt3 expose NAME: the site over HTTPS at NAME, behind Caddy beside the server, its certificate got and renewed
     by Caddy (Let's Encrypt, its staging authority, another ACME authority, or Caddy's own local one on a closed
     network). --off goes back to the site on its own port; alone it says how the site is reached now."""
+    if split() and (args.name or args.admin_public):
+        # Caddy shares the one process's network (edge.yaml): apart, the site is a container of its own.
+        die("the site over HTTPS with Caddy runs beside the one process alone: ./dmt3 layout one first, or put a proxy "
+            "of your own in front of the site's port")
     if args.root_cert:
         # Caddy's local authority's root, for the players' PCs to trust once (docs/closed-network.md).
         code, out = run(compose("exec", "-T", EDGE_SERVICE, "cat", EDGE_ROOT_CERT), capture=True)
@@ -1333,7 +1380,8 @@ def last_backup_out():
               "python -m opendmt3.server --data /data --backup >&2; "
               "cat \"$(ls -t /data/backups/*.sqlite | head -n 1)\"")
     try:
-        done = subprocess.run(compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "sh", SERVICE, "-c", script),
+        done = subprocess.run(compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "sh", service(), "-c",
+                                      script),
                               cwd=ROOT, stdout=subprocess.PIPE)
     except FileNotFoundError:
         die("docker is not installed; run ./dmt3 doctor")
@@ -1426,6 +1474,205 @@ def cmd_invite(args):
     return 0
 
 
+def compose_states():
+    """{service: (state, health)} of this layout's containers as Compose has them now (health "" without a check)."""
+    import json
+    code, out = run(compose("ps", "--all", "--format", "json"), capture=True)
+    found = {}
+    if code != 0:
+        return found
+    text = out.strip()
+    # One JSON object a line (Compose 2.21 and later), or one array of them (earlier).
+    rows = json.loads(text) if text.startswith("[") else [json.loads(line) for line in text.splitlines()
+                                                           if line.startswith("{")]
+    for row in rows:
+        found[row.get("Service", "")] = (row.get("State", ""), row.get("Health", ""))
+    return found
+
+
+def wait_healthy(services, seconds, clock=time.monotonic, nap=time.sleep):
+    """True once each of `services` runs with its health check passed (or runs, for one without a check), within
+    `seconds`; False when one stops or the time runs out."""
+    end = clock() + seconds
+    while True:
+        states = compose_states()
+        ready = [states.get(name, ("", ""))[1] in ("healthy", "") and states.get(name, ("", ""))[0] == "running"
+                 for name in services]
+        if all(ready):
+            return True
+        if clock() > end or any(states.get(name, ("", ""))[0] in ("exited", "dead") for name in services):
+            return False
+        nap(2)
+
+
+def database_words(env=None):
+    """The database server the layout runs on, in the steps' words: one beside the server, one of the owner's (its
+    address, no password), or the data folder's own (SQLite, or the one the admin pages' Server tab moved it to)."""
+    env = read_env() if env is None else env
+    beside = BESIDE.get(env.get(BESIDE_ENV) or "")
+    if beside:
+        return "%s beside the server (%s)" % (beside[2], os.path.relpath(beside[0], ROOT))
+    if env.get(DATABASE_URL_ENV):
+        return env[DATABASE_URL_ENV]
+    return "the data folder's own (SQLite, or the one the Server tab chose)"
+
+
+def cmd_layout(args):
+    """./dmt3 layout [one|split]: how the server's services run (one process, or game, site and admin apart, each a
+    container of its own on one database server), and the move between the two, a step at a time; a step that fails
+    leaves the server as it was and says why with the next step."""
+    if args.to is None:
+        return layout_now()
+    if not docker_ready():
+        die("Docker is not ready; run ./dmt3 doctor")
+    return layout_split(args.database or "postgresql") if args.to == "split" else layout_one()
+
+
+def layout_now():
+    """./dmt3 layout: the layout, the database, each container's state, and the command to the other layout."""
+    apart = split()
+    say("Layout: %s" % ("apart (game, site and admin, each a container of its own)" if apart else
+                        "one process (game, site and admin in one container)"))
+    say("Database: %s" % database_words())
+    states = compose_states()
+    names = list(SPLIT_SERVICES if apart else (SERVICE,)) + (["db"] if beside_file() else [])
+    for name in names:
+        state, health = states.get(name, ("not made", ""))
+        say("  %-7s %s%s" % (name, state or "not made", " (%s)" % health if health else ""))
+    say("Back: ./dmt3 layout one (one process again, on the same database)" if apart else
+        "Apart: ./dmt3 layout split (a PostgreSQL beside them, or --database URL)")
+    return 0
+
+
+def layout_split(database):
+    """./dmt3 layout split: the database server (one beside the server, made with its password, or the owner's at the
+    address given), the data moved into it with the server's own --switch-only (the one process stopped for it), the
+    three services started on it, each waited for. A step that fails puts .env back and the one process as it was."""
+    if split():
+        say("The services run apart already: ./dmt3 layout says how they run.")
+        return 0
+    if exposed():
+        die("the site is open over HTTPS through Caddy, which runs beside the one process alone: ./dmt3 expose --off "
+            "first, then ./dmt3 layout split")
+    if database not in BESIDE and not database.startswith(("postgresql://", "mysql://", "mariadb://")):
+        die("--database is postgresql, mariadb, or a database server's address (postgresql://USER@HOST/NAME, "
+            "mysql://..., mariadb://...; its password in OPENDMT3_DB_PASSWORD)")
+    code = refuse_old_image(chosen_image())
+    if code:
+        return code
+    before = read_env()
+    was_running = is_running()
+    started = time.monotonic()
+    say("openDMT3 server: game, site and admin apart, in 4 steps")
+
+    def undo(step, why, out=""):
+        # The one process as it was: .env as it was (the database's lines gone), its container started again if it ran,
+        # a database container made here stopped (its volume kept for the next try).
+        tail = [line for line in out.strip().splitlines() if line.strip()][-6:]
+        for line in tail:
+            say("    | %s" % line)
+        made = BESIDE.get(read_env().get(BESIDE_ENV) or "")
+        if made and not before.get(BESIDE_ENV):
+            run(compose("rm", "--stop", "--force", "db"), capture=True)
+        write_env({key: before.get(key) for key in (LAYOUT_ENV, BESIDE_ENV, DATABASE_URL_ENV, DB_PASSWORD_ENV,
+                                                     DB_ROOT_PASSWORD_ENV)})
+        if was_running:
+            run(compose("up", "-d", "--no-build", "--pull", "never", SERVICE), capture=True)
+        die("step %d did not finish: %s. The server runs as before, one process%s." % (
+            step, why.rstrip(". "), "" if was_running else " (stopped, as it was)"))
+
+    # 1. The database server.
+    if database in BESIDE:
+        file, url, name = BESIDE[database]
+        made = {BESIDE_ENV: database, DATABASE_URL_ENV: url}
+        if not before.get(DB_PASSWORD_ENV):
+            # Made here, of letters and digits a URL and a shell take as they are; kept in .env, its owner's alone.
+            made[DB_PASSWORD_ENV] = secrets.token_hex(16)
+        if database == "mariadb" and not before.get(DB_ROOT_PASSWORD_ENV):
+            made[DB_ROOT_PASSWORD_ENV] = secrets.token_hex(16)
+        say("1/4 Database: %s beside the server, its password made and kept in .env" % name)
+        write_env(made)
+        # The database's passwords in it: .env its owner's alone from now on.
+        os.chmod(ENV_FILE, 0o600)
+        code, out = run(compose("up", "-d", "--no-build", "--pull", "missing", "db"), capture=True)
+        if code != 0:
+            undo(1, "%s did not start" % name, out)
+        if not wait_healthy(["db"], 180):
+            undo(1, "%s did not answer within 3 minutes" % name, run(compose("logs", "--tail", "20", "db"),
+                                                                       capture=True)[1])
+    else:
+        say("1/4 Database: %s" % database)
+        # Its password from this shell (OPENDMT3_DB_PASSWORD, never on a command line), else the one .env kept.
+        password = os.environ.get("OPENDMT3_DB_PASSWORD") or before.get(DB_PASSWORD_ENV)
+        write_env({DATABASE_URL_ENV: database, DB_PASSWORD_ENV: password, BESIDE_ENV: None})
+        if password:
+            os.chmod(ENV_FILE, 0o600)
+    # 2. The data moved, by the server's own switch, the one process stopped meanwhile (nothing written behind it).
+    say("2/4 Data: moved into it by the server's own switch (one process stopped)")
+    if was_running:
+        run(compose("stop", SERVICE), capture=True)
+    code, out = run(compose("run", "--rm", "-T", "--no-deps", SERVICE, "--switch-only"), capture=True)
+    if code != 0:
+        why = [line for line in out.strip().splitlines() if line.startswith("refused:")]
+        undo(2, why[-1][len("refused:"):].strip() if why else "the switch failed", "" if why else out)
+    # The switch's own words (its stdout), not its log's lines (each led by the moment it was written).
+    moved = [line for line in out.strip().splitlines()
+             if line.strip() and not re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", line)]
+    # The switch's own words, under the step, in a terminal's 80 columns: its backup on a line of its own, and a
+    # number never parted from its unit (a no-break space while wrapping, a plain one when said).
+    for part in (moved[-1] if moved else "moved").replace(" (backup ", "\n(backup ").splitlines():
+        filled = textwrap.fill(re.sub(r"(\d) s\b", "\\1\u00a0s", part), 80, initial_indent="    ",
+                               subsequent_indent="    ", break_on_hyphens=False, break_long_words=False)
+        say(filled.replace("\u00a0", " "))
+    # 3. The three services on it, the one process's container gone.
+    say("3/4 Services: game, site and admin, each a container of its own")
+    run(compose("rm", "--stop", "--force", SERVICE), capture=True)
+    write_env({LAYOUT_ENV: "split"})
+    code, out = run(compose("up", "-d", "--no-build", "--pull", "never"), capture=True)
+    # 4. Each ready (the image's own health check); the data is in the database server by now, so a service that
+    # does not come up leaves the one process on it.
+    if code != 0 or not wait_healthy(SPLIT_SERVICES, 240):
+        states = compose_states()
+        late = [n for n in SPLIT_SERVICES if states.get(n, ("", ""))[1] not in ("healthy", "")]
+        say("4/4 Ready: %s did not come up" % ", ".join(late or SPLIT_SERVICES))
+        for line in [line for line in out.strip().splitlines() if line.strip()][-6:]:
+            say("    | %s" % line)
+        return layout_one(failed=True)
+    say("4/4 Ready: game, site and admin healthy (%d s)" % (time.monotonic() - started))
+    where = site_lines()
+    if where:
+        say(where)
+    say("Back to one process: ./dmt3 layout one")
+    return 0
+
+
+def layout_one(failed=False):
+    """./dmt3 layout one: the three services stopped and gone, the one process started on the same database server
+    (.env keeps it), waited for. failed: a split that did not come up, put back to one process."""
+    if not split():
+        say("The services run as one process already: ./dmt3 layout says how they run.")
+        return 0
+    if not failed:
+        say("openDMT3 server: one process again, on the same database, in 2 steps")
+        say("1/2 Services: game, site and admin stopped")
+    run(compose("rm", "--stop", "--force", *SPLIT_SERVICES), capture=True)
+    write_env({LAYOUT_ENV: None})
+    code, out = run(compose("up", "-d", "--no-build", "--pull", "never"), capture=True)
+    if code != 0 or not wait_healthy([SERVICE], 180):
+        for line in [line for line in out.strip().splitlines() if line.strip()][-6:]:
+            say("    | %s" % line)
+        die("the one process did not come up: ./dmt3 logs says why, ./dmt3 doctor checks the rest")
+    if failed:
+        die("the services did not come up apart: the server runs as one process again, on the database server "
+            "(./dmt3 logs says why they did not)")
+    say("2/2 Ready: one process, healthy")
+    where = site_lines()
+    if where:
+        say(where)
+    say("Apart again: ./dmt3 layout split")
+    return 0
+
+
 def cmd_up(args):
     """./dmt3 up: every part on a port of its own (the admin pages moved once after an update that met them), the
     image first (./dmt3 image, unless --no-build: then the image as it is, never an older release's), then the server
@@ -1457,7 +1704,7 @@ def cmd_check(args):
             failed += not check_https(published(out)[0], published(out)[1], exposed())
     for port, name in ((game_port(), "the game port"),) if exposed() else ((web_port(), "the site"),
                                                                          (game_port(), "the game port")):
-        code, out = run(compose("port", SERVICE, str(port)), capture=True)
+        code, out = run(compose("port", service(port), str(port)), capture=True)
         if code != 0 or not out.strip():
             problem("%s is not published: the server is not running" % name, "./dmt3 up")
             failed += 1
@@ -1478,7 +1725,7 @@ def cmd_check(args):
                                       admin_port())
     else:
         # The admin pages on their own port (on this PC, or the network as ADMIN_BIND says), which answer /health too.
-        code, out = run(compose("port", SERVICE, str(admin_port())), capture=True)
+        code, out = run(compose("port", service(admin_port()), str(admin_port())), capture=True)
         if code != 0 or not out.strip():
             problem("the admin pages are not published: the server is not running", "./dmt3 up")
             failed += 1
@@ -1619,7 +1866,7 @@ def doctor_checks():
         out.append(("volume", None, tr("the data folder is looked at once the image is built"), None))
     else:
         # The image's own user must be able to write the volume (the database, backups, downloads).
-        writable = compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "test", SERVICE, "-w", "/data")
+        writable = compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "test", service(), "-w", "/data")
         if run(writable, capture=True)[0] == 0:
             out.append(("volume", True, tr("the data folder (the volume %s) is writable by the server") % volume,
                         None))
@@ -1864,7 +2111,7 @@ class FrontDoor:
         each as (ok, text)."""
         until = time.monotonic() + wait
         while time.monotonic() < until:
-            code, out = run(compose("port", SERVICE, str(web_port())), capture=True)
+            code, out = run(compose("port", service(web_port()), str(web_port())), capture=True)
             if code == 0 and out.strip():
                 host, port = published(out)
                 try:
@@ -1948,6 +2195,8 @@ COMMANDS = [
     ("check", "the running server answers /health and its game port takes a connection"),
     ("invite", "the address players open, with its QR code"),
     ("ports", "the game's port, the site's and the admin pages' (4725, 4730 and 4731 unless changed here)"),
+    ("layout", "how the server's services run: one process, or game, site and admin apart on a database server "
+               "(layout split moves them apart, layout one back)"),
     ("expose", "the site over HTTPS at a name, with Caddy and a certificate it gets by itself; --off undoes it"),
     ("doctor", "what the server needs, with the fix for each problem"),
     ("repair", "get the image again and make the server's container afresh (the data stays)"),
@@ -2029,6 +2278,12 @@ def parser():
     p["ports"].add_argument("--admin", type=int, metavar="PORT", help="the admin pages' port on this PC (4731 by default)")
     p["ports"].add_argument("--http", type=int, metavar="PORT", help="Caddy's plain HTTP port while exposed (80)")
     p["ports"].add_argument("--https", type=int, metavar="PORT", help="Caddy's HTTPS port while exposed (443)")
+    p["layout"].add_argument("to", nargs="?", choices=["one", "split"],
+                             help="split: game, site and admin apart, each a container of its own; one: back")
+    p["layout"].add_argument("--database", metavar="KIND_OR_URL",
+                             help="with split: postgresql (the default) or mariadb, started beside the server, or a "
+                                  "database server's address (postgresql://USER@HOST/NAME, mysql://..., mariadb://...; "
+                                  "its password in OPENDMT3_DB_PASSWORD)")
     p["expose"].add_argument("name", nargs="?", help="the site's name (dmt3.example.org), which leads to this PC")
     p["expose"].add_argument("--email", help="the address Let's Encrypt writes to about the certificate")
     authority = p["expose"].add_mutually_exclusive_group()
@@ -2106,7 +2361,7 @@ def main(argv=None):
     special = {"setup": cmd_setup, "catalog": cmd_catalog, "check": cmd_check, "doctor": cmd_doctor,
                "trust-add": cmd_trust_add,
                "test": cmd_test, "image": cmd_image, "up": cmd_up, "expose": cmd_expose, "invite": cmd_invite,
-               "ports": cmd_ports, "remove": cmd_remove, "repair": cmd_repair}
+               "ports": cmd_ports, "remove": cmd_remove, "repair": cmd_repair, "layout": cmd_layout}
     if args.command in special:
         return special[args.command](args)
     # Only the commands that reach the database need to know whether the container is up.

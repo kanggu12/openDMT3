@@ -309,6 +309,7 @@ what is missing and why, and where it came from. The API's twins are `GET` and `
 | `./dmt3 image [--build \| --published]` | The server's image: the published one of this version, pulled when it is not here; `--build` builds this copy's and keeps using it once it is built, `--published` goes back. An image older than this copy (one kept from before an update) is never run: it says so, with these two |
 | `./dmt3 ports [--game N] [--web N] [--admin N]` | The ports ([Ports](#ports)) |
 | `./dmt3 invite` | The address players open, with its QR code |
+| `./dmt3 layout [one \| split] [--database postgresql \| mariadb \| URL]` | How the server's services run, each container's state and the way to the other layout; `split` runs game, site and admin apart on a database server, a step at a time, `one` back ([The services apart](#the-services-apart)) |
 | `./dmt3 expose NAME [--admin-public]` | The site over HTTPS at NAME, with Caddy; the admin pages too, at `https://NAME:4731/`, only with `--admin-public`; with `--cert FILE --key FILE` the site's own certificate in place of an authority's ([Playing from outside your home](internet.md)) |
 | `./dmt3 repair`, `./dmt3 remove [--delete-data]` | The image again and the container afresh, then `doctor`; removing the server, Caddy's volumes with the data ([Removing a server](#removing-a-server)) |
 | `./dmt3 status` | The container's state, then `check`, then the site's address and the admin pages' (`./dmt3 up` says both too) |
@@ -628,19 +629,44 @@ and one restarts without the other:
 Each takes its role from `--role` or `OPENDMT3_ROLE`, and each has its own operations port for its health and its
 metrics ([Health and metrics](#health-and-metrics)). They need a database server they all reach ([A database
 server](#a-database-server)) and the one data folder (the song list, the pictures, the backups, the signing secret).
-A split moves no data: a data folder whose data is still in its SQLite file starts once without `--role`, with the
-database server named, which moves it at that start; a split on SQLite, or with data left in the file, is refused in
-one line with that next step. With Docker Compose:
+The admin pages' **Server** tab says which layout runs on its Network tile (one process, or apart with each
+service's lamp) and, under its Details, the command to the other (`GET /api/v1/server/services` says the same).
+
+With Docker Compose, one command moves a server apart, a step at a time:
+
+    ./dmt3 layout split
+
+1. the database server: a PostgreSQL in a container beside the server (`--database mariadb` for MariaDB), its
+   password made and kept in `.env`, which becomes its owner's alone; or `--database URL` for a server you run
+   (its password in `OPENDMT3_DB_PASSWORD`);
+2. the data moved into it by the server's own switch (`--switch-only`), the one process stopped meanwhile: the
+   rows counted on both sides, a backup of the SQLite file kept;
+3. game, site and admin, each a container of its own (`compose.split.yaml`), on the same ports;
+4. each waited for until its health check passes.
+
+A step that does not finish says why with the next step and leaves the server as it was: `.env` back, the one
+process started again. From then on every `./dmt3` command acts on the layout `.env` keeps (`LAYOUT=split`): `up`,
+`down`, `restart`, `status` and `logs` on the three, the data's commands (`backup`, `restore`, `add-player`,
+`sign-in`, ...) in the admin service. `./dmt3 layout` says how they run; `./dmt3 layout one` goes back to one process
+on the same database. `./dmt3 expose` (Caddy beside the one process) is for one process: apart, put a proxy of your
+own in front of the site's port.
+
+By hand: `.env` names the database server to both layouts (`DATABASE_URL`, `DB_PASSWORD`; the heads of
+`packaging/docker/postgres.yaml` and `mariadb.yaml` say what each needs), `docker compose -f compose.yaml -f
+packaging/docker/postgres.yaml run --rm server --switch-only` moves the data, then:
 
     docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml up -d
 
-(`packaging/docker/mariadb.yaml` for MariaDB, or none with `DATABASE_URL` naming a server you run already); on
-Kubernetes, the chart's `layout: split` with `database.url` or `database.existingSecret` (one claim the three mount: a
-ReadWriteMany class, else the chart keeps the pods on one node). Started at the same moment on an empty database,
-one makes the tables and the others wait for them. The first account, with the same files as `up` (they name the
-database; a command naming another is refused):
+A split on SQLite, or with data left in the SQLite file, is refused in one line with that next step. Started at the
+same moment on an empty database, one service makes the tables and the others wait for them. The first account, with
+the same files as `up` (they name the database; a command naming another is refused):
 
     docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml run --rm admin --add-player BOSS --admin
+
+On Kubernetes, the chart's `layout: split` with `database.url` or `database.existingSecret` (one claim the three
+mount: a ReadWriteMany class, else the chart keeps the pods on one node). A release that served from SQLite moves in
+two upgrades: first `database.url` with `layout: all` (its start moves the data), then `layout: split`
+([kubernetes.md](kubernetes.md)).
 
 The services meet in the database: each writes its row of presence every 10 seconds (the game's with its links and
 the messages it kept), so the admin service's **Server** tab shows each service with its lamp on the Network tile and

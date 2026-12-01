@@ -59,6 +59,11 @@ services:
       OPENDMT3_ADMIN_HOST_PORT: ${ADMIN_PORT:-4731}
       # The game folder mounted below, which the admin's Song list tab imports again (none: not offered).
       OPENDMT3_GAME: ${GAME_DIR:-}
+      # A database server (./dmt3 layout keeps it in .env: one beside the server, packaging/docker/postgres.yaml or
+      # mariadb.yaml, or one of yours), its address without a password and the password apart. Empty: the data
+      # folder's own (SQLite, or the database the admin pages' Server tab moved the data to).
+      OPENDMT3_DATABASE: ${DATABASE_URL:-}
+      OPENDMT3_DB_PASSWORD: ${DB_PASSWORD:-}
       # The site's address as the players reach it (./dmt3 setup keeps the one chosen there in .env): the message to
       # send a player carries it (none: the address the admin's browser used).
       OPENDMT3_SITE_ADDRESS: ${SITE_ADDRESS:-}

@@ -3,12 +3,13 @@
 # pages, the API, downloads and updates) and admin (the admin pages, the jobs, the daily backup). One process
 # (compose.yaml) stays the simple way; the split is for a server whose site and game should not share a process.
 #
-# The database: a server you run already (DATABASE_URL and DB_PASSWORD in .env), or one beside these, with its own
-# volume and a check each service waits for:
+# ./dmt3 layout split runs them apart for you (a PostgreSQL beside them, the data moved into it, every ./dmt3 command
+# on the three from then on), ./dmt3 layout one back. By hand: a database server you run already, or one beside these
+# with its own volume (packaging/docker/postgres.yaml, mariadb.yaml: their heads say what .env holds), named in .env as
+# DATABASE_URL with DB_PASSWORD; the services wait for it at their start:
 #   docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml up -d
-#   docker compose -f compose.split.yaml -f packaging/docker/mariadb.yaml up -d
-# A data folder that served from its SQLite file moves its data into the database server first, with one start of the
-# one process (compose.yaml) given the database server; the split then starts on it (a split moves no data).
+# A data folder that served from its SQLite file moves its data into the database server first (a split moves no
+# data): docker compose -f compose.yaml -f packaging/docker/postgres.yaml run --rm server --switch-only
 # The first (owner's) account, made once on any service, with the same files as up (the database is named there):
 #   docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml run --rm admin --add-player BOSS --admin
 # .env as compose.yaml reads it (GAME_PORT, WEB_PORT, ADMIN_PORT, ADMIN_BIND, SITE_ADDRESS, OPENDMT3_IMAGE), and

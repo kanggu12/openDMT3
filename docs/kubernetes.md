@@ -160,7 +160,9 @@ The chart's [values.yaml](https://github.com/kanggu12/openDMT3/blob/main/deploy/
 - `layout` (`all`, one pod, by default; `split`, a Deployment a service: game, site and admin, each its Service's own
   pods, on the database server `database.*` names, refused at install without one). The three mount the one claim: a
   ReadWriteMany class lets them spread over the nodes, ReadWriteOnce keeps them on one node
-  ([The services apart](server.md#the-services-apart)).
+  ([The services apart](server.md#the-services-apart)). A release that served from SQLite moves apart in two upgrades,
+  so its data is moved once, by one pod: first `database.url` (or `database.existingSecret`) with `layout: all`, whose
+  start copies the SQLite file into the database server; once it is ready, `layout: split`. Back: `layout: all`.
 - `resources`, `nodeSelector`, `tolerations`, `affinity`, `podAnnotations`, `podLabels`.
 
 ## Signing in through other services

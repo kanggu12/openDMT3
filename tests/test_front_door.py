@@ -97,8 +97,8 @@ class ArgumentsTest(unittest.TestCase):
         self.assertEqual([n for n, _ in dmt3.COMMANDS],
                          ["setup", "catalog", "image", "up", "down", "restart", "status", "logs", "backup", "backups",
                           "restore", "copy-database", "database-state", "trust", "trust-add", "trust-remove",
-                          "sign-in", "add-player", "check", "invite", "ports", "expose", "doctor", "repair", "remove",
-                          "build", "test"])
+                          "sign-in", "add-player", "check", "invite", "ports", "layout", "expose", "doctor", "repair",
+                          "remove", "build", "test"])
 
     def test_restore_needs_a_name_and_an_unknown_command_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()):
@@ -962,9 +962,9 @@ class RecordedDocker(unittest.TestCase):
         for start, answer in self.answers.items():
             if " ".join(cmd).startswith(start) or start in " ".join(cmd):
                 return answer
-        # The accounts' count, run inside the server's container (count_accounts), prints how many there are; any
-        # other command prints nothing.
-        return 0, "0\n" if capture and "--entrypoint" in cmd and "python" in cmd else ""
+        # The accounts' count, the server's own in its container (count_accounts: --count-accounts), prints how many
+        # there are; any other command prints nothing.
+        return 0, "0\n" if capture and "--count-accounts" in cmd else ""
 
     def env(self):
         """.env as written now."""
@@ -1084,7 +1084,7 @@ class OperationsTest(RecordedDocker):
         self.assertNotIn("Docker is not ready", err.getvalue())
         # The accounts cannot be counted (a broken .env, say): Compose's own words, not Docker's readiness.
         self.images.add(dmt3.published_image())
-        self.answers = {"--entrypoint python": (1, "yaml: line 3: could not find expected ':'\n")}
+        self.answers = {"--count-accounts": (1, "yaml: line 3: could not find expected ':'\n")}
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as err:
             dmt3.cmd_setup(args_of("setup", "--no-start"))
         self.assertIn("could not find expected", err.getvalue())
@@ -1557,3 +1557,97 @@ class KoreanChecksTest(unittest.TestCase):
         # Without the words' language, the English every other command line says.
         self.assertEqual(dmt3.clash_words(4731, ["the site's", "the admin pages'"]),
                          "port 4731 is the site's and the admin pages' at once")
+
+
+class LayoutTest(RecordedDocker):
+    """SPLIT-24: ./dmt3 layout. Every command follows the layout .env keeps (compose.split.yaml and the database beside
+    them, the data's commands in the admin service); layout split makes the database beside the server (its password
+    made, .env its owner's alone), moves the data with the server's own --switch-only (the one process stopped for
+    it), starts the three and waits for them; a move that fails puts .env and the one process back as they were;
+    layout one goes back on the same database; expose refuses apart."""
+
+    def healthy(self, *services):
+        # Compose's answer to ps --format json: each service running with its health check passed.
+        import json
+        self.answers["ps --all --format json"] = (0, "\n".join(json.dumps({"Service": s, "State": "running",
+                                                                            "Health": "healthy"}) for s in services))
+
+    def files(self, cmd):
+        return [cmd[i + 1] for i, word in enumerate(cmd) if word == "-f"]
+
+    def test_split_moves_the_data_starts_the_three_and_one_goes_back(self):
+        split, beside = os.path.join(ROOT, "compose.split.yaml"), os.path.join(ROOT, "packaging", "docker",
+                                                                               "postgres.yaml")
+        self.healthy("db", "server", "game", "site", "admin")
+        # The switch's words, then its log's line of the same (stderr, after them in the captured output).
+        self.answers["--switch-only"] = (0, "Switched to postgresql://opendmt3@db:5432/opendmt3: 42 rows copied in "
+                                            "0.4 s (backup opendmt3-backup-20261201-120000-switch.sqlite).\n"
+                                            "2026-12-01 12:00:00,000 INFO Switched to postgresql://opendmt3@db:5432/"
+                                            "opendmt3 (password set): 42 rows copied in 0.4 s\n")
+        with mock.patch.object(dmt3, "is_running", return_value=True):
+            self.assertEqual(dmt3.main(["layout", "split"]), 0)
+        env = self.env()
+        self.assertEqual((env["LAYOUT"], env["DATABASE_BESIDE"], env["DATABASE_URL"]),
+                         ("split", "postgresql", "postgresql://opendmt3@db:5432/opendmt3"))
+        self.assertRegex(env["DB_PASSWORD"], r"^[0-9a-f]{32}$")
+        if os.name != "nt":
+            self.assertEqual(os.stat(dmt3.ENV_FILE).st_mode & 0o777, 0o600)
+        ran = [" ".join(cmd) for cmd in self.ran]
+        # The database first, then the one process stopped, the move in it, its container gone, the three up.
+        order = [next(i for i, c in enumerate(ran) if part in c) for part in
+                 ("up -d --no-build --pull missing db", "stop server", "server --switch-only", "rm --stop --force server",
+                  "up -d --no-build --pull never")]
+        self.assertEqual(order, sorted(order))
+        moved = next(cmd for cmd in self.ran if "--switch-only" in cmd)
+        self.assertEqual(self.files(moved), [os.path.join(ROOT, "compose.yaml"), beside])
+        last_up = [cmd for cmd in self.ran if "up" in cmd and "never" in cmd][-1]
+        self.assertEqual(self.files(last_up), [split, beside])
+        self.assertIn("4/4 Ready: game, site and admin healthy", " ".join(self.said))
+        # The switch's own words under its step, wrapped in a terminal's 80 columns.
+        moved = next(line for line in self.said if line.startswith("    Switched to"))
+        self.assertTrue(moved.startswith("    Switched to postgresql://opendmt3@db:5432/opendmt3: 42 rows copied in "
+                                         "0.4 s"), moved)
+        self.assertTrue(all(len(line) <= 80 for line in moved.splitlines()))
+        # Every command now: the split's files, the data's commands in the admin service, the three together.
+        self.assertEqual(dmt3.service(), "admin")
+        self.assertEqual(dmt3.simple_command(args_of("restart"), False)[-1], "restart")
+        backup = dmt3.simple_command(args_of("backup"), True)
+        self.assertEqual(backup[backup.index("python") - 1], "admin")
+        self.assertEqual(dmt3.count_accounts()[-2:], ["admin", "--count-accounts"])
+        err = io.StringIO()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
+            dmt3.main(["expose", "dmt3.example.org"])
+        self.assertIn("./dmt3 layout one first", err.getvalue())
+        # Back: the three gone, one process on the same database.
+        del self.ran[:]
+        self.assertEqual(dmt3.main(["layout", "one"]), 0)
+        self.assertNotIn("LAYOUT", self.env())
+        self.assertEqual(self.env()["DATABASE_URL"], "postgresql://opendmt3@db:5432/opendmt3")
+        ran = [" ".join(cmd) for cmd in self.ran]
+        self.assertTrue(any("rm --stop --force game site admin" in c for c in ran))
+        up = [cmd for cmd in self.ran if "up" in cmd and "never" in cmd][-1]
+        self.assertEqual(self.files(up), [os.path.join(ROOT, "compose.yaml"), beside])
+
+    def test_a_move_that_fails_puts_the_one_process_back_as_it_was(self):
+        dmt3.write_env({"SITE_ADDRESS": "http://192.0.2.5:4730/"})
+        self.healthy("db", "server")
+        self.answers["--switch-only"] = (2, "refused: not moved to postgresql://opendmt3@db:5432/opendmt3: that "
+                                            "database holds data\n")
+        err = io.StringIO()
+        with mock.patch.object(dmt3, "is_running", return_value=True), self.assertRaises(SystemExit), \
+                contextlib.redirect_stderr(err):
+            dmt3.main(["layout", "split"])
+        # .env as it was, the database container made here gone, the one process started again, said in one line.
+        self.assertEqual(self.env(), {"SITE_ADDRESS": "http://192.0.2.5:4730/"})
+        ran = [" ".join(cmd) for cmd in self.ran]
+        self.assertTrue(any("rm --stop --force db" in c for c in ran))
+        self.assertTrue(ran[-1].endswith("up -d --no-build --pull never server"))
+        self.assertEqual(err.getvalue(), "dmt3: step 2 did not finish: not moved to postgresql://opendmt3@db:5432/"
+                                         "opendmt3: that database holds data. The server runs as before, one process.\n")
+
+    def test_layout_alone_says_how_they_run_and_the_way_to_the_other(self):
+        self.healthy("server")
+        self.assertEqual(dmt3.main(["layout"]), 0)
+        self.assertEqual(self.said[0], "Layout: one process (game, site and admin in one container)")
+        self.assertIn("  server  running (healthy)", self.said)
+        self.assertEqual(self.said[-1], "Apart: ./dmt3 layout split (a PostgreSQL beside them, or --database URL)")

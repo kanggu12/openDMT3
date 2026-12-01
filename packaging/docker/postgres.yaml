@@ -1,7 +1,10 @@
-# A PostgreSQL beside the split's services (compose.split.yaml), its data in a volume of its own, each service started
-# once it answers:
+# A PostgreSQL beside the server, its data in a volume of its own: with the one process (compose.yaml) or the services
+# apart (compose.split.yaml), which ./dmt3 layout split chooses and names for you:
+#   ./dmt3 layout split --database postgresql
+# By hand, .env names it to the server (the services wait for it at their start) and gives it its password:
+#   DATABASE_URL=postgresql://opendmt3@db:5432/opendmt3
+#   DB_PASSWORD=<a password of your own making>
 #   docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml up -d
-# .env: DB_PASSWORD, the database's password (one of your own making); the services' address is this one's.
 services:
   db:
     image: postgres:17
@@ -12,28 +15,11 @@ services:
       POSTGRES_DB: opendmt3
     volumes:
       - database:/var/lib/postgresql/data
+    # Ready once it takes connections (./dmt3 layout waits for it before the data is moved).
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U opendmt3 -d opendmt3"]
       interval: 5s
       timeout: 5s
       retries: 60
-  game:
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      OPENDMT3_DATABASE: postgresql://opendmt3@db:5432/opendmt3
-  site:
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      OPENDMT3_DATABASE: postgresql://opendmt3@db:5432/opendmt3
-  admin:
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      OPENDMT3_DATABASE: postgresql://opendmt3@db:5432/opendmt3
 volumes:
   database:
