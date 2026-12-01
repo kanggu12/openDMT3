@@ -232,17 +232,22 @@ class SignInTabTest(SheetSteps, SiteBase):
             # TLS under Advanced, folded while nothing of it is asked.
             self.assertRegex(connect, r'<details class="step-advanced">')
             self.assertIn('name="tls_ca"', connect)
-            # The connection tried: a name not found said in plain words with its next step, Next refused.
+            # The connection tried: a name not found said in plain words with its next step; Next refused, and the
+            # foot's main key the refusal's one way on, Check again (the shared sheet's foot).
             failed = self.step(connect, {"issuer": "https://sso.example.test/realms/arcade", "client_id": "opendmt3"},
                                path)
             self.assertEqual(self.checks(failed)[0], ("bad", "This server cannot find the name sso.example.test. "
                                                              "Check the address for a typo, and that this server&#39;s"
                                                              " DNS knows the name."))
             self.assertNotIn("Errno", failed)
-            self.assertIn(" disabled>", failed[failed.find('<footer class="sheet-foot">'):])
+            foot = failed[failed.find('<footer class="sheet-foot">'):]
+            self.assertIn('<button class="btn primary" name="go" value="again">Check again</button>', foot)
+            self.assertNotIn('value="next"', foot)
             self.assertIn("A check did not pass", self.step(failed, {}, path))
             again = self.step(failed, {"go": "again"}, path)
             self.assertEqual([state for state, _ in self.checks(again)], ["on", "on", "on", "on"])
+            # Passed: Next is the main key again.
+            self.assertIn('name="go" value="next"', again[again.find('<footer class="sheet-foot">'):])
             people = self.step(again, {}, path)
             self.assertIn("Who gets an account here?", people)
             where = self.step(people, {"provisioning": "first", "add_required": "dmt3-players"}, path)

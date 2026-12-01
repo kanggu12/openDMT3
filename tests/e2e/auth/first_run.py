@@ -262,10 +262,13 @@ def main(out):
     refused = checks(page)
     status, again, _ = sheet_step(page, {})
     _, model = api("GET", "/api/v1/server/sign_in", token=token)
-    run.case("the admin pages' sheet: an issuer that cannot be reached is said at its check in plain words, Next "
-             "refused, nothing kept",
+    # The refusal's one way on is the foot's main key, Check again (go=again), where Next stands once it passes.
+    foot = page[page.find('<footer class="sheet-foot">'):]
+    run.case("the admin pages' sheet: an issuer that cannot be reached is said at its check in plain words, Check "
+             "again the foot's one way on, Next refused, nothing kept",
              at(page) == "check" and refused and refused[0][0] == "bad" and NOWHERE in refused[0][1]
-             and "Errno" not in refused[0][1] and at(again) == "check" and model.get("providers") == [],
+             and "Errno" not in refused[0][1] and 'name="go" value="again"' in foot and 'value="next"' not in foot
+             and at(again) == "check" and model.get("providers") == [],
              refused[0][1] if refused else text_of(page)[:200])
     # Back to the connection (the sheet's Back), Keycloak's own address there.
     back = html.unescape(re.search(r'<a class="btn quiet" href="([^"]+)"', page).group(1))
