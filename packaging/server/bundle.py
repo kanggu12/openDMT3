@@ -81,11 +81,12 @@ WHEELS = [
     # What cffi needs (cryptography's, below): its parser of C declarations.
     (PYPI + "a0/e3/59cd50310fc9b59512193629e1984c1f95e5c8ae6e5d8c69532ccc65a7fe/pycparser-2.23-py3-none-any.whl",
      "e5c6e8d3fbad53479cab09ac03729e0a9faf2bee3db8208a550daf5af81a5934"),
-    # The database servers' drivers (server/db), pure Python: pg8000 with what it needs, and PyMySQL.
-    (PYPI + "a4/f6/28aa670fead0076daf55a59cbcfa1bb0ace9568427eb2c463f2598e8bb23/pg8000-1.31.6-py3-none-any.whl",
-     "1ffe27af94fa5b37ce6885b98d591dc75562ff076859bf50ca7729af59345a80"),
-    (PYPI + "ff/62/231ee179d8995d28981414432bf79492f0b909f5820452b77f422fdce259/scramp-1.5.0-py3-none-any.whl",
-     "8280608f568e81da9e9c9d69cac1331b836622d9b48bf5c5e400e16129c6d1fa"),
+    # The database servers' drivers (server/db), pure Python: pg8000 with what it needs, and PyMySQL. pg8000 1.31.5
+    # and scramp 1.4.17, as the image pins them: the last pair that installs on Python 3.10 (packaging/docker).
+    (PYPI + "45/07/5fd183858dff4d24840f07fc845f213cd371a19958558607ba22035dadd7/pg8000-1.31.5-py3-none-any.whl",
+     "0af2c1926b153307639868d2ee5cef6cd3a7d07448e12736989b10e1d491e201"),
+    (PYPI + "7f/99/0e372781210cd36b2f2727e5be3ea93066edad7edd6fa2dfdec3b3e28845/scramp-1.4.17-py3-none-any.whl",
+     "a4e3fd2e8169461a28a13777a166d3da94274454f0714a7d3023fee124474ac8"),
     (PYPI + "c9/7f/09065fd9e27da0eda08b4d6897f1c13535066174cc023af248fc2a8d5e5a/asn1crypto-1.5.1-py2.py3-none-any.whl",
      "db4e40728b728508912cbb3d44f19ce188f218e9eba635821bb4b68564f8fd67"),
     (PYPI + "ec/57/56b9bcc3c9c6a792fcbaf139543cee77261f3651ca9da0c93f5c1221264b/"

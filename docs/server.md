@@ -358,7 +358,7 @@ cd openDMT3
 python3 -m venv .venv
 .venv/bin/pip install starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0 \
   cryptography==50.0.2 cffi==2.1.1 pycparser==2.23 \
-  pg8000==1.31.6 scramp==1.5.0 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3
+  pg8000==1.31.5 scramp==1.4.17 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3
 .venv/bin/python -m opendmt3.server --data data --catalog /path/to/your/client/data --setup-only
 .venv/bin/python -m opendmt3.server --data data --host 0.0.0.0
 ```

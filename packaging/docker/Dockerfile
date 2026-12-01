@@ -14,10 +14,12 @@ LABEL org.opencontainers.image.source="https://github.com/kanggu12/openDMT3" \
 # the same version). cryptography (with cffi and pycparser, what it needs) reads the certificates of the trusted
 # authorities and of the site's own (server/trust.py), and signs in to MySQL 8 without TLS. pg8000 (with scramp,
 # asn1crypto, python-dateutil and six) and PyMySQL connect to a PostgreSQL, MySQL or MariaDB server (server/db), all
-# pure Python.
+# pure Python. pg8000 1.31.5 and scramp 1.4.17 are the last pair that installs on Python 3.10, the oldest the server
+# runs on, where the guide's With Python and CI take these same pins (pg8000 1.31.6 only moved to scramp 1.5.0's way
+# of binding a channel, and scramp 1.5.0 needs Python 3.11).
 RUN pip install --no-cache-dir starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0 \
     cryptography==50.0.2 cffi==2.1.1 pycparser==2.23 \
-    pg8000==1.31.6 scramp==1.5.0 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3
+    pg8000==1.31.5 scramp==1.4.17 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3
 # The official 7-Zip, which opens an archive holding the game (.zip, .7z, .rar, split ones; the distribution's p7zip
 # cannot open RAR5): the release OpenDMTQ's tools pin, for the image's own processor (the release image is made for
 # amd64 and arm64), each checked against the hash of the copy that was tested. Its licence stays in the image with it.

@@ -14,7 +14,7 @@ mariadb:10.5 mariadb:10.6 mariadb:10.11 mariadb:11.4 mariadb:11.8 mariadb:12.3.3
 REPO=${OPENDMT3_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}
 PYTHON=python:3.12-slim-bookworm
 LIBRARIES="starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0 httpx==0.28.1
-pg8000==1.31.6 scramp==1.5.0 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3
+pg8000==1.31.5 scramp==1.4.17 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3
 cryptography==50.0.2 cffi==2.1.1 pycparser==2.23"
 NAME=${OPENDMT3_E2E_NAME:-odt3-db}-init-$$
 NET=$NAME-net
