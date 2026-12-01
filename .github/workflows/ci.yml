@@ -194,10 +194,12 @@ jobs:
         if: always()
         with:
           name: web-pages-${{ matrix.part }}
+          # The run's pictures and lines by name: the servers' data folders are left out by never being walked into
+          # (their spool folder is the server's user's alone, and the upload stopped on it with EACCES).
           path: |
-            _work/web
-            !_work/web/data
-            !_work/web/empty-data
+            _work/web/shots
+            _work/web/*.txt
+            _work/web/*.log
           retention-days: 14
 
   # The server's image as packaging/docker/Dockerfile builds it: every part's license text in it, then started as
