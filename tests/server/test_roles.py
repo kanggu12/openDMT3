@@ -102,9 +102,6 @@ class RoleTest(unittest.TestCase):
         # once (before, the keeper was cancelled first and the row stayed until it aged out).
         if importlib.util.find_spec("uvicorn") is None:
             self.skipTest("needs uvicorn")
-        args = server_cli.parser().parse_args(["--data", self.data, "--port", str(free_port()), "--web-port",
-                                               str(free_port()), "--admin-port", "0", "--ops-port", "0", "--role",
-                                               "site"])
         seen = []
 
         async def until():
@@ -115,7 +112,20 @@ class RoleTest(unittest.TestCase):
                     seen.append(found)
                     return
                 await asyncio.sleep(0.05)
-        asyncio.run(server_cli.serve(args, self.data, until=until, settings=self.settings()))
+        for _ in range(5):
+            args = server_cli.parser().parse_args(["--data", self.data, "--port", str(free_port()), "--web-port",
+                                                   str(free_port()), "--admin-port", "0", "--ops-port", "0",
+                                                   "--role", "site"])
+            try:
+                asyncio.run(server_cli.serve(args, self.data, until=until, settings=self.settings()))
+                break
+            except SystemExit as e:
+                # Another process on this PC may take the port between the look and the start (tests run on
+                # several processes at once): the listener then refuses at once (uvicorn ends the run), which is
+                # not this test's case. Other ports are tried, as the standalone start's tests try them.
+                if not isinstance(e.__context__, OSError) or e.__context__.errno not in (48, 98, 10048):
+                    raise
+                del seen[:]
         self.assertEqual(seen, [["site"]])
         self.assertEqual(self.presence_rows(), [])
 
