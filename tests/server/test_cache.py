@@ -1,0 +1,195 @@
+"""CACHE-01..05: the cache (services/cache.py, DESIGN 10) without a server: its address read and shown without its
+password, the settings' cache (none by default, the deployment's address, the page's fields), the releases taken, the
+calls under the database's prefix, a failure marking it away for 5 s then 30 s (every call None meanwhile, said once,
+counted), a limit's counter with its window, and a reset deleting this server's keys alone. A small stand-in for
+redis-py's client answers here; tests/e2e/cache/run.sh tries each release for real."""
+
+import fnmatch
+import os
+import shutil
+import tempfile
+import unittest
+
+from opendmt3.server import db, settings as settings_mod
+from opendmt3.server.services import cache, state
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class Down(Exception):
+    """The stand-in's connection refused."""
+
+
+class FakeClient:
+    """The calls of redis-py's client the module makes, on a dict (keys with their expiry), failing while `down`."""
+
+    def __init__(self):
+        self.data, self.expiry, self.down, self.published = {}, {}, False, []
+
+    def _check(self):
+        if self.down:
+            raise Down("connection refused")
+
+    def get(self, key):
+        self._check()
+        return self.data.get(key)
+
+    def set(self, key, value, ex=None, nx=False):
+        self._check()
+        if nx and key in self.data:
+            return None
+        self.data[key] = value
+        if ex:
+            self.expiry[key] = ex
+        return True
+
+    def incr(self, key):
+        self._check()
+        self.data[key] = int(self.data.get(key, 0)) + 1
+        return self.data[key]
+
+    def publish(self, channel, message):
+        self._check()
+        self.published.append((channel, message))
+        return 1
+
+    def scan_iter(self, match, count=None):
+        self._check()
+        return [k for k in list(self.data) if fnmatch.fnmatchcase(k, match)]
+
+    def unlink(self, *keys):
+        self._check()
+        for k in keys:
+            self.data.pop(k, None)
+        return len(keys)
+
+    def pipeline(self, transaction=True):
+        client, calls = self, []
+
+        class Pipe:
+            def __getattr__(self, name):
+                return lambda *a, **kw: calls.append((name, a, kw))
+
+            def execute(self):
+                return [getattr(client, name)(*a, **kw) for name, a, kw in calls]
+        return Pipe()
+
+    def close(self):
+        pass
+
+
+class AddressTest(unittest.TestCase):
+
+    def test_an_address_is_read_and_shown_without_its_password(self):
+        # CACHE-01
+        found = cache.parse("redis://cache.example:6380/2")
+        self.assertEqual((found.host, found.port, found.db, found.tls, found.user), ("cache.example", 6380, 2, "off",
+                                                                                     None))
+        found = cache.parse("rediss://dj:s3cret@cache.example/0")
+        self.assertEqual((found.user, found.password, found.tls), ("dj", "s3cret", "verify"))
+        self.assertEqual(found.shown(), "rediss://dj@cache.example:6379/0 (password set)")
+        self.assertEqual(cache.parse("rediss://cache.example?tls=on").tls, "on")
+        # A password given apart (OPENDMT3_CACHE_PASSWORD) wins over one in the address.
+        self.assertEqual(cache.parse("redis://:old@cache.example", password="new").password, "new")
+        for wrong, code in (("http://cache.example", "scheme"), ("redis://cache.example/x", "db"),
+                            ("redis://cache.example:99999", "port"), ("redis:///0", "no_host")):
+            with self.assertRaises(cache.CacheError) as caught:
+                cache.parse(wrong)
+            self.assertEqual(caught.exception.code, code, wrong)
+
+    def test_the_settings_name_no_cache_by_default_else_the_deployments_or_the_pages(self):
+        # CACHE-02
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        self.assertIsNone(cache.config_of(settings_mod.Settings(data, argv=(), environ={})))
+        found = cache.config_of(settings_mod.Settings(data, argv=(), environ={
+            "OPENDMT3_CACHE": "rediss://dj@cache.example:6380/1", "OPENDMT3_CACHE_PASSWORD": "pw"}))
+        self.assertEqual((found.host, found.port, found.db, found.user, found.password, found.tls),
+                         ("cache.example", 6380, 1, "dj", "pw", "verify"))
+        settings_mod.Settings(data, argv=(), environ={}).change({"cache.kind": "redis", "cache.host": "10.0.0.7",
+                                                                "cache.password": "kept"})
+        found = cache.config_of(settings_mod.Settings(data, argv=(), environ={}))
+        self.assertEqual((found.host, found.port, found.password, found.tls), ("10.0.0.7", 6379, "kept", "off"))
+        # The page's value never holds the password; the API shows the address without it.
+        view = settings_mod.Settings(data, argv=(), environ={"OPENDMT3_CACHE": "redis://:pw@c.example"}).view()
+        shown = [v for v in view["groups"]["cache"] if v["key"] == "cache.url"][0]["value"]
+        self.assertEqual(shown, "redis://c.example:6379/0 (password set)")
+
+    def test_the_releases_taken_and_the_one_needed(self):
+        # CACHE-03
+        self.assertEqual(cache.version_of({"redis_version": "7.2.4"}), ("redis", (7, 2, 4)))
+        # Valkey 8 keeps redis_version at 7.2.4 for its clients and says its own apart.
+        self.assertEqual(cache.version_of({"redis_version": "7.2.4", "server_name": "valkey",
+                                           "valkey_version": "8.1.0"}), ("valkey", (8, 1, 0)))
+        self.assertEqual(cache.too_old("redis", (6, 0, 20)), "Redis 6.2 or later")
+        self.assertIsNone(cache.too_old("redis", (6, 2, 0)))
+        self.assertIsNone(cache.too_old("valkey", (7, 2, 4)))
+
+
+class CallsTest(unittest.TestCase):
+
+    def setUp(self):
+        self.client, self.clock = FakeClient(), Clock()
+        self.cache = cache.Cache(cache.Config("cache.example"), "opendmt3:42:", client=self.client, clock=self.clock)
+
+    def test_a_failure_leaves_it_away_for_a_pause_then_for_longer_and_it_comes_back(self):
+        # CACHE-04
+        self.assertTrue(self.cache.set("lists:home", b"[1]", 300))
+        self.assertEqual(self.cache.get("lists:home"), b"[1]")
+        self.assertEqual(self.client.data, {"opendmt3:42:lists:home": b"[1]"})
+        self.client.down = True
+        with self.assertLogs("opendmt3.server", "WARNING") as logged:
+            self.assertIsNone(self.cache.get("lists:home"))
+            # Away for 5 s: not asked again meanwhile, every call None.
+            self.client.down = False
+            self.assertIsNone(self.cache.get("lists:home"))
+            self.assertFalse(self.cache.state()["up"])
+            self.clock.now += 5.1
+            self.client.down = True
+            self.assertIsNone(self.cache.get("lists:home"))
+            # A second failure in a row: 30 s.
+            self.clock.now += 5.1
+            self.assertFalse(self.cache.up)
+            self.clock.now += 25
+        # Said once, not at each failure.
+        self.assertEqual(len(logged.output), 1)
+        self.client.down = False
+        with self.assertLogs("opendmt3.server", "INFO") as logged:
+            self.assertEqual(self.cache.get("lists:home"), b"[1]")
+        self.assertIn("answers again", logged.output[0])
+        self.assertTrue(self.cache.state()["up"])
+
+    def test_a_limits_counter_keeps_its_window_and_a_reset_deletes_this_servers_keys_alone(self):
+        # CACHE-05
+        self.assertEqual([self.cache.incr("door:192.0.2.7", 60) for _ in range(3)], [1, 2, 3])
+        self.assertEqual(self.client.expiry["opendmt3:42:door:192.0.2.7"], 60)
+        self.client.data["opendmt3:77:lists:home"] = b"another server's"
+        self.cache.set("lists:home", b"[1]", 300)
+        self.assertEqual(self.cache.delete_all(), 2)
+        self.assertEqual(list(self.client.data), ["opendmt3:77:lists:home"])
+
+
+class IdentityTest(unittest.TestCase):
+
+    def test_the_databases_number_is_made_once_and_kept(self):
+        # CACHE-06: the prefix's number, one for the database whoever asks first.
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        first, second = (db.connect(os.path.join(data, "openDMT3.sqlite")) for _ in range(2))
+        try:
+            made = state.identity(first)
+            self.assertEqual(state.identity(second), made)
+            self.assertLess(made, 2 ** 48)
+        finally:
+            first.close()
+            second.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

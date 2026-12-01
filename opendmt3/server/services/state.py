@@ -34,3 +34,24 @@ def read(connection, name):
     """The counter `name` now: 0 before its first bump."""
     row = connection.execute("SELECT value FROM server_state WHERE name = ?", (name,)).fetchone()
     return int(row[0]) if row is not None else 0
+
+
+# The row naming this database in a cache two servers share (services/cache.py): a random number made at its first ask.
+IDENTITY = "identity"
+
+
+def identity(connection, now=None):
+    """This database's own number, made (random, 48 bits) at the first ask and kept: a cache's keys carry it, so two
+    servers sharing one cache never meet, and another database (a switch, a new one) starts with keys of its own. The
+    row is the running server's, kept out of backups and restores (copy.LIVE_TABLES): a restore keeps it."""
+    import secrets
+    row = connection.execute("SELECT value FROM server_state WHERE name = ?", (IDENTITY,)).fetchone()
+    if row is not None:
+        return int(row[0])
+    at = int(now if now is not None else time.time())
+    with db_mod.immediate(connection):
+        # Two services asking at once: the first one's number is kept, the other's insert does nothing.
+        dialect = db_mod.dialect_of(connection)
+        connection.execute(dialect.insert_new("INSERT INTO server_state (name, value, at) VALUES (?, ?, ?)", "name"),
+                           (IDENTITY, secrets.randbits(48), at))
+    return int(connection.execute("SELECT value FROM server_state WHERE name = ?", (IDENTITY,)).fetchone()[0])

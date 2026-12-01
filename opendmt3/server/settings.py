@@ -220,6 +220,36 @@ register(
 )
 
 
+# A cache the services share (services/cache.py, DESIGN 10): Redis 6.2 or later, or Valkey 7.2 or later, at one
+# address; none by default. The deployment's whole address (OPENDMT3_CACHE, redis:// or rediss://, its password apart),
+# or the Server tab's fields; the password a secret (OPENDMT3_CACHE_PASSWORD, or its _FILE). TLS checks the server's
+# certificate against the trusted authorities (the Trust tab's and the system's) with verify.
+register(
+    Setting("cache.url", "text", None, flag="--cache", env="OPENDMT3_CACHE", group="cache", editable=False,
+            shown=lambda url: _shown_cache(url), words=("Cache address", "캐시 주소")),
+    Setting("cache.kind", "choice", "none", env="OPENDMT3_CACHE_KIND", group="cache", choices=("none", "redis"),
+            words=("Cache", "캐시")),
+    Setting("cache.host", "text", None, env="OPENDMT3_CACHE_HOST", group="cache", words=("Server", "서버")),
+    Setting("cache.port", "int", 6379, env="OPENDMT3_CACHE_PORT", group="cache", low=1, high=65535,
+            words=("Port", "포트")),
+    Setting("cache.db", "int", 0, env="OPENDMT3_CACHE_DB", group="cache", low=0, high=15,
+            words=("Database number", "데이터베이스 번호")),
+    Setting("cache.user", "text", None, env="OPENDMT3_CACHE_USER", group="cache", words=("User", "사용자")),
+    Setting("cache.password", "secret", None, env="OPENDMT3_CACHE_PASSWORD", group="cache",
+            words=("Password", "비밀번호")),
+    Setting("cache.tls", "choice", "off", env="OPENDMT3_CACHE_TLS", group="cache", choices=("off", "on", "verify"),
+            words=("TLS", "TLS")),
+)
+
+
+def _shown_cache(url):
+    """A cache's address as it may be shown: never its password, or in words why it cannot be read."""
+    from opendmt3.server.services import cache
+    try:
+        return cache.parse(url).shown()
+    except cache.CacheError as e:
+        return "(an address that cannot be read: %s)" % e
+
 def _pem_shown(pem):
     """A PEM's facts in words (its first certificate's subject and end), never its text."""
     from opendmt3.server import trust
