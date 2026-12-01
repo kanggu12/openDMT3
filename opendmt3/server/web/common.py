@@ -857,8 +857,10 @@ def _to_look_at(site, user, now=None):
                                                           if k != "folder"}), "href": None})
     store = site.accounts()
     try:
-        others, enabled = store.db.execute("SELECT COUNT(*), COALESCE(SUM(disabled = 0), 0) FROM accounts"
-                                           " WHERE id != ?", (user["id"],)).fetchone()
+        # A CASE, not SUM(disabled = 0): PostgreSQL sums no comparison (a boolean there), where SQLite and MySQL
+        # sum its 0 or 1.
+        others, enabled = store.db.execute("SELECT COUNT(*), COALESCE(SUM(CASE WHEN disabled = 0 THEN 1 ELSE 0 END), 0)"
+                                           " FROM accounts WHERE id != ?", (user["id"],)).fetchone()
     finally:
         store.db.close()
     if others and not enabled:
