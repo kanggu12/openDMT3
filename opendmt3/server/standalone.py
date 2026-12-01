@@ -1003,7 +1003,9 @@ def cmd_setup(args):
             code = server_cli.main(argv + (["--password", args.password] if args.password else []))
             if code:
                 return code
-    if not (args.game or settings(data)["game"]):
+    # The song list's step while there is none: no folder kept for it (setup --game), and no list read into the data
+    # folder (catalog PATH reads an archive or a saved list there and keeps no folder).
+    if not (args.game or settings(data)["game"] or server_cli.catalog.load(data)):
         say(tr("The song list: %s catalog PATH reads it from your client data (a folder or an archive), or the admin "
                "pages' Song list.") % typed())
     if first_account_needed(data):

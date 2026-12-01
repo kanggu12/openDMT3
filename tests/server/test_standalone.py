@@ -676,6 +676,19 @@ class FirstWordsTest(unittest.TestCase):
             f.write("#!/bin/sh\n")
         return path
 
+    def test_setup_names_the_song_lists_step_only_until_a_list_is_read(self):
+        # A new data folder: the step named. Then a list read into the data folder, as catalog PATH leaves one from an
+        # archive or a saved list (no folder kept): a later setup (the players' address) names it no more.
+        code, said = quiet("--data", self.data, "setup", "--address", "http://dmt.example:4730/")
+        self.assertEqual(code, 0, said)
+        self.assertIn("The song list: opendmt3-server catalog PATH reads it", said)
+        with open(os.path.join(self.data, "catalog.json"), "w", encoding="utf-8") as f:
+            json.dump({"songs": [{"number": 1, "title": "Made-up Song"}]}, f)
+        code, said = quiet("--data", self.data, "setup", "--address", "http://dmt.example:4730/")
+        self.assertEqual(code, 0, said)
+        self.assertNotIn("The song list:", said)
+        self.assertIn("the players' address: http://dmt.example:4730/", said)
+
     def test_a_password_typed_or_given_is_never_printed_back_only_one_made(self):
         # Typed twice at the terminal: the account said, the password not.
         with mock.patch.object(standalone, "at_terminal", return_value=True), \
