@@ -20,8 +20,10 @@ From a PC with internet, onto a USB stick or a share:
   - **Docker**: the server's image as a file. Pull it there and save it:
     `docker pull ghcr.io/kanggu12/opendmt3-server:0.6.0` then
     `docker save ghcr.io/kanggu12/opendmt3-server:0.6.0 -o opendmt3-server.tar`; with HTTPS, Caddy's too:
-    `docker pull caddy:2.10.2-alpine` and `docker save caddy:2.10.2-alpine -o caddy.tar`. Bring a copy of the
-    repository beside them (the release's source archive, or a clone).
+    `docker pull caddy:2.10.2-alpine` and `docker save caddy:2.10.2-alpine -o caddy.tar`; with a cache beside the
+    server (`./dmt3 cache on`), Valkey's: `docker pull valkey/valkey:8.1.12` and
+    `docker save valkey/valkey:8.1.12 -o valkey.tar`. Bring a copy of the repository beside them (the release's source
+    archive, or a clone).
   - **Python**: a copy of the repository, and the site's libraries as files, downloaded there on the same system and
     Python version as the server:
     `pip download -d wheels starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0
@@ -34,7 +36,7 @@ From a PC with internet, onto a USB stick or a share:
 - **Windows**: unpack the zip and start `opendmt3-server.exe`, as its `README.txt` says.
 - **Linux or macOS**: unpack the package and run `./opendmt3-server setup --admin BOSS`, then
   `./opendmt3-server start`, as its `README.txt` says.
-- **Docker**: `docker load -i opendmt3-server.tar` (and `caddy.tar`), then in the copy of the repository
+- **Docker**: `docker load -i opendmt3-server.tar` (and `caddy.tar`, `valkey.tar`), then in the copy of the repository
   `./dmt3 setup --address 192.168.0.5`: the image is there already, so it is neither pulled nor built. `./dmt3 up
   --no-build` starts the server from it later on.
 - **Python**: `python3 -m venv .venv`, then

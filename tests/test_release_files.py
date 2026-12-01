@@ -329,6 +329,18 @@ class BundleTest(unittest.TestCase):
                       for w, _ in bundle.WHEELS + target.wheels}
             self.assertEqual(wheels["redis"], version, key)
 
+    def test_the_valkey_beside_the_server_is_one_release_everywhere(self):
+        # CACHE-19: the Valkey ./dmt3 cache on starts (packaging/docker/valkey.yaml), the chart's own
+        # (cache.valkey.image) and the one the closed network's guide saves are one release, the one the tests ran on.
+        compose = re.findall(r"^\s+image: valkey/valkey:(\S+)$",
+                             Path(ROOT, "packaging", "docker", "valkey.yaml").read_text(encoding="utf-8"), re.M)
+        self.assertEqual(len(compose), 1)
+        values = Path(ROOT, "deploy", "helm", "opendmt3", "values.yaml").read_text(encoding="utf-8")
+        chart = re.search(r"repository: valkey/valkey\n\s+tag: \"([^\"]+)\"", values)
+        self.assertEqual(chart.group(1), compose[0])
+        guide = Path(ROOT, "docs", "closed-network.md").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"valkey/valkey:(\S+?)[`\s]", guide)), {compose[0]})
+
     def test_what_the_python_leaves_out(self):
         for gone in ("include/python3.12/Python.h", "share/terminfo/x/xterm", "lib/tcl9.0/init.tcl", "lib/libtcl9.0.so",
                      "lib/libpython3.12.so.1.0", "lib/libpython3.12.dylib", "bin/pip3", "bin/idle3.12",
