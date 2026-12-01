@@ -604,6 +604,16 @@ class RunnerKindsTest(unittest.TestCase):
         self.assertEqual(kube.commands["remove"], "helm -n games uninstall dmt3")
         self.assertEqual(kube.commands["remove_data"],
                          "helm -n games uninstall dmt3 && kubectl -n games delete pvc dmt3-data")
+        # SPLIT-18: the chart's layout: split (each pod told its service): the three Deployments together, as the
+        # one pod's commands act on it (each named <name>-<service>).
+        split = runner.default(True, {"OPENDMT3_RUNNER": "kubernetes", "OPENDMT3_KUBE_NAMESPACE": "games",
+                                      "OPENDMT3_KUBE_RELEASE": "dmt3", "OPENDMT3_KUBE_DEPLOYMENT": "dmt3-opendmt3",
+                                      "OPENDMT3_KUBE_CLAIM": "dmt3-data", "OPENDMT3_ROLE": "site"})
+        three = "deployment/dmt3-opendmt3-game deployment/dmt3-opendmt3-site deployment/dmt3-opendmt3-admin"
+        self.assertEqual(split.commands["restart"], "kubectl -n games rollout restart " + three)
+        self.assertEqual(split.commands["stop"], "kubectl -n games scale %s --replicas=0" % three)
+        self.assertEqual(split.commands["start"], "kubectl -n games scale %s --replicas=1" % three)
+        self.assertEqual(split.commands["remove"], "helm -n games uninstall dmt3")
         # A cluster without the chart (its own variable only): the cluster's kind, its commands with names to fill.
         bare = runner.default(True, {"KUBERNETES_SERVICE_HOST": "10.96.0.1"})
         self.assertEqual(bare.kind, "kubernetes")

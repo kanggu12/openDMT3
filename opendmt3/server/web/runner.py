@@ -119,10 +119,15 @@ def kubernetes_commands(env):
     chart = env.get("OPENDMT3_RUNNER") == "kubernetes"
     claim = env.get("OPENDMT3_KUBE_CLAIM") or (None if chart else "<claim>")
     kubectl, helm = "kubectl -n %s" % namespace, "helm -n %s" % namespace
-    return {"start": "%s scale deployment/%s --replicas=1" % (kubectl, deployment),
-            "stop": "%s scale deployment/%s --replicas=0" % (kubectl, deployment),
+    # The chart's layout: split runs a Deployment a service, each <name>-<service>, and tells each pod its service:
+    # the commands act on the three together, as the one pod's act on it.
+    split = env.get("OPENDMT3_ROLE", "all") not in ("", "all")
+    targets = (" ".join("deployment/%s-%s" % (deployment, service) for service in ("game", "site", "admin"))
+               if split else "deployment/%s" % deployment)
+    return {"start": "%s scale %s --replicas=1" % (kubectl, targets),
+            "stop": "%s scale %s --replicas=0" % (kubectl, targets),
             # A new pod (the chart's Recreate: the old one goes first, the data volume moves to the new one).
-            "restart": "%s rollout restart deployment/%s" % (kubectl, deployment),
+            "restart": "%s rollout restart %s" % (kubectl, targets),
             "remove": "%s uninstall %s" % (helm, release),
             # The chart keeps the data's claim when it is uninstalled (resource-policy: keep): deleted by name.
             "remove_data": ("%s uninstall %s && %s delete pvc %s" % (helm, release, kubectl, claim) if claim else
