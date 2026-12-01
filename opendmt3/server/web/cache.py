@@ -200,10 +200,18 @@ class Lists:
                 # Not a list of this release's (another's, or cut): made here instead, and put back below.
                 pass
         value = make()
-        try:
-            shared.set(name, shared_cache.encode(value), self.keep)
-        except (TypeError, ValueError):
-            pass
+
+        def share():
+            # Its JSON and the cache's answer: a list the cache cannot give back exactly is kept here alone.
+            try:
+                shared.set(name, shared_cache.encode(value), self.keep)
+            except (TypeError, ValueError):
+                pass
+        # Put there once the answer is sent (on the lists' own thread, work.later), so no page waits for the encoding
+        # and the cache's answer (the crowd's pages' 95th percentile came 5 to 27 ms later with them in the request);
+        # at once where nothing runs after an answer (SQLite's lists, a list made outside a request).
+        if self.later is None or not self.later(share):
+            share()
         return value
 
     def _held(self, connection, key, full, make):

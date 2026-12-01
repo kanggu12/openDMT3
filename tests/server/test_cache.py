@@ -376,6 +376,34 @@ class SharedListsTest(unittest.TestCase):
         self.assertRaises(TypeError, cache.encode, {"when": object()})
         self.assertEqual(cache.decode(cache.encode(value)), value)
 
+    def test_a_list_made_in_a_request_is_put_in_the_cache_after_its_answer(self):
+        # CACHE-20: on a server database a list made for a request goes to the shared cache once the answer is sent
+        # (work.later), never while the page waits; without a way to run after an answer, at once. Before, the
+        # encoding and the cache's answer were in every request that made a list (the crowd's pages' 95th
+        # percentile came 5 to 27 ms later with them).
+        from opendmt3.server.web import cache as lists
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        connection = db.connect(os.path.join(data, "openDMT3.sqlite"))
+        self.addCleanup(connection.close)
+        client = FakeClient()
+        shared = cache.Cache(cache.Config("cache.example"), "opendmt3:42:", client=client)
+        after = []
+        site_lists = lists.Lists(later=lambda job: after.append(job) or True)
+        site_lists.shared = shared
+        found = site_lists.get(connection, ("rankings", 0), lambda: {"rows": [(1, "NOVA", 990000)]})
+        # Answered, nothing in the cache yet: its job waits for the answer.
+        self.assertEqual(found["rows"][0], (1, "NOVA", 990000))
+        self.assertEqual(client.data, {})
+        self.assertEqual(len(after), 1)
+        after.pop()()
+        self.assertEqual(len(client.data), 1)
+        # No request being answered (later says so): put there at once.
+        alone = lists.Lists(later=lambda job: False)
+        alone.shared = shared
+        alone.get(connection, ("songs", 0), lambda: {"rows": [(2, "RIO", 1)]})
+        self.assertEqual(len(client.data), 2)
+
 
 class IdentityTest(unittest.TestCase):
 
