@@ -406,6 +406,24 @@ def check(config, prefix, client=None, wait=3.0):
             pass
 
 
+# Seconds between a running server's own asks of its cache (keep), so every process's lamp and opendmt3_cache_up say
+# how the cache is now, whether or not its pages ask it: a game service's never do, and a gauge set only by the calls
+# made said 1 for good after the cache had gone away.
+KEEP_SECONDS = 15.0
+
+
+async def keep(cache, every=KEEP_SECONDS, sleep=None, ask=None):
+    """`cache` asked every `every` seconds until cancelled (a ping on a worker thread, never on the loop): a failure
+    marks it away as any call's does, and the first answer after its pause says it answers again. sleep and ask are
+    the tests' (asyncio.sleep and cache.alive on a thread by default)."""
+    import asyncio
+    sleep = sleep or asyncio.sleep
+    ask = ask or (lambda: asyncio.to_thread(cache.alive))
+    while True:
+        await sleep(every)
+        await ask()
+
+
 def start(settings, connect):
     """The running server's Cache from its settings, or None without one (or with an address that names none: said
     once in the log, the server runs without it). Its prefix is the database's number (state.identity, read on a

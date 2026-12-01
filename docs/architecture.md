@@ -1548,9 +1548,11 @@ at one address, through redis-py (`client_for`). The database stays the record o
 first, and every read the cache cannot answer is made from the database. So a cache that is away, slow or restarted
 never stops the server: each call waits 0.2 s at most (the driver's own retries off: they made a call while away take
 4 s), and a failure marks it away for 5 s, then 30 s while it stays away, every call answered `None` without asking
-it meanwhile (`opendmt3_cache_requests_total{result="skipped"}`), said once in the log and on the Data tile. It signs
-in with RESP2's `AUTH` and sends no `CLIENT SETINFO`, so a narrow ACL user needs only the commands the module sends
-(`RIGHTS`, and the `ACL SETUSER` line `acl_command()` gives its admin).
+it meanwhile (`opendmt3_cache_requests_total{result="skipped"}`), said once in the log and on the Data tile. Each
+process also pings it every 15 s on a worker thread (`keep`), so its lamp and `opendmt3_cache_up` say how the cache is
+now even where no page asks it (a game service's never do). It signs in with RESP2's `AUTH` and sends no `CLIENT
+SETINFO`, so a narrow ACL user needs only the commands the module sends (`RIGHTS`, and the `ACL SETUSER` line
+`acl_command()` gives its admin).
 
 Every key is under `opendmt3:<identity>:`, the identity a random number the database keeps in `server_state` at its
 first ask (`state.identity`), so two servers can share one cache, and a reset or a restore deletes that prefix's keys

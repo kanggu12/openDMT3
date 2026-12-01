@@ -194,6 +194,35 @@ class CallsTest(unittest.TestCase):
         self.assertIn("answers again", logged.output[0])
         self.assertTrue(self.cache.state()["up"])
 
+    def test_a_process_whose_pages_never_ask_it_still_says_how_the_cache_is(self):
+        # CACHE-14: keep() asks the cache every KEEP_SECONDS, so the gauge says it away while it is down and answering
+        # once it is back past its pause. Before, only the pages' calls set it: a game service, whose pages never ask
+        # the cache, said 1 for good after the cache had gone away.
+        import asyncio
+        said, waits = [], []
+        # Between the keeper's asks: the cache goes down, stays down within its pause, then answers past it.
+        steps = [lambda: setattr(self.client, "down", True), lambda: None,
+                 lambda: setattr(self.clock, "now", self.clock.now + 5.1) or setattr(self.client, "down", False)]
+
+        async def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) > len(steps):
+                # The run's stop: the keeper ends with its task.
+                raise asyncio.CancelledError()
+            steps[len(waits) - 1]()
+
+        async def ask():
+            # The keeper's ask, made here on the loop (the server's runs it on a worker thread).
+            self.cache.alive()
+            said.append(cache.UP.value())
+
+        with self.assertLogs("opendmt3.server", "INFO"):
+            with self.assertRaises(asyncio.CancelledError):
+                asyncio.run(cache.keep(self.cache, sleep=sleep, ask=ask))
+        # Away at the first ask, still away within its pause (not asked), answering again past it.
+        self.assertEqual(said, [0, 0, 1])
+        self.assertEqual(waits, [cache.KEEP_SECONDS] * 4)
+
     def test_a_limits_counter_keeps_its_window_and_a_reset_deletes_this_servers_keys_alone(self):
         # CACHE-05
         self.assertEqual([self.cache.incr("door:192.0.2.7", 60) for _ in range(3)], [1, 2, 3])

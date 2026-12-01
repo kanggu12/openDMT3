@@ -357,6 +357,10 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
     connection = database.connect("game")
     switch.record(data, opened)
     game, held, tasks = None, None, []
+    if shared is not None:
+        # The cache asked every few seconds whatever this service's pages ask of it, so its lamp and its gauge say how
+        # the cache is now (a game service's pages never ask it).
+        tasks.append(asyncio.ensure_future(shared_cache.keep(shared)))
     # A split service's presence keeper (None in one process): let finish at a stop, its row taken away.
     keeper = None
     if runs_game:

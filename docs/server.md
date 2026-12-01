@@ -632,9 +632,10 @@ none. On Kubernetes the chart runs a Valkey of its own beside the server, or nam
 
 A cache that is away, slow or restarted never stops the server: a call waits 0.2 s at most, and a failure leaves the
 cache alone for 5 s, then 30 s while it stays away, every read made from the database meanwhile; the Data tile says
-so in plain words, the log says it once, and `opendmt3_cache_up` and `opendmt3_cache_requests_total` count it. Every
-key is under the database's own prefix (`opendmt3:<number>:`), so two servers can share one cache; a reset or a
-restore deletes that prefix's keys alone, never the cache's others.
+so in plain words, the log says it once, and `opendmt3_cache_up` and `opendmt3_cache_requests_total` count it (each
+process asks it every 15 s besides, so each says how it is now). Every key is under the database's own prefix
+(`opendmt3:<number>:`), so two servers can share one cache; a reset or a restore deletes that prefix's keys alone,
+never the cache's others.
 
 What the services share through it today: the site's lists made from everyone's plays (the rankings, the songs and
 their boards, Home's), each made by one service in a state of the database and read by the others in that same state
