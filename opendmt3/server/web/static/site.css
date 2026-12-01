@@ -920,11 +920,15 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .song-count { margin: 0 0 12px; }
 /* A row the filter hides stays hidden whatever else sets its display. */
 .table tr[hidden] { display: none; }
-/* The Download page: its key, then the installer's facts as rows, in one group no wider than its rows want, on the
-   head's left edge. */
-.card.download { max-width: 760px; }
+/* The Download page: two groups side by side at one height (.pair), the installer (its key, then its facts as rows)
+   and this server (the address to copy, the game's port, the players' site as a QR code with its address under it). */
 .group-lead { margin: 0 0 22px; }
 .card.download > .alert { margin-bottom: 22px; }
+.server-facts .field-slot { max-width: 360px; }
+.server-facts .field-slot > input { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.server-facts .invite-code svg { width: 144px; }
+.server-facts .site-line { margin: 0 0 12px; }
+.server-facts .site-line code { overflow-wrap: anywhere; }
 .search .slot { flex: 1; }
 .songs .by { display: block; color: var(--ash); font-size: 12px; font-weight: 400; }
 /* Two boards a row at most: each needs room for a name, a score and a date on one line. */

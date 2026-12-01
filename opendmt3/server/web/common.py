@@ -100,6 +100,9 @@ ADMIN_COOKIES = Cookies(ADMIN_COOKIE, ADMIN_SIGNIN_COOKIE, ADMIN_OWNER_COOKIE, A
 # How the admin's Status page names the installer the downloads folder (Site.downloads) should hold when it has none:
 # the Download page offers the one there (downloads.installer_path), /download/windows hands it out.
 INSTALLER = downloads.PATTERN
+# Where the launcher comes from when this server hands out none: the project's newest release, as the guides name it
+# (docs/install.md).
+RELEASES = "https://github.com/kanggu12/openDMT3/releases/latest"
 # The command that imports the song list on the server PC, as the Status page's Song list card shows it.
 CATALOG_COMMAND = "./dmt3 catalog"
 # The Status page's list of what to look at: a backup older than this is worth a line.
@@ -1420,13 +1423,16 @@ def _host_port(site, request):
 def _download(site, request):
     """What the Download page says: the installer's facts (downloads.facts: its size, when it was put there and its
     version; None when there is no installer to hand out), the address the launcher asks for, and the name the
-    installer is handed out under (both from the address this request came to)."""
+    installer is handed out under (both from the address this request came to); this server's game port and the
+    players' site's address, which its QR code opens on a phone (_players_address: the owner's chosen one first); and
+    the project's releases, where the launcher comes from when this server hands out none."""
     host, port = _host_port(site, request)
     # The file handed out, and its facts: its version goes into the name it is handed out under as well.
     path = downloads.installer_path(site.downloads)
     facts = downloads.facts(path) if path else None
     return {"installer": facts, "address": "%s:%d" % (host, port),
-            "file": downloads.download_name(host, port, facts and facts["version"])}
+            "file": downloads.download_name(host, port, facts and facts["version"]),
+            "game_port": site.game_port, "site": _players_address(site, request)[0], "releases": RELEASES}
 
 
 def _installer(site, request):

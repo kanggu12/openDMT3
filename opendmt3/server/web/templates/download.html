@@ -5,27 +5,41 @@
 <section class="page-head"><div class="page-head-text"><h1 class="word">{{ w("download.heading") }}</h1></div></section>
 {% endblock %}
 {% block main %}
-{# One group in the page's column, on the head's left edge: the key that downloads the launcher, then its facts as rows
+{# Two groups side by side at one height. The installer: the key that downloads the launcher, then its facts as rows
    (the name in its column, the value beside it): its version when the file says it, its size, when it was put on this
-   server, and what a player needs besides it. Without an installer here: where it comes from, and this server's address
-   (what a player needs to go on). #}
+   server; without an installer here, where the launcher comes from; and what a player needs besides it. This server,
+   as a launcher and a phone need it: the address the launcher asks for (to copy), the game's port, and the players'
+   site as a QR code to open on a phone. Facts only, no prose. #}
 <section class="page">
-  <div class="card download k-info">
-    {% if installer %}
-    <p class="group-lead"><a class="btn primary" href="/download/windows">{{ w("download.button") }}</a></p>
-    {% else %}
-    <p class="alert">{{ w("download.none") }}</p>
-    {% endif %}
-    <div class="rows">
+  <div class="pair downloads">
+    <div class="card download k-info">
+      <h3>{{ w("download.installer") }}</h3>
       {% if installer %}
-      {% if installer.version %}<div class="row"><p class="row-label">{{ w("download.version") }}</p><p class="row-value">{{ installer.version }}</p></div>{% endif %}
-      <div class="row"><p class="row-label">{{ w("download.size") }}</p><p class="row-value">{{ installer.size|size }}</p></div>
-      <div class="row"><p class="row-label">{{ w("download.added") }}</p><p class="row-value">{{ installer.at|when }}</p></div>
+      <p class="group-lead"><a class="btn primary" href="/download/windows">{{ w("download.button") }}</a></p>
       {% else %}
-      <div class="row"><p class="row-label">{{ w("download.from") }}</p><p class="row-value">{{ w("download.releases") }}</p></div>
-      <div class="row"><p class="row-label">{{ w("download.address") }}</p><p class="row-value file-facts"><code>{{ address }}</code></p></div>
+      <p class="alert">{{ w("download.none") }}</p>
       {% endif %}
-      <div class="row"><p class="row-label">{{ w("download.need.label") }}</p><p class="row-value">{{ w("download.need") }}</p></div>
+      <div class="rows">
+        {% if installer %}
+        {% if installer.version %}<div class="row"><p class="row-label">{{ w("download.version") }}</p><p class="row-value">{{ installer.version }}</p></div>{% endif %}
+        <div class="row"><p class="row-label">{{ w("download.size") }}</p><p class="row-value">{{ installer.size|size }}</p></div>
+        <div class="row"><p class="row-label">{{ w("download.added") }}</p><p class="row-value">{{ installer.at|when }}</p></div>
+        {% else %}
+        {# Where it comes from, the way there: the project's newest release. #}
+        <div class="row"><p class="row-label">{{ w("download.from") }}</p><p class="row-value"><a href="{{ releases }}">{{ w("download.releases") }}</a></p></div>
+        {% endif %}
+        <div class="row"><p class="row-label">{{ w("download.need.label") }}</p><p class="row-value">{{ w("download.need") }}</p></div>
+      </div>
+    </div>
+    <div class="card server-facts k-info">
+      <h3>{{ w("download.server") }}</h3>
+      <div class="rows">
+        {# The address in its own read-only field with Copy inside it (site.js), as the admin pages give theirs. #}
+        <div class="row ctl"><p class="row-label">{{ w("download.address") }}</p><div class="row-value"><span class="field-slot keyed"><input id="download-address" class="code" value="{{ address }}" readonly aria-label="{{ w('download.address') }}"><button type="button" class="slot-key" data-copy="download-address" data-word="{{ w('form.copy') }}" data-done="{{ w('form.copied') }}" data-selected="{{ w('form.selected') }}" hidden>{{ w("form.copy") }}</button></span></div></div>
+        <div class="row"><p class="row-label">{{ w("download.game_port") }}</p><p class="row-value">{{ w("download.game_port.value", port=game_port) }}</p></div>
+        {# The players' site: its address, then its QR code under it (dark on white, whatever the theme). #}
+        <div class="row"><p class="row-label">{{ w("download.phone") }}</p><div class="row-value"><p class="site-line"><code>{{ site }}</code></p><div class="invite-code">{{ site_qr|safe }}</div></div></div>
+      </div>
     </div>
   </div>
 </section>

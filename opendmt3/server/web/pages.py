@@ -25,6 +25,8 @@ from opendmt3.server.services import catalog as cat
 from opendmt3.server.services import crews as crw
 from opendmt3.server.services import pictures
 from opendmt3.server.services import players as pl
+# The Download page's QR code of the players' site, to open it on a phone (as the admin's invite draws its own).
+from opendmt3.server.services import qr
 from opendmt3.server.services import records as rec
 from opendmt3.server.services import tokens as tok
 # The game's four patterns of a mode: By song's tabs.
@@ -487,9 +489,11 @@ def routes(site):
 
     def download(request):
         user = site.account(request)
-        # The installer's size, when it was put there and its version (None: no installer to hand out), the address
-        # and the file's name, as the API's twin gives them (common.py).
-        return site.render(request, "download.html", user=user, **_download(site, request))
+        # The installer's size, when it was put there and its version (None: no installer to hand out), the address,
+        # the file's name, the game port and the players' site, as the API's twin gives them (common.py); the site's
+        # address as a QR code too, to open it on a phone.
+        shown = _download(site, request)
+        return site.render(request, "download.html", user=user, site_qr=qr.svg(shown["site"]), **shown)
 
     def installer(request):
         """The installer with this server on its end (common._installer, shared with the API's twin), or the page that

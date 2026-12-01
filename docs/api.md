@@ -170,7 +170,7 @@ caller's ID, as the same change on the site does.
 
 | Call | Who | Takes | Answers | Errors | The page |
 |---|---|---|---|---|---|
-| `GET /api/v1/download` | signed in | | `{"installer", "address", "file"}`: the installer's `size`, `at` (when it was put there) and `version` (null when the file has none), or null without an installer; the address the launcher asks for, and the name the installer comes under, both from the address the call came to | | Download |
+| `GET /api/v1/download` | signed in | | `{"installer", "address", "file", "game_port", "site", "releases"}`: the installer's `size`, `at` (when it was put there) and `version` (null when the file has none), or null without an installer; the address the launcher asks for, and the name the installer comes under, both from the address the call came to; this server's game port, and the players' site's address (the owner's chosen one, else the one the call came to), which the page's QR code opens; and `releases`, the project's newest release, where the launcher comes from when the server hands out none | | Download |
 | `GET /api/v1/download/windows` | signed in | | the installer with this server's address on its end, so the launcher it installs starts on this server, named after that address | `404 no_installer` | Download, the button |
 
 ### The admin's players

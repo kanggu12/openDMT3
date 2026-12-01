@@ -333,8 +333,10 @@ CALLS = [
          answer={"cabinets": "array"}, errors=((403, "admin_only"), (403, "read_only"))),
     # ---------------------------------------------------------------------------------------- downloads
     Call("GET", "/api/v1/download", "signed in", DOWNLOADS,
-         "The installer's facts, the address the launcher asks for, and the name the installer comes under.",
-         answer={"installer": "object|null", "address": "string", "file": "string"}),
+         "The installer's facts, the address the launcher asks for, the name the installer comes under, the game "
+         "port, the players' site the page's QR code opens, and the project's releases.",
+         answer={"installer": "object|null", "address": "string", "file": "string", "game_port": "integer",
+                 "site": "string", "releases": "string"}),
     Call("GET", "/api/v1/download/windows", "signed in", DOWNLOADS,
          "The installer with this server's address on its end.", files="application/octet-stream",
          errors=((404, "no_installer"),)),

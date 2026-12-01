@@ -104,7 +104,14 @@ TEXT = {
     "download.need.label": ("To play", "플레이하려면"),
     "download.releases": ("The launcher comes from the project's releases on GitHub (openDMT3, Releases).",
                           "런처는 GitHub의 프로젝트 릴리스(openDMT3, Releases)에서 받습니다."),
-    "download.address": ("This server's address", "이 서버 주소"),
+    # The page's two groups: the installer, and this server as a launcher and a phone need it (its address for the
+    # launcher, its game port, the players' site as a QR code).
+    "download.installer": ("Installer", "설치 파일"),
+    "download.server": ("This server", "이 서버"),
+    "download.address": ("Address for the launcher", "런처에 넣을 주소"),
+    "download.game_port": ("Game port", "게임 포트"),
+    "download.game_port.value": ("TCP {port}", "TCP {port}"),
+    "download.phone": ("On a phone", "휴대폰에서 열기"),
     "download.need": ("You need your own TECHNIKA 3 client data; openDMT3 has no game files.",
                       "TECHNIKA 3 클라이언트 데이터를 직접 가지고 있어야 합니다. openDMT3에는 게임 파일이 없습니다."),
     "rankings.none": ("No cleared stage yet.", "아직 클리어한 스테이지가 없습니다."),

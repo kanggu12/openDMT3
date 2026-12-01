@@ -156,7 +156,7 @@ const adminPages = ['/admin/players', '/admin/crews', '/admin/cabinets', '/admin
       await go('/download');
       // No steps (the guides keep them): where the launcher comes from and this server's address, no key to press.
       const download = await page.evaluate(() => ({alert: (document.querySelector('.alert') || {}).innerText || '',
-        address: (document.querySelector('.file-facts code') || {}).innerText || '',
+        address: (document.querySelector('#download-address') || {}).value || '',
         steps: [...document.querySelectorAll('ol.steps li')].map(li => li.innerText), button: !!document.querySelector('a.btn[href="/download/windows"]')}));
       state(lang, width, 'download without an installer', !download.button && download.alert.length > 0 &&
             download.steps.length === 0 && /:4730$/.test(download.address), download);

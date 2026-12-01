@@ -1674,14 +1674,16 @@ class StatesTest(SiteBase):
         # No file of this server's to run, and no launcher that knows this server: where the launcher comes from, and
         # this server's address to type into it.
         self.assertIn("The launcher comes from the project&#39;s releases on GitHub", page)
-        # A row of the page's group: its name, then the address.
-        self.assertIn("This server&#39;s address</p><p class=\"row-value file-facts\"><code>192.168.0.5:4730</code>", page)
+        # A row of this server's group: its name, then the address in its field to copy.
+        self.assertIn('Address for the launcher</p><div class="row-value"><span class="field-slot keyed"><input '
+                      'id="download-address" class="code" value="192.168.0.5:4730" readonly', page)
         self.assertNotIn("-192.168.0.5-4730.exe", page)
         self.assertNotIn("opens on this server", page)
         browser.cookies.set("opendmt3_lang", "ko")
         page = browser.get("/download").text
         self.assertIn("런처는 GitHub의 프로젝트 릴리스(openDMT3, Releases)에서 받습니다.", page)
-        self.assertIn("이 서버 주소</p><p class=\"row-value file-facts\"><code>192.168.0.5:4730</code>", page)
+        self.assertIn('런처에 넣을 주소</p><div class="row-value"><span class="field-slot keyed"><input '
+                      'id="download-address" class="code" value="192.168.0.5:4730" readonly', page)
 
     def test_the_first_run_page_names_the_rules_and_the_sign_in_page_says_the_account_was_made(self):
         page = self.local.get("/owner").text

@@ -371,3 +371,52 @@ class FirstStepsTest(WebBase):
         self.assertEqual(hidden["hidden"]["by"], "BOSS")
         self.assertIsNone(self.steps())
 
+
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class DownloadPairTest(WebBase):
+    """The Download page as two groups side by side at one height: the installer (its key and facts, or where the
+    launcher comes from), and this server as a launcher and a phone need it (the address to copy, the game port, the
+    players' site as a QR code), with no prose; the API's twin gives the same facts."""
+
+    def cards(self, page):
+        """The page's pair: the class of each of its cards, in order (one under the pair, none anywhere else)."""
+        pair = page.split('<div class="pair downloads">', 1)[1].split("</section>", 1)[0]
+        return re.findall(r'<div class="card ([^"]+)">', pair)
+
+    def test_the_installer_stands_beside_this_servers_address_game_port_and_qr_code(self):
+        import os
+        from starlette.testclient import TestClient
+        self.make()
+        browser = TestClient(self.app, base_url="http://192.168.0.5:4730", client=("192.168.0.9", 50000))
+        self.sign_in(browser)
+        page = browser.get("/download").text
+        self.assertEqual(self.cards(page), ["download k-info", "server-facts k-info"])
+        # Where the launcher comes from, the way there: the project's newest release.
+        self.assertIn('<p class="row-value"><a href="https://github.com/kanggu12/openDMT3/releases/latest">The launcher '
+                      'comes from the project&#39;s releases on GitHub (openDMT3, Releases).</a></p>', page)
+        facts = page.split('<div class="card server-facts k-info">', 1)[1]
+        # The address the launcher asks for, to copy; the game port; the players' site as a QR code with its address.
+        self.assertIn('<input id="download-address" class="code" value="192.168.0.5:4730" readonly', facts)
+        self.assertIn('data-copy="download-address"', facts)
+        self.assertIn('Game port</p><p class="row-value">TCP 4725</p>', facts)
+        self.assertIn('<div class="invite-code"><svg', facts)
+        self.assertIn('<code>http://192.168.0.5:4730/</code>', facts)
+        # Facts only: no line of the guides' prose in this group.
+        self.assertNotIn("<p class=\"alert", facts.split("</section>", 1)[0])
+        browser.cookies.set("opendmt3_lang", "ko")
+        page = browser.get("/download").text
+        for words in ("<h3>설치 파일</h3>", "<h3>이 서버</h3>", "런처에 넣을 주소", "게임 포트", "휴대폰에서 열기"):
+            self.assertIn(words, page)
+        # With an installer to hand out: its key in the first group, the pair the same.
+        os.makedirs(self.site.downloads)
+        with open(os.path.join(self.site.downloads, "openDMT3-win-Setup.exe"), "wb") as f:
+            f.write(b"MZ")
+        page = browser.get("/download").text
+        self.assertEqual(self.cards(page), ["download k-info", "server-facts k-info"])
+        self.assertIn('href="/download/windows"', page.split('<div class="card server-facts', 1)[0])
+        # The API's twin: the game port and the players' site beside the address.
+        token = browser.post("/api/v1/session", json={"login_id": "NOVA", "password": "pass1234"}).json()["token"]
+        answer = browser.get("/api/v1/download", headers={"Authorization": "Bearer " + token}).json()
+        self.assertEqual((answer["address"], answer["game_port"], answer["site"], answer["releases"]),
+                         ("192.168.0.5:4730", 4725, "http://192.168.0.5:4730/",
+                          "https://github.com/kanggu12/openDMT3/releases/latest"))

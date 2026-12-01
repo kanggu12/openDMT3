@@ -480,7 +480,11 @@ class FilesTwinTest(ApiBase):
         auth = {"Authorization": "Bearer " + self.token(client=program)}
         self.assertEqual(program.get("/api/v1/download", headers=auth).json(),
                          {"installer": None, "address": "dmt.example:443",
-                          "file": "opendmt3-launcher-windows-x64-installer-dmt.example-443.exe"})
+                          "file": "opendmt3-launcher-windows-x64-installer-dmt.example-443.exe",
+                          # The game port and the players' site, as the page's facts beside the installer give them,
+                          # and the project's releases, where the launcher comes from without one.
+                          "game_port": 4725, "site": "https://dmt.example/",
+                          "releases": "https://github.com/kanggu12/openDMT3/releases/latest"})
         self.refused(program.get("/api/v1/download/windows", headers=auth), 404, "no_installer")
         os.makedirs(self.site.downloads)
         path = os.path.join(self.site.downloads, "openDMT3-win-Setup.exe")
