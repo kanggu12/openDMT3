@@ -965,12 +965,43 @@ class StartGivesUpTest(unittest.TestCase):
         os.environ["OPENDMT3_ADMIN_PORT"] = str(self.admin)
 
     def left(self):
-        """What is left of the server once a start gave up: its record (a running process) and the ports held."""
+        """What is left of the server once a start gave up: its record (a running process) and the ports a listener
+        holds. A port is held when something accepts a connection on it: a server left behind listens, while another
+        process's outgoing connection that happens to have the port as its own end (the tests run on several
+        processes at once, and the system hands such ends out from the same range) accepts nothing, though it keeps the
+        port from being bound (standalone.port_free) and so read as held once on a busy runner."""
+        import socket
         import time
         # Room for a server left behind to come up and take its ports, as one left by a start did.
         time.sleep(3)
-        held = [port for port in (self.game, self.web, self.admin) if not standalone.port_free(port)]
+
+        def listening(port):
+            # A connection made: a listener is there. Refused (or nothing in a second): no listener.
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=1.0):
+                    return True
+            except OSError:
+                return False
+
+        held = [port for port in (self.game, self.web, self.admin) if listening(port)]
         return standalone.running(self.data), held
+
+    def test_another_processs_connection_on_a_port_is_no_server_left(self):
+        # The check's own case: an outgoing connection whose own end is the site's port (as another test process's can
+        # be on a busy runner) keeps that port from being bound, yet no server listens there; nothing was started.
+        import socket
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        self.addCleanup(listener.close)
+        outgoing = socket.socket()
+        self.addCleanup(outgoing.close)
+        outgoing.bind(("127.0.0.1", self.web))
+        outgoing.connect(listener.getsockname())
+        # The port cannot be bound while the connection holds it (what the old check read as a server left)...
+        self.assertFalse(standalone.port_free(self.web, host="127.0.0.1"))
+        # ...and nothing is left: no record, no listener.
+        self.assertEqual(self.left(), (None, []))
 
     def test_a_start_that_gives_up_ends_the_server_it_began(self):
         # The start never sees it answer (its health asked of nothing), and waits a second: it gives up while the
