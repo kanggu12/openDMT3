@@ -15,6 +15,7 @@ They need the web libraries (Starlette, Jinja2, httpx); without them they are sk
 """
 
 import asyncio
+import gc
 import json
 import logging
 import os
@@ -149,6 +150,15 @@ class Together(unittest.IsolatedAsyncioTestCase):
     """A server with its database, the game server and the site on this test's loop, as __main__ runs them."""
 
     async def asyncSetUp(self):
+        # The objects every earlier test of this process left kept out of the collector's way while this one times
+        # the server. A run of every test in one process (the Windows run, tests/e2e/windows/unit_tests.py, and
+        # ./dmt3 test --one-process) holds half a million of them by this module, and a full collection over them
+        # held everything up 0.33 s under Wine, 0.53 s on Linux: one that came while a keep-alive was answered made it
+        # 0.66 s late (a bound of 0.25). Frozen, this test's own collections take milliseconds; the objects are the
+        # collector's again once it ends.
+        gc.collect()
+        gc.freeze()
+        self.addCleanup(gc.unfreeze)
         if os.name == "nt":
             # On Windows the loop as __main__ runs it, without the debug mode IsolatedAsyncioTestCase turns on: that
             # mode captures a stack at every callback it schedules, each capture stats every source file linecache
