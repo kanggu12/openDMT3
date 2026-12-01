@@ -6,7 +6,8 @@
 # the Server tab's and SQLite's upgrade tests run too, so one run says the whole layer works, and the sign-in's step and
 # services on each server (tests/server/test_signin_schema.py, test_signin_servers.py), and the rows of state a
 # split's services share (tests/server/test_state.py, test_launchers_seen.py, test_presence_rows.py), and the
-# first account made once on each (test_first_account.py), and the admin's Status (test_status_servers.py). Then
+# first account made once on each (test_first_account.py), the admin's Status (test_status_servers.py), and the site's
+# lists shared through the cache, every one held whatever its driver gives its rows as (test_shared_lists.py). Then
 # the TLS run: the three servers again with certificates an internal CA of the run's own signed
 # (tests/e2e/db/make_certs.py), verify mode and PostgreSQL's client certificate (tests/server/test_db_tls.py).
 #
@@ -90,7 +91,7 @@ docker exec \
   tests.server.test_db tests.server.test_copy tests.server.test_server_tab tests.server.test_switch \
   tests.server.test_services_servers tests.server.test_signin_schema tests.server.test_signin_servers \
   tests.server.test_state tests.server.test_launchers_seen tests.server.test_presence_rows \
-  tests.server.test_first_account tests.server.test_status_servers
+  tests.server.test_first_account tests.server.test_status_servers tests.server.test_shared_lists
 status=$?
 [ $status -eq 0 ] && echo "PASS: the database layer on $POSTGRES, $MYSQL and $MARIADB" || echo "FAIL: see above"
 
