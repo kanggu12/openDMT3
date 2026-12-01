@@ -83,8 +83,11 @@
         <div class="row layout-row">
           <p class="row-label">{{ w("settings.layout") }}</p>
           <div class="row-value">
-            <p class="fact"><span>{{ p.layout.value }}</span></p>
-            {% if p.layout.note %}<p class="row-note">{{ p.layout.note }}</p>{% endif %}
+            {# The words together (their own spacing), beside the command on a wide window. #}
+            <div class="layout-words">
+              <p class="fact"><span>{{ p.layout.value }}</span></p>
+              {% if p.layout.note %}<p class="row-note">{{ p.layout.note }}</p>{% endif %}
+            </div>
             {% if p.layout.command %}
             <div class="code-box layout-code">
               <div class="code-head"><label class="label" for="layout-code">{{ w("settings.layout.command") }}</label><button type="button" class="btn small" data-copy="layout-code" data-word="{{ w('wizard.copy') }}" data-done="{{ w('wizard.copied') }}" hidden>{{ w("wizard.copy") }}</button></div>

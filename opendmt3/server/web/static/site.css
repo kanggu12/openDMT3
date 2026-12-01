@@ -1884,13 +1884,16 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
   .tile-rows > .rows { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
   .tile-rows > .rows > .row:nth-child(2) { border-top: 0; padding-top: 12px; }
 }
+.layout-words > p { margin: 0; }
+.layout-words > p + p { margin-top: 8px; }
 /* The Network tile's Layout row (server_tab.layout_view): on a wide window across both columns, its words beside the
    command to copy, the two rows under it each with the seam over it; on a phone its parts stack as every row's. */
 @media (min-width: 900px) {
   .tile-rows > .rows > .row.layout-row { grid-column: 1 / -1; }
   .tile-rows > .rows > .row.layout-row > .row-value { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
                                                       column-gap: 32px; align-items: start; }
-  .tile-rows > .rows > .row.layout-row > .row-value > .code-box { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; }
+  /* Raised by the 3 px its head's key is taller than the words' line: the key's middle on the row's name's. */
+  .tile-rows > .rows > .row.layout-row > .row-value > .code-box { grid-column: 2; margin-top: -3px; }
   .tile-rows > .rows > .row.layout-row + .row { border-top: 1px solid var(--seam); padding-top: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .tile-more-key::before { transition: none; } }
