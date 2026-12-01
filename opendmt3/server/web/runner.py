@@ -146,7 +146,10 @@ def container_commands(env):
             # -v: the data volume the image declares goes with it (a named volume given by hand: docker volume rm).
             "remove_data": "docker rm -f -v %s" % name,
             # The installer the Download page hands out, copied into the container's data folder from the server PC.
-            "installer": "docker cp FILE %s:/data/downloads/%s" % (name, INSTALLER_KEPT)}
+            "installer": "docker cp FILE %s:/data/downloads/%s" % (name, INSTALLER_KEPT),
+            # The address players reach the site at: the environment the server reads it from, which a container's
+            # start gives (docker run's option; a container keeps the environment it was started with).
+            "address": "-e OPENDMT3_SITE_ADDRESS=URL"}
 
 
 def default(in_container, env=None):

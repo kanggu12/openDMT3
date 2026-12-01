@@ -508,6 +508,8 @@ class Site:
             # On a cluster, the command that gives the players' address (the chart's siteAddress): the pages that say an
             # address is the server's own name it instead of ./dmt3's.
             cluster_address=self.runner.commands.get("address") if self.runner.kind == "kubernetes" else None,
+            # In a container started by hand, the docker run option that gives it: neither ./dmt3 nor setup there.
+            container_address=self.runner.commands.get("address") if self.runner.kind == "container" else None,
             **context)
         # A page is the signed-in visitor's own: never kept by a cache on the way, nor by the browser for its Back
         # button after a sign-out; and it differs with the cookie that signs in.

@@ -524,6 +524,17 @@ TEXT = {
                                    "keeps the one they do: {command}",
                                    "이 주소는 파드 자신의 주소라서 다른 PC에서는 열리지 않습니다. 차트의 siteAddress로 다른 PC가 여는 주소를 "
                                    "정해 두세요: {command}"),
+    # In a container started by hand the address the server sees is the container's, and the environment its start
+    # gives keeps the one players reach (docker run's option).
+    "admin.invite.local.container": ("This address is the container's own: other PCs do not reach it. Start the "
+                                     "container again with {setting} to keep the one they do.",
+                                     "이 주소는 컨테이너 자신의 주소라서 다른 PC에서는 열리지 않습니다. 컨테이너를 다시 시작할 때 {setting} "
+                                     "옵션을 주어 다른 PC가 여는 주소를 정해 두세요."),
+    "admin.message.local.container": ("This message carries an address only the container reaches ({address}). Before "
+                                      "sending, put the address players reach in its place; starting the container "
+                                      "again with {setting} keeps it for the next messages.",
+                                      "이 메시지에는 컨테이너에서만 열리는 주소({address})가 들어 있습니다. 보내기 전에 플레이어가 여는 주소로 "
+                                      "바꾸세요. 컨테이너를 다시 시작할 때 {setting} 옵션을 주면 다음 메시지부터 그 주소가 들어갑니다."),
     "admin.message.local.cluster": ("This message carries an address only the pod reaches ({address}). Before sending, "
                                     "put the address players reach in its place; the chart's siteAddress keeps it for "
                                     "the next messages: {command}",

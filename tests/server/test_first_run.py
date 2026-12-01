@@ -337,6 +337,29 @@ class FirstStepsTest(WebBase):
         with mock.patch.object(sources, "in_container", lambda: True):
             self.assertIn("./dmt3 setup --installer FILE", self.local.get("/admin/status").text)
 
+    def test_in_a_container_started_by_hand_the_address_is_kept_by_its_own_start(self):
+        # REPO-114
+        from unittest import mock
+        from opendmt3.server.services import sources
+        from opendmt3.server.web import runner
+        # As docker run starts it, opened on the address the container sees (its own).
+        self.site.runner = runner.default(True, {"HOSTNAME": "dmt3"})
+        self.sign_in(self.local, "BOSS")
+        with mock.patch.object(sources, "in_container", lambda: True):
+            steps = self.steps(self.local.get("/admin/status").text)
+            # The launcher's address is the container's own: the option its start gives keeps the one players reach.
+            self.assertIn("This address is the container&#39;s own: other PCs do not reach it. Start the container "
+                          "again with -e OPENDMT3_SITE_ADDRESS=URL to keep the one they do.", steps["launcher"][1])
+            self.assertNotIn("setup --address", steps["launcher"][1])
+            # A new player's message on the Players page says the same, never ./dmt3's setup.
+            token = self.local.get("/admin/players").text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+            made = self.local.post("/admin/players", data={"csrf": token, "action": "make", "login_id": "NOVA"}).text
+            self.assertIn("This message carries an address only the container reaches (http://127.0.0.1:4730/).", made)
+            self.assertIn("-e OPENDMT3_SITE_ADDRESS=URL keeps it for the next messages", made)
+            self.assertNotIn("setup --address", made)
+        # The API's runner names it among its commands.
+        self.assertEqual(self.site.runner.commands["address"], "-e OPENDMT3_SITE_ADDRESS=URL")
+
     def test_each_step_is_done_once_the_server_shows_it_and_the_group_goes_when_all_are(self):
         import json
         import os
