@@ -294,6 +294,49 @@ class FirstStepsTest(WebBase):
         self.assertIn('data-word="Copy the command"', steps["installer"][1])
         self.assertNotIn(self.site.downloads, steps["installer"][1])
 
+    def test_on_a_cluster_the_steps_and_the_players_page_name_the_clusters_own_commands(self):
+        # REPO-111
+        from unittest import mock
+        from opendmt3.server.services import sources
+        from opendmt3.server.web import runner
+        # As the Helm chart runs it, opened on the address the admin's own port-forward gives (the pod's own).
+        self.site.runner = runner.default(True, {"OPENDMT3_RUNNER": "kubernetes",
+                                                 "KUBERNETES_SERVICE_HOST": "10.96.0.1",
+                                                 "OPENDMT3_KUBE_NAMESPACE": "games", "OPENDMT3_KUBE_RELEASE": "dmt3",
+                                                 "OPENDMT3_KUBE_DEPLOYMENT": "dmt3-opendmt3",
+                                                 "OPENDMT3_KUBE_CLAIM": "dmt3-data"})
+        self.sign_in(self.local, "BOSS")
+        with mock.patch.object(sources, "in_container", lambda: True):
+            page = self.local.get("/admin/status").text
+            steps = self.steps(page)
+            # The installer: kubectl's command with the release's names, from a PC that reaches the cluster.
+            self.assertIn("kubectl -n games exec -i deployment/dmt3-opendmt3 -c server -- sh -c &#39;cat &gt; "
+                          "/data/downloads/openDMT3-win-Setup.exe&#39; &lt; FILE</textarea>", steps["installer"][1])
+            self.assertIn("this command puts it there, from a PC kubectl reaches the cluster from",
+                          steps["installer"][1])
+            # The launcher's address is the pod's own: the chart's siteAddress keeps the one players reach.
+            self.assertIn("This address is the pod&#39;s own: other PCs do not reach it. The chart&#39;s siteAddress "
+                          "keeps the one they do: helm -n games upgrade dmt3 &lt;chart&gt; --reuse-values --set "
+                          "siteAddress=URL", steps["launcher"][1])
+            # Nowhere ./dmt3 (a cluster has none), nor a server PC.
+            self.assertNotIn("./dmt3", page)
+            self.assertNotIn("server PC", page)
+            # A new player's message carries the pod's address: the Players page says the chart's way too.
+            token = self.local.get("/admin/players").text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+            made = self.local.post("/admin/players", data={"csrf": token, "action": "make", "login_id": "NOVA"}).text
+            self.assertIn("This message carries an address only the pod reaches (http://127.0.0.1:4730/).", made)
+            self.assertIn("--set siteAddress=URL", made)
+            self.assertNotIn("./dmt3", made)
+            # With the steps hidden, the list to look at says the installer's line with kubectl's command.
+            page = self.local.post("/admin/status", data={"csrf": token, "action": "first_hide"}).text
+            self.assertIn("No installer to hand out on the Download page. From a PC kubectl reaches the cluster from: "
+                          "kubectl -n games exec -i deployment/dmt3-opendmt3 -c server", page)
+            self.assertNotIn("./dmt3", page)
+        # Docker Compose's server is told ./dmt3's command still.
+        self.site.runner = runner.default(True, {"OPENDMT3_RUNNER": "docker"})
+        with mock.patch.object(sources, "in_container", lambda: True):
+            self.assertIn("./dmt3 setup --installer FILE", self.local.get("/admin/status").text)
+
     def test_each_step_is_done_once_the_server_shows_it_and_the_group_goes_when_all_are(self):
         import json
         import os

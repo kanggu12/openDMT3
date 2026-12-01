@@ -25,6 +25,9 @@ cannot, the tab names the command for (commands), or says where to do it.
 
 import threading
 
+# The name the Download page's installer is kept under in the data folder's downloads (services/downloads.py's
+# STORED), where a command of the runner's own puts it from outside the container.
+INSTALLER_KEPT = "openDMT3-win-Setup.exe"
 # The kinds, as the API names them.
 KINDS = ("python", "standalone", "launcher", "docker", "kubernetes", "container", "other")
 # What can be asked of a runner, as the API names it.
@@ -123,7 +126,15 @@ def kubernetes_commands(env):
             "remove": "%s uninstall %s" % (helm, release),
             # The chart keeps the data's claim when it is uninstalled (resource-policy: keep): deleted by name.
             "remove_data": ("%s uninstall %s && %s delete pvc %s" % (helm, release, kubectl, claim) if claim else
-                            "%s uninstall %s" % (helm, release))}
+                            "%s uninstall %s" % (helm, release)),
+            # The installer the Download page hands out, put into the pod's data folder (the server made its downloads
+            # folder at its start) from a PC kubectl reaches the cluster from, written by the server's own user.
+            # (Its container by name, -c server, as the guide's kubectl cp: the pod has the first account's too.)
+            "installer": "%s exec -i deployment/%s -c server -- sh -c 'cat > /data/downloads/%s' < FILE" % (
+                kubectl, deployment, INSTALLER_KEPT),
+            # The address players reach the site at: the chart's own value, which the messages for new players carry
+            # (the pod's address is no one else's). <chart>: the chart it was installed from.
+            "address": "%s upgrade %s <chart> --reuse-values --set siteAddress=URL" % (helm, release)}
 
 
 def container_commands(env):
@@ -133,7 +144,9 @@ def container_commands(env):
     return {"start": "docker start %s" % name, "stop": "docker stop %s" % name, "restart": "docker restart %s" % name,
             "remove": "docker rm -f %s" % name,
             # -v: the data volume the image declares goes with it (a named volume given by hand: docker volume rm).
-            "remove_data": "docker rm -f -v %s" % name}
+            "remove_data": "docker rm -f -v %s" % name,
+            # The installer the Download page hands out, copied into the container's data folder from the server PC.
+            "installer": "docker cp FILE %s:/data/downloads/%s" % (name, INSTALLER_KEPT)}
 
 
 def default(in_container, env=None):

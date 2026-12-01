@@ -831,7 +831,10 @@ def _to_look_at(site, user, now=None):
     if downloads.installer_path(site.downloads) is None:
         # The folder named, so the admin knows where the file goes; in Docker that folder is inside the server's
         # volume, out of the admin's reach, so the command that puts the file there is named instead (_look_text).
-        out.append({"key": "installer", "values": {"file": INSTALLER, "folder": site.downloads}, "href": None})
+        # In a container, the command that puts it there with it (on a cluster, kubectl's: _installer_where).
+        out.append({"key": "installer", "values": dict({"file": INSTALLER, "folder": site.downloads},
+                                                       **{k: v for k, v in _installer_where(site).items()
+                                                          if k != "folder"}), "href": None})
     store = site.accounts()
     try:
         others, enabled = store.db.execute("SELECT COUNT(*), COALESCE(SUM(disabled = 0), 0) FROM accounts"
@@ -855,7 +858,7 @@ def _first_steps(site, request, server):
     songs = cat.load(site.data_dir)
     accounts = server["accounts"]["all"]
     # The installer: where it goes, as the list to look at says it (_look_text): in a container the command instead.
-    where = {"command": "./dmt3 setup --installer FILE"} if sources.in_container() else {"folder": site.downloads}
+    where = _installer_where(site)
     # The players' site's address as the launcher asks for it (the Download page's), and whether other PCs reach it.
     host, port = _host_port(site, request)
     heard = len(site.launchers.view()) + site.launchers.anonymous()["count"]
@@ -871,6 +874,19 @@ def _first_steps(site, request, server):
     return {"shown": hidden is None and not all(step["done"] for step in steps), "hidden": hidden, "steps": steps}
 
 
+def _installer_where(site):
+    """Where the Download page's installer goes, for a new server's steps and the list to look at: outside a container
+    the downloads folder; in one, the command that puts it there, its runner's own (a cluster's kubectl from a PC that
+    reaches it, a container started by hand's docker cp), else ./dmt3's (Docker Compose's). On a cluster said so
+    ("cluster"), as its words differ: no server PC there."""
+    if not sources.in_container():
+        return {"folder": site.downloads}
+    where = {"command": site.runner.commands.get("installer") or "./dmt3 setup --installer FILE"}
+    if site.runner.kind == "kubernetes":
+        where["cluster"] = True
+    return where
+
+
 def _first_step_text(w, step):
     """A first step's state in the page's words (the page and its API twin say the same): done, or what is left, the
     installer's with its file's name and where it goes."""
@@ -879,8 +895,11 @@ def _first_step_text(w, step):
         one = step["key"] == "songs" and step["values"]["n"] == 1
         return w("first.songs.done.one" if one else "first.%s.done" % step["key"], **step["values"])
     if step["key"] == "installer":
-        # Where it goes: a folder of this PC, or in a container the command that puts it there.
-        return w("first.installer.command" if "command" in step["values"] else "first.installer.todo")
+        # Where it goes: a folder of this PC, or in a container the command that puts it there (on a cluster, from a
+        # PC kubectl reaches it from).
+        values = step["values"]
+        return w("first.installer.cluster" if values.get("cluster") else "first.installer.command" if "command" in
+                 values else "first.installer.todo")
     return w("first.%s.todo" % step["key"])
 
 
@@ -895,7 +914,10 @@ def _hide_first_steps(site, who):
 
 def _look_text(w, item):
     """A line of _to_look_at in the page's words (the Status page and its API twin say the same): its key's words
-    with its values, the installer's in Docker with the command to run on the server PC instead of a folder."""
+    with its values, the installer's in Docker with the command to run on the server PC instead of a folder (on a
+    cluster, kubectl's, from a PC that reaches it)."""
+    if item["key"] == "installer" and item["values"].get("cluster"):
+        return w("status.look.installer.cluster", command=item["values"]["command"])
     if item["key"] == "installer" and sources.in_container():
         return w("status.look.installer.command")
     return w("status.look." + item["key"], **item["values"])
@@ -912,7 +934,7 @@ def _look_html(w, item):
     """_look_text's line for the page itself, as HTML: the same words, each of its values (a folder, a file) breakable
     after its separators (breakable_path). The API's twin keeps the plain line."""
     if item["key"] == "installer" and sources.in_container():
-        return escape(w("status.look.installer.command"))
+        return escape(_look_text(w, item))
     values = {name: breakable_path(value) if isinstance(value, str) else value for name, value in item["values"].items()}
     # The words escaped as any text is, the values put in as the HTML they are.
     return Markup(escape(w("status.look." + item["key"]))).format(**values) if values else \

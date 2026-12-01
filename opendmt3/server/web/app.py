@@ -504,7 +504,11 @@ class Site:
             # the console's rail (a signed-in admin's only), and the players' footer's way to the admin pages (an
             # admin's, where they are within reach: admin_link).
             players=players_base(self, request), rail=_rail(self, request) if console and user else None,
-            admin_link=self.admin_link(request) if not console and user and user["is_admin"] else None, **context)
+            admin_link=self.admin_link(request) if not console and user and user["is_admin"] else None,
+            # On a cluster, the command that gives the players' address (the chart's siteAddress): the pages that say an
+            # address is the server's own name it instead of ./dmt3's.
+            cluster_address=self.runner.commands.get("address") if self.runner.kind == "kubernetes" else None,
+            **context)
         # A page is the signed-in visitor's own: never kept by a cache on the way, nor by the browser for its Back
         # button after a sign-out; and it differs with the cookie that signs in.
         return HTMLResponse(html, status_code=status, headers=PAGE_HEADERS)

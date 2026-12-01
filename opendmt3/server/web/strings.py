@@ -297,6 +297,9 @@ TEXT = {
     "status.look.installer.command": ("No installer to hand out on the Download page. On the server PC: ./dmt3 setup "
                                       "--installer FILE",
                                       "다운로드 페이지에서 나눠 줄 설치 파일이 없습니다. 서버 PC에서 ./dmt3 setup --installer FILE을 실행하세요."),
+    "status.look.installer.cluster": ("No installer to hand out on the Download page. From a PC kubectl reaches the "
+                                      "cluster from: {command}",
+                                      "다운로드 페이지에서 나눠 줄 설치 파일이 없습니다. kubectl이 클러스터에 닿는 PC에서 실행하세요: {command}"),
     "status.look.accounts": ("Every account but yours is disabled: nobody else can sign in or play.",
                              "내 계정 말고는 모든 계정이 비활성화되어 있어서 다른 사람은 로그인하거나 플레이할 수 없습니다."),
     "status.look.accounts.fix": ("Enable them on the Players tab", "플레이어 탭에서 활성화하기"),
@@ -319,6 +322,9 @@ TEXT = {
                              "다운로드 페이지에 아직 없습니다. 이 폴더에 넣으면 나눠 줍니다."),
     "first.installer.command": ("None on the Download page yet: this command on the server PC puts it there.",
                                 "다운로드 페이지에 아직 없습니다. 서버 PC에서 이 명령으로 넣습니다."),
+    # On a cluster (the Helm chart's): no server PC, but a PC kubectl reaches the cluster from.
+    "first.installer.cluster": ("None on the Download page yet: this command puts it there, from a PC kubectl reaches "
+                                "the cluster from.", "다운로드 페이지에 아직 없습니다. kubectl이 클러스터에 닿는 PC에서 이 명령으로 넣습니다."),
     "first.installer.file": ("The launcher's installer: {file}", "런처 설치 파일: {file}"),
     "first.installer.key": ("Copy the folder", "폴더 복사"),
     "first.installer.key.command": ("Copy the command", "명령 복사"),
@@ -513,6 +519,16 @@ TEXT = {
                            "keeps the one they do.",
                            "이 주소는 이 PC 자신의 주소라서 다른 PC에서는 열리지 않습니다. 서버의 setup --address로 다른 PC가 여는 주소를 "
                            "정해 두세요."),
+    # On a cluster the address the server sees is its pod's, and the chart's siteAddress gives the one players reach.
+    "admin.invite.local.cluster": ("This address is the pod's own: other PCs do not reach it. The chart's siteAddress "
+                                   "keeps the one they do: {command}",
+                                   "이 주소는 파드 자신의 주소라서 다른 PC에서는 열리지 않습니다. 차트의 siteAddress로 다른 PC가 여는 주소를 "
+                                   "정해 두세요: {command}"),
+    "admin.message.local.cluster": ("This message carries an address only the pod reaches ({address}). Before sending, "
+                                    "put the address players reach in its place; the chart's siteAddress keeps it for "
+                                    "the next messages: {command}",
+                                    "이 메시지에는 파드에서만 열리는 주소({address})가 들어 있습니다. 보내기 전에 플레이어가 여는 주소로 바꾸세요. "
+                                    "차트의 siteAddress로 정해 두면 다음 메시지부터 그 주소가 들어갑니다: {command}"),
     "admin.newpass": ("New password", "새 비밀번호"),
     "admin.newpass.ask": ("Give {login_id} a new password?", "{login_id}의 비밀번호를 새로 만들까요?"),
     "admin.newpass.detail": ("Their sign-ins end. The new password is shown once.",
