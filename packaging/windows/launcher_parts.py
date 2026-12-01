@@ -14,6 +14,10 @@ EXCLUDES = ["unittest", "pydoc", "test", "lib2to3", "idlelib", "PIL._avif", "PIL
 # cryptography stays, as its own server reads the trusted authorities' certificates with it (server/trust.py).
 SIGN_IN = ["opendmt3.server.services.oidc", "opendmt3.server.services.directory", "opendmt3.server.services.seal",
            "jwt", "ldap3", "pyasn1"]
+# The cache's driver (redis-py, which server/services/cache.py imports only when a cache is set): the server package's
+# alone. The launcher's own server runs every part in one process, with nothing to share a cache with; were one set
+# there, its check says the driver is not here and names the server's package and image, which carry it.
+CACHE = ["redis"]
 
 # Tcl's character sets kept: the Windows code pages, any of which can be the system's (Tcl takes the system's own when
 # it starts), with ASCII and Latin-1. The others are other systems' text, which the window never converts.

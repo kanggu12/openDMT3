@@ -23,6 +23,10 @@ RUN pip install --no-cache-dir starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 p
 # Signing in through outside providers (server/services/oidc.py, directory.py): LDAP and Active Directory with ldap3 and
 # pyasn1, the providers' tokens checked by PyJWT on the cryptography above.
 RUN pip install --no-cache-dir ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1
+# The cache the services share (server/services/cache.py): redis-py, pure Python, which speaks to Redis and Valkey
+# alike. 8.1.0 is the last release that installs on Python 3.10 (8.2 needs 3.11), so the guide's With Python and CI
+# take the same; on this Python 3.12 it brings nothing along (its async-timeout is for Pythons before 3.11.3).
+RUN pip install --no-cache-dir redis==8.1.0
 # The official 7-Zip, which opens an archive holding the game (.zip, .7z, .rar, split ones; the distribution's p7zip
 # cannot open RAR5): the release OpenDMTQ's tools pin, for the image's own processor (the release image is made for
 # amd64 and arm64), each checked against the hash of the copy that was tested. Its licence stays in the image with it.

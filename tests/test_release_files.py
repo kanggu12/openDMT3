@@ -308,6 +308,27 @@ class BundleTest(unittest.TestCase):
                 want = "48.0.1" if (key, name) == ("macos-x64", "cryptography") else version
                 self.assertEqual(wheels[name.lower()], want, (key, name))
 
+    def test_the_cache_driver_is_pinned_alike_everywhere(self):
+        # CACHE-12: redis-py at one version in the server's image, the Windows build, CI, the packages for Linux and
+        # macOS, the guides' install lines and the database tests' containers; where a Python before 3.11.3 may run
+        # the line (the guides, CI's 3.10 job), the async-timeout it brings there pinned beside it.
+        image = re.findall(r"\bredis==([0-9.]+)", Path(ROOT, "packaging", "docker", "Dockerfile").read_text("utf-8"))
+        self.assertEqual(len(image), 1)
+        version = image[0]
+        places = ("packaging/windows/Dockerfile", ".github/workflows/ci.yml", "docs/server.md", "CONTRIBUTING.md",
+                  "docs/closed-network.md", "tests/e2e/db/run.sh", "tests/e2e/db/crowd.sh", "tests/e2e/db/crash.sh",
+                  "tests/e2e/db/init.sh")
+        for path in places:
+            text = Path(ROOT, *path.split("/")).read_text(encoding="utf-8")
+            self.assertEqual(set(re.findall(r"\bredis==([0-9.]+)", text)), {version}, path)
+        for path in ("docs/server.md", "CONTRIBUTING.md", "docs/closed-network.md", ".github/workflows/ci.yml"):
+            text = Path(ROOT, *path.split("/")).read_text(encoding="utf-8")
+            self.assertIn("async-timeout==5.0.1", text, path)
+        for key, target in bundle.TARGETS.items():
+            wheels = {w.rsplit("/", 1)[1].split("-")[0].lower(): w.rsplit("/", 1)[1].split("-")[1]
+                      for w, _ in bundle.WHEELS + target.wheels}
+            self.assertEqual(wheels["redis"], version, key)
+
     def test_what_the_python_leaves_out(self):
         for gone in ("include/python3.12/Python.h", "share/terminfo/x/xterm", "lib/tcl9.0/init.tcl", "lib/libtcl9.0.so",
                      "lib/libpython3.12.so.1.0", "lib/libpython3.12.dylib", "bin/pip3", "bin/idle3.12",

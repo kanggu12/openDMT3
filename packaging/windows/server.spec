@@ -37,7 +37,10 @@ analysis = Analysis(
     + collect_submodules("uvicorn")
     # Signing in through outside providers: their clients are made from the settings, imported by name.
     + ["opendmt3.server.services.providers", "opendmt3.server.services.oidc", "opendmt3.server.services.directory",
-       "opendmt3.server.services.seal"],
+       "opendmt3.server.services.seal"]
+    # The cache's driver, imported inside a function when a cache is set (server/services/cache.py), with the two
+    # parts it takes from it by name.
+    + ["redis", "redis.backoff", "redis.retry"],
     # ldap3 (GNU LGPL 3) as its own .py files beside the program, not inside its archive, so it can be replaced.
     module_collection_mode={"ldap3": "py"},
     # The launcher's parts and Tk are never imported by the server; left out so nothing pulls them in by a stray path.

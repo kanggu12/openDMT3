@@ -86,6 +86,10 @@ WHEELS = [
      "4017b0fce125096b8573b39c989fdb1a4b19cf761e683398184550fea0e66587"),
     (PYPI + "50/ca/44de4e75f8aadc457f0634be3b542815078ded46dca30efb960edeecad6e/pyjwt-2.15.1-py3-none-any.whl",
      "42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193"),
+    # The cache the services share (the server image's third pip line): redis-py, pure Python; on the packages'
+    # Python 3.12 it brings nothing along.
+    (PYPI + "66/9d/c5731f6e3608663d4d3656fd8d3aecee8b509c3082818f5a13eae925baea/redis-8.1.0-py3-none-any.whl",
+     "a4fe1aac3d3b3cc791d4b3d5931c5a956045dc951ee74d1c913ee3ac4d2ee9fb"),
     # What cffi needs (cryptography's, below): its parser of C declarations.
     (PYPI + "a0/e3/59cd50310fc9b59512193629e1984c1f95e5c8ae6e5d8c69532ccc65a7fe/pycparser-2.23-py3-none-any.whl",
      "e5c6e8d3fbad53479cab09ac03729e0a9faf2bee3db8208a550daf5af81a5934"),

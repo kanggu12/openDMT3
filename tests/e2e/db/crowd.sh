@@ -18,7 +18,7 @@ PYTHON=python:3.12-slim-bookworm
 # The libraries the image carries, with the drivers (as tests/e2e/db/run.sh).
 LIBRARIES="starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0 httpx==0.28.1
 pg8000==1.31.5 scramp==1.4.17 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3
-cryptography==50.0.2 cffi==2.1.1 pycparser==2.23"
+cryptography==50.0.2 cffi==2.1.1 pycparser==2.23 redis==8.1.0"
 NAME=${OPENDMT3_E2E_NAME:-odt3-db}-crowd-$$
 NET=$NAME-net
 # A made-up password for databases that live as long as the run.

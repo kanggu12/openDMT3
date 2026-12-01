@@ -117,6 +117,21 @@ class LeftOutTest(unittest.TestCase):
         self.assertIn('"opendmt3.server.services.oidc", "opendmt3.server.services.directory"', server)
         self.assertIn('module_collection_mode={"ldap3": "py"}', server)
 
+    def test_the_cache_driver_goes_into_the_server_package_alone(self):
+        # CACHE-13: the launcher's own server runs every part in one process, with no services to share a cache: its
+        # recipe leaves redis-py out; the server package's takes it in by name, with the two parts the cache's module
+        # imports from it, as the build machine installs it.
+        parts = load("launcher_parts.py")
+        self.assertEqual(parts["CACHE"], ["redis"])
+        with open(os.path.join(WINDOWS, "openDMT3.spec"), encoding="utf-8") as f:
+            self.assertIn('PARTS["EXCLUDES"] + PARTS["SIGN_IN"] + PARTS["CACHE"]', f.read())
+        with open(os.path.join(WINDOWS, "server.spec"), encoding="utf-8") as f:
+            server = f.read()
+        self.assertNotIn('PARTS["CACHE"]', server)
+        self.assertIn('["redis", "redis.backoff", "redis.retry"]', server)
+        with open(os.path.join(WINDOWS, "Dockerfile"), encoding="utf-8") as f:
+            self.assertIn("redis==8.1.0", f.read())
+
     def test_pillow_codecs_never_used(self):
         excludes = load("launcher_parts.py")["EXCLUDES"]
         for module in ("PIL._avif", "PIL._webp", "PIL._imagingcms", "unittest"):

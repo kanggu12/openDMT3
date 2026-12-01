@@ -51,12 +51,14 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
 
-      - name: The site's libraries, the sign-in libraries, the test client and the linter
+      # The cache's driver brings async-timeout on Python 3.10 (before 3.11.3): pinned here for every Python, as the
+      # guide's With Python pins it.
+      - name: The site's libraries, the sign-in libraries, the cache's driver, the test client and the linter
         run: >-
           python -m pip install starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20
           httpx==0.28.1 pillow==11.3.0 pyflakes==3.2.0 cryptography==50.0.2 cffi==2.1.1 pycparser==2.23
           pg8000==1.31.5 scramp==1.4.17 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3
-          ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1
+          ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1 redis==8.1.0 async-timeout==5.0.1
 
       # The official 7-Zip, the release the server's image and the launcher bring, by the same address and hash as
       # packaging/windows/sevenzip.sh: the tests of archives run with it, whatever 7-Zip the runner has or lacks.
@@ -369,7 +371,7 @@ jobs:
           python -m pip install pyinstaller==6.16.0 pillow==11.3.0 velopack==1.2.161 starlette==0.47.3 jinja2==3.1.6
           uvicorn==0.35.0 python-multipart==0.0.20 httpx==0.28.1 cryptography==50.0.2 cffi==2.1.1 pycparser==2.23
           pg8000==1.31.5 scramp==1.4.17 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3
-          ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1
+          ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1 redis==8.1.0
 
       # tests/core, tests/client and tests/server with the build scripts' tests, those that stay on Linux named with why
       # (tests/e2e/windows/unit_tests.py).

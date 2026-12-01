@@ -362,7 +362,7 @@ python3 -m venv .venv
 .venv/bin/pip install starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0 \
   cryptography==50.0.2 cffi==2.1.1 pycparser==2.23 \
   pg8000==1.31.5 scramp==1.4.17 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3 \
-  ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1
+  ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1 redis==8.1.0 async-timeout==5.0.1
 .venv/bin/python -m opendmt3.server --data data --catalog /path/to/your/client/data --setup-only
 .venv/bin/python -m opendmt3.server --data data --host 0.0.0.0
 ```
@@ -625,7 +625,9 @@ and deletes its keys, passes events on; a user without the rights gets the ACL c
 deployment's way: `OPENDMT3_CACHE=redis://HOST:6379/0` (`rediss://` with TLS, its certificate checked against the
 trusted authorities; `?tls=on` encrypts without the check), the password apart in `OPENDMT3_CACHE_PASSWORD` (or
 `OPENDMT3_CACHE_PASSWORD_FILE`), an ACL user in the address. `GET /api/v1/server/cache` says how it answers and `POST
-/api/v1/server/cache/test` checks one ([api.md](api.md)).
+/api/v1/server/cache/test` checks one ([api.md](api.md)). The server's image and its packages carry the driver
+(redis-py), and [With Python](#with-python) installs it with the rest; the launcher's own server, one process, has
+none.
 
 A cache that is away, slow or restarted never stops the server: a call waits 0.2 s at most, and a failure leaves the
 cache alone for 5 s, then 30 s while it stays away, every read made from the database meanwhile; the Data tile says

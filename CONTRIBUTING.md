@@ -66,7 +66,7 @@ python3 -m venv .venv
 .venv/bin/pip install starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0 \
   cryptography==50.0.2 cffi==2.1.1 pycparser==2.23 httpx==0.28.1 pyflakes==3.2.0 \
   pg8000==1.31.5 scramp==1.4.17 asn1crypto==1.5.1 python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3 \
-  ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1
+  ldap3==2.9.1 pyasn1==0.6.5 PyJWT==2.15.1 redis==8.1.0 async-timeout==5.0.1
 ./dmt3 test --python .venv/bin/python             # the unit tests, the boundary test and pyflakes
 .venv/bin/python -m opendmt3.server --data data   # the game server and the site, with no game files
 ```
