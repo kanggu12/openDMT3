@@ -1096,8 +1096,8 @@ TEXT = {
     "tile.trust.added": ("Added here", "여기서 더한 기관"),
     "tile.trust.none_yet": ("None yet", "아직 없음"),
     "tile.trust.for": ("Used for", "쓰이는 곳"),
-    "tile.trust.for.what": ("The server's encrypted connections: a database server, sign-in providers",
-                            "서버가 여는 암호화 연결: 데이터베이스 서버, 로그인 공급자"),
+    "tile.trust.for.what": ("The server's encrypted connections (a database server, sign-in providers)",
+                            "서버가 여는 암호화 연결(데이터베이스 서버, 로그인 공급자)"),
     # What a step's field takes, when it was given something else.
     "flow.field.int": ("A whole number from {low} to {high}.", "{low}~{high} 사이의 정수만 받습니다."),
     "flow.field.number": ("A whole number.", "정수만 받습니다."),

@@ -27,6 +27,9 @@ ADVANCED = ENCRYPTION + TUNING
 DEFAULT_NAME = DEFAULT_USER = "opendmt3"
 # Seconds a check's answer is reused for the same values (a page drawn again after a failed answer, Back then Next).
 CHECK_SECONDS = 60.0
+# The code's letters a row of the box to copy holds on a phone's sheet (390 px wide): a wrapped command's rows by it,
+# for a browser that does not size the box to its words.
+CODE_ROW = 40
 
 
 # ------------------------------------------------------------------------------------------- shared parts
@@ -447,6 +450,11 @@ def check_content(ctx):
     return {"checks": rows, "passed": _checks_passed(found), "ask_authority": ask_authority,
             "code": server_tab.command_lines(command) if command else None,
             "code_words": ctx.w("flow.check.command") if command else None,
+            # A statement wraps in its box (a CREATE DATABASE runs past a sheet's width, and the admin reads it whole
+            # before running it): its rows as it breaks on a phone, about 40 of the code's letters a row.
+            "code_wrap": bool(command),
+            "code_rows": sum(-(-len(line) // CODE_ROW) or 1 for line in server_tab.command_lines(command).split("\n"))
+            if command else None,
             "ask_client": wizard.address(BASE, "database", "where", ctx.draft.id) if ask_client else None,
             "replace": {"rows": "{:,}".format(holds_rows), "checked": bool(ctx.values.get("replace")),
                         "error": ctx.errors.get("replace")} if holds_rows and not _on_server(ctx) else None,

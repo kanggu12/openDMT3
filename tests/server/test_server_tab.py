@@ -235,8 +235,8 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn("<dt>Read at, once on</dt><dd>/metrics of port 4729</dd>", page)
         self.assertIn("<dt>Read by</dt><dd>Prometheus, Grafana and the like</dd>", page)
         self.assertIn("<dt>Added here</dt><dd>None yet</dd>", page)
-        self.assertIn("<dt>Used for</dt><dd>The server&#39;s encrypted connections: a database server, sign-in "
-                      "providers</dd>", page)
+        self.assertIn("<dt>Used for</dt><dd>The server&#39;s encrypted connections (a database server, sign-in "
+                      "providers)</dd>", page)
         self.assertNotIn("<dt>Token</dt>", page)
         # No TLS on the first screen, and no field at all: only a change asked for opens one.
         first = re.sub(r'<section class="card tile-rows".*?</section>', "", page, flags=re.S)
@@ -276,7 +276,7 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn(">데이터베이스 옮기기</a>", page)
         self.assertIn(">인증 기관 추가</a>", page)
         self.assertIn("<dt>켜면 읽는 곳</dt><dd>4729 포트의 /metrics</dd>", page)
-        self.assertIn("<dt>쓰이는 곳</dt><dd>서버가 여는 암호화 연결: 데이터베이스 서버, 로그인 공급자</dd>", page)
+        self.assertIn("<dt>쓰이는 곳</dt><dd>서버가 여는 암호화 연결(데이터베이스 서버, 로그인 공급자)</dd>", page)
 
     def test_each_change_opens_only_its_few_fields_the_rest_folded_with_its_values_said(self):
         # SET-17
@@ -496,9 +496,10 @@ class ServerTabPageTest(PageHelpers, ApiBase):
                                                                      "database.password": "pw"})[-1]
         self.assertIn('<span class="check-words">the database opendmt3 does not exist, and opendmt3 may not make one; '
                       "as the server&#39;s admin, run the command below</span>", check)
-        # The command in the box to copy under the rows, never read out of the sentence.
-        self.assertIn('<textarea id="sheet-code" class="code" readonly rows="1" spellcheck="false">CREATE DATABASE '
-                      "opendmt3 OWNER opendmt3 ...;</textarea>", check)
+        # The command in the box to copy under the rows, never read out of the sentence: wrapped where the box ends
+        # (read whole before it is run), as many rows as it takes on a phone (40 letters a row: two for these 45).
+        self.assertIn('<textarea id="sheet-code" class="code wrap" readonly rows="2" spellcheck="false">'
+                      "CREATE DATABASE opendmt3 OWNER opendmt3 ...;</textarea>", check)
         self.assertIn('<button class="btn primary" name="go" value="next" disabled>', check)
 
     def test_a_new_draft_opens_at_the_first_step_whatever_step_the_address_names(self):
@@ -986,6 +987,29 @@ class RefusalRowTest(unittest.TestCase):
         self.assertIsNone(server_tab.refusal_row(strings.words("en"), {"sign_in_problem": "password"}))
         self.assertIsNone(server_tab.refusal_row(strings.words("en"), {"sign_in_problem": "no_database",
                                                                        "may_make": True, "command": "CREATE ..."}))
+
+
+class HeadingSizesTest(unittest.TestCase):
+    """SET-38: a Korean page's step question and a tile's name as large as an English page's: Korean's own h3 rule
+    (body.lang-ko h3, 15 px) is more particular than a class alone, and drew both at 15 px over words of 17."""
+
+    def test_a_korean_pages_step_question_and_tile_names_are_as_large_as_an_english_ones(self):
+        from tests.server.test_shared_parts import CSS, css_rules, rule_of
+        with open(CSS, encoding="utf-8") as f:
+            css = f.read()
+        rules, phone = css_rules(css), css_rules(css, "(max-width: 760px)")
+
+        def size(declarations):
+            # The size in px of a rule's font shorthand, or of its font-size.
+            return int(re.search(r"(\d+)px", declarations.get("font") or declarations["font-size"]).group(1))
+        # The step's question: its headline at 24 px (20 on a phone), in Korean as in English.
+        self.assertEqual(size(rule_of(rules, "body.lang-ko .step-question")), 24)
+        self.assertEqual(rule_of(rules, "body.lang-ko .step-question"), rule_of(rules, ".step-question"))
+        self.assertEqual(rule_of(phone, "body.lang-ko .step-question"), {"font-size": "20px"})
+        # A tile's name: never smaller than its sentence under it, in Korean as in English.
+        self.assertEqual(rule_of(rules, "body.lang-ko .tile-head h3"), rule_of(rules, ".tile-head h3"))
+        self.assertGreaterEqual(size(rule_of(rules, "body.lang-ko .tile-head h3")),
+                                size(rule_of(rules, ".tile-sentence")))
 
 
 if __name__ == "__main__":
