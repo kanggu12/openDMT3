@@ -342,7 +342,10 @@ class Settings:
         if given is not None and setting.flag not in self.copied:
             return Value(setting, setting.read(given), "command line", fixed_by=setting.flag)
         found, name = self._from_env(setting)
-        if found is not None and (found != "" or setting.secret):
+        # An empty variable is the setting left unset, a secret's too: Compose's ${VAR:-} hands every name its file
+        # lists, set or not (compose.yaml's DB_PASSWORD), and an empty one must not put a page's password away. A
+        # secret's file is read as it is, empty or not: the deployment wrote it.
+        if found is not None and (found != "" or name == secret_env(setting)):
             return Value(setting, setting.read(found), "environment", fixed_by=name)
         values, secrets = files if files is not None else self._started
         kept = (secrets if setting.secret else values).get(setting.file)

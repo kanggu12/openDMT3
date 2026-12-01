@@ -84,6 +84,19 @@ class SettingsTest(unittest.TestCase):
             self.made(environ={"OPENDMT3_DB_PASSWORD_FILE": os.path.join(self.data, "none")}).get("database.password")
         self.assertIn("OPENDMT3_DB_PASSWORD_FILE", str(caught.exception))
 
+    def test_an_empty_variable_leaves_a_secret_to_the_file_and_an_empty_secrets_file_is_given(self):
+        # SPLIT-20: Compose hands an empty DB_PASSWORD for every unset one (compose.yaml, compose.split.yaml): the
+        # password the page kept stays the one used (before, the empty variable was the deployment's password and the
+        # database refused it); a secret's file, even empty, is the deployment's.
+        self.made().change({"database.password": "kept-on-the-page"})
+        found = self.made(environ={"OPENDMT3_DB_PASSWORD": ""}).value("database.password")
+        self.assertEqual((found.value, found.source, found.fixed_by), ("kept-on-the-page", "file", None))
+        path = os.path.join(self.data, "empty")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("")
+        found = self.made(environ={"OPENDMT3_DB_PASSWORD_FILE": path}).value("database.password")
+        self.assertEqual((found.value, found.fixed_by), ("", "OPENDMT3_DB_PASSWORD_FILE"))
+
     def test_a_start_settings_change_waits_for_the_next_start(self):
         # SET-03
         running = self.made()
