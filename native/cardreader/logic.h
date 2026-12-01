@@ -941,6 +941,10 @@ int native_song_state(uint32_t table);
  * otherwise (60 everywhere, as before). */
 #define NATIVE_HIGHEST 1000
 int native_rate(int refresh_hz, int own_clock, int motion);
+/* The motion clarity the native rate defers to: the player's choice only while its sub-frames run (`subframes`, the
+ * refreshes each frame is shown over: 2 or more), else none. A CRT beam or black frames chosen on a screen that cannot
+ * show them (144 Hz, VSync off, Windows' dynamic 60) leave the songs to the native rate, not at 60 for nothing. */
+int native_motion(int motion, int subframes);
 /* The native rate's one line in the log (native.c native_attach), into `out` (`n` bytes, cut to fit): the song states
  * at `rate` Hz (the rate they run at), the display's exact rate beside it where that is not its whole hertz (119.88 for
  * a mode of 119); or, with `rate` 0, every state at 60 and the first reason of these: the client's own steps

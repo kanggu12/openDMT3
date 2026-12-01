@@ -299,6 +299,14 @@ static void test_native_rate(void)
     /* A motion value of another kind (no choice now: an unreleased build's smooth line reads as off) leaves the songs
      * to the native rate. */
     check(native_rate(144, 1, MOTION_BFI + 1) == 144, "native: another motion choice leaves the songs at the refresh");
+    /* Motion clarity the songs stay at 60 for only while its sub-frames run (2 or more refreshes a frame): chosen on a
+     * screen that cannot show it (144 Hz, VSync off, Windows' dynamic 60: no sub-frames), the songs at the refresh. */
+    check(native_motion(MOTION_CRT, 2) == MOTION_CRT && native_motion(MOTION_BFI, 4) == MOTION_BFI &&
+              native_motion(MOTION_CRT, 0) == MOTION_OFF && native_motion(MOTION_BFI, 1) == MOTION_OFF &&
+              native_motion(MOTION_OFF, 4) == MOTION_OFF &&
+              native_rate(144, 1, native_motion(MOTION_CRT, 0)) == 144 &&
+              native_rate(120, 1, native_motion(MOTION_CRT, 2)) == 0,
+          "native: motion clarity that cannot run leaves the songs at the refresh");
     /* The one line: the song states' rate, the exact one beside it only where it is not the whole hertz. */
     char line[256];
     native_line(line, sizeof line, 119, 119, 119.88, 1, MOTION_OFF, 0, "");

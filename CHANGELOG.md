@@ -38,7 +38,7 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   judgement words, the rings, the combo, the HUD's effects) keep their own pace while they move each refresh too, their
   pictures changing 60 times a second as they were made. Every song ends, judges and scores as it does at 60. The menus,
   the song select and the results stay at 60. With **Frame pacing** set to the game's own, or with the CRT beam or black
-  frames, every state stays at 60.
+  frames showing (a display at a whole multiple of 60 Hz from 120 up, VSync on), every state stays at 60.
 - Where a song cannot run a frame each refresh (a client other than the one openDMT3 was measured on), its
   judgement line still moves at a faster display's refresh between the game's frames, the frame drawn again at each
   refresh with the line where it is then (VSync on, **Frame pacing** by openDMT3's clock, motion clarity off). The FPS

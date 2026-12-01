@@ -226,9 +226,9 @@ refresh between the game's frames (VSync on). **Frame pacing** (**Screen**) choo
 | **The game's own** | The client's own steps of 17, 17 and 16 ms, every state at 60 |
 
 With VSync on, each frame of a menu waits for the same number of the display's refreshes (four at 240 Hz). **Motion
-clarity**'s CRT beam and black frames show the game's 60 frames a second over several refreshes, so with either of
-them every state stays at 60. openDMT3 keeps at
-most one frame waiting for the graphics card, so a touch is not held behind frames already queued. With **Locked to
+clarity**'s CRT beam and black frames show the game's 60 frames a second over several refreshes, so where either of
+them runs every state stays at 60 (chosen where the display cannot show them, they leave the songs at its rate).
+openDMT3 keeps at most one frame waiting for the graphics card, so a touch is not held behind frames already queued. With **Locked to
 the music** or **Even**, each frame also starts just in time for its turn instead of at once, so the touch it carries
 is read as late as the frame's own work allows.
 

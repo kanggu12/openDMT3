@@ -1030,29 +1030,31 @@ How it looks, flicker and brightness included, is for a real display.
 
 ### The native rate
 
-On a display faster than 61 Hz, with openDMT3's clock (even pacing or the music lock; VSync on or off) and neither
-the CRT beam nor black frames chosen, the game's song states run a frame each refresh (`native.c`, `logic.c`
-`native_rate`): the five states whose frame advances a score player (the viewer's, the demo's, the guest's tutorial's, the tutorial's and the
-main game's, by their class tables), so a song's notes, its judgement line and its judging move at the display's rate
-R and the presses are read R times a second. Every other state (the menus, the song select, the results, the attract
-loop's rankings) stays at 60, exactly as before: their countdowns, their result tallies and their sounds follow
-frame counts the game sets for 60 a second. The rate is the display mode's as the device reports it, in whole hertz
-(119.88 Hz is 119, 59.94 is 59: a display under 62 is 60), read with VSync on or off: openDMT3's clock paces the frames
-either way, and only the display lock (and what keeps to it) needs VSync. Its frames are paced at the display's exact
-rate, the signal on its cable as Windows' display configuration gives it when that is within 1 Hz of the mode's
-(`logic.c` `display_rate_exact`: 119.88, 143.98, 239.76), and so are the display lock's refreshes and the music lock's
-frames: a clock at 119 under a 119.88 Hz display would leave a frame shown twice about every second, the music lock
-holding the frames to 119 a second against the display. At each present the layer reads the game's current state
-through its manager and sets the pacer's period for the next frame from its next tick on (`logic.c` `pacer_period`),
-the just-in-time clocks learning the new rate afresh. With the counter's lines every two seconds it reads the rate of
-the screen the game's window is on: a window moved to another screen, or a mode changed with no reset of the device,
-gives the native rate and the display lock the new rate from the next frame on (a reset reads the mode again as
-ever); a lock kept aside while the display follows the frames stays aside at the new rate, and one stopped since the
-raster did not move stays stopped (`logic.c` `refresh_follow`). The client's own steps (Pacing: the client's own) keep 60 everywhere, as before. Under Wine the virtual screen
-reports no rate: `OPENDMT3_REFRESH` gives it one for the tests, whole or exact (`119.88`: its mode then says 119 and
-its cable 119.88, as a real display), `OPENDMT3_REFRESH_EXACT=off` paces at the whole hertz as before the exact rate,
-`OPENDMT3_REFRESH_AT=SECONDS:HZ` makes the rate change that many seconds after the first counter line (a screen whose
-rate changed), and with `OPENDMT3_VBLANK=wait` the virtual screen's refreshes are its own, at the exact rate.
+On a display faster than 61 Hz, with openDMT3's clock (even pacing or the music lock; VSync on or off) and neither the
+CRT beam nor black frames running (chosen where the display cannot show them, at 144 Hz, with VSync off or at Windows'
+dynamic 60, they hold nothing: `logic.c` `native_motion`), the game's song states run a frame each refresh (`native.c`,
+`logic.c` `native_rate`): the five states whose frame advances a score player (the viewer's, the demo's, the guest's
+tutorial's, the tutorial's and the main game's, by their class tables), so a song's notes, its judgement line and its
+judging move at the display's rate R and the presses are read R times a second. Every other state (the menus, the song
+select, the results, the attract loop's rankings) stays at 60, exactly as before: their countdowns, their result tallies
+and their sounds follow frame counts the game sets for 60 a second. The rate is the display mode's as the device reports
+it, in whole hertz (119.88 Hz is 119, 59.94 is 59: a display under 62 is 60), read with VSync on or off: openDMT3's
+clock paces the frames either way, and only the display lock (and what keeps to it) needs VSync. Its frames are paced at
+the display's exact rate, the signal on its cable as Windows' display configuration gives it when that is within 1 Hz of
+the mode's (`logic.c` `display_rate_exact`: 119.88, 143.98, 239.76), and so are the display lock's refreshes and the
+music lock's frames: a clock at 119 under a 119.88 Hz display would leave a frame shown twice about every second, the
+music lock holding the frames to 119 a second against the display. At each present the layer reads the game's current
+state through its manager and sets the pacer's period for the next frame from its next tick on (`logic.c`
+`pacer_period`), the just-in-time clocks learning the new rate afresh. With the counter's lines every two seconds it
+reads the rate of the screen the game's window is on: a window moved to another screen, or a mode changed with no reset
+of the device, gives the native rate and the display lock the new rate from the next frame on (a reset reads the mode
+again as ever); a lock kept aside while the display follows the frames stays aside at the new rate, and one stopped
+since the raster did not move stays stopped (`logic.c` `refresh_follow`). The client's own steps (Pacing: the client's
+own) keep 60 everywhere, as before. Under Wine the virtual screen reports no rate: `OPENDMT3_REFRESH` gives it one for
+the tests, whole or exact (`119.88`: its mode then says 119 and its cable 119.88, as a real display),
+`OPENDMT3_REFRESH_EXACT=off` paces at the whole hertz as before the exact rate, `OPENDMT3_REFRESH_AT=SECONDS:HZ` makes
+the rate change that many seconds after the first counter line (a screen whose rate changed), and with
+`OPENDMT3_VBLANK=wait` the virtual screen's refreshes are its own, at the exact rate.
 
 In a song the game moves its chart, its notes, its judging, its videos, its fades and its state timers by time (the
 interrupt time, Bink's own clock, the state timer's whole milliseconds). What it steps a frame at a time there is held

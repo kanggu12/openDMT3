@@ -771,6 +771,12 @@ static double refresh_phase(IDirect3DDevice9 *dev)
 /* Whether the game's device was made with the flip model (the smooth line follows its table's kind). */
 static int g_device_flip;
 
+/* The motion clarity the native rate defers to (logic.c native_motion): the player's, while its sub-frames run. */
+static int motion_running(void)
+{
+    return native_motion(g_settings.motion, strobe_subframes());
+}
+
 /* The smooth line, on its own where the native rate does not run the songs at the display's refresh (native.c) and the
  * display has refreshes between the game's 60 frames to draw the line at (above 61 Hz, VSync on and openDMT3's clock:
  * its ticks kept to the refresh), with motion clarity off. */
@@ -850,7 +856,7 @@ static void follow_display(void)
             strobe_refresh(hz, g_vsync);
         }
     }
-    native_attach(g_mode_hz, g_mode_exact, g_own_clock, g_settings.motion);
+    native_attach(g_mode_hz, g_mode_exact, g_own_clock, motion_running());
 }
 
 /* The native rate's switch (native.c), before this frame's wait: the rate the next frame runs at by the state the game
@@ -2374,7 +2380,7 @@ static HRESULT STDMETHODCALLTYPE our_reset(IDirect3DDevice9 *dev, D3DPRESENT_PAR
     /* The display's mode may have changed with it (the display lock's refresh, and the native rate with it). */
     if (SUCCEEDED(hr)) {
         take_refresh(dev);
-        native_attach(g_mode_hz, g_mode_exact, g_own_clock, g_settings.motion);
+        native_attach(g_mode_hz, g_mode_exact, g_own_clock, motion_running());
     }
     return hr;
 }
@@ -2441,7 +2447,7 @@ static HRESULT STDMETHODCALLTYPE our_create_device(IDirect3D9 *d3d, UINT adapter
         take_parameters(pp);
     take_refresh(*out);
     /* The native rate at the display's refresh (native.c). */
-    native_attach(g_mode_hz, g_mode_exact, g_own_clock, g_settings.motion);
+    native_attach(g_mode_hz, g_mode_exact, g_own_clock, motion_running());
     guard_start(&g_guard);
     /* Present (17) and Reset (16) in IDirect3DDevice9's table. */
     hook_method(*out, 17, (void *)our_present, (void **)&real_present, "Present");

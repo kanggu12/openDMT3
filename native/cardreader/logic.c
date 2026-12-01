@@ -2475,6 +2475,12 @@ int native_rate(int refresh_hz, int own_clock, int motion)
     return refresh_hz;
 }
 
+int native_motion(int motion, int subframes)
+{
+    /* Shown over refreshes of its own: the songs stay at 60 for it; else it is not running, and nothing to keep. */
+    return subframes >= 2 ? motion : MOTION_OFF;
+}
+
 void native_line(char *out, size_t n, int rate, int refresh_hz, double refresh_exact, int own_clock, int motion,
                  int off, const char *not_turned)
 {
