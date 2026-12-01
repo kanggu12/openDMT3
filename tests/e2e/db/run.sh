@@ -17,7 +17,7 @@ set -u
 REPO=${OPENDMT3_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}
 case ${OPENDMT3_DB_IMAGES:-newest} in
   newest) POSTGRES=postgres:17 MYSQL=mysql:8.4 MARIADB=mariadb:11.8 ;;
-  oldest) POSTGRES=postgres:13 MYSQL=mysql:8.0.23 MARIADB=mariadb:10.11 ;;
+  oldest) POSTGRES=postgres:13 MYSQL=mysql:8.0.23 MARIADB=mariadb:10.6 ;;
   latest) POSTGRES=postgres:19.0 MYSQL=mysql:9.7.4 MARIADB=mariadb:12.3.3 ;;
   *) echo "FAIL: OPENDMT3_DB_IMAGES is newest, oldest or latest"; exit 2 ;;
 esac

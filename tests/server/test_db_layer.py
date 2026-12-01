@@ -293,6 +293,20 @@ class BaselineTest(unittest.TestCase):
                 if dialect != "postgresql":
                     self.assertTrue(all("ENGINE=InnoDB" in t for t in tables))
 
+    def test_an_index_kept_ascending_where_the_server_ignores_desc_is_the_same_index(self):
+        # DB-20: MariaDB before 10.8 takes DESC in an index and makes the column ascending.
+        from opendmt3.server.db import mysql
+        steps = [["CREATE TABLE p (id INTEGER PRIMARY KEY, chart TEXT NOT NULL, score INTEGER NOT NULL)",
+                  "CREATE INDEX p_by_chart ON p (chart, score DESC, id)"]]
+        server = {"p": {"columns": ("id", "chart", "score"), "pk": ("id",), "foreign": set(),
+                        "indexes": [("p_by_chart", False, (("chart", False), ("score", False), ("id", False)), None)]}}
+        self.assertEqual(baseline.compare(steps, 1, "mariadb", server, descending=False), [])
+        # A server that keeps DESC and made it ascending: a difference.
+        self.assertEqual(len(baseline.compare(steps, 1, "mariadb", server)), 1)
+        self.assertEqual([mysql.keeps_descending(*found) for found in (("mariadb", (10, 6, 28)),
+                                                                      ("mariadb", (10, 8, 0)), ("mysql", (8, 0, 23)))],
+                         [False, True, True])
+
     def test_a_partial_unique_index_and_a_text_key_without_a_length(self):
         steps = [["CREATE TABLE crews (id INTEGER PRIMARY KEY, name TEXT)",
                   "CREATE TABLE crew_members (account_id INTEGER PRIMARY KEY, crew_id INTEGER NOT NULL"

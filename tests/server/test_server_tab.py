@@ -290,7 +290,7 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         # (a database not there is made when the account may).
         self.assertEqual(re.findall(r'<span class="choice-fact">([^<]*)</span>', kind),
                          ["A file in the data folder (SQLite)", "A PostgreSQL server you run, 13 or newer",
-                          "A MySQL (8.0.23 or newer) or MariaDB (10.11 or newer) server you run"])
+                          "A MySQL (8.0.23 or newer) or MariaDB (10.6 or newer) server you run"])
         self.assertEqual(re.findall(r'<span class="choice-needs">([^<]*)</span>', kind),
                          ["Nothing to install or set up"] + ["Its address and an account; a database not there yet "
                                                             "is made when the account may"] * 2)

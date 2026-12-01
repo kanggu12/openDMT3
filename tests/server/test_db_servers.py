@@ -23,6 +23,16 @@ ENV = {"postgresql": "OPENDMT3_TEST_POSTGRESQL", "mysql": "OPENDMT3_TEST_MYSQL",
 SQLITE_STEPS = [db.statements(s) for s in db.STEPS]
 
 
+def descending(connection):
+    """Whether the server behind `connection` keeps an index column's DESC (MariaDB before 10.8 makes it ascending:
+    baseline.compare then takes that index as the same)."""
+    if connection.dialect.name == "postgresql":
+        return True
+    from opendmt3.server.db import mysql
+    flavor, version, _, _ = connection.dialect.server(connection)
+    return mysql.keeps_descending(flavor, version)
+
+
 class Scratch:
     """Databases of their own for one test class, made on the named server and dropped after."""
 
@@ -110,7 +120,8 @@ class Cases:
     def test_a_new_database_is_made_with_sqlites_tables(self):
         # DB-02
         found = baseline.read_server(self.connection, self.kind)
-        self.assertEqual(baseline.compare(SQLITE_STEPS, db.VERSION, self.kind, found), [])
+        self.assertEqual(baseline.compare(SQLITE_STEPS, db.VERSION, self.kind, found,
+                                          descending=descending(self.connection)), [])
         self.assertEqual(upgrade.version_of(self.connection, self.kind), db.VERSION)
         made_by = self.connection.execute("SELECT text FROM opendmt3_meta WHERE name = 'made_by'").fetchone()[0]
         self.assertEqual(made_by, "test")
@@ -182,7 +193,8 @@ class Cases:
             self.assertEqual((before, backups), (db.VERSION, [db.VERSION]))
             with database.connect() as connection:
                 found = baseline.read_server(connection, self.kind)
-                differences = baseline.compare([db.statements(s) for s in steps], db.VERSION + 1, self.kind, found)
+                differences = baseline.compare([db.statements(s) for s in steps], db.VERSION + 1, self.kind, found,
+                                               descending=descending(connection))
                 if self.kind != "postgresql":
                     # MySQL's index on a prefix of a TEXT column reads back as the column alone.
                     differences = [d for d in differences if "cabinets_by_name" not in d]
@@ -590,7 +602,8 @@ def _first_start_cut_short(case):
                 upgrade.prepare(database, db.STEPS, db.VERSION, db.statements, "test")
             with database.connect() as connection:
                 found = baseline.read_server(connection, case.kind)
-                case.assertEqual(baseline.compare(SQLITE_STEPS, db.VERSION, case.kind, found), [], name)
+                case.assertEqual(baseline.compare(SQLITE_STEPS, db.VERSION, case.kind, found,
+                                                  descending=descending(connection)), [], name)
                 meta = upgrade._meta(connection)
             case.assertEqual((meta["version"][0], meta["statement"][0], "making" in meta, "writer" in meta,
                               meta["made_by"][1]), (db.VERSION, 0, False, True, "test"), name)

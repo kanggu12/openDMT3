@@ -343,11 +343,13 @@ def _frozen(out):
     return out
 
 
-def compare(steps, version, dialect, server):
+def compare(steps, version, dialect, server, descending=True):
     """What differs between SQLite's tables of `version` and a server's as read_server() read them, in words: an
     empty list when they are the same tables, columns (in order), primary keys, UNIQUE constraints, indexes (each by
     its name, uniqueness, columns and their order) and foreign keys. MySQL's own indexes for its foreign keys and for
-    its UNIQUE constraints (named after their first column) count as the server's way of holding those."""
+    its UNIQUE constraints (named after their first column) count as the server's way of holding those. descending:
+    False for a server that takes an index column's DESC and keeps it ascending (MariaDB before 10.8: mysql.py's
+    keeps_descending), whose index then holds the same columns, read backwards for that order."""
     differences = []
     tables = {t.name: t for t in sqlite_tables(steps, version)}
     if set(tables) != set(server):
@@ -378,7 +380,8 @@ def compare(steps, version, dialect, server):
                 if not (got[1] and len(got[2]) == 1 and got[2][0][0] == index.name + HIDDEN):
                     differences.append("%s's partial index %s is not its MySQL form" % (name, index.name))
                 continue
-            if (got[1], got[2]) != (index.unique, index.columns):
+            wanted = index.columns if descending else tuple((column, False) for column, _ in index.columns)
+            if (got[1], got[2]) != (index.unique, wanted):
                 differences.append("%s's index %s: SQLite %s, the server %s" % (
                     name, index.name, (index.unique, index.columns), (got[1], got[2])))
         for unique in table.uniques:

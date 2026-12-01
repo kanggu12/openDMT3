@@ -6,6 +6,7 @@
 # OUT/crowd-<backend>.txt, and the summary of all of them to OUT/crowd.txt.
 #
 #   tests/e2e/db/crowd.sh OUT [MINUTES] [BACKEND...]      (default: 10 minutes; sqlite postgresql mysql mariadb)
+#   a BACKEND may name its image: mariadb=mariadb:10.6 (default postgres:17, mysql:8.4, mariadb:11.8)
 set -u
 OUT=$(realpath -m "${1:?usage: crowd.sh OUT [MINUTES] [BACKEND...]}")
 MINUTES=${2:-10}
@@ -35,18 +36,28 @@ docker exec "$NAME-load" pip install -q --no-cache-dir --root-user-action=ignore
   $LIBRARIES || { echo "FAIL: the libraries did not install"; exit 2; }
 status=0
 : > "$OUT/crowd.txt"
-for backend in $BACKENDS; do
+for spec in $BACKENDS; do
+  # The backend, and the image it names after = (or its own default); the run's files named after both.
+  backend=${spec%%=*}
+  given=""
+  [ "$spec" != "$backend" ] && given=${spec#*=}
+  label=${spec//[:=\/]/-}
   address=""
   docker rm -f -v "$NAME-db" >/dev/null 2>&1
   case $backend in
     sqlite) ;;
     postgresql)
-      docker run -d --name "$NAME-db" --network "$NET" --cpus 2 --memory 1g --tmpfs /var/lib/postgresql/data:size=3g \
-        -e POSTGRES_USER=odt3 -e POSTGRES_PASSWORD="$PASSWORD" -e POSTGRES_DB=odt3 postgres:17 >/dev/null || exit 2
+      image=${given:-postgres:17}
+      # From 18 the image keeps its data under /var/lib/postgresql/MAJOR/docker (init.sh's pg_mount).
+      mount=/var/lib/postgresql/data
+      [ "$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$image" | sed -n 's/^PGDATA=//p')" \
+        != /var/lib/postgresql/data ] && mount=/var/lib/postgresql
+      docker run -d --name "$NAME-db" --network "$NET" --cpus 2 --memory 1g --tmpfs "$mount:size=3g" \
+        -e POSTGRES_USER=odt3 -e POSTGRES_PASSWORD="$PASSWORD" -e POSTGRES_DB=odt3 "$image" >/dev/null || exit 2
       address="postgresql://odt3:$PASSWORD@$NAME-db:5432/odt3" ;;
     mysql|mariadb)
-      image=mysql:8.4
-      [ "$backend" = mariadb ] && image=mariadb:11.8
+      image=${given:-mysql:8.4}
+      [ "$backend" = mariadb ] && image=${given:-mariadb:11.8}
       docker run -d --name "$NAME-db" --network "$NET" --cpus 2 --memory 1500m --tmpfs /var/lib/mysql:size=3g \
         -e MYSQL_ROOT_PASSWORD="$PASSWORD" -e MARIADB_ROOT_PASSWORD="$PASSWORD" -e MYSQL_DATABASE=odt3 \
         -e MARIADB_DATABASE=odt3 "$image" >/dev/null || exit 2
@@ -73,12 +84,12 @@ while True:
         time.sleep(1)
 " || { status=1; continue; }
   fi
-  echo "== $backend: $MINUTES minutes" | tee -a "$OUT/crowd.txt"
+  echo "== $spec: $MINUTES minutes" | tee -a "$OUT/crowd.txt"
   timeout $(( MINUTES * 60 + 1200 )) docker exec "$NAME-load" python tests/e2e/load/cabinets.py --cabinets 64 \
     --minutes "$MINUTES" --sample 60 --plays 300000 --site 20 ${address:+--database "$address"} \
-    --keep-log "/out/server-$backend.log" \
-    > "$OUT/crowd-$backend.txt" 2>&1 || status=1
+    --keep-log "/out/server-$label.log" \
+    > "$OUT/crowd-$label.txt" 2>&1 || status=1
   # The run's own summary: its last lines (the counts, the site's, the program's, its problems, PASS or FAIL).
-  grep -E "cabinets, |^site, |calls: |problem: |^PASS|^FAIL" "$OUT/crowd-$backend.txt" | tee -a "$OUT/crowd.txt"
+  grep -E "cabinets, |^site, |calls: |problem: |^PASS|^FAIL" "$OUT/crowd-$label.txt" | tee -a "$OUT/crowd.txt"
 done
 exit $status

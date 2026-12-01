@@ -241,8 +241,14 @@ def inspect(url):
                 # By name: the catalog lists a table's indexes in the order it keeps them, which a first start made
                 # again after a cut (its rows rolled back) changes; the same indexes all the same.
                 entry["indexes"] = sorted(entry["indexes"], key=lambda index: index[0])
+            # MariaDB before 10.8 keeps an index column's DESC ascending: the same index, read backwards.
+            keeps = True
+            if config.kind != "postgresql":
+                from opendmt3.server.db import mysql
+                flavor, number, _, _ = connection.dialect.server(connection)
+                keeps = mysql.keeps_descending(flavor, number)
             differences = baseline.compare([db.statements(step) for step in db.STEPS], db.VERSION,
-                                           config.kind, shape)
+                                           config.kind, shape, descending=keeps)
             meta = dict(connection.execute("SELECT name, value FROM %s" % baseline.META).fetchall())
             if config.kind == "postgresql":
                 marks = connection.execute("SELECT to_regclass(?)", (baseline.MARKS,)).fetchone()[0] is not None

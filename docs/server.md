@@ -49,7 +49,7 @@ The other guides for server owners: [Playing from outside your home](internet.md
   `opendmt3-server-0.5.0-macos-arm64.tar.gz` (Apple silicon) on a Mac; with Docker or Python, a copy of this
   repository (a clone, or the release's source archive).
 - The database: the data folder's SQLite file, with nothing to set up; or a database server of your own, PostgreSQL
-  13 or newer, MySQL 8.0.23 or newer, or MariaDB 10.11 or newer ([A database server](#a-database-server)).
+  13 or newer, MySQL 8.0.23 or newer, or MariaDB 10.6 or newer ([A database server](#a-database-server)).
 - Memory and processor: the server held about 100 MB with 64 cabinets and 20 visitors at once
   ([Many players at once](#many-players-at-once)); its site works on two threads, and reading a song list uses up to
   eight cores.
@@ -577,8 +577,9 @@ from, what the next start opens and why the last one did not switch.
 ## A database server
 
 The server keeps its data in the data folder's SQLite file until it is moved ([Settings](#settings)). A database
-server takes it from there: PostgreSQL 13 or newer, MySQL 8.0.23 or newer, MariaDB 10.11 or newer. An older one is
-refused at the start in one line, with the version it needs. Every release is tried from a clean server of each of
+server takes it from there: PostgreSQL 13 or newer, MySQL 8.0.23 or newer, MariaDB 10.6 or newer (Ubuntu 22.04's
+own; before 10.8 it keeps an index's descending column ascending, and the rankings read it backwards). An older one
+is refused at the start in one line, with the version it needs. Every release is tried from a clean server of each of
 these, and of the newest, case by case ([testing.md](testing.md)).
 
 A start waits up to 90 seconds for a database server that does not answer yet (one started beside it, still making

@@ -37,9 +37,9 @@ RECURSION = 1000000
 SQL_MODE = ("STRICT_TRANS_TABLES,ONLY_FULL_GROUP_BY,NO_ENGINE_SUBSTITUTION,ERROR_FOR_DIVISION_BY_ZERO,"
             "NO_ZERO_DATE,NO_ZERO_IN_DATE")
 # The oldest of each taken: MySQL 8.0.23 (an upsert's row alias is 8.0.19's, the invisible column that stands for a
-# partial unique index 8.0.23's), MariaDB 10.11 (the first long-term release that keeps an index's descending
-# column: 10.6 builds the plays' index by chart ascending, the first start's matrix showed, and its support ended).
-OLDEST = {"mysql": (8, 0, 23), "mariadb": (10, 11, 0)}
+# partial unique index 8.0.23's), MariaDB 10.6 (a distribution's own still, Ubuntu 22.04's: before 10.8 it keeps an
+# index column's DESC ascending, the same index read backwards; DESCENDING below).
+OLDEST = {"mysql": (8, 0, 23), "mariadb": (10, 6, 0)}
 # PyMySQL's number for a server that has no TLS when the connection asks for it (the client library's
 # CR_SSL_CONNECTION_ERROR).
 NO_TLS = 2026
@@ -64,6 +64,16 @@ def version_of(words):
         words = words[len("5.5.5-"):]
     found = re.match(r"(\d+)\.(\d+)\.(\d+)", words)
     return flavor, tuple(int(n) for n in found.groups()) if found else (0, 0, 0)
+
+
+# The first release of each flavor that keeps an index column's DESC (MariaDB before 10.8 takes it and makes the
+# column ascending: the same index, read backwards for that order).
+DESCENDING = {"mysql": (8, 0, 1), "mariadb": (10, 8, 0)}
+
+
+def keeps_descending(flavor, version):
+    """Whether a server of this flavor and version (major, minor, patch) keeps an index column's DESC."""
+    return version >= DESCENDING[flavor]
 
 
 def shown_version(version):
