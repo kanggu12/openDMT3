@@ -19,16 +19,31 @@ SECRET_BYTES = 32
 MIN_SECRET_BYTES = 16       # a shorter one (a file cut short, typed by hand) is replaced
 
 
-def _make_secret(path):
-    """A new secret in a new file, readable by the server's own user only."""
-    tmp = path + ".new"
-    if os.path.exists(tmp):
-        os.remove(tmp)
+def _make_secret(path, replace=False):
+    """A new secret in a new file, readable by the server's own user only. A missing one is made once whoever starts
+    at the same moment (a split's services on one shared data folder): written whole under a name of this process's
+    own, then linked into place only where no file is (another's made first: theirs is kept, ours goes); `replace`
+    puts it over a file that is there (one too weak to keep)."""
+    tmp = "%s.new.%d.%s" % (path, os.getpid(), secrets.token_hex(4))
     # Created with no permissions for others before anything is written into it, then moved into place.
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(secrets.token_hex(SECRET_BYTES))
-    os.replace(tmp, path)
+    if replace:
+        os.replace(tmp, path)
+        return
+    try:
+        # Atomic where no file is: two at once, one link wins.
+        os.link(tmp, path)
+    except FileExistsError:
+        pass
+    except OSError:
+        # A file system without links (some network ones): the first to move its own into place wins, as before.
+        if not os.path.exists(path):
+            os.replace(tmp, path)
+            return
+    if os.path.exists(tmp):
+        os.remove(tmp)
 
 
 def load_secret(folder):
@@ -49,6 +64,9 @@ def load_secret(folder):
                 secret = b""
             if len(secret) >= MIN_SECRET_BYTES:
                 return secret
+            # There but too weak to keep: put a new one over it.
+            _make_secret(path, replace=True)
+            continue
         _make_secret(path)
     raise OSError("could not make a signing secret in %s" % folder)
 

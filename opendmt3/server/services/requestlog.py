@@ -94,8 +94,11 @@ def kind_of(status):
 class RequestLog:
     """One data folder's requests log (one server's)."""
 
-    def __init__(self, data_dir, clock=time.time, most_bytes=MOST_BYTES, files=FILES, days=DAYS):
+    def __init__(self, data_dir, clock=time.time, most_bytes=MOST_BYTES, files=FILES, days=DAYS, name=NAME):
         self.data_dir = data_dir
+        # Its file's name: NAME, or a split service's own (requests.site.log, requests.admin.log), so two processes
+        # never write and turn over one file.
+        self.name = name
         self.folder = os.path.join(data_dir, FOLDER)
         self.clock, self.most_bytes, self.files, self.days = clock, most_bytes, files, days
         # The lines waiting for the writer, as the loop added them: a deque's append is safe from any thread.
@@ -112,7 +115,7 @@ class RequestLog:
 
     @property
     def path(self):
-        return os.path.join(self.folder, NAME)
+        return os.path.join(self.folder, self.name)
 
     # ------------------------------------------------------------------------------------------- adding
 
@@ -190,13 +193,13 @@ class RequestLog:
     def _turn_over(self):
         """requests.log becomes .1, .1 becomes .2 and so on; the oldest past `files` goes, and so does any file whose
         newest line is older than `days` days (by its time of last change). Under _lock."""
-        oldest = os.path.join(self.folder, "%s.%d" % (NAME, self.files - 1))
+        oldest = os.path.join(self.folder, "%s.%d" % (self.name, self.files - 1))
         if os.path.exists(oldest):
             os.remove(oldest)
         for n in range(self.files - 2, 0, -1):
-            older = os.path.join(self.folder, "%s.%d" % (NAME, n))
+            older = os.path.join(self.folder, "%s.%d" % (self.name, n))
             if os.path.exists(older):
-                os.replace(older, os.path.join(self.folder, "%s.%d" % (NAME, n + 1)))
+                os.replace(older, os.path.join(self.folder, "%s.%d" % (self.name, n + 1)))
         os.replace(self.path, self.path + ".1")
         self.tidy()
 
@@ -212,7 +215,7 @@ class RequestLog:
 
     def paths(self):
         """The log's files that are there, oldest first."""
-        names = ["%s.%d" % (NAME, n) for n in range(self.files - 1, 0, -1)] + [NAME]
+        names = ["%s.%d" % (self.name, n) for n in range(self.files - 1, 0, -1)] + [self.name]
         return [p for p in (os.path.join(self.folder, n) for n in names) if os.path.isfile(p)]
 
     # ------------------------------------------------------------------------------------------- reading
@@ -340,11 +343,11 @@ _logs = {}
 _logs_lock = threading.Lock()
 
 
-def for_dir(data_dir):
-    """The data folder's requests log, made the first time it is asked for."""
-    key = os.path.abspath(data_dir)
+def for_dir(data_dir, name=NAME):
+    """The data folder's requests log (its file `name`: a split service's own), made the first time it is asked for."""
+    key = (os.path.abspath(data_dir), name)
     with _logs_lock:
         found = _logs.get(key)
         if found is None:
-            found = _logs[key] = RequestLog(data_dir)
+            found = _logs[key] = RequestLog(data_dir, name=name)
         return found

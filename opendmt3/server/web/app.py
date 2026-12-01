@@ -335,6 +335,9 @@ class Site:
         self._presence = presence_mod.Rows(connect)
         self.launchers = launchers_mod.Rows(connect, unsigned=self._presence.anonymous if role == "admin" else None)
         rec.share()
+        # Its own requests log in the shared data folder (logs/requests.site.log, requests.admin.log): two processes
+        # never write and turn over one file.
+        self.requests = requestlog.for_dir(self.data_dir, name="requests.%s.log" % role)
 
     def _cabinets_online(self):
         """How many cabinets are connected now (the machine's points count them)."""
