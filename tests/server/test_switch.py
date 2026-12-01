@@ -150,6 +150,52 @@ class StartTest(unittest.TestCase):
         self.assertNotIn("Traceback", err.getvalue())
 
 
+class StartWaitTest(unittest.TestCase):
+    """DB-21: a start whose database server does not answer yet (started beside it, still making its files)."""
+
+    def test_a_server_not_answering_yet_is_waited_for_and_anything_else_said_at_once(self):
+        import asyncio
+        from opendmt3.server import __main__ as server
+        from opendmt3.server.db import errors
+        given = dbconfig.Config("postgresql", host="db", name="odt3", user="dj")
+        now, slept, tries = [0.0], [], []
+
+        async def sleep(seconds):
+            # The test's own clock moves: nothing really waits.
+            slept.append(seconds)
+            now[0] += seconds
+
+        def opening(config, made_by=None):
+            tries.append(1)
+            if len(tries) < 4:
+                raise errors.Gone("connection refused", dialect="postgresql")
+            return "opened"
+        with mock.patch.object(server.db, "open_database", opening), \
+                self.assertLogs("opendmt3.server", "INFO") as logged:
+            found = asyncio.run(server.open_waiting(given, wait=90, clock=lambda: now[0], sleep=sleep))
+        # Asked again every 2 s until it answers, the wait said once (the address, never a password).
+        self.assertEqual((found, len(tries), slept), ("opened", 4, [2.0, 2.0, 2.0]))
+        said = [line for line in logged.output if "does not answer yet" in line]
+        self.assertEqual(len(said), 1)
+        self.assertIn("postgresql://dj@db:5432/odt3", said[0])
+
+        def never(config, made_by=None):
+            raise errors.Gone("connection refused", dialect="postgresql")
+        now[0] = 0.0
+        with mock.patch.object(server.db, "open_database", never), self.assertLogs("opendmt3.server", "INFO"), \
+                self.assertRaises(errors.Gone):
+            # Past the wait: its own refusal, which main() says in one line.
+            asyncio.run(server.open_waiting(given, wait=10, clock=lambda: now[0], sleep=sleep))
+
+        def refused(config, made_by=None):
+            raise errors.Refused("password authentication failed", code="28P01", dialect="postgresql")
+        del slept[:]
+        with mock.patch.object(server.db, "open_database", refused), self.assertRaises(errors.Refused):
+            # A wrong password, a right missing: said at once, never waited for.
+            asyncio.run(server.open_waiting(given, wait=90, clock=lambda: now[0], sleep=sleep))
+        self.assertEqual(slept, [])
+
+
 class CommandTest(unittest.TestCase):
     """The command-line twin: --copy-database URL [--replace] as the page's dry run (its counts and words), and
     --database-state."""

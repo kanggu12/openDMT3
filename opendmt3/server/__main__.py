@@ -216,6 +216,33 @@ def banner_rows(args, game_port):
     return banner.rows(args.site_address, here, game_port, admin=admin)
 
 
+# How long a start waits for a database server that does not answer yet (one started beside it, a container still
+# making its files or a name its network does not know yet), asked again every DATABASE_RETRY seconds and said once.
+DATABASE_START_WAIT = 90.0
+DATABASE_RETRY = 2.0
+
+
+async def open_waiting(config, wait=DATABASE_START_WAIT, clock=None, sleep=None):
+    """db.open_database of `config`, a database server that does not answer yet (errors.Gone: refused, unreachable,
+    a name not known yet) asked again until `wait` seconds have passed, the wait said once in the log; then its own
+    refusal, said in one line by main(). Anything else at once (a wrong password, a right missing)."""
+    import time
+    clock = clock or time.monotonic
+    sleep = sleep or asyncio.sleep
+    deadline, said = clock() + wait, False
+    while True:
+        try:
+            return db.open_database(config, made_by=__version__)
+        except db_errors.Gone as e:
+            if config.kind == "sqlite" or clock() >= deadline:
+                raise
+            if not said:
+                logging.getLogger("opendmt3.server").info("the database server at %s does not answer yet (%s): "
+                                                          "waiting for it, %d s at most", config.shown(), e, wait)
+                said = True
+        await sleep(DATABASE_RETRY)
+
+
 async def serve(args, data, until=None, notes=(), runner=None, ready=None, settings=None):
     """The game server and the site on args' addresses, until they are cancelled (Ctrl+C), or until `until` (a
     coroutine function, when given) returns: the server's own command line for a PC of its own (standalone.py) stops
@@ -234,7 +261,7 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         notes = list(notes) + [switched]
     # The database this run serves from (db.open_database): SQLite's file as before, or a server's, made or brought
     # up to this version now, whose pools lend the game server, the site and the operations port their connections.
-    database = db.open_database(opened, made_by=__version__)
+    database = await open_waiting(opened)
     connection = database.connect("game")
     switch.record(data, opened)
     # The results a cabinet sends while the database cannot take them, kept on this PC until it can (services/spool).

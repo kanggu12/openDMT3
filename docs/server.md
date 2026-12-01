@@ -581,7 +581,9 @@ server takes it from there: PostgreSQL 13 or newer, MySQL 8.0.23 or newer, Maria
 refused at the start in one line, with the version it needs. Every release is tried from a clean server of each of
 these, and of the newest, case by case ([testing.md](testing.md)).
 
-At its first start on a database server, the server makes what it needs:
+A start waits up to 90 seconds for a database server that does not answer yet (one started beside it, still making
+its files), asking again every 2 seconds and saying so once in its log. At its first start on a database server, the
+server makes what it needs:
 
 - The database the address names, when it is not there and the account may make one (PostgreSQL's `CREATEDB`, or
   MySQL's and MariaDB's `CREATE` on that name): in UTF-8, the account its owner. When the account may not, the start
