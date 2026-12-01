@@ -14,7 +14,7 @@ import uuid
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.db import config as dbconfig, errors
 # Whether the server runs in a container: its listeners are then reached where the deployment publishes them.
-from opendmt3.server.services import sources
+from opendmt3.server.services import presence, sources
 
 
 def settings_of(site):
@@ -498,7 +498,8 @@ def page(site, w, tested=None):
     # The listeners: where each listens, who reaches it, its lamp (known for the game's port, the site's and the
     # admin's, which answer this page, and the operations port when the run has its listener).
     ops = getattr(site, "ops", False)
-    game = getattr(site, "game_server", None)
+    # Whether the game server listens (presence: this process's in memory), None when that is not known.
+    game_listening = presence.of(site).listening()
     listeners = []
     for key, host_key, port_key in LISTENERS:
         host = values[host_key].get("value") or values["game.host"].get("value")
@@ -506,7 +507,7 @@ def page(site, w, tested=None):
         if not port:
             lamp = "off"
         elif key == "game":
-            lamp = ("on" if game.listening() else "off") if game is not None and hasattr(game, "listening") else None
+            lamp = None if game_listening is None else ("on" if game_listening else "off")
         elif key == "ops":
             lamp = None if ops is False else ("on" if ops is not None and ops.listening() else "off")
         else:

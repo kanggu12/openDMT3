@@ -56,6 +56,7 @@ from opendmt3.server.services import limits
 from opendmt3.server.services import machine
 from opendmt3.server.services import maintenance
 from opendmt3.server.services import notice
+from opendmt3.server.services import presence as presence_mod
 from opendmt3.server.services import requestlog
 # A directory person's wrong passwords, kept for every door of the site (Site.guesses).
 from opendmt3.server.services import signin as signin_mod
@@ -307,9 +308,15 @@ class Site:
             self._sealer = seal.Sealer(self.signer.secret)
         return self._sealer
 
+    @property
+    def presence(self):
+        """The game server as the pages read it (services/presence.py): this process's, in memory, made of
+        game_server as it is now (a test may set it after the Site is made)."""
+        return presence_mod.Local(self.game_server)
+
     def _cabinets_online(self):
         """How many cabinets are connected now (the machine's points count them)."""
-        return sum(1 for link in self.game_server.live() if link["online"])
+        return self.presence.online()
 
     def connect(self):
         """The database connection for the request being answered: opened at its first use in the request and lent to

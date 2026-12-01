@@ -8,7 +8,6 @@ no longer a closure over it.
 """
 
 import collections
-import contextlib
 import csv
 import datetime
 import io
@@ -40,6 +39,7 @@ from opendmt3.server.services import cards, downloads, files, maintenance, notic
 from opendmt3.server.services import first_steps
 # An account's experience with the admin's change on top (the ranking by level counts it as each card does).
 from opendmt3.server.services import players
+from opendmt3.server.services import presence
 from opendmt3.server.services import records as rec
 # The upload's own reading of a request's body, into a file in backups/ (the Backups tab and its API twin).
 # The worker threads a handler hands its work to, its processor time counted (work.py).
@@ -789,14 +789,15 @@ def _song_number(request):
 
 def _cabinets(site):
     """The cabinets connected now, with who is logged in on each."""
-    if site.game_server is None:
+    game = presence.of(site)
+    if not game.present:
         return []
     out = []
     store = site.accounts()
     try:
-        # A copy of the links (GameServer.live): the loop goes on opening and closing them meanwhile. Their players'
-        # DJ names in one statement.
-        live = [conn for conn in site.game_server.live() if conn["online"]]
+        # A copy of the links (presence: GameServer.live in one process): the loop goes on opening and closing them
+        # meanwhile. Their players' DJ names in one statement.
+        live = [conn for conn in game.links() if conn["online"]]
         names = store.dj_names(conn["player"] for conn in live if conn["player"])
         for conn in live:
             out.append({"address": conn["address"], "version": conn["version"],
@@ -812,13 +813,14 @@ def _rail(site, request):
     server is on and its port, the cabinets connected and the launchers heard now (launchers.NOW), maintenance, how long
     the server has run, and the players' site's address. All from memory and the files every page reads anyway: no
     query, so every admin page can carry it."""
-    game = site.game_server
-    # A copy of the links (GameServer.live), as the Status page counts them: only those that said who they are.
-    cabinets = sum(1 for link in game.live() if link["online"]) if game is not None else 0
+    game = presence.of(site)
+    # A copy of the links (presence), as the Status page counts them: only those that said who they are.
+    cabinets = game.online()
     launchers = sum(1 for row in site.launchers.view() if row["now"])
-    up = int(time.time() - game.started) if game is not None else None
+    started = game.started()
+    up = int(time.time() - started) if started is not None else None
     address, _ = _players_address(site, request)
-    return {"game": game is not None, "game_port": site.game_port, "cabinets": cabinets, "launchers": launchers,
+    return {"game": game.present, "game_port": site.game_port, "cabinets": cabinets, "launchers": launchers,
             "maintenance": maintenance.read(site.data_dir) is not None, "up": up, "address": address}
 
 
@@ -871,7 +873,7 @@ def _status(site):
         finally:
             connection.close()
     return dict(numbers, version=__version__, game_port=site.game_port, connected=len(_cabinets(site)),
-                started=int(site.game_server.started) if site.game_server else None,
+                started=int(presence.of(site).started()) if presence.of(site).present else None,
                 database_bytes=size, last_backup=made[0]["at"] if made else None,
                 maintenance=maintenance.read(site.data_dir) is not None)
 
@@ -1012,8 +1014,8 @@ def _log(site, limit=100):
             "SELECT at, who, what FROM changes ORDER BY id DESC LIMIT ?", (limit,))]
     finally:
         connection.close()
-    # A copy of what the game server kept (GameServer.received), newest first.
-    received = site.game_server.received()[::-1][:limit * 2] if site.game_server else []
+    # A copy of what the game server kept (presence: GameServer.received in one process), newest first.
+    received = presence.of(site).received()[::-1][:limit * 2]
     return {"changes": changes, "messages": [dict(m, at=int(m["at"])) for m in received]}
 
 
@@ -1177,7 +1179,7 @@ def _log_counts(site):
         changes = connection.execute("SELECT COUNT(*) FROM changes").fetchone()[0]
     finally:
         connection.close()
-    return {"changes": changes, "messages": len(site.game_server.messages) if site.game_server else 0}
+    return {"changes": changes, "messages": presence.of(site).message_count()}
 
 
 def _log_change(site, who, what, account_id=None):
@@ -1473,7 +1475,7 @@ def _restore(site, name):
 def _game_held(site):
     """The game server's writes and reads held for a `with` block (GameServer.paused), or nothing held without a game
     server (the site alone)."""
-    return site.game_server.paused() if site.game_server is not None else contextlib.nullcontext()
+    return presence.of(site).held()
 
 
 def _reset_plays(site, who, account=None):

@@ -12,6 +12,7 @@ import time
 from opendmt3.server import settings as settings_mod
 from opendmt3.server import switch, trust
 from opendmt3.server.db import config as dbconfig
+from opendmt3.server.services import presence
 from opendmt3.server.web import server_tab, wizard
 
 # The page the sheet opens over.
@@ -103,10 +104,7 @@ def _trust(ctx, pem):
 
 def _connected(ctx):
     """How many cabinets are connected now (the game server's live links that said who they are)."""
-    game = getattr(ctx.site, "game_server", None)
-    if game is None or not hasattr(game, "live"):
-        return 0
-    return sum(1 for c in game.live() if c.get("online"))
+    return presence.of(ctx.site).online()
 
 
 def _at_start(ctx, lines):

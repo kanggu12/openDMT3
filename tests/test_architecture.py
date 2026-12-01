@@ -116,5 +116,26 @@ class ArchitectureTest(unittest.TestCase):
             self.assertIn("opendmt3.server.y", got)
 
 
+    def test_the_pages_read_the_game_server_through_presence_alone(self):
+        # REPO-118: the services run apart in the split (DESIGN 11), where a site or an admin service has no game server
+        # of its own: every page reads the game server's links, start, messages and hold through
+        # services/presence.py. The Site keeps the object it was given (web/app.py, which makes its presence of it);
+        # no other module of web/ names game_server.
+        found = []
+        web = os.path.join(REPO, "opendmt3", "server", "web")
+        for name in sorted(os.listdir(web)):
+            if not name.endswith(".py") or name == "app.py":
+                continue
+            path = os.path.join(web, name)
+            with open(path, encoding="utf-8") as f:
+                tree = ast.parse(f.read(), path)
+            for node in ast.walk(tree):
+                # site.game_server, and getattr(site, "game_server", ...) alike.
+                if isinstance(node, ast.Attribute) and node.attr == "game_server":
+                    found.append("%s:%d" % (name, node.lineno))
+                elif isinstance(node, ast.Constant) and node.value == "game_server":
+                    found.append("%s:%d" % (name, node.lineno))
+        self.assertEqual(found, [], "web/ names the game server outside app.py: " + ", ".join(found))
+
 if __name__ == "__main__":
     unittest.main()
