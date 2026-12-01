@@ -575,6 +575,9 @@ class ServerTabPageTest(PageHelpers, ApiBase):
                       '</textarea>', page)
         self.assertIn("Or a Valkey beside the server, its password made and kept in .env, on the server PC:", page)
         self.assertIn('href="/admin/server?flow=cache#sheet">Set up a cache</a>', page)
+        # The sheet's key first, then the other way: its words and its command.
+        self.assertLess(page.index("Set up a cache</a>"), page.index("Or a Valkey beside the server"))
+        self.assertLess(page.index("Or a Valkey beside the server"), page.index('id="cache-code"'))
         answer = self.call("GET", "/api/v1/server/cache", token).json()
         self.assertEqual((answer["command"], answer["note"]), (
             "./dmt3 cache on", "Or a Valkey beside the server, its password made and kept in .env, on the server PC:"))
@@ -587,7 +590,8 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.site.shared_cache = running
         page = self.page("/admin/server?more=data")
         self.assertIn("Valkey 8.1.12 at redis://cache:6379/0 (password set), answering", page)
-        self.assertIn("Set by OPENDMT3_CACHE", page)
+        # Its command's words say who set it: no "Set by" beside them.
+        self.assertNotIn("Set by OPENDMT3_CACHE", page)
         self.assertNotIn("flow=cache#sheet", page)
         self.assertIn('spellcheck="false">./dmt3 cache off</textarea>', page)
         self.assertIn("A Valkey beside the server, from ./dmt3 cache on. To take it away, on the server PC:", page)
@@ -599,7 +603,9 @@ class ServerTabPageTest(PageHelpers, ApiBase):
             "OPENDMT3_CACHE": "redis://cache.example.lan:6379/0"})
         self.site.shared_cache = cache.Cache(cache.parse("redis://cache.example.lan:6379/0"), "opendmt3:1:",
                                              client=FakeClient())
-        self.assertNotIn('id="cache-code"', self.page("/admin/server?more=data"))
+        page = self.page("/admin/server?more=data")
+        self.assertNotIn('id="cache-code"', page)
+        self.assertIn("Set by OPENDMT3_CACHE", page)
         self.site.runner = runners.Runner("kubernetes")
         self.site.settings = settings_mod.Settings(self.site.data_dir, argv=(), environ={})
         self.site.shared_cache = None

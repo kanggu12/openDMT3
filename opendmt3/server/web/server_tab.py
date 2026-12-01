@@ -291,8 +291,6 @@ def cache_view(site, w, settings=None):
             else:
                 out.update(lamp="bad", text=w("settings.cache.away"), away=True)
     fixed = (settings.value("cache.url").fixed_by or settings.value("cache.kind").fixed_by)
-    if fixed:
-        out["notes"].append(w("settings.set_by", by=fixed))
     out["go"] = None if fixed else (w("settings.cache.change" if config is not None else "settings.cache.set_up"),
                                     wizard.address("/admin/server", "cache"))
     # Under Docker Compose, ./dmt3 cache's command to copy (server_tab's code box): a Valkey beside the server where
@@ -303,6 +301,9 @@ def cache_view(site, w, settings=None):
             out["command"], out["command_note"] = "./dmt3 cache on", w("settings.cache.beside_on")
         elif fixed and config is not None and config.host == "cache":
             out["command"], out["command_note"] = "./dmt3 cache off", w("settings.cache.beside_off")
+    if fixed and out["command"] is None:
+        # Who fixed it, where no command's words say it already (./dmt3 cache on's do, in plain words).
+        out["notes"].append(w("settings.set_by", by=fixed))
     return out
 
 
