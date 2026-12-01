@@ -6,6 +6,12 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-01
+
+Crews and the club's rankings on the players' site; on a display faster than 60 Hz, songs that run a frame each
+refresh (120, 144, 180 and 240 Hz, and the exact rates between); and a new server whose first start, first pages and
+first words just work, in the system's language.
+
 ### Added
 
 - Crews, as the Platinum Crew service had them: **CREW** on the players' site, between **SONGS** and **DOWNLOAD**. A
@@ -43,6 +49,50 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   judgement line still moves at a faster display's refresh between the game's frames, the frame drawn again at each
   refresh with the line where it is then (VSync on, **Frame pacing** by openDMT3's clock, motion clarity off). The FPS
   counter then shows the pictures shown a second beside the game's frames (60 · 240 FPS).
+- The launcher's **Screen** says the rate songs run at and why, a state and not a choice: the display's rate, or why
+  they stay at 60 (the display set lower than it can run, Windows' dynamic refresh rate, motion clarity, the game's own
+  frame pacing, another build of the game), with **Display settings** when the display can run faster than it is set.
+- A new server's **Status** tab leads with its first steps: the song list read, a player added, the installer the
+  **Download** page hands out and a launcher on this server, each with its lamp, its state and the one key that does
+  it (to copy: the installer's folder, or in Docker the command that puts it there, and the address a launcher asks
+  for). The group goes when every step is done, or for good with **Hide**, the same in the API.
+
+### Changed
+
+- The players' and admin sites open in the browser's own language on a first visit (Korean when the browser puts it
+  before English, English for any other), the owner's first-run page too; the KOR / ENG switch's choice wins from then
+  on.
+- The one-line installs, the server's setup at the terminal, every command of `opendmt3-server` and `./dmt3 setup`'s
+  wizard speak Korean on a system shown in Korean and English elsewhere; the logs stay in English.
+- A first install never prints back a typed password, names the song list by one command (`catalog PATH`), and names
+  every command as it can be typed where you are (by its whole path when `~/.local/bin` is not on PATH).
+- **Rankings** on a new server opens on STAR's empty board with POP beside it, each view saying its own empty state.
+- The **Download** page pairs the installer with this server: the address a launcher asks for (to copy), the game port
+  and the players' site with its QR code; without an installer, a link to the project's newest release.
+- On a server with no crew yet the admin's **Crews** says so and where crews come from, and a player's **CREW** pairs
+  the form that makes one with Top crews, its three places drawn empty.
+- A server the Helm chart runs names the cluster's commands in its first steps and the players' notices, not
+  `./dmt3`'s.
+- Where the songs stay at 60, the game's log says why in one line, with the one step that changes it.
+- The safety net judges each frame by the song's own rate (240 frames at 240 Hz), and its toast says the rate it kept.
+- The motion clarity hint names the two choices that keep the game at 60 frames a second.
+
+### Fixed
+
+- `./dmt3 setup` from a new clone could not finish: after the wizard built the clone's image, the steps after it went
+  on asking for the published one, and Enter only tried again. They run the image it built; a new PC's missing image
+  is the setup's to take, not a red line, and the wizard fits an 80 by 24 terminal.
+- `opendmt3-server start` said the server ran as soon as its site answered, while the admin pages' listener could
+  still fail and end it a moment later. It now says so only once every listener listens; a start that gives up ends
+  the server it began and says which listener failed and why; and a program that answers on the site's port, but not
+  as a web server does, no longer ends `start` or `./dmt3 check` in a traceback.
+- In a container whose first process only sleeps, a stop waited 20 seconds on every uninstall; it now ends as soon as
+  the server has.
+- Setup kept naming the song list's step after a list was read from an archive.
+- A long folder on the admin pages made a phone's page wider than the screen; it now breaks after its separators.
+- The CRT beam or black frames chosen on one display held the songs at 60 on another where they could not run.
+- A card's or a dialog's name was smaller than the words under it at some scales (Korean at 150 %), and a slider's
+  number was cut in the smallest window at 125 % and 150 %.
 
 ## [0.4.2] - 2026-11-26
 
@@ -422,7 +472,8 @@ and in the game, new ways to run a server, and TECHNIKA 3's look for the launche
 - Updates inside the launcher, signed by the project, and an installer with repair and removal, in English and
   Korean.
 
-[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/kanggu12/openDMT3/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/kanggu12/openDMT3/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/kanggu12/openDMT3/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/kanggu12/openDMT3/compare/v0.3.1...v0.4.0
