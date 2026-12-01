@@ -7,7 +7,9 @@
 #
 #   tests/e2e/db/crowd.sh OUT [MINUTES] [BACKEND...]      (default: 10 minutes; sqlite postgresql mysql mariadb)
 #   a BACKEND may name its image: mariadb=mariadb:10.6 (default postgres:17, mysql:8.4, mariadb:11.8), and a server
-#   BACKEND ending +split runs the server as its three services apart (postgresql+split: cabinets.py --split)
+#   BACKEND ending +split runs the server as its three services apart (postgresql+split: cabinets.py --split); +cache
+#   gives the server a cache the run starts beside it (OPENDMT3_CACHE_IMAGE, default valkey/valkey:8.1.12; its
+#   password apart), whose hits and misses the run's summary says (postgresql+split+cache)
 set -u
 OUT=$(realpath -m "${1:?usage: crowd.sh OUT [MINUTES] [BACKEND...]}")
 MINUTES=${2:-10}
@@ -23,8 +25,9 @@ NAME=${OPENDMT3_E2E_NAME:-odt3-db}-crowd-$$
 NET=$NAME-net
 # A made-up password for databases that live as long as the run.
 PASSWORD=made-up-$$
+CACHE_IMAGE=${OPENDMT3_CACHE_IMAGE:-valkey/valkey:8.1.12}
 cleanup() {
-  for c in "$NAME-db" "$NAME-load"; do docker rm -f -v "$c" >/dev/null 2>&1; done
+  for c in "$NAME-db" "$NAME-load" "$NAME-cache"; do docker rm -f -v "$c" >/dev/null 2>&1; done
   docker network rm "$NET" >/dev/null 2>&1
 }
 trap cleanup EXIT
@@ -41,13 +44,24 @@ for spec in $BACKENDS; do
   # The backend, and the image it names after = (or its own default); the run's files named after both. +split: the
   # server's three services apart on it.
   split=""
+  cache=""
+  case $spec in *+cache*) cache=yes; spec=${spec//+cache/}; esac
   case $spec in *+split*) split=--split; spec=${spec//+split/}; esac
   backend=${spec%%=*}
   given=""
   [ "$spec" != "$backend" ] && given=${spec#*=}
-  label=${spec//[:=\/]/-}${split:+-split}
+  label=${spec//[:=\/]/-}${split:+-split}${cache:+-cache}
   address=""
-  docker rm -f -v "$NAME-db" >/dev/null 2>&1
+  docker rm -f -v "$NAME-db" "$NAME-cache" >/dev/null 2>&1
+  # The cache, when asked for: a fresh one for the run, nothing saved; the server told of it through the environment.
+  cached=()
+  if [ -n "$cache" ]; then
+    server=redis-server
+    case $CACHE_IMAGE in valkey/*) server=valkey-server ;; esac
+    docker run -d --name "$NAME-cache" --network "$NET" --cpus 1 --memory 256m "$CACHE_IMAGE" "$server" \
+      --requirepass "$PASSWORD" --save "" --appendonly no >/dev/null || exit 2
+    cached=(-e OPENDMT3_CACHE="redis://$NAME-cache:6379/0" -e OPENDMT3_CACHE_PASSWORD="$PASSWORD")
+  fi
   case $backend in
     sqlite) ;;
     postgresql)
@@ -90,11 +104,17 @@ while True:
   fi
   # Named as its files are (postgresql-split for the services apart).
   echo "== $label: $MINUTES minutes" | tee -a "$OUT/crowd.txt"
-  timeout $(( MINUTES * 60 + 1200 )) docker exec "$NAME-load" python tests/e2e/load/cabinets.py --cabinets 64 \
+  timeout $(( MINUTES * 60 + 1200 )) docker exec "${cached[@]}" "$NAME-load" python tests/e2e/load/cabinets.py \
+    --cabinets 64 \
     --minutes "$MINUTES" --sample 60 --plays 300000 --site 20 ${address:+--database "$address"} $split \
     --keep-log "/out/server-$label.log" \
     > "$OUT/crowd-$label.txt" 2>&1 || status=1
   # The run's own summary: its last lines (the counts, the site's, the program's, its problems, PASS or FAIL).
   grep -E "cabinets, |^site, |calls: |problem: |^PASS|^FAIL" "$OUT/crowd-$label.txt" | tee -a "$OUT/crowd.txt"
+  if [ -n "$cache" ]; then
+    # What the services asked of the cache over the run: its keys found and not found.
+    docker exec "$NAME-cache" "${server/server/cli}" -a "$PASSWORD" --no-auth-warning info stats \
+      | grep -E "^keyspace_(hits|misses):" | tr -d '\r' | paste -sd " " - | sed 's/^/cache: /' | tee -a "$OUT/crowd.txt"
+  fi
 done
 exit $status
