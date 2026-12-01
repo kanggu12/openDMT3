@@ -75,10 +75,11 @@ directories, on the sites, the admin pages and the launcher.
   ([On Kubernetes](docs/kubernetes.md#signing-in-through-other-services)).
 - The server's services apart, on a database server: `--role game`, `site` or `admin` (or `OPENDMT3_ROLE`), each a
   process, a container or a pod of its own with its own listener and operations port, one data folder for the three;
-  `compose.split.yaml` with a PostgreSQL or a MariaDB beside it, and the chart's `layout: split`. They meet in the
-  database (each service's presence, the count of changes the lists are kept by, the launchers heard), never call one
-  another, and start together on an empty database; the admin service's **Network** tile shows each with its lamp,
-  out at once when that service stops. One process stays the default
+  `compose.split.yaml` with a PostgreSQL or a MariaDB beside it, and the chart's `layout: split` (the Server tab's
+  cluster commands then name its three Deployments). They meet in the database (each service's presence, the count of
+  changes the lists are kept by, the launchers heard), never call one another, and start together on an empty
+  database; the admin service's **Network** tile shows each with its lamp, out at once when that service stops, and
+  the Grafana dashboard each service's processes. One process stays the default
   ([The services apart](docs/server.md#the-services-apart)).
 - `./dmt3 layout split` moves a server run by Docker Compose apart a step at a time: a PostgreSQL beside it (or
   MariaDB, or a database server of yours), its data moved by the server's own switch (`--switch-only`), the three
@@ -86,6 +87,16 @@ directories, on the sites, the admin pages and the launcher.
   on the same database, `./dmt3 layout` says how it runs, and every `./dmt3` command follows the layout. The admin's
   Server tab says the layout on its Network tile and gives the command to the other under its Details (`GET
   /api/v1/server/services`).
+- A cache the server's services share: Redis 6.2 or later, or Valkey 7.2 or later, at one address; none by default.
+  The admin's **Server** tab sets one from the Data tile's Details a step at a time (what to use, its address and its
+  account, then a check that must pass: it answers, signs in, is a release openDMT3 takes, writes, reads and deletes
+  its keys, passes events on; a user without the rights gets the ACL command its admin runs) and says whether it
+  answers; `OPENDMT3_CACHE` is the deployment's way, `GET /api/v1/server/cache` and `POST /api/v1/server/cache/test`
+  the API's. Apart, the services share the lists made from everyone's plays through it instead of each making them
+  again. A cache that is away, slow or restarted never stops the server: every read is made from the database
+  meanwhile, the tile says so, and `opendmt3_cache_up` with the dashboard's cache panels shows it. The image and the
+  packages carry its driver (redis-py 8.1.0); on Kubernetes the chart runs a Valkey of its own beside the server
+  (`cache.valkey.enabled`) or names yours ([A cache](docs/server.md#a-cache)).
 
 ### Changed
 

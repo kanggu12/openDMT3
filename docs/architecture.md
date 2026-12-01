@@ -1510,6 +1510,61 @@ result's commit and the entry's removal finds the mark and writes nothing twice.
 aside with the reason and never tried again. On SQLite the mark rests on the `opendmt3_marks` table in the file; a
 file without it takes none, since an SQLite commit's answer is never lost on its way back.
 
+## The services apart
+
+One process runs every part by default (`--role all`). `--role game`, `site` or `admin` (`OPENDMT3_ROLE`) makes
+`server/__main__.py`'s `serve()` open one part's listeners alone: the game server with its database thread and its
+spool, the players' site and the API, or the admin site with the jobs and the daily backup; each has its own
+operations port, and `opendmt3_build_info` says which service it is. A role other than `all` needs a database server
+the three reach: `split_refusal()` refuses SQLite (its write-ahead log shares memory between the processes of one
+host) and a data folder whose data is still in its SQLite file (three services would each copy it), in one line
+before anything opens.
+
+No service calls another: what one needs of another is a row in the database.
+
+- **Presence** (`server/services/presence.py`): each service writes its row in `service_presence` every 10 seconds
+  (whether it listens; the game's links, its start and the messages it kept; the site's launchers not signed in), a
+  row not written for 30 seconds counts as gone, and a service that stops takes its row away while its database is
+  still open, so the admin's Network tile puts its lamp out at once. The pages read the game server through this
+  module alone (`tests/test_architecture.py` refuses any other way from `web/`): in one process the game server in
+  memory, apart the game service's row.
+- **The lists' state** (`server/services/state.py`): the count of changes to the players and their plays, in
+  `server_state`, which every service's lists are kept by (`web/cache.py`), so a change made by the admin service
+  reaches the site's lists at its next request.
+- **The launchers heard** (`launchers_seen`), so the admin service lists what the site heard.
+- **One signing secret** for the three: `web.secret` in the one data folder; each service writes a requests log of
+  its own (`logs/requests.site.log`, `requests.admin.log`).
+
+Started at the same moment on an empty database, one service makes the tables under the schema's lock
+(`db/upgrade.py`) and the others wait for them. `./dmt3 layout split` moves a Docker Compose server apart a step at a
+time: the database server beside it, the data moved by the server's own switch (`--switch-only`, the one process
+stopped meanwhile), the three started from `compose.split.yaml` and waited for; `./dmt3 layout one` goes back. The
+chart's `layout: split` makes a Deployment a service on one claim.
+
+## The cache
+
+`server/services/cache.py` is the cache the services share, optional: a Redis (6.2 or later) or Valkey (7.2 or later)
+at one address, through redis-py (`client_for`). The database stays the record of everything; a write goes there
+first, and every read the cache cannot answer is made from the database. So a cache that is away, slow or restarted
+never stops the server: each call waits 0.2 s at most (the driver's own retries off: they made a call while away take
+4 s), and a failure marks it away for 5 s, then 30 s while it stays away, every call answered `None` without asking
+it meanwhile (`opendmt3_cache_requests_total{result="skipped"}`), said once in the log and on the Data tile. It signs
+in with RESP2's `AUTH` and sends no `CLIENT SETINFO`, so a narrow ACL user needs only the commands the module sends
+(`RIGHTS`, and the `ACL SETUSER` line `acl_command()` gives its admin).
+
+Every key is under `opendmt3:<identity>:`, the identity a random number the database keeps in `server_state` at its
+first ask (`state.identity`), so two servers can share one cache, and a reset or a restore deletes that prefix's keys
+alone (`SCAN` and `UNLINK`, never `FLUSHDB`). `check()` is the Server tab's sheet's: the cache reached, signed in to,
+a release openDMT3 takes, a key written, read and deleted under the prefix, an event passed on; the first that fails
+stops the rest, with its refusal's code, its words and its next step.
+
+What goes through it: the site's lists made from everyone's plays (`web/cache.py`, `Lists.shared`), each under a
+hash of its whole key with the database's state in it (the newest play and the count of changes), so a list one
+service made in a state is read by the others in that same state instead of made again, kept 300 s, its values in
+JSON with tuples and number keys tagged (`encode`, `decode`). The events that tell the services to read a change at
+once, the presence of several processes of one service and the sign-in pages' counts across them come with several
+processes of a service; with one process of each, the rows above serve.
+
 ## Performance
 
 The game server and the site share one process and one event loop, and the loop only reads and sends:
