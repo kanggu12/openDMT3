@@ -6,6 +6,11 @@ The providers are made up (tests/server/test_signin.py's FakeDirectory, answerin
 these tests need neither a directory nor its libraries' network; the real ones are tests/e2e/auth's.
 """
 
+import os
+import shutil
+import tempfile
+import time
+import types
 import unittest
 from unittest import mock
 
@@ -114,6 +119,30 @@ class DirectoryDoorTest(ApiBase):
         self.assertEqual(self.client.post("/api/v1/session", json={"login_id": "NOVA", "password": "pass1234"})
                          .status_code, 200)
         self.assertEqual(self.ad.calls, [])
+
+
+@unittest.skipUnless(WEB, "needs the web libraries (the standing check's runner is the site's)")
+class StandingRunnerTest(unittest.TestCase):
+    """The providers' standing check on its thread (outside.StandingRunner): it ends once its data folder is gone."""
+
+    def test_a_runner_whose_folder_went_while_it_waited_reads_nothing_more(self):
+        # SIGN-74: a test's site starts the runner with its first request; the test ends and removes its folder while
+        # the runner waits. Its run after that wait loaded the gone folder's providers (none) into the process's one
+        # cache of them, closing the providers of the folder in use there: another test's, whose provider lost the
+        # last failure its page shows between two requests (a minute after each test of a long run, at any moment).
+        from opendmt3.server.web import outside
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        runner = outside.StandingRunner(types.SimpleNamespace(data_dir=folder))
+        ran = []
+        # The wait, in place of the runner's minute: the folder removed meanwhile. outside's own time module alone is
+        # replaced (time.sleep itself stays as it is for every other thread of the run).
+        waits = types.SimpleNamespace(sleep=lambda seconds: shutil.rmtree(folder), time=time.time,
+                                      monotonic=time.monotonic)
+        with mock.patch.object(outside, "time", waits), mock.patch.object(runner, "run_due", lambda: ran.append(1)):
+            runner._run()
+        self.assertFalse(os.path.isdir(folder))
+        self.assertEqual(ran, [])
 
 
 if __name__ == "__main__":

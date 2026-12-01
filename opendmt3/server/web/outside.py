@@ -123,9 +123,13 @@ class StandingRunner:
             self._thread.start()
 
     def _run(self):
-        # Until its data folder goes (a test's, removed).
-        while os.path.isdir(self.site.data_dir):
+        # Until its data folder goes (a test's, removed): looked at after each wait, before anything is read. A run
+        # on a folder gone meanwhile loaded its providers, none, into the process's one cache of them
+        # (providers.load), closing the clients of the folder in use there: another test's, lost mid-test.
+        while True:
             time.sleep(self.EVERY)
+            if not os.path.isdir(self.site.data_dir):
+                return
             try:
                 self.run_due()
             except Exception:
