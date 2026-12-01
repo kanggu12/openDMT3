@@ -486,9 +486,9 @@ def page(site, w, tested=None):
                if on else w("settings.metrics.off"),
                "token": w("settings.metrics.token_set") if values["metrics.token"].get("set") else
                w("settings.metrics.token_none"),
-               # Where they are read once on (the tile says it while they are off).
-               "at": (w("tile.monitoring.at.port", port=port) if everywhere else address) if port else
-               w("tile.monitoring.at.none"),
+               # Where they are read once on (the tile says it while they are off): by its port and path, words that
+               # break on a phone's narrow fact where a whole address would not (the Network tile says who reaches it).
+               "at": w("tile.monitoring.at.port", port=port) if port else w("tile.monitoring.at.none"),
                "last_read": read, "notes": metric_notes,
                "can_change": not (values["metrics.enabled"].get("fixed_by") and values["metrics.token"].get("fixed_by"))}
     parts = [w(words) for group, words in PARTS if any("next_start" in v for v in m["groups"].get(group, []))]

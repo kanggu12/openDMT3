@@ -232,7 +232,7 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn('href="/admin/server?flow=trust#sheet">Add an authority</a>', page)
         # Off, and nothing added: what each is for as its two facts (where the metrics would be read and by what;
         # what the trusted authorities are used for), never a token or a last read of nothing, nor two "None".
-        self.assertIn("<dt>Read at, once on</dt><dd>http://127.0.0.1:4729/metrics</dd>", page)
+        self.assertIn("<dt>Read at, once on</dt><dd>/metrics of port 4729</dd>", page)
         self.assertIn("<dt>Read by</dt><dd>Prometheus, Grafana and the like</dd>", page)
         self.assertIn("<dt>Added here</dt><dd>None yet</dd>", page)
         self.assertIn("<dt>Used for</dt><dd>The server&#39;s encrypted connections: a database server, sign-in "
@@ -275,7 +275,7 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn("이 PC의 파일(SQLite) · ", page)
         self.assertIn(">데이터베이스 옮기기</a>", page)
         self.assertIn(">인증 기관 추가</a>", page)
-        self.assertIn("<dt>켜면 읽는 곳</dt><dd>http://127.0.0.1:4729/metrics</dd>", page)
+        self.assertIn("<dt>켜면 읽는 곳</dt><dd>4729 포트의 /metrics</dd>", page)
         self.assertIn("<dt>쓰이는 곳</dt><dd>서버가 여는 암호화 연결: 데이터베이스 서버, 로그인 공급자</dd>", page)
 
     def test_each_change_opens_only_its_few_fields_the_rest_folded_with_its_values_said(self):
