@@ -1711,10 +1711,13 @@ def cmd_cache(args):
 
 
 def check_lines(out):
-    """The server's --cache-check words of its output (its stdout and its refusal), never its log's lines (each led by
-    the moment it was written)."""
-    return [line for line in out.strip().splitlines()
-            if line.strip() and not re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", line)]
+    """The server's --cache-check words of its output (its stdout and its refusal), from its first line on (what
+    Compose said before it left out), never its log's lines (each led by the moment it was written); its refusal's
+    line alone when it checked nothing."""
+    lines = [line for line in out.strip().splitlines()
+             if line.strip() and not re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", line)]
+    first = next((i for i, line in enumerate(lines) if line.startswith(("Checking the cache at", "refused:"))), None)
+    return [] if first is None else lines[first:]
 
 
 def say_check(lines, indent="    "):

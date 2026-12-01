@@ -1759,6 +1759,23 @@ class CacheCommandTest(RecordedDocker):
                                          "or the\n      user is off. Check both. The server runs as before, without a "
                                          "cache.\n")
 
+    def test_a_server_without_the_check_is_said_in_its_last_lines(self):
+        # An older server image (no --cache-check): its whole usage never runs under the step; the last lines of what
+        # it said do, the step's refusal after them, and the server as it was.
+        self.healthy("server", "cache")
+        usage = ("Container odt3-server-run-1 Creating\nusage: __main__.py [-h] " +
+                 " ".join("[--option-%d X]" % n for n in range(40)) +
+                 "\n__main__.py: error: unrecognized arguments: --cache-check redis://cache:6379/0\n")
+        self.answers["--cache-check"] = (2, usage)
+        err = io.StringIO()
+        with mock.patch.object(dmt3, "is_running", return_value=True), self.assertRaises(SystemExit), \
+                contextlib.redirect_stderr(err):
+            dmt3.main(["cache", "on"])
+        self.assertIn("    | __main__.py: error: unrecognized arguments: --cache-check redis://cache:6379/0", self.said)
+        self.assertFalse([line for line in self.said if "--option-30" in line and not line.startswith("    | ")])
+        self.assertIn("step 2 did not finish: the server's check did not pass.", err.getvalue())
+        self.assertNotIn("CACHE_BESIDE", self.env())
+
     def test_apart_the_three_take_it_and_a_stopped_server_takes_it_at_its_start(self):
         split, valkey = os.path.join(ROOT, "compose.split.yaml"), os.path.join(ROOT, "packaging", "docker",
                                                                                "valkey.yaml")
