@@ -1614,6 +1614,9 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
    tick and key on a line of their own under its fields. */
 .form.row > .form-actions.make-actions { flex: 1 1 100%; margin: 0; gap: 16px 24px; }
 .make-split { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px 32px; align-items: start; }
+/* The invite's column as wide as its QR code and address need, at most 360 px: a long notice under them (a
+   container's or a cluster's own way to set the players' address) wraps in it, never widening it over the form. */
+.make-split { grid-template-columns: minmax(0, 1fr) fit-content(360px); }
 .make-split > .invite { padding-left: 32px; border-left: 1px solid var(--seam); }
 .invite h4 { margin: 0 0 12px; font: 600 15px/1.4 var(--text-face); color: var(--chalk); }
 .invite .invite-row { flex-direction: column; align-items: flex-start; gap: 12px; }

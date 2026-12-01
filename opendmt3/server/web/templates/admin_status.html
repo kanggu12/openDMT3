@@ -38,7 +38,7 @@
                  phone (the box grows to show it all: site.js). #}
               <textarea id="first-{{ step.key }}-value" class="first-value" rows="1" cols="{{ value|length }}" readonly aria-label="{{ w('first.' + step.key) }}">{{ value }}</textarea>
               {% if step.key == "installer" %}<p class="row-note">{{ w("first.installer.file", file=step["values"].file) }}</p>{% endif %}
-              {% if step.key == "launcher" and not step["values"].reached %}<p class="row-note">{{ w("admin.invite.local.cluster", command=cluster_address) if cluster_address else w("admin.invite.local.container", setting=container_address) if container_address else w("admin.invite.local") }}</p>{% endif %}
+              {% if step.key == "launcher" and not step["values"].reached %}<p class="row-note">{{ w("admin.invite.local.cluster", command=cluster_address) if cluster_address else w("admin.invite.local.container", setting=container_address|nobreak) if container_address else w("admin.invite.local") }}</p>{% endif %}
               {% endif %}
             </div>
             {% if not step.done and step.href %}<a class="btn small" href="{{ step.href }}">{{ w("first." + step.key + ".key") }}</a>

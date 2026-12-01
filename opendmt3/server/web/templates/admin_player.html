@@ -130,7 +130,7 @@
       <div class="made-message field">
         <label class="label" for="message">{{ w("admin.message") }}</label>
         <span class="field-slot keyed"><textarea id="message" class="message" readonly rows="{{ message.count('\n') + 1 }}">{{ message }}</textarea><button type="button" class="slot-key" data-copy="message" data-word="{{ w('form.copy') }}" data-done="{{ w('form.copied') }}" data-selected="{{ w('form.selected') }}" hidden>{{ w("form.copy") }}</button></span>
-        {% if message_local %}<p class="alert look message-local">{{ w("admin.message.local.cluster", address=message_local, command=cluster_address) if cluster_address else w("admin.message.local.container", address=message_local, setting=container_address) if container_address else w("admin.message.local", address=message_local) }}</p>{% endif %}
+        {% if message_local %}<p class="alert look message-local">{{ w("admin.message.local.cluster", address=message_local, command=cluster_address) if cluster_address else w("admin.message.local.container", address=message_local, setting=container_address|nobreak) if container_address else w("admin.message.local", address=message_local) }}</p>{% endif %}
       </div>
       {% endif %}
       <form method="post" action="#account" class="form row" novalidate>
