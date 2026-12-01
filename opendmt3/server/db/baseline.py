@@ -43,6 +43,8 @@ LENGTHS = {
     ("crews", "name"): 64, ("crews", "name_key"): 64,
     ("crew_members", "role"): 16,
     ("server_state", "name"): 64,
+    # The launchers heard (web/launchers.py): a PC's sender as the limits count it (an IPv4 address, an IPv6 /64).
+    ("launchers_seen", "sender"): 64,
     # Signing in through providers (services/providers.py: a provider's key is 32 characters at most; an OpenID Connect
     # subject 255, a directory's name and a session id within it; the codes' and invitations' ids are short hex).
     ("sign_in_identities", "provider_key"): 64, ("sign_in_identities", "subject"): 255,

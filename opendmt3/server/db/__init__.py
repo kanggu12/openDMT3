@@ -556,6 +556,67 @@ STEPS = [
             "ALTER TABLE accounts ADD COLUMN held BIGINT NOT NULL DEFAULT 0",
         ],
     },
+    # 16: the launchers heard, kept where every service of a split reads them (web/launchers.py Rows: the site hears a
+    # launcher's signed calls, the admin's Cabinets page and GET /api/v1/launchers show them): a row a PC's sender (an
+    # IPv4 address, an IPv6 /64) and account, its address and version as last heard, when first and last, how many
+    # calls; the oldest heard found by its time. The servers' statements are what baseline.ddl() writes for the table.
+    {
+        "sqlite": [
+            """CREATE TABLE launchers_seen (
+               sender TEXT NOT NULL,
+               account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+               address TEXT NOT NULL,
+               version TEXT NOT NULL,
+               first_seen INTEGER NOT NULL,
+               last_seen INTEGER NOT NULL,
+               calls INTEGER NOT NULL DEFAULT 0,
+               PRIMARY KEY (sender, account_id)
+           )""",
+            "CREATE INDEX launchers_seen_by_time ON launchers_seen (last_seen)",
+        ],
+        "postgresql": [
+            """CREATE TABLE launchers_seen (
+    sender TEXT COLLATE "C" NOT NULL,
+    account_id BIGINT NOT NULL,
+    address TEXT COLLATE "C" NOT NULL,
+    version TEXT COLLATE "C" NOT NULL,
+    first_seen BIGINT NOT NULL,
+    last_seen BIGINT NOT NULL,
+    calls BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (sender, account_id),
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+)""",
+            "CREATE INDEX launchers_seen_by_time ON launchers_seen (last_seen)",
+        ],
+        "mysql": [
+            """CREATE TABLE launchers_seen (
+    sender VARCHAR(64) NOT NULL,
+    account_id BIGINT NOT NULL,
+    address TEXT NOT NULL,
+    version TEXT NOT NULL,
+    first_seen BIGINT NOT NULL,
+    last_seen BIGINT NOT NULL,
+    calls BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (sender, account_id),
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+            "CREATE INDEX launchers_seen_by_time ON launchers_seen (last_seen)",
+        ],
+        "mariadb": [
+            """CREATE TABLE launchers_seen (
+    sender VARCHAR(64) NOT NULL,
+    account_id BIGINT NOT NULL,
+    address TEXT NOT NULL,
+    version TEXT NOT NULL,
+    first_seen BIGINT NOT NULL,
+    last_seen BIGINT NOT NULL,
+    calls BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (sender, account_id),
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin""",
+            "CREATE INDEX launchers_seen_by_time ON launchers_seen (last_seen)",
+        ],
+    },
 ]
 VERSION = len(STEPS)
 # How long a statement waits for another connection's write to end before it gives up with "database is locked", in

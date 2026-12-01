@@ -6,6 +6,9 @@ of them, each for a day after it was last heard; the admin's Cabinets page and G
 Only a signed call makes a row (whose launcher it is, its version): anyone can send a launcher's name in a User-Agent,
 so a call without a sign-in is only counted, by its sender (an IPv6 /64 is one, as the sign-in limits count it), apart
 from the rows: a flood of them never pushes a launcher that signed in out of the list, and never shows on it.
+
+In a split the site hears the launchers and the admin service shows them: there the rows are kept in the database
+(Rows, step 16's launchers_seen), the same calls on either.
 """
 
 import collections
@@ -13,6 +16,7 @@ import re
 import threading
 import time
 
+from opendmt3.server import db
 # Senders as the limits count them: an IPv6 /64 is one (a home's or a server's whole network).
 from opendmt3.server.services import limits
 
@@ -22,6 +26,9 @@ KEPT = 86400
 # A launcher heard within this many seconds counts as here now (it asks the server when it opens, signs in, starts a
 # game and shows records; a launcher left open asks nothing, so "now" is a window, not a connection).
 NOW = 600
+# A launcher's row in the database (Rows) is written at most once in this many seconds; its calls in between are
+# counted and written with the next (a launcher asks a few times a minute while a player uses it).
+WRITE = 60
 # The launcher's own name in a request's User-Agent, and its version after it.
 AGENT = re.compile(r"^openDMT3-launcher/([0-9A-Za-z.+-]{1,32})")
 
@@ -96,3 +103,69 @@ class Launchers:
             self._trim(now)
             heard = list(self._anonymous.values())
         return {"count": len(heard), "now": sum(1 for at in heard if now - at <= NOW)}
+
+
+class Rows(Launchers):
+    """The launchers that signed in, kept in the database (step 16: launchers_seen) where every service of a split
+    reads them: the site writes what it hears, a launcher's row at its first call and then at most once a WRITE
+    seconds (its calls counted in between, so a row's count may be a minute behind), the admin service's pages read
+    them. The calls without a sign-in are counted in this process, as Launchers counts them. connect(): a connection
+    to the database, closed after each use (the request's own on the site: db.Lent)."""
+
+    def __init__(self, connect, clock=time.time):
+        super().__init__(clock)
+        self._connect = connect
+        # (sender, account id) -> when its row was last written, and the calls heard since.
+        self._written, self._pending = {}, {}
+
+    def heard(self, address, version, account=None):
+        if account is None:
+            # Unsigned: counted here, as Launchers does.
+            return super().heard(address, version)
+        now = self._clock()
+        sender = limits.sender(address)
+        key = (sender, account["id"])
+        with self._lock:
+            # The PC said whose launcher it is: its calls before the sign-in are no anonymous one any more.
+            self._anonymous.pop(sender, None)
+            self._pending[key] = self._pending.get(key, 0) + 1
+            if now - self._written.get(key, now - WRITE) < WRITE:
+                return
+            calls = self._pending.pop(key)
+            self._written[key] = now
+            # Launchers not written for a day are forgotten here too (their rows go by their time, below).
+            for old in [k for k, at in self._written.items() if now - at > KEPT]:
+                del self._written[old]
+        connection = self._connect()
+        try:
+            db.write(connection, lambda: self._keep(connection, key, str(address), str(version), int(now), calls))
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _keep(connection, key, address, version, now, calls):
+        """The launcher's row as heard now (made at its first call), and the rows not heard for KEPT gone."""
+        sender, account_id = key
+        updated = connection.execute(
+            "UPDATE launchers_seen SET address = ?, version = ?, last_seen = ?, calls = calls + ?"
+            " WHERE sender = ? AND account_id = ?", (address, version, now, calls, sender, account_id))
+        if updated.rowcount == 0:
+            connection.execute(db.dialect_of(connection).insert_new(
+                "INSERT INTO launchers_seen (sender, account_id, address, version, first_seen, last_seen, calls)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)", "sender"), (sender, account_id, address, version, now, now, calls))
+        connection.execute("DELETE FROM launchers_seen WHERE last_seen < ?", (now - KEPT,))
+
+    def view(self):
+        """Every launcher that signed in and was heard within KEPT, MOST at most, the one heard last first: the same
+        fields as Launchers.view (address, version, first_seen, last_seen, calls, now, login_id, dj_name, player)."""
+        now = self._clock()
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                "SELECT l.address, l.version, l.first_seen, l.last_seen, l.calls, a.login_id, a.dj_name, a.id"
+                " FROM launchers_seen AS l JOIN accounts AS a ON a.id = l.account_id WHERE l.last_seen >= ?"
+                " ORDER BY l.last_seen DESC LIMIT ?", (int(now - KEPT), MOST)).fetchall()
+        finally:
+            connection.close()
+        return [{"address": r[0], "version": r[1], "first_seen": int(r[2]), "last_seen": int(r[3]), "calls": int(r[4]),
+                 "login_id": r[5], "dj_name": r[6], "player": int(r[7]), "now": now - r[3] <= NOW} for r in rows]

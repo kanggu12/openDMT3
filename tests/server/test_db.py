@@ -15,7 +15,8 @@ def older(path, version):
     """A database as openDMT3 left it at `version` (its first steps only), with one account and one play."""
     connection = sqlite3.connect(path, isolation_level=None)
     for number in range(version):
-        for statement in db.STEPS[number]:
+        # SQLite's statements of each step (a step after SERVER_FIRST names every backend's: db.statements).
+        for statement in db.statements(db.STEPS[number], "sqlite"):
             connection.execute(statement)
     connection.execute("PRAGMA user_version=%d" % version)
     if version >= 14:

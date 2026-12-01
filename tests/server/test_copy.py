@@ -135,6 +135,9 @@ class CopyBase:
         source = sqlite3.connect(self.backup)
         try:
             source.execute("INSERT INTO server_state (name, value, at) VALUES ('changes', 7, 1)")
+            # A launcher heard on the backup's day (step 16): what that run heard, not data.
+            source.execute("INSERT INTO launchers_seen (sender, account_id, address, version, first_seen, last_seen,"
+                           " calls) SELECT '192.0.2.1', id, '192.0.2.1', '0.8.0', 1, 1, 1 FROM accounts LIMIT 1")
             source.commit()
         finally:
             source.close()
@@ -143,9 +146,14 @@ class CopyBase:
         connection, close = self.open(config)
         try:
             self.assertEqual(state.read(connection, state.CHANGES), 0)
-            # The target's own count, then a copy that replaces everything: the count stays where it was.
+            # The target's own count and a launcher it heard, then a copy that replaces everything: the count stays
+            # where it was, the launcher (whose account the copy replaces) goes with the data.
             state.bump(connection, state.CHANGES)
             state.bump(connection, state.CHANGES)
+            db.write(connection, lambda: connection.execute(
+                "INSERT INTO launchers_seen (sender, account_id, address, version, first_seen, last_seen, calls)"
+                " SELECT '192.0.2.2', id, '192.0.2.2', '0.8.0', 1, 1, 1 FROM accounts WHERE login_key = 'nova'"))
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM launchers_seen").fetchone()[0], 1)
         finally:
             close()
         dbcopy.copy(self.backup, config, replace=True)
@@ -155,6 +163,11 @@ class CopyBase:
         finally:
             close()
         self.assertNotIn("server_state", dbcopy.holds(config)["tables"])
+        connection, close = self.open(config)
+        try:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM launchers_seen").fetchone()[0], 0)
+        finally:
+            close()
 
 class SQLiteCopyTest(CopyBase, unittest.TestCase):
 

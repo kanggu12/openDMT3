@@ -110,10 +110,16 @@ class CopyError(errors.Refused):
         self.held = held
 
 
-# The running server's own rows (services/state.py: the counts the services of a split share): its state, not its
-# data, so never in a backup, a copy or a restore (a count put back by a restore would go back to a value the
-# services' lists were already kept under), and no row of it makes a database one that holds openDMT3's data.
-LIVE_TABLES = ("server_state",)
+# The running server's own rows (services/state.py: the counts the services of a split share; the launchers heard
+# this last day, web/launchers.py Rows): its state, not its data, so never in a backup, a copy or a restore (a count
+# put back by a restore would go back to a value the services' lists were already kept under; the launchers heard
+# are what this run heard, as the list a single process keeps in memory starts again at a restart), and no row of it
+# makes a database one that holds openDMT3's data.
+LIVE_TABLES = ("server_state", "launchers_seen")
+# The live tables whose rows name the data's (a launcher heard names its account): emptied with the data a copy
+# replaces, as none may name an account the copy takes away or numbers again (and PostgreSQL truncates no table
+# another refers to). The rows of state name none: they stay.
+EMPTIED_WITH_DATA = ("launchers_seen",)
 
 
 def _tables(version):
@@ -207,8 +213,10 @@ def copy(backup_path, config, replace=False, made_by="copy", batch=BATCH, dry_ru
             try:
                 with db.immediate(target):
                     if replace:
-                        # Each table's rows out before those of the tables it refers to.
-                        for statement in db.dialect_of(target).empty([t.name for t in tables]):
+                        # Each table's rows out before those of the tables it refers to, the live rows that name
+                        # them with them (after them in the list: they refer to its tables).
+                        names = [t.name for t in tables] + list(EMPTIED_WITH_DATA)
+                        for statement in db.dialect_of(target).empty(names):
                             target.execute(statement)
                     for table in tables:
                         names = [c.name for c in table.columns]
