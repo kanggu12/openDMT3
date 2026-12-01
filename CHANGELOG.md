@@ -73,6 +73,12 @@ directories, on the sites, the admin pages and the launcher.
 - All of it in the API ([api.md](docs/api.md#the-admins-sign-in)) and on the command line (`sign-in`, the tab's twin);
   on Kubernetes, providers in the chart's values
   ([On Kubernetes](docs/kubernetes.md#signing-in-through-other-services)).
+- The server's services apart, on a database server: `--role game`, `site` or `admin` (or `OPENDMT3_ROLE`), each a
+  process, a container or a pod of its own with its own listener and operations port, one data folder for the three;
+  `compose.split.yaml` with a PostgreSQL or a MariaDB beside it, and the chart's `layout: split`. They meet in the
+  database (each service's presence, the count of changes the lists are kept by, the launchers heard), never call one
+  another, and start together on an empty database; the admin service's **Network** tile shows each with its lamp.
+  One process stays the default ([The services apart](docs/server.md#the-services-apart)).
 
 ### Changed
 

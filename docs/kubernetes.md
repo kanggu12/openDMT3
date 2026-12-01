@@ -157,6 +157,10 @@ The chart's [values.yaml](https://github.com/kanggu12/openDMT3/blob/main/deploy/
   certificate), `database.existingSecret` (a Secret of yours with its password under the key `password`) and
   `database.clientSecret` (a TLS Secret of yours, `tls.crt` and `tls.key`, for a database server that asks for a
   client certificate). Each Secret is mounted read only, readable by the server alone.
+- `layout` (`all`, one pod, by default; `split`, a Deployment a service: game, site and admin, each its Service's own
+  pods, on the database server `database.*` names, refused at install without one). The three mount the one claim: a
+  ReadWriteMany class lets them spread over the nodes, ReadWriteOnce keeps them on one node
+  ([The services apart](server.md#the-services-apart)).
 - `resources`, `nodeSelector`, `tolerations`, `affinity`, `podAnnotations`, `podLabels`.
 
 ## Signing in through other services
