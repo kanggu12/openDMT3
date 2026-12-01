@@ -1884,6 +1884,10 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
   .tile-rows > .rows { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
   .tile-rows > .rows > .row:nth-child(2) { border-top: 0; padding-top: 12px; }
 }
+/* The Data tile's Cache row's command (Docker Compose's ./dmt3 cache): under its note, past a lit fact's lamp as its
+   notes are, as near to the note as a note is to its fact. */
+.row-value > .code-box.cache-code { margin-top: 10px; }
+.row-value:has(> .fact > .dot) > .code-box.cache-code { margin-left: 21px; }
 .layout-words > p { margin: 0; }
 .layout-words > p + p { margin-top: 8px; }
 /* The Network tile's Layout row (server_tab.layout_view): on a wide window across both columns, its words beside the

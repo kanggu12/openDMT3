@@ -1578,6 +1578,10 @@ TEXT = {
                            "{server} {version}은 openDMT3가 받는 것보다 오래되었습니다({needed} 필요). 서버는 캐시 "
                            "없이 돕니다."),
     "settings.cache.set_up": ("Set up a cache", "캐시 설정"),
+    "settings.cache.beside_on": ("Or a Valkey beside the server, its password made and kept in .env, on the server PC:",
+                                 "또는 서버 옆에 Valkey를 두려면 서버 PC에서(비밀번호는 만들어 .env에 둡니다):"),
+    "settings.cache.beside_off": ("A Valkey beside the server, from ./dmt3 cache on. To take it away, on the server "
+                                  "PC:", "./dmt3 cache on으로 둔 서버 옆의 Valkey입니다. 없애려면 서버 PC에서:"),
     "settings.cache.change": ("Change the cache", "캐시 바꾸기"),
     "flow.cache.title": ("Cache", "캐시"),
     "flow.cache.step.kind": ("Kind", "종류"),

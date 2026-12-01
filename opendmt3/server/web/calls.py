@@ -530,10 +530,12 @@ CALLS = [
     Call("GET", "/api/v1/server/cache", "admin", ADMIN,
          "The cache the services share, as the Server tab's Data tile shows it: whether one is set, its address (no "
          "password), whether it answers, its server and release, since when, why not, and the tile's words (away: the "
-         "server reads from the database meanwhile).",
+         "server reads from the database meanwhile); under Docker Compose, the command for a Valkey beside the server "
+         "or the way back from it, with its words.",
          params=(LANG,),
          answer={"configured": "boolean", "address": "string|null", "up": "boolean|null", "server": "string|null",
-                 "since": "number|null", "error": "string|null", "text": "string", "away": "boolean"}),
+                 "since": "number|null", "error": "string|null", "text": "string", "away": "boolean",
+                 "command": "string|null", "note": "string|null"}),
     Call("POST", "/api/v1/server/cache/test", "admin", ADMIN,
          "A cache tried as the Server tab's sheet checks it, nothing kept: it answers, signs in, is a release openDMT3 "
          "takes, writes, reads and deletes its keys, passes events on; each check's row, the first refusal's words "

@@ -560,6 +560,52 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         answer = self.call("GET", "/api/v1/server/cache", self.token("BOSS")).json()
         self.assertEqual((answer["configured"], answer["up"], answer["away"]), (True, False, True))
 
+    def test_under_compose_the_cache_row_gives_the_dmt3_command(self):
+        # CACHE-18: under Docker Compose the Data tile's Cache row gives ./dmt3 cache's command in a box to copy: with
+        # no cache, ./dmt3 cache on beside the sheet's key (a cache of yours); with the one it set (the deployment's
+        # address at cache), fixed, no key, and ./dmt3 cache off; none for another deployment's cache or on a cluster;
+        # GET /api/v1/server/cache the same.
+        from opendmt3.server.services import cache
+        from opendmt3.server.web import runner as runners
+        from tests.server.test_cache import FakeClient
+        self.site.runner = runners.Runner("docker")
+        token = self.token("BOSS")
+        page = self.page("/admin/server?more=data")
+        self.assertIn('<textarea id="cache-code" class="code" readonly rows="1" spellcheck="false">./dmt3 cache on'
+                      '</textarea>', page)
+        self.assertIn("Or a Valkey beside the server, its password made and kept in .env, on the server PC:", page)
+        self.assertIn('href="/admin/server?flow=cache#sheet">Set up a cache</a>', page)
+        answer = self.call("GET", "/api/v1/server/cache", token).json()
+        self.assertEqual((answer["command"], answer["note"]), (
+            "./dmt3 cache on", "Or a Valkey beside the server, its password made and kept in .env, on the server PC:"))
+        # ./dmt3 cache on's: the deployment's address at cache, answering, fixed (no key), and the way back.
+        self.site.settings = settings_mod.Settings(self.site.data_dir, argv=(), environ={
+            "OPENDMT3_CACHE": "redis://cache:6379/0", "OPENDMT3_CACHE_PASSWORD": "made-up-pw"})
+        running = cache.Cache(cache.parse("redis://cache:6379/0", password="made-up-pw"), "opendmt3:1:",
+                              client=FakeClient())
+        running.server = "Valkey 8.1.12"
+        self.site.shared_cache = running
+        page = self.page("/admin/server?more=data")
+        self.assertIn("Valkey 8.1.12 at redis://cache:6379/0 (password set), answering", page)
+        self.assertIn("Set by OPENDMT3_CACHE", page)
+        self.assertNotIn("flow=cache#sheet", page)
+        self.assertIn('spellcheck="false">./dmt3 cache off</textarea>', page)
+        self.assertIn("A Valkey beside the server, from ./dmt3 cache on. To take it away, on the server PC:", page)
+        self.assertNotIn("made-up-pw", page)
+        answer = self.call("GET", "/api/v1/server/cache", token).json()
+        self.assertEqual(answer["command"], "./dmt3 cache off")
+        # Another deployment's cache (not the one beside the server), and a cluster: no command.
+        self.site.settings = settings_mod.Settings(self.site.data_dir, argv=(), environ={
+            "OPENDMT3_CACHE": "redis://cache.example.lan:6379/0"})
+        self.site.shared_cache = cache.Cache(cache.parse("redis://cache.example.lan:6379/0"), "opendmt3:1:",
+                                             client=FakeClient())
+        self.assertNotIn('id="cache-code"', self.page("/admin/server?more=data"))
+        self.site.runner = runners.Runner("kubernetes")
+        self.site.settings = settings_mod.Settings(self.site.data_dir, argv=(), environ={})
+        self.site.shared_cache = None
+        self.assertNotIn('id="cache-code"', self.page("/admin/server?more=data"))
+        self.assertIsNone(self.call("GET", "/api/v1/server/cache", token).json()["command"])
+
     def test_the_network_tile_says_the_layout_and_the_command_to_the_other(self):
         # SPLIT-23: one process or apart in the tile's sentence and its Details' Layout row; under Docker Compose the
         # ./dmt3 command to the other layout in a box to copy (on SQLite, saying it moves the data to a database

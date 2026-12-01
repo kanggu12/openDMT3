@@ -1296,8 +1296,9 @@ def routes(site):
         if refused:
             return refused
         found = server_tab.cache_view(site, _words(request))
-        return JSONResponse({key: found[key] for key in ("configured", "address", "up", "server", "since", "error",
-                                                          "text", "away")})
+        return JSONResponse(dict({key: found[key] for key in ("configured", "address", "up", "server", "since",
+                                                               "error", "text", "away", "command")},
+                                 note=found["command_note"]))
 
     async def api_cache_test(request):
         """POST {"host", "port", "db", "user", "password", "tls"}: the cache's checks as the sheet makes them

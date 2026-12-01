@@ -644,7 +644,8 @@ With Docker Compose, one command puts a Valkey beside the server, with either la
 
 A step that does not pass says why with the next step and leaves the server as it was, without a cache. From then on
 every `./dmt3` command takes the Valkey with the server; `./dmt3 cache` says whether it answers, `./dmt3 cache off`
-takes it away.
+takes it away. The admin pages' Server tab gives either command under the Data tile's Details, and shows the
+cache `./dmt3 cache on` set as the deployment's, fixed there; a cache of yours is set from its sheet as before.
 
 A cache that is away, slow or restarted never stops the server: a call waits 0.2 s at most, and a failure leaves the
 cache alone for 5 s, then 30 s while it stays away, every read made from the database meanwhile; the Data tile says

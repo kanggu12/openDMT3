@@ -74,13 +74,21 @@
             {% endif %}
           </div>
         </div>
-        {# The cache the services share (none by default): its state, and the key that opens its sheet. #}
+        {# The cache the services share (none by default): its state, the key that opens its sheet, and under Docker
+           Compose ./dmt3 cache's command to copy whole (a Valkey beside the server, or the way back from it). #}
         <div class="row acts">
           <p class="row-label">{{ w("settings.cache") }}</p>
           <div class="row-body">
             <div class="row-value">
               <p class="fact">{% if p.cache.lamp %}<i class="dot {{ p.cache.lamp }}" aria-hidden="true"></i>{% endif %}<span>{{ p.cache.text }}</span></p>
               {% for note in p.cache.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+              {% if p.cache.command %}
+              <p class="row-note">{{ p.cache.command_note }}</p>
+              <div class="code-box cache-code">
+                <div class="code-head"><label class="label" for="cache-code">{{ w("settings.layout.command") }}</label><button type="button" class="btn small" data-copy="cache-code" data-word="{{ w('wizard.copy') }}" data-done="{{ w('wizard.copied') }}" hidden>{{ w("wizard.copy") }}</button></div>
+                <textarea id="cache-code" class="code" readonly rows="1" spellcheck="false">{{ p.cache.command }}</textarea>
+              </div>
+              {% endif %}
             </div>
             {% if p.cache.go and not wizard %}
             <div class="row-actions"><a class="btn small" href="{{ p.cache.go[1] }}">{{ p.cache.go[0] }}</a></div>
