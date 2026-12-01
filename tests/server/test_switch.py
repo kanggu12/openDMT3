@@ -13,6 +13,7 @@ from unittest import mock
 from opendmt3.server import db, settings as st, switch
 from opendmt3.server.db import config as dbconfig, copy as dbcopy, errors as db_errors
 from opendmt3.server.services import backups
+from tests.core.test_language import korean_system
 from tests.server.test_copy import seed
 
 
@@ -344,7 +345,8 @@ class CommandTest(unittest.TestCase):
     def test_the_database_commands_speak_the_terminals_language(self):
         # SWITCH-13: on a system shown in Korean, --database-state and --copy-database say their lines in Korean, as
         # every other command of the server does (terminal_words.py), and the site's words they borrow too.
-        with mock.patch.dict(os.environ, {"LANG": "ko_KR.UTF-8"}):
+        # Shown in Korean as this system says it (Windows' display language there, the locale elsewhere).
+        with korean_system():
             code, out, err = self.run_main("--database-state")
             self.assertEqual(code, 0, err)
             self.assertIn("지금 쓰는 데이터베이스: sqlite %s" % switch.sqlite_file(self.data), out)

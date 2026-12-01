@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.core.test_language import korean_system
 from tests.server import tls_fixtures as fx
 from tests.server.test_web import WEB
 
@@ -64,7 +65,8 @@ class SignInCommandTest(unittest.TestCase):
     def test_the_command_speaks_the_terminals_language(self):
         # SIGN-71: on a system shown in Korean the command's lines and refusals are Korean (terminal_words.py), as
         # every other command of the server's; elsewhere English, as before.
-        with mock.patch.dict(os.environ, {"LANG": "ko_KR.UTF-8"}):
+        # Shown in Korean as this system says it (Windows' display language there, the locale elsewhere).
+        with korean_system():
             code, out, _ = self.run_command("providers")
             self.assertEqual((code, out.strip()), (0, "로그인 공급자가 없습니다"))
             code, out, _ = self.run_command("add", "corp-ad", "ldap", "urls=ldaps://dc1.odt3.test")
