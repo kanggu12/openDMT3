@@ -149,11 +149,12 @@
 {% endif %}
 {% endmacro %}
 
-{# An example to copy: a read-only box of its lines (all of them shown), Copy under it (site.js shows it). #}
+{# An example to copy: a read-only box of its lines (all of them shown), Copy under it (site.js shows it); lines that
+   are each one long address wrap where the box ends (`code_wrap`), the copy whole. #}
 {% macro code_box(s) %}
 <div class="code-box">
   <label class="label" for="sheet-code">{{ s.code_words }}</label>
-  <textarea id="sheet-code" class="code" readonly rows="{{ s.code.rstrip().count('\n') + 1 }}" spellcheck="false">{{ s.code.rstrip() }}</textarea>
+  <textarea id="sheet-code" class="code{{ ' wrap' if s.code_wrap }}" readonly rows="{{ s.code.rstrip().count('\n') + 1 }}" spellcheck="false">{{ s.code.rstrip() }}</textarea>
   <button type="button" class="btn small" data-copy="sheet-code" data-word="{{ w('wizard.copy') }}" data-done="{{ w('wizard.copied') }}" hidden>{{ w("wizard.copy") }}</button>
 </div>
 {% endmacro %}

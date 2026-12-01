@@ -556,6 +556,9 @@ body.lang-en .dj-name { font: 400 28px/1.15 var(--wide); }
 .btn:hover { background: linear-gradient(180deg, #4a5461, var(--rail-up)); color: #fff; text-decoration: none; }
 .btn:active { transform: translateY(1px); }
 .btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3px; }
+/* A Korean key's words a little apart: the text face's space (a fifth of the letter) all but vanishes between two
+   Hangul blocks in a key's bold at 14 px, and "화면 보기" reads as one word at a desktop's scale. */
+body.lang-ko .btn { word-spacing: 0.1em; }
 .btn.primary { color: #fff; background: var(--blue); }
 .btn.primary:hover { color: #fff; background: var(--blue); filter: brightness(1.12); }
 .btn.primary:focus-visible { outline-color: var(--accent-ink); }
@@ -1410,8 +1413,11 @@ textarea.message { font-size: 14px; }
    anywhere on it or a file dropped on it lands on the browser's own control. The box lights in the section's colour
    under the pointer and while a file is dragged over it, takes the keys' cyan ring when the field has the keyboard,
    and once a file is chosen says its name and size, in pink when it is past the limit (site.js). */
-/* Its layout over the form fields' own label (a grid of small grey words): a row in the text's own size and ink. */
-.form label.drop { display: flex; align-items: center; gap: 14px; font-size: 15px; color: var(--chalk); }
+/* Its layout over the form fields' own label (a grid of small grey words): a row in the text's own size and ink, in a
+   form and in the sheet alike (a sheet's step is no .form: without it the box drew as an empty sliver over loose
+   words, the trusted authority's file step for one). */
+.form label.drop, .wizard-sheet label.drop { display: flex; align-items: center; gap: 14px; font-size: 15px;
+                                             color: var(--chalk); }
 /* Its well and edge, on the box alone, so that the states below (each one class more) win over them. */
 .drop { position: relative; min-width: 0; padding: 12px 14px; background: var(--well); border: 1px dashed var(--rail-up);
         cursor: pointer; transition: border-color var(--quick), background-color var(--quick); }
@@ -2030,6 +2036,8 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .code-box > textarea.code { height: auto; padding: 12px 14px; resize: none; overflow-x: auto; white-space: pre;
                             font: 400 13px/1.55 ui-monospace, Consolas, monospace; color: var(--chalk); }
 .code-box > .btn { justify-self: start; }
+/* Lines that are each one long address (code_wrap) break where the box ends, never past it; the copy is whole. */
+.code-box > textarea.code.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
   .wizard-sheet { width: 100vw; }
@@ -2039,6 +2047,8 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
   .sheet-foot { padding: 12px 16px 16px; }
   .step-question { font-size: 20px; }
   .wizard-steps > li:not(.now) .step-name { visibility: hidden; }
+  /* The one name shown takes the room the hidden ones leave beside it, whole (a column is narrower than most names). */
+  .wizard-steps > li.now .step-name { max-width: none; overflow: visible; }
   .choice-face { grid-template-columns: 32px minmax(0, 1fr) 22px; gap: 12px; padding: 14px; }
   .icon.choice-icon { width: 32px; height: 32px; }
   .check-row { grid-template-columns: 14px minmax(0, 1fr); }
