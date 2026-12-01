@@ -474,9 +474,20 @@ class ServerTabPageTest(PageHelpers, ApiBase):
 
             def close(self):
                 pass
+        # The copy's try the step after Next asks for, told and never run: a job of its own would go on on its thread
+        # past the test (its request's loop gone, nothing follows it), past these stand-ins too, with the copy's
+        # backup open while it asked a database server named db for real; on Windows the folder could not be removed
+        # then (WinError 32). The copy's try itself is SET-14's.
+        asked = []
+
+        def start_copy(site, who, replace=False, target=None):
+            asked.append(target)
+            raise ValueError("not run in this test")
+        from opendmt3.server.web import insights
         with mock.patch.object(server_tab, "test_database", lambda site, given: dict(answers["now"])), \
                 mock.patch.object(servers, "Database", Server), \
                 mock.patch.object(db, "dialect_for", lambda k: object()), \
+                mock.patch.object(insights, "start_copy", start_copy), \
                 mock.patch("opendmt3.server.db.copy.holds", lambda config: {"version": None, "rows": 0, "tables": {}}):
             pages = self.flow("database", {"kind": "postgresql"}, {"database.host": "db", "database.password": "pw"})
             check = pages[-1]
@@ -489,8 +500,9 @@ class ServerTabPageTest(PageHelpers, ApiBase):
             self.assertIn('<span class="check-words">A new one: empty</span>', check)
             self.assertIn('<button class="btn primary" name="go" value="next">', check)
             after = self.step(check, {})
-        # Next made it, once, and went on with it as with any database.
+        # Next made it, once, and went on with it as with any database: the copy's try asked for, to that database.
         self.assertEqual((len(made), self.at(after)), (1, "try"))
+        self.assertEqual([(t.kind, t.host) for t in asked], [("postgresql", "db")])
         # One the account may not make: the row pink with the command its admin runs, Next off.
         answers["now"] = dict(missing, may_make=False)
         with mock.patch.object(server_tab, "test_database", lambda site, given: dict(answers["now"])):
