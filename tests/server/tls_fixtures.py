@@ -131,13 +131,8 @@ def signed(where, by, common="localhost", names=("localhost",), days=365, start=
 
 class Server:
     """A TLS server on this PC for one connection at a time: its certificate `leaf`; with `clients` (an authority's
-    Made), a client certificate signed by it asked for. Each connection is answered b"ok" once its handshake ends.
-
-    A handshake it refuses (no client certificate, one it does not trust) ends in TLS's alert, which the client reads
-    after it believes its own handshake done (TLS 1.3) and has sent its first request (a directory's bind or search):
-    what the client sends is read until the client closes, so the close is never a reset. A reset loses the alert on
-    its way: Windows drops what a reset connection had not read yet, and the client heard "connection reset" where a
-    real server's words would be read."""
+    Made), a client certificate signed by it asked for. Each connection is answered b"ok" once its handshake ends; one
+    whose handshake it refuses is closed only once the client has closed it (handshake())."""
 
     def __init__(self, leaf, clients=None):
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -158,18 +153,16 @@ class Server:
                 raw, _ = self.socket.accept()
             except OSError:
                 return
-            # A second handle on the connection: a refused handshake closes the TLS socket at once (wrap_socket's
-            # own close), and what the client sends after it is read through this one (below).
-            spare = raw.dup()
-            try:
-                with self.context.wrap_socket(raw, server_side=True) as tls:
+            tls = handshake(self.context, raw)
+            if tls is None:
+                # Refused: its alert read by the client, which has closed the connection since.
+                continue
+            with tls:
+                try:
                     tls.sendall(b"ok")
-            except (ssl.SSLError, OSError):
-                # Refused, its alert sent: the client's request read until it closes (it does once it reads the
-                # alert), so nothing unread makes the close a reset that drops the alert (the class's words).
-                _drain(spare)
-            finally:
-                spare.close()
+                except OSError:
+                    # The client left before the answer: nothing more to do for it.
+                    pass
 
     def ask(self, made, host="localhost"):
         """One connection with the client context `made`, to `host` (the name its certificate is checked for): what
@@ -180,6 +173,28 @@ class Server:
 
     def close(self):
         self.socket.close()
+
+
+def handshake(context, raw):
+    """A TLS server's side of an accepted connection `raw` (the made-up servers' here and test_oidc's): the TLS socket
+    once the handshake passes, or None once a handshake it refused (no client certificate, one it does not trust) is
+    over. A refusal ends in TLS's alert, which the client reads after it believes its own handshake done (TLS 1.3)
+    and has sent its first request (a directory's bind or search, an HTTP request): what the client sends is read
+    until the client closes, so the close is never a reset. A reset loses the alert on its way: Windows drops what a
+    reset connection had not read yet, and the client heard "connection reset" or the connection end where a real
+    server's words would be read."""
+    # A second handle on the connection: a refused handshake closes the TLS socket at once (wrap_socket's own close),
+    # and what the client sends after it is read through this one.
+    spare = raw.dup()
+    try:
+        return context.wrap_socket(raw, server_side=True)
+    except (ssl.SSLError, OSError):
+        # Refused, its alert sent: the client's request read until it closes (it does once it reads the alert).
+        _drain(spare)
+        return None
+    finally:
+        # The TLS socket has a handle of its own: this one's work is done either way.
+        spare.close()
 
 
 def _drain(connection, wait=5):

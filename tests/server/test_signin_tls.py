@@ -183,7 +183,9 @@ class OidcTlsTest(Base):
         made = self.provider(fake)
         with self.assertRaises(reach.Unreachable) as caught:
             made.client.discovery()
-        self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", "unknown_authority"))
+        # Its words in a failure's line: what this system raised, read where the run is.
+        self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", "unknown_authority"),
+                         str(caught.exception))
         # The failure stays as the provider's last, for its Connection row.
         self.assertEqual(made.client.failure[1].code, "unknown_authority")
         # Its own file: the provider is made again, and trusted.
@@ -210,7 +212,8 @@ class OidcTlsTest(Base):
                 made = self.provider(fake, tls_ca=self.ca.cert_file)
                 with self.assertRaises(reach.Unreachable) as caught:
                     made.client.discovery()
-                self.assertEqual((caught.exception.code, caught.exception.host), (code, "localhost"))
+                self.assertEqual((caught.exception.code, caught.exception.host), (code, "localhost"),
+                                 str(caught.exception))
                 pv.change(self.data, "keycloak", {"tls": "on"}, environ={})
                 self.assertEqual(self.made("keycloak").client.discovery()["issuer"], fake.issuer)
                 pv.remove(self.data, "keycloak", environ={})
@@ -221,7 +224,11 @@ class OidcTlsTest(Base):
         made = self.provider(fake, tls_ca=self.ca.cert_file)
         with self.assertRaises(reach.Unreachable) as caught:
             made.client.discovery()
-        self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", "client_cert_required"))
+        # Its words in a failure's line (GitHub's Windows runner once said "other" here: the made-up provider closed
+        # the refused connection with the request unread, and the reset dropped the alert; it reads until the client
+        # closes now, tls_fixtures.handshake).
+        self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", "client_cert_required"),
+                         str(caught.exception))
         pv.change(self.data, "keycloak", {"tls_cert": self.client.cert_pem, "tls_key": self.client.key_pem},
                   environ={})
         self.assertEqual(self.made("keycloak").client.discovery()["issuer"], fake.issuer)

@@ -32,6 +32,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from tests.server import tls_fixtures as fx
+
 try:
     import jwt
     from cryptography import x509
@@ -85,10 +87,30 @@ class Made:
 
 class QuietServer(http.server.ThreadingHTTPServer):
     """A test server that keeps quiet when a client hangs up or refuses its certificate (the tests that do it on
-    purpose)."""
+    purpose). With a TLS `context` (FakeProvider's https), each connection's handshake is made on that connection's
+    own thread, and one it refuses is closed only once the client has closed it (tls_fixtures.handshake): never a
+    reset, which on Windows dropped the alert on its way to the client."""
+
+    # The server's side of TLS, or None for plain HTTP.
+    context = None
 
     def handle_error(self, request, client_address):
         pass
+
+    def finish_request(self, request, client_address):
+        if self.context is None:
+            super().finish_request(request, client_address)
+            return
+        tls = fx.handshake(self.context, request)
+        if tls is None:
+            # Refused (no client certificate, one it does not trust): its alert read, the client gone.
+            return
+        try:
+            super().finish_request(tls, client_address)
+        finally:
+            # Ended as the server ends any request of its own: what was answered goes out, then it closes. (The
+            # socket the server ends after this, `request`, is the one the TLS socket was made from: already empty.)
+            self.shutdown_request(tls)
 
 
 class FakeProvider:
@@ -140,7 +162,9 @@ class FakeProvider:
             if clients is not None:
                 context.verify_mode = ssl.CERT_REQUIRED
                 context.load_verify_locations(cafile=clients)
-            self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
+            # Each connection's handshake on its own thread (QuietServer.finish_request), not in the listening
+            # socket's accept: a refused one is closed only once its client has.
+            self.server.context = context
             scheme = "https"
         host = "localhost" if tls is not None else "127.0.0.1"
         self.base = "%s://%s:%d" % (scheme, host, self.server.server_address[1])
