@@ -248,6 +248,11 @@ class Cache:
         """True when the cache answers a ping now (asked unless a failure's pause runs: then False at once)."""
         return self.call("ping", lambda c: c.ping()) is not None
 
+    def ask(self):
+        """The cache asked now: its release (hello) until it has answered it once, so a cache that was not up at the
+        server's start is still named and its release checked; a ping after. True when it answered."""
+        return self.hello() if self.server is None and self.old is None else self.alive()
+
     def hello(self):
         """The server and release that answer (INFO), kept for the page; one older than openDMT3 takes is never used
         (said once, every call then None as while away). True when it answered."""
@@ -414,12 +419,13 @@ KEEP_SECONDS = 15.0
 
 
 async def keep(cache, every=KEEP_SECONDS, sleep=None, ask=None):
-    """`cache` asked every `every` seconds until cancelled (a ping on a worker thread, never on the loop): a failure
-    marks it away as any call's does, and the first answer after its pause says it answers again. sleep and ask are
-    the tests' (asyncio.sleep and cache.alive on a thread by default)."""
+    """`cache` asked every `every` seconds until cancelled (on a worker thread, never on the loop): its release (INFO)
+    until it has answered it once (the start's own ask finds a cache that is not up yet, a pod starting beside the
+    server), then a ping. A failure marks it away as any call's does, and the first answer after its pause says it
+    answers again. sleep and ask are the tests' (asyncio.sleep and cache.ask on a thread by default)."""
     import asyncio
     sleep = sleep or asyncio.sleep
-    ask = ask or (lambda: asyncio.to_thread(cache.alive))
+    ask = ask or (lambda: asyncio.to_thread(cache.ask))
     while True:
         await sleep(every)
         await ask()

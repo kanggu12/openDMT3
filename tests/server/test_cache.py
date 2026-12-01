@@ -223,6 +223,39 @@ class CallsTest(unittest.TestCase):
         self.assertEqual(said, [0, 0, 1])
         self.assertEqual(waits, [cache.KEEP_SECONDS] * 4)
 
+    def test_a_cache_not_up_at_the_start_is_named_and_checked_once_it_answers(self):
+        # CACHE-21: the start's own ask of its release (hello) meets a cache that is not up yet (a pod starting beside
+        # the server): the next asks are for its release again until it answers, so it is named and its release
+        # checked; then pings. Before, a cache that missed the start's ask stayed unnamed for good (the Server tab
+        # called a Valkey "Redis"), and a release too old was never refused.
+        self.client.down = True
+        with self.assertLogs("opendmt3.server", "WARNING"):
+            self.assertFalse(self.cache.hello())
+        self.assertIsNone(self.cache.server)
+        self.client.down = False
+        self.clock.now += 5.1
+        asked = []
+        self.client.info = lambda section=None, real=self.client.info: asked.append("info") or real(section)
+        self.client.ping = lambda real=self.client.ping: asked.append("ping") or real()
+        with self.assertLogs("opendmt3.server", "INFO"):
+            self.assertTrue(self.cache.ask())
+        self.assertEqual((asked, self.cache.server), (["info"], "Redis 7.4.2"))
+        self.assertTrue(self.cache.ask())
+        self.assertEqual(asked, ["info", "ping"])
+        # A release too old that missed the start: refused at its first answer, never used after.
+        old = FakeClient()
+        old.release = {"redis_version": "6.0.20"}
+        old.down = True
+        late = cache.Cache(cache.Config("cache.example"), "opendmt3:42:", client=old, clock=self.clock)
+        with self.assertLogs("opendmt3.server", "WARNING"):
+            late.hello()
+        old.down = False
+        self.clock.now += 5.1
+        with self.assertLogs("opendmt3.server", "WARNING") as logged:
+            late.ask()
+        self.assertIn("older than openDMT3 takes", logged.output[-1])
+        self.assertIsNone(late.get("lists:home"))
+
     def test_a_limits_counter_keeps_its_window_and_a_reset_deletes_this_servers_keys_alone(self):
         # CACHE-05
         self.assertEqual([self.cache.incr("door:192.0.2.7", 60) for _ in range(3)], [1, 2, 3])

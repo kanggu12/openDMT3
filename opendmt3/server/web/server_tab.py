@@ -284,13 +284,15 @@ def cache_view(site, w, settings=None):
                 "settings.cache.old", server=(running.server or "").split(" ")[0], version=(running.server or " ")
                 .split(" ")[-1], needed=running.old))
         else:
-            # Asked now (a ping, 0.2 s at most; none during a failure's pause): the row says how it answers, not how
-            # it answered at the last list a page read through it.
-            running.alive()
+            # Asked now (a ping, or its release until it has answered that once; 0.2 s at most, none during a
+            # failure's pause): the row says how it answers, not how it answered at the last list a page read
+            # through it.
+            running.ask()
             state = running.state()
             out.update(up=state["up"], server=state["server"], since=state["since"], error=state["error"])
             if state["up"]:
-                out.update(lamp="on", text=w("settings.cache.up", server=state["server"] or "Redis",
+                # Named by the release that answered; "the cache" until one has (never Redis for a Valkey).
+                out.update(lamp="on", text=w("settings.cache.up", server=state["server"] or w("settings.cache.unnamed"),
                                              address=said(config)))
             else:
                 out.update(lamp="bad", text=w("settings.cache.away"), away=True)
