@@ -22,6 +22,7 @@ import contextlib
 import json
 import logging
 import os
+import tempfile
 import time
 
 from opendmt3.core.errors import Worded
@@ -54,12 +55,19 @@ def _read(data, name):
 
 
 def _write(data, name, value):
-    """A small file of the data folder, its owner's alone, written whole then moved into place."""
+    """A small file of the data folder, its owner's alone, written whole then moved into place, through a file of its
+    own name (mkstemp: made for this writer alone, its owner's): a split's services each write it at their start at
+    the same moment, and one's move never takes another's file away under it."""
     path = _path(data, name)
-    part = path + ".part"
-    with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-        json.dump(value, f)
-    os.replace(part, path)
+    fd, part = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + ".", suffix=".part")
+    try:
+        with open(fd, "w", encoding="utf-8") as f:
+            json.dump(value, f)
+        os.replace(part, path)
+    except BaseException:
+        if os.path.exists(part):
+            os.remove(part)
+        raise
 
 
 def _remove(data, name):

@@ -259,7 +259,8 @@ class Sampler:
 
     def _write(self, points):
         """The day's points written whole, through a file beside it: a restart reads the old day or the new one."""
-        part = self.path + ".part"
+        # A file of this process's own (a split's site and admin services each sample their own day).
+        part = "%s.%d.part" % (self.path, os.getpid())
         if not os.path.isdir(self.data_dir):
             return
         try:

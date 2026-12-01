@@ -41,6 +41,30 @@ class SplitFilesTest(unittest.TestCase):
         self.assertGreaterEqual(len(new), session.MIN_SECRET_BYTES)
         self.assertEqual(session.load_secret(self.data), new)
 
+    def test_the_record_of_the_database_in_use_is_written_by_every_service_at_once(self):
+        # Each service records the database it serves from at its start, the three at the same moment: none fails,
+        # the record is whole, nothing of their tries left beside it.
+        from opendmt3.server import switch
+        from opendmt3.server.db import config as dbconfig
+        config = dbconfig.Config("postgresql", host="db.example", name="odt3", user="odt3")
+        failed, start = [], threading.Barrier(12)
+
+        def one():
+            start.wait()
+            try:
+                for _ in range(20):
+                    switch.record(self.data, config)
+            except OSError as e:
+                failed.append(e)
+        workers = [threading.Thread(target=one) for _ in range(12)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        self.assertEqual(failed, [])
+        self.assertEqual(switch.in_use(self.data)["kind"], "postgresql")
+        self.assertEqual(sorted(os.listdir(self.data)), [switch.IN_USE])
+
     def test_each_service_writes_a_requests_log_of_its_own(self):
         site = requestlog.RequestLog(self.data, name="requests.site.log", most_bytes=200, files=3)
         admin = requestlog.RequestLog(self.data, name="requests.admin.log", most_bytes=200, files=3)
