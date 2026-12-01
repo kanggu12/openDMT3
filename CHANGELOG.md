@@ -77,8 +77,9 @@ directories, on the sites, the admin pages and the launcher.
   process, a container or a pod of its own with its own listener and operations port, one data folder for the three;
   `compose.split.yaml` with a PostgreSQL or a MariaDB beside it, and the chart's `layout: split`. They meet in the
   database (each service's presence, the count of changes the lists are kept by, the launchers heard), never call one
-  another, and start together on an empty database; the admin service's **Network** tile shows each with its lamp.
-  One process stays the default ([The services apart](docs/server.md#the-services-apart)).
+  another, and start together on an empty database; the admin service's **Network** tile shows each with its lamp,
+  out at once when that service stops. One process stays the default
+  ([The services apart](docs/server.md#the-services-apart)).
 
 ### Changed
 

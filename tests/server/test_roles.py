@@ -86,6 +86,39 @@ class RoleTest(unittest.TestCase):
         self.assertIn("refused: --role site runs one of the server's services apart", done.stderr)
         self.assertNotIn("Traceback", done.stderr + done.stdout)
 
+    def presence_rows(self):
+        """The services' rows of presence in the data folder's SQLite file (none before its tables are made)."""
+        import sqlite3
+        connection = sqlite3.connect(switch.sqlite_file(self.data))
+        try:
+            return sorted(row[0] for row in connection.execute("SELECT service FROM service_presence"))
+        except sqlite3.OperationalError:
+            return []
+        finally:
+            connection.close()
+
+    def test_a_split_services_row_of_presence_goes_at_its_stop(self):
+        # SPLIT-17: the stop takes the row away while the database is open, so the other services' lamps go out at
+        # once (before, the keeper was cancelled first and the row stayed until it aged out).
+        if importlib.util.find_spec("uvicorn") is None:
+            self.skipTest("needs uvicorn")
+        args = server_cli.parser().parse_args(["--data", self.data, "--port", str(free_port()), "--web-port",
+                                               str(free_port()), "--admin-port", "0", "--ops-port", "0", "--role",
+                                               "site"])
+        seen = []
+
+        async def until():
+            # Up to 20 s for the service's first row, then the stop.
+            for _ in range(400):
+                found = await asyncio.to_thread(self.presence_rows)
+                if found:
+                    seen.append(found)
+                    return
+                await asyncio.sleep(0.05)
+        asyncio.run(server_cli.serve(args, self.data, until=until, settings=self.settings()))
+        self.assertEqual(seen, [["site"]])
+        self.assertEqual(self.presence_rows(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

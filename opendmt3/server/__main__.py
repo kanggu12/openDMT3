@@ -350,6 +350,8 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
     connection = database.connect("game")
     switch.record(data, opened)
     game, held, tasks = None, None, []
+    # A split service's presence keeper (None in one process): let finish at a stop, its row taken away.
+    keeper = None
     if runs_game:
         # The results a cabinet sends while the database cannot take them, kept on this PC until it can
         # (services/spool).
@@ -447,10 +449,12 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         else:
             facts = lambda: presence.facts_of(role)  # noqa: E731 (the admin service shows nothing of its own)
             listens = (lambda: any(server.started for server, _ in servers))
-        tasks.append(asyncio.ensure_future(presence.keep(database, role, facts, listens, leaving)))
+        keeper = asyncio.ensure_future(presence.keep(database, role, facts, listens, leaving))
+        tasks.append(keeper)
     try:
         # The system's stop (taken at the start, above) is the admin page's clean stop: the sites' answers finished,
-        # the game's links and the database closed. Without it the site's library stopped the site alone.
+        # the game's links and the database closed, a split service's row of presence taken away. Without it the
+        # site's library stopped the site alone.
         # What stops the run: the admin page's stop (until), and the system's where the loop takes its signal.
         asked = ([asyncio.ensure_future(until())] if until is not None else []) + (
             [asyncio.ensure_future(terminated.wait())] if handled else [])
@@ -477,6 +481,11 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
                 for server, _ in servers:
                     server.should_exit = True
                 await asyncio.wait([task for _, task in servers], timeout=10)
+            if keeper is not None:
+                # The row of presence taken away while the database is open (the keeper's own last step), so the
+                # other services' lamps go out at once rather than when the row ages; cancelled past a short wait.
+                leaving.set()
+                await asyncio.wait([keeper], timeout=presence.READ_SECONDS * 2)
             for task in tasks + asked:
                 task.cancel()
             # Each cancelled task is let finish its cancellation before the database closes under it.
