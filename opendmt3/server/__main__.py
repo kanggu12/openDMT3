@@ -320,14 +320,22 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
     # the handler it finds.
     terminated = asyncio.Event()
     handled = on_terminate(terminated.set)
-    # A start that moves the data into a database server started beside it waits for that server as the first start
-    # on one does, so one `docker compose up` with the database's service added moves the data.
-    if not await answers_for_the_move(data, settings, stop=terminated if handled else None):
-        off_terminate()
-        return
-    # The database this start opens: a start whose settings change it first makes the final copy of the SQLite file
-    # into the new one, before anything is served (switch.py), or stays on the file and says why.
-    opened, switched = open_database_for(data, settings)
+    # The services this process runs (DESIGN 11): every one (all, the default), or one of a split.
+    role = getattr(args, "role", None) or "all"
+    runs_game, runs_site, runs_admin = (role in ("all", "game"), role in ("all", "site"), role in ("all", "admin"))
+    if role == "all":
+        # A start that moves the data into a database server started beside it waits for that server as the first start
+        # on one does, so one `docker compose up` with the database's service added moves the data.
+        if not await answers_for_the_move(data, settings, stop=terminated if handled else None):
+            off_terminate()
+            return
+        # The database this start opens: a start whose settings change it first makes the final copy of the SQLite
+        # file into the new one, before anything is served (switch.py), or stays on the file and says why.
+        opened, switched = open_database_for(data, settings)
+    else:
+        # A split's service opens the database server its settings name, and moves no data into it (split_refusal
+        # refused a folder whose data is still in its SQLite file): three services would each copy it.
+        opened, switched = split_database(settings), None
     if switched:
         notes = list(notes) + [switched]
     # The database this run serves from (db.open_database): SQLite's file as before, or a server's, made or brought
@@ -340,21 +348,26 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         return
     connection = database.connect("game")
     switch.record(data, opened)
-    # The results a cabinet sends while the database cannot take them, kept on this PC until it can (services/spool).
-    held = spool.Spool(spool.path_for(data))
-    game = await GameServer(args.host, args.port, accounts=accounts.Accounts(connection),
-                            records=records.Records(connection), activity=activity.Activity(connection),
-                            webhook=notify.Webhook(args.webhook, data) if args.webhook else None,
-                            data=data, spool=held).start()
-    # One backup a day, the week's kept (backups.py); checked hourly while the server runs.
-    tasks = [asyncio.ensure_future(backups.keep_daily(database, data))]
-    operations, measure = await start_ops(args, data, game, settings, database)
+    game, held, tasks = None, None, []
+    if runs_game:
+        # The results a cabinet sends while the database cannot take them, kept on this PC until it can
+        # (services/spool).
+        held = spool.Spool(spool.path_for(data))
+        game = await GameServer(args.host, args.port, accounts=accounts.Accounts(connection),
+                                records=records.Records(connection), activity=activity.Activity(connection),
+                                webhook=notify.Webhook(args.webhook, data) if args.webhook else None,
+                                data=data, spool=held).start()
+    if runs_admin:
+        # One backup a day, the week's kept (backups.py); checked hourly while the server runs: the admin service's
+        # alone in a split (it owns the backups).
+        tasks.append(asyncio.ensure_future(backups.keep_daily(database, data)))
+    operations, measure = await start_ops(args, data, game, settings, database, role=role)
     web = None
     # The admin site's own server beside the site's (None without one), each a task of its own.
     servers = []
     # The banner's task: it ends once it has printed, so it is never one of the tasks whose end ends the server.
     announcing = None
-    if args.web_port:
+    if args.web_port and (runs_site or runs_admin):
         # The site needs its own libraries; the game server alone does not.
         import uvicorn
         from opendmt3.server.web.app import Site, create_admin_app, create_app
@@ -363,24 +376,26 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         # Where the admin pages are: a site of their own on --admin-port (the site's port answers
         # their old addresses), and on the site's port too with --admin-on-site-port.
         admin = admin_address(args)
-        site = Site(data, game_server=game, game_port=game.port, game_folder=game_folder,
+        site = Site(data, game_server=game, game_port=game.port if game is not None else args.port,
+                    game_folder=game_folder,
                     address=args.site_address, runner=runner, admin_address=admin,
                     admin_on_site_port=args.admin_on_site_port, admin_open=admin_open(args),
                     site_port=args.web_port, admin_local_only=admin_local_only(args), admin_public=admin_public(args),
                     settings=settings, database=database)
         # The operations listener, for the Server tab's lamps and its metrics' last read (None: none this run).
         site.ops = operations
-        config = web_config(uvicorn, create_app(site), args)
-        web = uvicorn.Server(config)
-        web_task = asyncio.ensure_future(web.serve())
-        tasks.append(web_task)
-        servers.append((web, web_task))
         # An address to open on this PC: a server on every address (0.0.0.0, ::) is on the loopback one too,
         # the name the owner's first-run page asks for (web.common._local).
         shown = {"0.0.0.0": "127.0.0.1", "::": "[::1]"}.get(web_host(args), web_host(args))
-        logging.getLogger("opendmt3.server").info("site on http://%s:%d/", shown, args.web_port)
+        if runs_site:
+            config = web_config(uvicorn, create_app(site), args)
+            web = uvicorn.Server(config)
+            web_task = asyncio.ensure_future(web.serve())
+            tasks.append(web_task)
+            servers.append((web, web_task))
+            logging.getLogger("opendmt3.server").info("site on http://%s:%d/", shown, args.web_port)
         admin_web = None
-        if admin:
+        if admin and runs_admin:
             # The admin site: the same Site (one database, one signer, one game server), its own app and listener.
             admin_web = uvicorn.Server(admin_config(uvicorn, create_admin_app(site), args))
             admin_task = asyncio.ensure_future(admin_web.serve())
@@ -390,21 +405,28 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
 
         async def announce():
             # Once uvicorn listens (and the admin site's too): the addresses then work.
-            while not web.started or (admin_web is not None and not admin_web.started):
+            while any(not server.started for server, _ in servers):
                 await asyncio.sleep(0.05)
             if ready is not None:
                 # Every listener listens: the one who started the server may now say that it runs.
                 ready()
             said = list(notes)
+            if role != "all":
+                said.insert(0, "This process runs the %s service of a split (--role %s)." % (role, role))
+
+            def count():
+                return connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
             # On the game server's database thread, where its connection is used (a server database's connection is
-            # one thread's at a time; this loop's own wait would hold the cabinets' answers behind the database too).
-            first = await game.database(lambda: connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]) == 0
+            # one thread's at a time; this loop's own wait would hold the cabinets' answers behind the database too);
+            # a service without the game server on a worker thread of its own.
+            first = (await game.database(count) if game is not None
+                     else await asyncio.get_running_loop().run_in_executor(None, count)) == 0
             if first and not sources.in_container():
                 # The first-run page answers a visit from this PC itself (in a container no visit is one): the admin
                 # site's when the server has one, else the site's.
                 said.insert(0, tr("First start: open %s on this PC to make the owner's account.")
                             % (admin or "http://%s:%d/" % (shown, args.web_port)))
-            banner.show(__version__, banner_rows(args, game.port), said)
+            banner.show(__version__, banner_rows(args, game.port if game is not None else args.port), said)
         announcing = asyncio.ensure_future(announce())
     elif ready is not None:
         # No site: the game server's listener, started above, is the run's only one.
@@ -452,9 +474,11 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         if operations is not None:
             await operations.close()
         metrics.REGISTRY.forget(measure)
-        await game.close()
+        if game is not None:
+            await game.close()
         connection.close()
-        held.close()
+        if held is not None:
+            held.close()
         # The pools' connections (none for SQLite's file).
         database.close()
 
@@ -634,6 +658,40 @@ def database_now(data, settings, wait=0.0):
     return db.SQLiteDatabase(switch.sqlite_file(data))
 
 
+def split_database(settings):
+    """The database a split's service opens: the database server its settings name, as they name it (no switch: the
+    data is already there, split_refusal said so), kept for the Server tab as a switch's start keeps what it opened."""
+    opened = settings_mod.database_config(settings)
+    settings.opened = opened
+    return opened
+
+
+def split_refusal(role, data, settings):
+    """Why this process cannot run as the `role` service of a split, in one line with its next step, or None (--role
+    all, or a split on a database server with no data left in the data folder's SQLite file). A split runs on a
+    database server alone (SQLite's file is one process's), and moves no data into it: three services starting at once
+    would each copy the file."""
+    if role == "all":
+        return None
+    try:
+        wanted = settings_mod.database_config(settings)
+    except DatabaseConfigError as e:
+        return str(e)
+    if wanted.kind == "sqlite":
+        return ("--role %s runs one of the server's services apart from the others, which needs a database server "
+                "they all reach (PostgreSQL, MySQL or MariaDB): SQLite's file is one process's. Run without --role, "
+                "or name the database server (--database URL or OPENDMT3_DATABASE)" % role)
+    last = switch.in_use(data)
+    if last is not None and last["kind"] == "sqlite" and os.path.isfile(switch.sqlite_file(data)):
+        from opendmt3.server.db import config as dbconfig, copy as dbcopy
+        rows = dbcopy.holds(dbconfig.Config("sqlite", path=switch.sqlite_file(data)))["rows"]
+        if rows:
+            return ("this data folder's data (%d rows) is still in its SQLite file: start the server once without "
+                    "--role with the database server named, which moves the data into it at the start, then start the "
+                    "services apart" % rows)
+    return None
+
+
 def open_database_for(data, settings):
     """(the db.config.Config this start opens, the start's words about a switch or None). Without the run's settings
     (a test's serve()), the data folder's SQLite file."""
@@ -673,7 +731,7 @@ def ready_check(database, game):
             return "the database does not answer: %s" % e
     if version != db.VERSION:
         return "the database is at version %d, this server's is %d" % (version, db.VERSION)
-    if not game.listening():
+    if game is not None and not game.listening():
         return "the game's port does not listen"
     return None
 
@@ -693,12 +751,13 @@ def game_gauges(game):
     return collect
 
 
-async def start_ops(args, data, game, settings, database=None):
+async def start_ops(args, data, game, settings, database=None, role="all"):
     """The operations listener of this run (ops.Ops, or None with --ops-port 0 or a port another program holds: said
-    once, and the server runs without it) and the game's collector, added to the registry."""
-    # The kind of database this run serves from, for the dashboards' panels by backend.
-    metrics.build_info(__version__, "all", database.kind if database is not None else "sqlite")
-    measure = metrics.REGISTRY.collect(game_gauges(game))
+    once, and the server runs without it) and the game's collector (none without the game server), added to the
+    registry."""
+    # The kind of database this run serves from and the service it is, for the dashboards' panels.
+    metrics.build_info(__version__, role, database.kind if database is not None else "sqlite")
+    measure = metrics.REGISTRY.collect(game_gauges(game)) if game is not None else None
     if not getattr(args, "ops_port", 0):
         return None, measure
     # A port this run's other listeners have (an owner's site or game moved onto it): they keep it, and the
@@ -761,6 +820,10 @@ def parser():
     p.add_argument("--admin-address", metavar="URL", default=os.environ.get("OPENDMT3_ADMIN_ADDRESS") or None,
                    help="the admin pages' public address behind the proxy (./dmt3 expose --admin-public: "
                         "https://NAME:PORT/; or OPENDMT3_ADMIN_ADDRESS): the links and redirects to them name it")
+    # Which services this process runs: all (the default), or one of a split on a database server.
+    p.add_argument("--role", choices=settings_mod.ROLES, default=os.environ.get("OPENDMT3_ROLE") or "all",
+                   help="the services this process runs: all (the default), or game, site or admin, each in a process "
+                        "of its own on one database server (or OPENDMT3_ROLE)")
     # The operations listener (ops.py): health for orchestrators, the metrics for monitoring.
     p.add_argument("--ops-port", type=int, default=int(os.environ.get("OPENDMT3_OPS_PORT") or ops.PORT),
                    help="the operations port: /health/live, /health/ready and /metrics (0: none; or OPENDMT3_OPS_PORT)")
@@ -999,6 +1062,11 @@ def main(argv=None):
             "python", stop=lambda: ask("stop"), restart=lambda: ask("restart"),
             remove=lambda delete_data: ask("remove", delete_data),
             commands={"start": " ".join(["python", "-m", "opendmt3.server"] + [shlex.quote(a) for a in given])})
+    # One of a split's services (--role): a database server, and no data left behind in the SQLite file.
+    problem = split_refusal(getattr(args, "role", None) or "all", data, run_settings)
+    if problem:
+        print("refused: %s" % problem, file=sys.stderr)
+        return 2
     run_by = runner()
     while True:
         try:

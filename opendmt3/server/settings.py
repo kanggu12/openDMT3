@@ -35,6 +35,12 @@ START, NOW = "start", "now"
 SOURCES = ("command line", "environment", "file", "default")
 
 
+# The server's services (DESIGN 11): "all" runs every one in this process; a split runs "game" (the cabinets' port),
+# "site" (the players' pages, the API, downloads and updates) and "admin" (the admin pages, the jobs, the daily
+# backup), each a process of its own on one database server.
+ROLES = ("all", "game", "site", "admin")
+
+
 class SettingsError(ValueError):
     """A value a setting refuses, or a change the deployment fixes: in words, with the setting's key."""
 
@@ -192,6 +198,10 @@ register(
             words=("Chat webhook", "채팅 웹훅")),
     Setting("site.proxy", "text", None, flag="--proxy", file="proxy", group="site",
             words=("Reverse proxy", "리버스 프록시")),
+    # Which of the server's services this process runs: all of them (one process, the default), or one of
+    # a split, each in a process (a container, a pod) of its own on one database server; the deployment says it.
+    Setting("server.role", "choice", "all", flag="--role", env="OPENDMT3_ROLE", file="role", group="listeners",
+            editable=False, choices=ROLES, words=("Service", "서비스")),
     # The operations listener and the metrics on it.
     _port("ops.port", 4729, "--ops-port", "OPENDMT3_OPS_PORT", "ops_port", ("Operations port", "운영 포트")),
     Setting("ops.host", "text", "127.0.0.1", flag="--ops-host", env="OPENDMT3_OPS_HOST", file="ops_host",
@@ -507,7 +517,7 @@ def database_config(settings):
 ARGUMENTS = (("game.host", "host"), ("game.port", "port"), ("site.host", "web_host"), ("site.port", "web_port"),
              ("admin.port", "admin_port"), ("admin.host", "admin_host"), ("site.address", "site_address"),
              ("site.webhook", "webhook"), ("site.proxy", "proxy"), ("ops.port", "ops_port"), ("ops.host", "ops_host"),
-             ("metrics.enabled", "metrics"))
+             ("metrics.enabled", "metrics"), ("server.role", "role"))
 
 
 def apply(args, settings):

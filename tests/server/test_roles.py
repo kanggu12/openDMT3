@@ -1,0 +1,91 @@
+"""SPLIT-05 and SPLIT-06: the server's services run apart (--role, DESIGN 11). Each role opens its own listeners alone
+(game: the cabinets' port; site: the players' site; admin: the admin site), and the start refuses in one line, with
+its next step, what a split cannot run on: SQLite's file (one process's), or a data folder whose data is still in it
+(three services would each copy it). On SQLite here for the listeners (the refusal is the command's, before serve);
+the split on a database server is tests/e2e/split's."""
+
+import asyncio
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from opendmt3.server import __main__ as server_cli, settings as settings_mod, switch
+from tests.ports import free_port
+from tests.server.test_copy import seed
+
+
+def listening(port):
+    """Whether something answers on 127.0.0.1:`port` now."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.5)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+class RoleTest(unittest.TestCase):
+
+    def setUp(self):
+        self.data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.data, True)
+
+    def settings(self, environ=None):
+        return settings_mod.Settings(self.data, argv=(), environ=environ or {})
+
+    def test_each_role_opens_its_own_listeners_alone(self):
+        # SPLIT-05
+        try:
+            import uvicorn  # noqa: F401 (the site's library: the site's roles need it)
+        except ImportError:
+            self.skipTest("needs uvicorn")
+        found = {}
+        for role in ("game", "site", "admin"):
+            game, web, admin = free_port(), free_port(), free_port()
+            args = server_cli.parser().parse_args(["--data", self.data, "--port", str(game), "--web-port", str(web),
+                                                   "--admin-port", str(admin), "--ops-port", "0", "--role", role])
+
+            async def until(ports=(game, web, admin), role=role):
+                # Up to 20 s for the role's listener, then what listens.
+                for _ in range(400):
+                    # A list, not a generator: an await inside a generator would make it an asynchronous one.
+                    if any([await asyncio.to_thread(listening, port) for port in ports]):
+                        break
+                    await asyncio.sleep(0.05)
+                await asyncio.sleep(0.2)
+                found[role] = tuple([await asyncio.to_thread(listening, port) for port in ports])
+            asyncio.run(server_cli.serve(args, self.data, until=until, settings=self.settings()))
+        # (game, site, admin) listening for each role.
+        self.assertEqual(found, {"game": (True, False, False), "site": (False, True, False),
+                                 "admin": (False, False, True)})
+
+    def test_a_split_on_sqlite_or_with_data_left_in_its_file_is_refused_with_its_next_step(self):
+        # SPLIT-06
+        self.assertIsNone(server_cli.split_refusal("all", self.data, self.settings()))
+        said = server_cli.split_refusal("game", self.data, self.settings())
+        self.assertIn("--role game runs one of the server's services apart from the others, which needs a database "
+                      "server", said)
+        self.assertIn("Run without --role, or name the database server", said)
+        # A database server named, the data folder's SQLite file holding data: moved first, by one start without
+        # --role.
+        server = self.settings({"OPENDMT3_DATABASE": "postgresql://odt3@db.example:5432/odt3"})
+        self.assertIsNone(server_cli.split_refusal("site", self.data, server))
+        seed(switch.sqlite_file(self.data))
+        said = server_cli.split_refusal("site", self.data, server)
+        self.assertRegex(said, r"^this data folder's data \(\d+ rows\) is still in its SQLite file: start the server "
+                               r"once without --role")
+
+    def test_the_command_refuses_a_split_on_sqlite_in_one_line(self):
+        # SPLIT-06: the server's own command, nothing served, no traceback.
+        done = subprocess.run([sys.executable, "-m", "opendmt3.server", "--data", self.data, "--role", "site",
+                               "--port", str(free_port()), "--web-port", str(free_port())],
+                              capture_output=True, text=True, timeout=120,
+                              env=dict(os.environ, PYTHONPATH=os.getcwd()))
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("refused: --role site runs one of the server's services apart", done.stderr)
+        self.assertNotIn("Traceback", done.stderr + done.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
