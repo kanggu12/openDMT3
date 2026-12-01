@@ -1,27 +1,7 @@
 {% from "_mark.html" import mark %}
-{# The sign-in pages' shared parts (admin_sign_in*.html, _ways.html): the kinds' glyphs, drawn as the fields' marks are
-   (lines of one weight, square ends), and the players' sign-in page as it will look, at a smaller scale. #}
+{# The sign-in pages' shared part (_ways.html): the kinds' glyphs, drawn as the fields' marks are (lines of one weight,
+   square ends). #}
 
 {# A kind's glyph: "oidc" a door with the way in through it (sign in at another service), "ldap" a directory's tree,
    "local" the person of the sign-in's ID field, "add" a plus. #}
 {% macro glyph(kind, size="") %}<svg class="glyph{{ ' ' ~ size if size }}" viewBox="0 0 24 24" aria-hidden="true">{% if kind == "oidc" %}<path d="M11 3.5h8.5v17H11"/><path d="M3.5 12h10"/><path d="M10 8.5 13.5 12 10 15.5"/>{% elif kind == "ldap" %}<path d="M9 3.5h6v5H9z"/><path d="M3.5 15.5h6v5h-6z"/><path d="M14.5 15.5h6v5h-6z"/><path d="M12 8.5v3.5M6.5 15.5V12h11v3.5"/>{% elif kind == "local" %}<circle cx="12" cy="8" r="4"/><path d="M4.5 20c1.4-3.7 4.3-5.6 7.5-5.6s6.1 1.9 7.5 5.6"/>{% else %}<path d="M12 5v14M5 12h14"/>{% endif %}</svg>{% endmacro %}
-
-{# The players' sign-in page with these ways in: the same parts as signin.html (the door's mark and line, the card,
-   its slots, its key, a key per OpenID Connect provider), a fixed example in them, nothing to press. `keys`: the names
-   on the providers' keys; `directory`: whether a directory's names are taken (the form says nothing different). #}
-{% macro door_preview(keys) %}
-<div class="preview-door" aria-hidden="true" inert>
-  {# The players' door: the family's lockup with SERVER, and its line. #}
-  <div class="door">{{ mark("SERVER", version, "door-mark") }}<p class="door-line">{{ w("site.tagline") }}</p></div>
-  <section class="card signin">
-    <h2>{{ w("signin.title") }}</h2>
-    <div class="form">
-      <div class="field w-id"><span class="label">{{ w("signin.id") }}</span><span class="field-slot marked"><svg class="mark lg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c1.4-3.7 4.3-5.6 7.5-5.6s6.1 1.9 7.5 5.6"/></svg><input class="lg" tabindex="-1" readonly aria-hidden="true"></span></div>
-      <div class="field w-pass"><span class="label">{{ w("signin.password") }}</span><span class="field-slot marked"><svg class="mark lg" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg><input class="lg" tabindex="-1" readonly aria-hidden="true"></span></div>
-      <div class="form-actions"><span class="btn primary">{{ w("signin.button") }}</span></div>
-    </div>
-    {% if keys %}<div class="ways">{% for name in keys %}<span class="btn" data-preview-key>{{ w("signin.with", provider=name) }}</span>{% endfor %}</div>{% endif %}
-    <p class="lost">{{ w("signin.lost") }}</p>
-  </section>
-</div>
-{% endmacro %}

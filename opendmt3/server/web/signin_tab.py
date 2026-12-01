@@ -379,7 +379,26 @@ def test_draft(site, kind, fields):
     connections closed. The server's trusted authorities count, as for a provider kept."""
     if kind not in pv.KINDS:
         raise Refused("a provider is oidc or ldap")
-    values = {f.name: fields.get(f.name, f.default) for f in pv.FIELDS if kind in f.kinds}
+    return _try(site, kind, {f.name: fields.get(f.name, f.default) for f in pv.FIELDS if kind in f.kinds})
+
+
+def test_change(site, key, changes):
+    """A provider kept here tried with `changes` over its kept fields (its secrets and its client certificate as the
+    settings keep them, never shown): test()'s answer, nothing kept. NotFound for an unknown key."""
+    model, keys = pv._model(site.data_dir, None)
+    if key not in keys:
+        raise NotFound("there is no provider %s" % key)
+    kind = model.get("signin.%s.kind" % key)
+    values = {f.name: model.get("signin.%s.%s" % (key, f.name)) for f in pv.FIELDS if kind in f.kinds}
+    if values.get("tls_ca") is None and model.get("signin.%s.ca_file" % key):
+        # The authority file under its older name, as the provider is made with it.
+        values["tls_ca"] = model.get("signin.%s.ca_file" % key)
+    values.update(changes)
+    return _try(site, kind, values)
+
+
+def _try(site, kind, values):
+    """test()'s answer for a provider made of `values` alone, made and closed here (test_draft, test_change)."""
     with tempfile.TemporaryDirectory() as scratch:
         configured = pv._configure("draft", kind, dict(values, kind=kind), data=scratch,
                                    trusted=pv._trusted(site.data_dir, dict(os.environ)))

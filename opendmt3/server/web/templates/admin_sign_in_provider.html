@@ -1,53 +1,20 @@
 {% extends "base.html" %}
 {% block title %}{{ provider.name }} · {{ w("admin.sign_in") }} · {{ w("admin.title") }} · {% endblock %}
-{% from "_signin_parts.html" import glyph with context %}
-{# One field of a row being changed, as the settings model gives it: a choice of a few as leaning keys, a switch as a
-   tick, a secret as a slot that keeps what is set until something is typed, the rest as slots; the default it falls
-   back to in the quiet colour when empty. #}
-{% macro field(f) %}
-<div class="field">
-  {% if f.kind == "bool" %}
-  <label class="check"><input type="checkbox" name="{{ f.name }}"{% if f.typed %} checked{% endif %}>{{ f.words }}</label>
-  {% elif f.kind == "choice" %}
-  <span class="label" id="l-{{ f.name }}">{{ f.words }}</span>
-  {# TLS's modes in the Server tab's words (every outgoing connection's), the others in their own. #}
-  <div class="segmented" role="radiogroup" aria-labelledby="l-{{ f.name }}">{% for c in f.choices %}<label><input type="radio" name="{{ f.name }}" value="{{ c }}"{% if c == (f.typed or f.default) %} checked{% endif %}><span>{{ w("settings.tls_short." ~ c) if f.name == "tls" else w("signin.choice." ~ f.name ~ "." ~ c) }}</span></label>{% endfor %}</div>
-  {% elif f.kind == "pem" %}
-  {# A certificate is pasted whole; what is kept is said as its facts, never typed back. #}
-  <label class="label" for="f-{{ f.name }}">{{ f.words }}</label>
-  <textarea id="f-{{ f.name }}" name="{{ f.name }}" class="pem" rows="4" spellcheck="false" autocomplete="off" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-  <p class="field-hint">{{ w("settings.pem.kept", facts=f.shown) if provider.tls.client else w("settings.pem.none") }}</p>
-  {% elif f.kind == "secret" and f.name == "tls_key" %}
-  {# A key is pasted whole too, and never shown: left empty, the one set stays. #}
-  <label class="label" for="f-{{ f.name }}">{{ f.words }}</label>
-  <textarea id="f-{{ f.name }}" name="{{ f.name }}" class="pem" rows="4" spellcheck="false" autocomplete="off" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
-  <p class="field-hint">{{ w("settings.key.set") if f.get("set") else w("settings.key.none") }}</p>
-  {% elif f.kind == "secret" %}
-  <label class="label" for="f-{{ f.name }}">{{ f.words }}</label>
-  <input id="f-{{ f.name }}" name="{{ f.name }}" type="password" autocomplete="new-password" placeholder="{{ w('signin.page.set') if f.get('set') else '' }}">
-  {% elif f.name == "urls" %}
-  <label class="label" for="f-{{ f.name }}">{{ f.words }}</label>
-  <textarea id="f-{{ f.name }}" name="{{ f.name }}" class="list" rows="{{ [f.typed.count('\n') + 1, 2]|max }}" spellcheck="false" placeholder="ldaps://dc1.corp.example">{{ f.typed }}</textarea>
-  <p class="field-hint">{{ w("signin.page.one_a_line") }}</p>
-  {% else %}
-  <label class="label" for="f-{{ f.name }}">{{ f.words }}</label>
-  <input id="f-{{ f.name }}" name="{{ f.name }}" value="{{ f.typed }}" spellcheck="false"{% if f.default and not (f.default|string).startswith("(") %} placeholder="{{ f.default_words or f.default }}"{% endif %}{% if f.kind == "int" %} inputmode="numeric"{% endif %}>
-  {% if f.default %}<p class="field-hint">{{ w("signin.page.default", value=f.default_words or f.default) }}</p>{% endif %}
-  {% endif %}
-</div>
-{% endmacro %}
-{# A row's keys while it is changed: Keep, and the way back to the facts. #}
-{% macro keys(row) %}<div class="form-actions"><button class="btn primary">{{ w("signin.page.keep") }}</button><a class="btn" href="/admin/sign_in/{{ provider.key }}#{{ row }}">{{ w("signin.page.cancel") }}</a></div>{% endmacro %}
-{# A row's Change: its few fields open in its place. #}
-{% macro change(row) %}<div class="row-acts"><a class="btn small" href="?open={{ row }}#{{ row }}">{{ w("signin.page.change") }}</a></div>{% endmacro %}
+{% from "_icons.html" import icon %}
+{# A change's sheet (signin_flows, web/wizard.py), docked to the window's edge while one is open. #}
+{% from "_wizard.html" import sheet with context %}
+{# A row's Change: its part's sheet (none while a sheet is open over the page, nor for a part the deployment fixes). #}
+{# A key acting at once beside it (Move up) comes as the call's body, first in the row's keys. #}
+{% macro change(flow, words=None) %}{% set before = caller() if caller is defined else "" %}{% if (flows.get(flow) or before|trim) and not wizard %}<div class="row-acts">{{ before }}{% if flows.get(flow) %}<a class="btn small" href="?flow={{ flow }}#sheet">{{ words or w("signin.page.change") }}</a>{% endif %}</div>{% endif %}{% endmacro %}
 {% block main %}
-{% set tab = "sign_in" %}{% set heading = provider.name %}{% set main_form = {"action": "/admin/sign_in/" ~ provider.key ~ "#connection", "value": "test", "words": w("signin.tab.test")} %}{% include "_admin_open.html" %}
-  {# The head: what it is (its glyph, its kind, its lamp), then its figures; why it cannot be used, when it cannot, in a
+{% set tab = "sign_in" %}{% set heading = provider.name %}{% set main_form = {"action": "/admin/sign_in/" ~ provider.key ~ "#connection", "value": "test", "words": w("signin.tab.test")} if not wizard else none %}{% include "_admin_open.html" %}
+  {% set preset = "oidc" if provider.kind == "oidc" else (v.directory or "ad") %}
+  {# The head: what it is (its icon, its kind, its lamp), then its figures; why it cannot be used, when it cannot, in a
      line across the head under them. #}
   <div class="card head k-status">
     <div class="k-screen provider-head">
       <div class="ident">
-        {{ glyph(provider.kind or "oidc", "lg") }}
+        {{ icon("signin-" ~ preset, "tile-icon") }}
         <div>
           <span class="kind-name">{{ w("signin.kind.oidc") if provider.kind == "oidc" else w("signin.kind.ldap." + (v.directory or "ad")) }}</span>
           <span class="lamp-line">
@@ -60,9 +27,9 @@
       </div>
       <div class="headline">
         <div class="hf"><span class="value">{{ provider.people }}</span><span class="label">{{ w("signin.tab.linked") }}</span></div>
-        <div class="hf"><span class="value words">{{ provider.last_sign_in|when if provider.last_sign_in else "-" }}</span><span class="label">{{ w("signin.page.last_sign_in") }}</span></div>
+        <div class="hf"><span class="value{{ ' words' if provider.last_sign_in }}">{{ provider.last_sign_in|when if provider.last_sign_in else "-" }}</span><span class="label">{{ w("signin.page.last_sign_in") }}</span></div>
         {# The last check only where the server checks on a schedule (a directory, or Keycloak's offline tokens). #}
-        {% if standing_way in ("offline", "check") %}<div class="hf"><span class="value words">{{ provider.last_check.at|when if provider.last_check else "-" }}</span><span class="label">{{ w("signin.page.checked", ok=provider.last_check.ran.ok, blocked=provider.last_check.ran.blocked) if provider.last_check else w("signin.page.not_checked") }}</span></div>{% endif %}
+        {% if standing_way in ("offline", "check") %}<div class="hf"><span class="value{{ ' words' if provider.last_check }}">{{ provider.last_check.at|when if provider.last_check else "-" }}</span><span class="label">{{ w("signin.page.checked", ok=provider.last_check.ran.ok, blocked=provider.last_check.ran.blocked) if provider.last_check else w("signin.page.not_checked") }}</span></div>{% endif %}
         {% if provider.waiting %}<div class="hf"><span class="value look">{{ provider.waiting }}</span><span class="label">{{ w("signin.tab.waiting") }}</span></div>{% endif %}
       </div>
       {# TLS that cannot be made is said in the Connection row, where it is mended. #}
@@ -70,22 +37,15 @@
     </div>
   </div>
   {# Its settings as rows read as sentences: where it is and how this server signs in there, who may sign in, how new
-     people come in, where it is used (switches acting at once), how leaving is seen; then what is rarely changed,
-     folded; last, taking it out. Each row's Change opens its own few fields in its place. #}
+     people come in, where it is used, how leaving is seen; then what is rarely changed, folded; last, taking it out.
+     Each row's Change opens its part in the sheet docked to the window's edge, a step at a time. #}
   <div class="card">
     <h3>{{ w("signin.page.settings") }}</h3>
     <div class="rows">
       {# ------------------------------------------------------------------------------------ connection #}
-      <div class="row fact{{ ' open' if open == 'connection' }}" id="connection">
+      <div class="row said" id="connection">
         <p class="row-label">{{ w("signin.row.connection") }}</p>
         <div class="row-value">
-          {% if open == "connection" %}
-          <form method="post" action="/admin/sign_in/{{ provider.key }}#connection" class="fact-form" novalidate>
-            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save"><input type="hidden" name="row" value="connection">
-            {% for f in rows.connection %}{{ field(f) }}{% endfor %}
-            {{ keys("connection") }}
-          </form>
-          {% else %}
           {% if provider.kind == "oidc" %}
           <p>{{ facts.connection }}{% if secret_set %} {{ w("signin.fact.secret_set") }}{% endif %}</p>
           {% if provider.addresses %}<p>{{ w("signin.fact.addresses") }}</p>
@@ -93,150 +53,97 @@
           {% else %}
           <p>{{ facts.connection }} {{ facts.bind if facts.bind else w("signin.fact.anonymous") }}{% if secret_set %} {{ w("signin.fact.password_set") }}{% endif %}</p>
           {% endif %}
-          {# Its TLS: what it checks the certificate against, its client certificate (set under More); then why it fails. #}
+          {# Its TLS: what it checks the certificate against, its client certificate; then why it fails. #}
           {% if facts.tls %}<p>{{ facts.tls|join(" ") }}</p>{% endif %}
           {% if facts.failure and not tested %}<p class="row-error">{{ facts.failure }}</p>{% endif %}
-          {% if tested %}<p class="said"><span class="dot {{ 'on' if tested.ok else 'bad' }}" aria-hidden="true"></span>{{ tested_words }}</p>{% endif %}
+          {# Test's answer: the sheet's check rows, a failure in plain words with the next step. #}
+          {% if tested_rows %}
+          <ul class="checklist page-checks" role="status" aria-live="polite">
+            {% for c in tested_rows %}<li class="check-row {{ c.state }}"><i class="dot {{ c.state }}" aria-hidden="true"></i><span class="check-name">{{ c.name }}</span><span class="check-words">{{ c.words }}</span></li>{% endfor %}
+          </ul>
           {% endif %}
         </div>
-        {% if open != "connection" %}{{ change("connection") }}{% endif %}
+        {{ change("connection") }}
       </div>
       {# ------------------------------------------------------------------------------------ who may sign in #}
-      <div class="row fact{{ ' open' if open == 'who' }}" id="who">
+      <div class="row said" id="who">
         <p class="row-label">{{ w("signin.row.who") }}</p>
         <div class="row-value">
-          {% if open == "who" %}
-          <form method="post" action="/admin/sign_in/{{ provider.key }}#who" class="fact-form" novalidate>
-            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save"><input type="hidden" name="row" value="who">
-            {% for list_name in ("required", "admins") %}
-            <div class="field" data-chips="{{ list_name }}">
-              <span class="label">{{ w("signin.row.who." + list_name) }}</span>
-              <ul class="chips-line">{% for g in groups[list_name] %}<li><label class="group-chip{{ ' admin' if list_name == 'admins' }}" title="{{ g.value }}"><input type="checkbox" name="{{ list_name }}" value="{{ g.value }}" checked hidden>{{ g.name }}<span aria-hidden="true">&times;</span></label></li>{% endfor %}</ul>
-              <input name="add_{{ list_name }}" placeholder="{{ w('signin.row.find_group') if provider.kind == 'ldap' else w('signin.row.add_group') }}" spellcheck="false" autocomplete="off"{% if provider.kind == "ldap" %} data-find-groups="/admin/sign_in/{{ provider.key }}/groups"{% endif %} aria-label="{{ w('signin.row.who.' + list_name) }}">
-              <div class="found-groups" aria-live="polite"></div>
-            </div>
-            {% endfor %}
-            {{ keys("who") }}
-          </form>
-          {% else %}
           <p>{% if groups.required %}{{ w("signin.fact.required") }}{% else %}{{ w("signin.fact.everyone", provider=provider.name) }}{% endif %}</p>
           {% if groups.required %}<ul class="chips-line">{% for g in groups.required %}<li class="group-chip" title="{{ g.value }}">{{ g.name }}</li>{% endfor %}</ul>{% endif %}
           <p>{% if groups.admins %}{{ w("signin.fact.admins") }}{% else %}{{ w("signin.fact.no_admins") }}{% endif %}</p>
           {% if groups.admins %}<ul class="chips-line">{% for g in groups.admins %}<li class="group-chip admin" title="{{ g.value }}">{{ g.name }}</li>{% endfor %}</ul>{% endif %}
-          {% endif %}
         </div>
-        {% if open != "who" %}{{ change("who") }}{% endif %}
+        {{ change("who") }}
       </div>
       {# ------------------------------------------------------------------------------------ new people #}
-      <div class="row fact{{ ' open' if open == 'new' }}" id="new">
+      <div class="row said" id="new">
         <p class="row-label">{{ w("signin.row.new") }}</p>
-        <div class="row-value">
-          {% if open == "new" %}
-          <form method="post" action="/admin/sign_in/{{ provider.key }}#new" class="fact-form" novalidate>
-            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save"><input type="hidden" name="row" value="new">
-            <div class="field">
-              <span class="label" id="l-new">{{ w("signin.row.new.ask") }}</span>
-              <div class="segmented" role="radiogroup" aria-labelledby="l-new">{% for c in ("off", "invitation", "first") %}<label><input type="radio" name="provisioning" value="{{ c }}"{% if c == new_way %} checked{% endif %}><span>{{ w("signin.new." + c) }}</span></label>{% endfor %}</div>
-            </div>
-            <label class="check"><input type="checkbox" name="held"{% if held %} checked{% endif %}>{{ w("signin.new.held") }}</label>
-            <p class="effect">{{ w("signin.new.effect." + new_way + (".held" if held and new_way == "first" else "")) }}</p>
-            {{ keys("new") }}
-          </form>
-          {% else %}
-          <p>{{ w("signin.new.effect." + new_way + (".held" if held and new_way == "first" else "")) }}</p>
-          {% endif %}
-        </div>
-        {% if open != "new" %}{{ change("new") }}{% endif %}
+        <div class="row-value"><p>{{ w("signin.new.effect." + new_way + (".held" if held and new_way == "first" else "")) }}</p></div>
+        {{ change("people") }}
       </div>
       {# ------------------------------------------------------------------------------------ where it is used #}
-      <div class="row fact switch-row" id="doors">
+      <div class="row said" id="doors">
         <p class="row-label">{{ w("signin.row.doors") }}</p>
         <div class="row-value">
-          <div class="switches">
-            {% for door in ("enabled", "site", "admin", "launcher") %}
-            <form method="post" action="/admin/sign_in/{{ provider.key }}#doors"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="toggle"><button class="switch" type="submit" role="switch" name="field" value="{{ door }}" aria-checked="{{ 'true' if v[door] else 'false' }}"{% if door in fixed %} disabled{% endif %}><span class="track"></span>{{ w("signin.switch." + door) }}</button></form>
-            {% endfor %}
-          </div>
-          {% if total > 1 %}
-          {# Its place in the order: the sign-in page's keys and the directories the form tries. #}
-          <form method="post" action="/admin/sign_in/{{ provider.key }}#doors" class="order-line"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="up"><p>{{ w("signin.order.line", n=position, total=total) }}</p>{% if position > 1 %}<button class="btn small">{{ w("signin.tab.up") }}</button>{% endif %}</form>
+          {% if provider.enabled %}
+          <ul class="chips-line">{% for door in ("site", "admin", "launcher") if v[door] %}<li class="door-chip">{{ w("signin.chip." + door) }}</li>{% else %}<li class="door-chip off">{{ w("signin.tile.sentence.nowhere") }}</li>{% endfor %}</ul>
+          {% else %}
+          <p>{{ w("signin.tile.sentence.off") }}</p>
           {% endif %}
+          {# Its place in the order: the sign-in page's keys and the directories the form tries. #}
+          {% if total > 1 %}<p class="order-line">{{ w("signin.order.line", n=position, total=total) }}</p>{% endif %}
         </div>
+        {# Move up beside Change, the row's keys together (on a phone too, where they stand under the row's words). #}
+        {% call change("where") %}{% if total > 1 and position > 1 %}<form method="post" action="/admin/sign_in/{{ provider.key }}#doors"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="up"><button class="btn small">{{ w("signin.tab.up") }}</button></form>{% endif %}{% endcall %}
       </div>
       {# ------------------------------------------------------------------------------------ standing #}
-      <div class="row fact{{ ' open' if open == 'standing' }}" id="standing">
+      <div class="row said" id="standing">
         <p class="row-label">{{ w("signin.row.standing") }}</p>
         <div class="row-value">
-          {% if open == "standing" %}
-          <form method="post" action="/admin/sign_in/{{ provider.key }}#standing" class="fact-form" novalidate>
-            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save"><input type="hidden" name="row" value="standing">
-            {% for f in rows.standing %}{{ field(f) }}{% endfor %}
-            {{ keys("standing") }}
-          </form>
-          {% else %}
           <p>{{ facts.standing }}</p>
           {% if v.local_passwords %}<p>{{ w("signin.fact.local_passwords") }}</p>{% endif %}
           {% if v.signout %}<p>{{ w("signin.fact.signout", provider=provider.name) }}</p>{% endif %}
-          {% endif %}
         </div>
-        {% if open != "standing" %}{{ change("standing") }}{% endif %}
+        {{ change("standing") }}
       </div>
       {% if provider.kind == "ldap" %}
       {# ------------------------------------------------------------------------------------ a person tried #}
-      <div class="row fact{{ ' open' if open == 'person' or person }}" id="person">
+      <div class="row said" id="person">
         <p class="row-label">{{ w("signin.row.person") }}</p>
-        <div class="row-value">
-          {% if open == "person" or person %}
-          <form method="post" action="/admin/sign_in/{{ provider.key }}#person" class="fact-form" novalidate>
-            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="person">
-            <div class="field"><label class="label" for="p-name">{{ w("signin.page.person.name") }}</label><input id="p-name" name="name" autocapitalize="none" spellcheck="false" placeholder="alice"></div>
-            <div class="field"><label class="label" for="p-password">{{ w("signin.password") }}</label><input id="p-password" name="password" type="password" autocomplete="off"></div>
-            {% if person %}<p class="said"><span class="dot {{ 'on' if person.ok else 'bad' }}" aria-hidden="true"></span>{{ person_words }}</p>{% endif %}
-            <div class="form-actions"><button class="btn primary">{{ w("signin.page.person.try") }}</button><a class="btn" href="/admin/sign_in/{{ provider.key }}#person">{{ w("signin.page.cancel") }}</a></div>
-          </form>
-          {% else %}
-          <p>{{ w("signin.row.person.line") }}</p>
-          {% endif %}
-        </div>
-        {% if open != "person" and not person %}<div class="row-acts"><a class="btn small" href="?open=person#person">{{ w("signin.page.person.try") }}</a></div>{% endif %}
+        <div class="row-value"><p>{{ w("signin.row.person.line") }}</p></div>
+        {{ change("person", w("signin.page.person.try")) }}
       </div>
       {% endif %}
     </div>
     {# What is rarely changed: folded, each part a row with its values (the defaults said so) and its own Change. #}
-    <details class="more-row" id="more"{% if open in more_rows %} open{% endif %}>
+    <details class="more-row" id="more">
       <summary><span class="row-label">{{ w("signin.row.more") }}</span><span>{{ w("signin.row.more.line") }}</span></summary>
       <div class="rows">
         {% for name, fields in more %}
-        <div class="row fact{{ ' open' if open == name }}" id="{{ name }}">
+        <div class="row said" id="{{ name }}">
           <p class="row-label">{{ w("signin.more." + name) }}</p>
           <div class="row-value">
-            {% if open == name %}
-            <form method="post" action="/admin/sign_in/{{ provider.key }}#{{ name }}" class="fact-form" novalidate>
-              <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="save"><input type="hidden" name="row" value="{{ name }}">
-              {% for f in fields %}{{ field(f) }}{% endfor %}
-              {% if name == "tls" and provider.tls.client %}<label class="check"><input type="checkbox" name="client_remove">{{ w("signin.tls.client_remove") }}</label>{% endif %}
-              {{ keys(name) }}
-            </form>
-            {% else %}
             {% for f in fields %}<p>{{ f.words }}: <b>{{ f.shown }}</b>{% if f.is_default %}<span class="default-mark">{{ w("signin.more.default") }}</span>{% endif %}</p>{% endfor %}
-            {% endif %}
           </div>
-          {% if open != name %}{{ change(name) }}{% endif %}
+          {{ change(name) }}
         </div>
         {% endfor %}
       </div>
     </details>
     {# Taking it out: a row of its own at the foot, asked first. #}
     <div class="rows">
-      <div class="row fact" id="remove">
+      <div class="row said" id="remove">
         <p class="row-label">{{ w("signin.page.remove") }}</p>
-        <div class="row-value"><p>{{ w("signin.page.remove.detail") }}</p></div>
+        <div class="row-value"><p>{{ w("signin.page.remove.detail", provider=provider.key) }}</p></div>
+        {% if not wizard %}
         <div class="row-acts">
-          <form method="post" action="/admin/sign_in" data-ask="{{ w('signin.page.remove.ask', name=provider.name) }}" data-ask-title="{{ w('signin.page.remove') }}" data-ask-detail="{{ w('signin.page.remove.detail') }}" data-ask-yes="{{ w('signin.page.remove') }}">
+          <form method="post" action="/admin/sign_in" data-ask="{{ w('signin.page.remove.ask', name=provider.name) }}" data-ask-title="{{ w('signin.page.remove') }}" data-ask-detail="{{ w('signin.page.remove.detail', provider=provider.key) }}" data-ask-yes="{{ w('signin.page.remove') }}">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="key" value="{{ provider.key }}">
             <button class="btn small danger">{{ w("signin.page.remove.key") }}</button>
           </form>
         </div>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -248,7 +155,7 @@
     <ul class="line-list">
       {% for p in people %}
       <li class="{{ 'off' if p.disabled and not p.held }}">
-        <span class="dot{{ ' look' if p.held else (' on' if p.standing == 'ok' and not p.disabled else (' bad' if p.standing == 'ended' or p.disabled else '')) }}" aria-hidden="true"></span>
+        <span class="dot{{ ' wait' if p.held else (' on' if p.standing == 'ok' and not p.disabled else (' bad' if p.standing == 'ended' or p.disabled else '')) }}" aria-hidden="true"></span>
         <div class="what"><b><a href="/admin/players/{{ p.login_id }}">{{ p.dj_name }}</a> <code>{{ p.login_id }}</code></b><span>{{ p.name or "-" }}{% if p.held %} · {{ w("signin.page.held") }}{% elif p.disabled %} · {{ w("signin.page.blocked") }}{% endif %}</span></div>
         <span class="when">{{ w("signin.tab.last", at=p.last_sign_in|when) if p.last_sign_in else w("admin.never") }}</span>
         <span></span>
@@ -257,5 +164,6 @@
     </ul>
   </div>
   {% endif %}
+{% if wizard %}{{ sheet(wizard) }}{% endif %}
 {% include "_admin_close.html" %}
 {% endblock %}

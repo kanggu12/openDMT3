@@ -40,11 +40,13 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 - Signing in through other services, beside the server's own passwords: OpenID Connect providers (Keycloak,
   Authentik, Entra ID, Zitadel) and LDAP directories (Active Directory, Samba AD, OpenLDAP, 389 DS, FreeIPA)
   ([Signing in through other services](docs/server.md#signing-in-through-other-services)). The admin pages' new
-  **Sign-in** tab adds each one, tests it and a person in it, and says the doors it serves (the players' site, the
-  admin site, the launcher), who it lets in and what its last check found. Through a provider a person signs in on its
-  own page; through a directory with their name and password there, on the usual form. A new person's account is made
-  at their first sign-in, waits for an admin to let them in, or comes through an invitation alone, as the provider is
-  set; each person is linked once, by the provider's own ID for them, never by a name or an e-mail.
+  **Sign-in** tab adds each one a question a step in a sheet at the window's edge, its connection checked before it
+  is kept (what failed said in plain words, with what to do), tests it and a person in it, and says the doors it
+  serves (the players' site, the admin site, the launcher), who it lets in and what its last check found. Through a
+  provider a person signs in on its own page; through a directory with their name and password there, on the usual
+  form. A new person's account is made at their first sign-in, waits for an admin to let them in, or comes through an
+  invitation alone, as the provider is set; each person is linked once, by the provider's own ID for them, never by a
+  name or an e-mail.
 - What a provider says, the server follows: its groups give the admin pages where it is set to, and a person it
   removed, disabled or left out of the groups that may sign in is blocked at their next sign-in or its next check
   (their sign-ins and tokens ended, a new card, the old one refused at a cabinet), then let back in by itself once the

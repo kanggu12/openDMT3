@@ -734,10 +734,9 @@
   });
 }());
 
-// The sign-in pages (admin_sign_in_provider.html, admin_sign_in_new.html): a directory's groups found as one types
-// (data-find-groups: the page's own address that answers them), each found one a key that adds it as a chip ticked to
-// be kept; a chip's remove key leaves it out of what is kept (unticked, struck). And the new provider's name on the
-// sign-in page's preview as it is typed (data-preview-name: its key's words with {} for the name).
+// The sign-in sheets' groups (_wizard.html's groups field, signin_flows): a directory's groups found as one types
+// (data-find-groups: the provider page's own address that answers them), each found one a key that adds it as a chip
+// ticked to be kept; a chip pressed is left out of what is kept (unticked, struck) until it is pressed again.
 (function () {
   "use strict";
   var waiting = null;
@@ -760,14 +759,6 @@
   }
   document.addEventListener("input", function (event) {
     var field = event.target;
-    if (field.dataset && field.dataset.previewName !== undefined) {
-      var words = field.dataset.previewName;
-      var keys = document.querySelectorAll("[data-preview-key]");
-      if (keys.length) {
-        keys[keys.length - 1].textContent = words.replace("{}", field.value.trim() || field.placeholder);
-      }
-      return;
-    }
     if (!field.dataset || !field.dataset.findGroups) { return; }
     var holder = field.closest("[data-chips]");
     var found = holder && holder.querySelector(".found-groups");

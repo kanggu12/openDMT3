@@ -41,6 +41,55 @@
   {# A certificate: its sheet, two lines of it, and its seal with ribbons. #}
   <path d="M6 9h30l4 4v19H6z"/><path d="M11 16h18M11 22h12"/><path class="hi" d="M31 27a5 5 0 1 0 0.1 0z"/>
   <path class="hi" d="M28 35l-2 7 5-2 5 2-2-7"/>
+{# The sign-in services (signin_flows, the Sign-in tab's tiles): what people sign in with. #}
+{% elif name == "signin-oidc" %}
+  {# Another service's door, the way in going through it: signing in on its own page. #}
+  <path d="M22 7h16l4 4v30H22"/><path class="hi" d="M6 24h24M24 18l6 6-6 6"/>
+{% elif name == "signin-ldap" %}
+  {# A directory: its root plate and two branches under it. #}
+  <path d="M17 6h11l4 4v7H17z"/><path d="M6 31h13v11H6zM29 31h13v11H29z"/><path class="hi" d="M24 17v7M12 31v-7h24v7"/>
+{% elif name == "signin-ad" %}
+  {# A domain: a directory's tree inside its ring. #}
+  <path d="M24 5a19 19 0 1 1-0.1 0z"/><path d="M20 13h8v7h-8zM12 28h8v7h-8zM28 28h8v7h-8z"/>
+  <path class="hi" d="M24 20v4M16 28v-4h16v4"/>
+{% elif name == "signin-local" %}
+  {# A person of this server: the sign-in field's person. #}
+  <path d="M24 8a8 8 0 1 1-0.1 0z"/><path d="M9 41c2.6-7.6 8.2-11.5 15-11.5S36.4 33.4 39 41"/>
+  <path class="hi" d="M16 41h16"/>
+{# How new people come in (signin_flows' people step). #}
+{% elif name == "people-first" or name == "people-held" or name == "people-off" %}
+  {# A person; let in at once (a spark), held for an admin (an hourglass), or none new (struck out). #}
+  <path d="M20 9a7 7 0 1 1-0.1 0z"/><path d="M7 40c2.3-6.8 7.3-10.3 13-10.3S30.7 33.2 33 40"/>
+  {% if name == "people-first" %}<path class="hi" d="M37 8v12M31 14h12"/>{% endif %}
+  {% if name == "people-held" %}<path class="hi" d="M32 7h11M32 23h11M33 7l9 8-9 8M42 7l-9 8 9 8"/>{% endif %}
+  {% if name == "people-off" %}<path class="hi" d="M6 42L42 6"/>{% endif %}
+{% elif name == "people-invitation" %}
+  {# An invitation: its card, the link's way into it. #}
+  <path d="M6 13h32l4 4v21H6z"/><path class="hi" d="M6 13l18 13 18-13"/>
+{# Where a sign-in service is used (signin_flows' doors step). #}
+{% elif name == "door-site" %}
+  {# A browser's window: the players' site. #}
+  <path d="M5 9h34l4 4v26H5z"/><path d="M5 17h38"/><path class="hi" d="M10 13h3M16 13h3M12 25h24M12 31h16"/>
+{% elif name == "door-admin" %}
+  {# The admin pages: a plate of sliders, each at its setting. #}
+  <path d="M5 9h34l4 4v26H5z"/><path d="M11 19h26M11 29h26"/><path class="hi" d="M17 16v6M30 26v6"/>
+{% elif name == "door-launcher" %}
+  {# The launcher's PC: its screen, the game's start on it, its stand. #}
+  <path d="M5 8h34l4 4v20H5z"/><path d="M18 41h12M24 32v9"/><path class="hi" d="M20 14l10 6-10 6z"/>
+{# How a person's leaving is seen (signin_flows' standing step). #}
+{% elif name == "standing-offline" or name == "standing-check" %}
+  {# A clock: looked at again on a schedule. #}
+  <path d="M24 6a18 18 0 1 1-0.1 0z"/><path class="hi" d="M24 14v10l7 5"/>
+{% elif name == "standing-logout" %}
+  {# The service's door, its sign-out coming out of it. #}
+  <path d="M26 7H10v34h16"/><path d="M10 7h12"/><path class="hi" d="M18 24h24M36 18l6 6-6 6"/>
+{% elif name == "standing-sign-in" %}
+  {# A person, read again as they come in. #}
+  <path d="M18 9a7 7 0 1 1-0.1 0z"/><path d="M5 40c2.3-6.8 7.3-10.3 13-10.3S28.7 33.2 31 40"/>
+  <path class="hi" d="M32 27h11M38 22l5 5-5 5"/>
+{% elif name == "power" %}
+  {# Off: the switch's mark. #}
+  <path class="hi" d="M24 6v16"/><path d="M14 12a16 16 0 1 0 20 0"/>
 {% elif name == "close" %}
   <path d="M14 14l20 20M34 14L14 34"/>
 {% elif name == "tick" %}

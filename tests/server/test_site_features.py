@@ -1796,6 +1796,8 @@ class StatesTest(SiteBase):
             "tried the copy to postgresql://opendmt3@db:5432/opendmt3":
                 "복사를 시험했습니다: postgresql://opendmt3@db:5432/opendmt3",
             "trusted the authority Made-up Arcade Root CA": "인증 기관을 신뢰했습니다: Made-up Arcade Root CA",
+            "added the sign-in provider corp-ad": "로그인 공급자를 추가했습니다: corp-ad",
+            "removed the sign-in provider corp-ad": "로그인 공급자를 뺐습니다: corp-ad",
             "stopped trusting the authority Made-up Arcade Root CA":
                 "인증 기관을 더 이상 믿지 않습니다: Made-up Arcade Root CA",
             "uploaded a backup as u.sqlite (4096 bytes)": "백업을 올렸습니다: u.sqlite(4096바이트)",
@@ -1818,7 +1820,7 @@ class StatesTest(SiteBase):
                 if name.endswith(".py"):
                     with open(os.path.join(folder, name), encoding="utf-8") as f:
                         calls += len(re.findall(r"(?<!def )\b_log_change\(|self\._log\(", f.read()))
-        self.assertEqual(calls, 60, "a line was added to (or taken from) the change log: give it its words in "
+        self.assertEqual(calls, 64, "a line was added to (or taken from) the change log: give it its words in "
                                     "strings.py (log.change.*) and its line in this test")
 
     def test_home_puts_the_way_to_play_beside_the_dj(self):

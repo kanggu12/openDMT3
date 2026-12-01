@@ -1,27 +1,27 @@
-"""The admin site's Sign-in tab, a provider's page, a new provider's steps, and the ways in on a player's page and on
-the Account page: the pages of signin_tab.py's model, whose API twins are api_signin.py's. Every action is a form post
-with the page's form token; what is done or refused is said by the page's toast.
+"""The admin site's Sign-in tab, a provider's page, and the ways in on a player's page and on the Account page: the
+pages of signin_tab.py's model, whose API twins are api_signin.py's. Every action is a form post with the page's form
+token; what is done or refused is said by the page's toast.
 
-The pages show facts, not fields (the owner, 11-24): the tab is the ways in as tiles beside the players' sign-in page
-as it will look, and the invitations as lines; a provider's page is its head (what it is, its lamp, its figures) and
-its settings as rows read as sentences, each with a Change that opens just that row's few fields in its place (?open=),
-the doors as switches that act at once, what is rarely changed folded under More with its defaults shown, and the
-people linked through it; a new provider is added in steps, one question a page (/admin/sign_in/new), its answers kept
-sealed in a cookie of that path until the last step keeps them.
+The pages show facts, not fields (the owner, 11-24 and 11-26): the tab is the ways in as tiles (an icon, a lamp, one
+plain sentence, two facts, the key that opens its page) beside the players' sign-in page as it will look, an empty
+state drawn when there is no service yet, and the invitations as lines; a provider's page is its head (what it is,
+its lamp, its figures) and its settings as rows read as sentences. Every change is made a step at a time in the sheet
+docked to the window's edge (signin_flows.py, web/wizard.py): a new sign-in service over the tab, each part of a
+provider over its page, its connection tried before it is kept, a failure said in plain words with the one next
+step; nothing is changed in place.
 
-- /admin/sign_in: the tab (POST: an invitation made, given a new link, revoked; a provider taken out).
-- /admin/sign_in/new: the steps (kind, connection tested live, who and where, done).
-- /admin/sign_in/{key}: a provider (POST: a row kept, a door switched, Test, a person tried).
-- /admin/sign_in/{key}/groups?q=: a directory's groups for the page's group picker (JSON; the API's twin is
+- /admin/sign_in: the tab (POST: an invitation made, given a new link, revoked; a provider taken out; a step of the
+  new service's sheet).
+- /admin/sign_in/new: the older address of a new provider's steps: the tab with its sheet open.
+- /admin/sign_in/{key}: a provider (POST: Test, Move up, a step of one of its sheets).
+- /admin/sign_in/{key}/groups?q=: a directory's groups for the sheet's group picker (JSON; the API's twin is
   POST /api/v1/server/sign_in/providers/{key}/find_groups).
 - /admin/players/{login_id}/ways and /account/ways: the forms of the Ways in lists.
 """
 
 import hmac
 import json
-import os
 import re
-import secrets
 import time
 import urllib.parse
 
@@ -34,18 +34,13 @@ from opendmt3.server.db import tls as tlsmod
 from opendmt3.server.services import invitations as inv
 from opendmt3.server.services import providers as pv
 from opendmt3.server.services.reach import Unreachable
-from opendmt3.server.web import oidc_pages, outside, signin_tab, strings
-from opendmt3.server.web.common import _not_found, _redirect
+from opendmt3.server.web import outside, signin_flows, signin_tab, strings, wizard
+from opendmt3.server.web.common import _not_found, _players_address, _redirect
 from opendmt3.server.web.work import long
 
-# A provider's settings, by the row of its page that holds them (a field of the other kind is left out). The rows
-# that open in place hold a few each; what is rarely changed is in More's rows.
-ROWS = {
-    "connection": ("issuer", "client_id", "client_secret", "urls", "bind", "bind_password"),
-    "standing": ("standing", "check_minutes", "local_passwords", "signout"),
-}
-# TLS (db/tls.py) under More, as the Server tab keeps the database's: the mode, the provider's own authority's file, a
-# client certificate and its key; the Connection row says what they make of the connection.
+# What is rarely changed, by the part of a provider's page that shows it (each a sheet of its own: signin_flows.MORE);
+# TLS (db/tls.py) as the Server tab keeps the database's: the mode, the provider's own authority's file, a client
+# certificate and its key.
 TLS = ("tls", "tls_ca", "tls_cert", "tls_key")
 MORE = {
     "ldap": (("page", ("name",)), ("names", ("directory", "people", "names", "stable")),
@@ -54,16 +49,15 @@ MORE = {
     "oidc": (("page", ("name",)), ("claims", ("scopes", "groups_claim", "userinfo")), ("made", ("id_from", "dj_from")),
              ("tls", TLS), ("time", ("skew",))),
 }
-# A list field (groups) is shown and kept one item a line; the addresses with spaces between them.
+# A list field (groups) is shown one item a line; the addresses with spaces between them.
 LISTS = ("required", "admins")
 SPACED = ("urls",)
 # The defaults the provider's settings model leaves empty, as its client fills them.
 OIDC_DEFAULTS = {"id_from": "preferred_username", "dj_from": "name"}
-# The doors' switches, in their row's order (enabled: the provider in use at all).
-SWITCHES = ("enabled", "site", "admin", "launcher")
-# How long a new provider's answers are kept between its steps (seconds), and where.
-DRAFT_SECONDS, DRAFT_PLACE, DRAFT_COOKIE = 1800, "new provider", "opendmt3_admin_new_provider"
-STEPS = ("kind", "connect", "who", "done")
+# The older addresses of a provider's in-place changes (?open=row): the sheet of that part now.
+OPENED = {"connection": "connection", "who": "who", "new": "people", "doors": "where", "standing": "standing",
+          "person": "person", "page": "page", "claims": "claims", "names": "names", "made": "made", "groups": "groups",
+          "tls": "tls", "time": "time"}
 
 
 # Why a provider cannot be used, as the settings model says it (in English, the API's), and its words on the pages
@@ -197,28 +191,6 @@ def _whole(text):
     return (text or "").replace("-", "-\u2060")
 
 
-def _from_form(provider, names, form):
-    """The fields of one row a page sent, as the model keeps them: a secret or a certificate only when one is typed
-    (pasted), a switch from its tick, a list one item a line; a field the deployment gives is never sent."""
-    changes = {}
-    for f in _field_views(provider, names, "en"):
-        if not f["editable"]:
-            continue
-        name = f["name"]
-        if f["kind"] in ("secret", "pem"):
-            if form.get(name, "").strip():
-                changes[name] = form[name]
-            continue
-        if f["kind"] == "bool":
-            changes[name] = form.get(name) == "on"
-            continue
-        value = form.get(name, "")
-        if name in SPACED:
-            value = " ".join(value.split())
-        changes[name] = value.strip() if value.strip() != "" else None
-    return changes
-
-
 def _group_name(value):
     """A group as a chip says it: a DN's first part's value (CN=Arcade,OU=... -> Arcade), any other as it is."""
     first = value.split(",", 1)[0]
@@ -288,6 +260,98 @@ def _key_from(name, taken):
     return key
 
 
+class Given(dict):
+    """A form posted, as the sheets' steps read it: its value by name, and getlist() for a name sent several times
+    (the groups kept as chips)."""
+
+    def __init__(self, form):
+        super().__init__((k, v) for k, v in form.items() if isinstance(v, str))
+        self._lists = {k: [v for v in form.getlist(k) if isinstance(v, str)] for k in form.keys()}
+
+    def getlist(self, name):
+        return list(self._lists.get(name, []))
+
+
+def failure_words(one, language):
+    """Why a provider's connection fails, for its row and its tile: its TLS that cannot be made, or its last failure to
+    reach it in plain words with the next step (a TLS failure by its code), with when; None while it answers."""
+    tls = one["tls"]
+    if tls["problem"]:
+        return tls_words(language, tls["problem"]["code"], tls["problem"]["error"])
+    failure = tls["failure"]
+    if not failure:
+        return None
+    w = strings.words(language)
+    why = tls_words(language, failure["code"], failure["error"], failure["host"]) if failure["code"] else \
+        signin_flows.failure(w, one["kind"] or "oidc", {"error": failure["reason"], "reason": failure["error"]},
+                             _values(one))[1]
+    return w("signin.failure", at=time.strftime("%H:%M", time.localtime(failure["at"])), why=why)
+
+
+def _places(w, values):
+    """The places a provider is used, as a sentence names them ("the site and the launcher"; Korean "사이트·런처")."""
+    places = [w("signin.tile.door." + door) for door in ("site", "admin", "launcher") if values.get(door)]
+    if w.language == "ko" or len(places) < 2:
+        return "·".join(places) if w.language == "ko" else "".join(places)
+    return "%s %s %s" % (", ".join(places[:-1]), w("signin.flow.and"), places[-1])
+
+
+def tiles(model, language, local, page):
+    """The tab's tiles, as the Server tab's are: this server's own accounts first, then each provider's, each its
+    drawn icon, its lamp (lit in use, pink when it cannot be used or stopped answering, dark when turned off), its name,
+    one plain sentence of what it is doing (what went wrong in a few words: its page says it whole, with what to do),
+    two facts and the key that opens its page; last, the players' sign-in page as these make it. `page`: that page's
+    address, its keys' names and the directories its form takes."""
+    w = strings.words(language)
+    out = [{"key": "local", "icon": "signin-local", "lamp": "on", "title": w("signin.tab.local"),
+            "sentence": w("signin.tile.local.sentence"),
+            "facts": [{"name": w("signin.tile.local.accounts"), "value": local},
+                      {"name": w("signin.tile.local.way"), "value": w("signin.tab.local.kind")}],
+            "go": ("/admin/players", w("signin.tile.local.key"))}]
+    for p in model["providers"]:
+        values = _values(p)
+        kind = p["kind"] or "oidc"
+        icon = "signin-oidc" if kind == "oidc" else "signin-" + (values.get("directory") or "ad")
+        failure = (p.get("tls") or {}).get("failure") if p["state"] == "ready" else None
+        problem = (p.get("tls") or {}).get("problem") or {}
+        if p["state"] == "missing":
+            lamp, sentence = "bad", w("signin.tile.sentence.missing", what=", ".join(p["missing"]))
+        elif p["state"] == "problem":
+            lamp = "bad"
+            sentence = w("signin.tile.problem.unreadable" if problem.get("code") == "unreadable" else
+                         "signin.tile.problem")
+        elif not p["enabled"]:
+            lamp, sentence = "quiet", w("signin.tile.sentence.off")
+        elif failure:
+            lamp = "bad"
+            sentence = w("signin.tile.failing", at=time.strftime("%H:%M", time.localtime(failure["at"])),
+                         what=signin_flows.failing_words(w, kind, {"error": failure["reason"],
+                                                                   "reason": failure["error"],
+                                                                   "tls_problem": failure["code"]}))
+        elif not any(values.get(door) for door in ("site", "admin", "launcher")):
+            lamp, sentence = "quiet", w("signin.tile.sentence.nowhere")
+        else:
+            lamp, sentence = "on", w("signin.tile.sentence.on", doors=_places(w, values))
+        second = {"name": w("signin.tile.waiting"), "value": p["waiting"], "look": True} if p["waiting"] else (
+            {"name": w("signin.tile.last"), "when": p["last_sign_in"]} if p["last_sign_in"] else
+            {"name": w("signin.tile.last"), "value": w("signin.tile.none_yet")})
+        out.append({"key": p["key"], "icon": icon, "lamp": lamp, "title": p["name"], "sentence": sentence,
+                    "bad": lamp == "bad", "facts": [{"name": w("signin.tile.people"), "value": p["people"]}, second],
+                    "go": (signin_flows.page_base(p["key"]), w("signin.tile.key"))})
+    # The players' sign-in page with these ways in: its keys and what its form takes; the page itself one press away.
+    address, keys, directories = page
+    out.append({"key": "page", "icon": "door-site", "lamp": "on", "title": w("signin.tile.page"),
+                # The form first, the providers' keys under it, as the page draws them.
+                "sentence": w("signin.tile.page.keys" + (".many" if len(keys) > 1 else ""), names=", ".join(keys))
+                if keys else w("signin.tile.page.form"),
+                "facts": [{"name": w("signin.tile.page.n_keys"), "value": len(keys)},
+                          {"name": w("signin.tile.page.takes"),
+                           "value": w("signin.tile.page.takes.more", names=", ".join(directories)) if directories
+                           else w("signin.tile.page.takes.local")}],
+                "go": (address.rstrip("/") + "/signin", w("signin.tile.page.key"))})
+    return out
+
+
 def routes(site):
 
     def admin_user(request):
@@ -305,10 +369,40 @@ def routes(site):
         """The directories whose people's names the players' sign-in form takes."""
         return [p.name for p in outside.serving(site, "site") if p.kind == "ldap"]
 
+    # ------------------------------------------------------------------------------------------ the sheets
+
+    async def _given(request):
+        """The form posted, as the sheets' steps read it (a value by name, every value of a list by getlist), with an
+        authority's file it carries read here (its text, a few kilobytes: trust's limit)."""
+        form = await request.form()
+        given = Given(form)
+        upload = form.get("file")
+        if upload is not None and hasattr(upload, "read"):
+            given["uploaded"] = (await upload.read(trust.MOST_BYTES + 1)).decode("utf-8", "replace")
+        return given
+
+    def _sheet_answer(request, user, form, key):
+        """A step's answer (signin_flows.post_step): the next step's address to go to, else the step again with what
+        was wrong (None: the page draws it), and the sheet's model then."""
+        w = strings.words(site.language(request))
+        where, errors, draft = signin_flows.post_step(site, w, user, request, form, key)
+        if errors:
+            return None, signin_flows.open_view(site, w, user, request, form.get("flow"), form.get("step"), draft.id,
+                                                key, errors)
+        return where, None
+
+    def _sheet(request, user, key=None):
+        """The sheet the page's address opens (?flow=&step=&draft=), or None."""
+        name = request.query_params.get("flow")
+        if not name:
+            return None
+        return signin_flows.open_view(site, strings.words(site.language(request)), user, request, name,
+                                      request.query_params.get("step"), request.query_params.get("draft"), key)
+
     # ------------------------------------------------------------------------------------------ the tab
 
     async def tab(request):
-        form = await request.form() if request.method == "POST" else None
+        form = await _given(request) if request.method == "POST" else None
         return await long(_tab, request, form)
 
     def _tab(request, form):
@@ -316,15 +410,21 @@ def routes(site):
         if user is None:
             return _not_found(site, request)
         w = strings.words(site.language(request))
-        notice, error, made, invite_error = None, None, None, None
+        notice, error, made, invite_error, sheet = None, None, None, None, None
         if form is not None:
             if not good_form(request, form):
                 error = w("form.expired")
+            elif form.get("action") == "wizard":
+                # A step of the new service's sheet: on to the next one, or the same with what was wrong.
+                where, sheet = _sheet_answer(request, user, form, None)
+                if where is not None:
+                    return _redirect(where)
             else:
                 action, key = form.get("action", ""), form.get("key", "")
                 try:
                     if action == "remove":
                         signin_tab.remove(site, key)
+                        _log(user, "removed the sign-in provider %s" % key)
                         notice = w("signin.tab.removed", provider=key)
                     elif action == "invite":
                         made = signin_tab.invite(site, request, user["login_id"],
@@ -345,21 +445,34 @@ def routes(site):
                     error = None if invite_error else str(e)
                 except (signin_tab.SettingsError, signin_tab.Refused, ValueError) as e:
                     error = str(e)
+        if sheet is None and form is None:
+            sheet = _sheet(request, user)
         model = signin_tab.model(site, request)
         language = site.language(request)
         for p in model["providers"]:
             p["problem_said"] = provider_problem(language, p)
         listed = signin_tab.invitations(site)
+        local = signin_tab.local_accounts(site)
         return site.render(request, "admin_sign_in.html", user=user, model=model, notice=notice, error=error,
                            made=made, invite_error=invite_error, invitations=listed, now=int(time.time()),
-                           local_count=signin_tab.local_accounts(site), preview_keys=preview_keys(),
-                           preview_directories=preview_directories(),
-                           waiting=sum(p["waiting"] for p in model["providers"]))
+                           local_count=local, preview_keys=preview_keys(), preview_directories=preview_directories(),
+                           waiting=sum(p["waiting"] for p in model["providers"]),
+                           tiles=tiles(model, language, local, (_players_address(site, request)[0], preview_keys(),
+                                                                 preview_directories())),
+                           wizard=sheet, can_add=signin_flows.available(site, "new"))
+
+    def _log(user, what):
+        from opendmt3.server.web.common import _log_change
+        _log_change(site, user["login_id"], what)
+
+    async def new(request):
+        """The older address of a new provider's steps (a page of its own until the sheet): the tab, its sheet open."""
+        return _redirect(wizard.address(signin_flows.BASE, "new"))
 
     # ------------------------------------------------------------------------------------------ a provider
 
     async def provider(request):
-        form = await request.form() if request.method == "POST" else None
+        form = await _given(request) if request.method == "POST" else None
         return await long(_provider, request, form)
 
     def _provider(request, form):
@@ -373,81 +486,52 @@ def routes(site):
             one = signin_tab.one(site, request, key)
         except signin_tab.NotFound:
             return _not_found(site, request)
-        notice, error, tested, person = None, None, None, None
-        open_row = request.query_params.get("open")
+        opened = request.query_params.get("open")
+        if form is None and opened in OPENED:
+            # The older address of a row's change (it opened its fields in place): its sheet now.
+            return _redirect(wizard.address(signin_flows.page_base(key), OPENED[opened]))
+        notice, error, tested, sheet = None, None, None, None
         if request.query_params.get("added") and form is None:
             # Right after its steps kept it.
             notice = w("signin.new.added", name=one["name"])
         if form is not None:
             if not good_form(request, form):
                 error = w("form.expired")
+            elif form.get("action") == "wizard":
+                where, sheet = _sheet_answer(request, user, form, key)
+                if where is not None:
+                    return _redirect(where)
             else:
                 action = form.get("action")
                 try:
-                    if action == "save":
-                        row = form.get("row", "")
-                        open_row = row
-                        signin_tab.change(site, key, _row_changes(one, row, form))
-                        notice, open_row = w("signin.tab.kept"), None
-                    elif action == "toggle":
-                        door = form.get("field", "")
-                        if door in SWITCHES:
-                            now_on = not bool(_values(one).get(door))
-                            signin_tab.change(site, key, {door: now_on})
-                            notice = w("signin.switched." + ("on" if now_on else "off"),
-                                       what=w("signin.switch." + door))
-                    elif action == "up":
+                    if action == "up":
                         # One step earlier in the order (the sign-in page's keys, the directories the form tries).
                         keys = signin_tab.provider_keys(site)
                         at = keys.index(key)
                         if at > 0:
                             keys[at - 1], keys[at] = keys[at], keys[at - 1]
                             signin_tab.order(site, keys)
+                            _log(user, "changed the settings signin.providers")
                             notice = w("signin.order.moved")
                     elif action == "test":
                         tested = signin_tab.test(site, key)
-                    elif action == "person":
-                        person = signin_tab.test_person(site, key, form.get("name", ""), form.get("password", ""))
-                except signin_tab.SettingsError as e:
-                    error = str(e)
-                except signin_tab.Refused as e:
+                except (signin_tab.SettingsError, signin_tab.Refused) as e:
                     error = str(e)
             one = signin_tab.one(site, request, key)
+        if sheet is None and form is None:
+            sheet = _sheet(request, user, key)
         one["problem_said"] = provider_problem(language, one)
+        values = _values(one)
+        rows = signin_flows.check_rows(w, one["kind"] or "oidc", tested, values) if tested else None
         return site.render(request, "admin_sign_in_provider.html", **dict(
-            _provider_page(one, language), user=user, provider=one, notice=notice, error=error, open=open_row,
-            tested=tested, tested_words=test_words(language, tested) if tested else None, person=person,
-            person_words=person_words(language, person) if person else None,
-            people=signin_tab.linked_people(site, key)))
-
-    def _row_changes(one, row, form):
-        """The fields one row of a provider's page sent, as the model keeps them."""
-        if row == "who":
-            changes = {}
-            for name in LISTS:
-                kept = [g for g in form.getlist(name) if g.strip()]
-                added = form.get("add_" + name, "").strip()
-                if added and added not in kept:
-                    kept.append(added)
-                changes[name] = json.dumps(kept) if kept else None
-            return changes
-        if row == "new":
-            way = form.get("provisioning", "off")
-            if way not in ("off", "invitation", "first"):
-                raise signin_tab.Refused("new people come in by off, invitation or first")
-            return {"provisioning": "held" if way == "first" and form.get("held") == "on" else way}
-        names = ROWS.get(row) or dict(MORE.get(one["kind"], ())).get(row)
-        if names is None:
-            raise signin_tab.Refused("there is no row %s" % row)
-        changes = _from_form(one, names, form)
-        if row == "tls" and form.get("client_remove") == "on":
-            # The client certificate and its key go together (a certificate alone is never kept).
-            changes.update(tls_cert=None, tls_key=None)
-        return changes
+            _provider_page(one, language), user=user, provider=one, notice=notice, error=error, tested=tested,
+            tested_rows=rows, people=signin_tab.linked_people(site, key), wizard=sheet,
+            flows={name: signin_flows.available(site, name, key) for name in signin_flows.PAGE_FLOWS}))
 
     def _provider_page(one, language):
-        """What a provider's page shows of its settings: its values, its rows' fields, its groups, how new people come
-        in, how leaving is seen, the More rows, and the doors the deployment fixes."""
+        """What a provider's page shows of its settings: its values, its groups, how new people come in, how leaving
+        is seen, the parts rarely changed (each with its facts), the fields the deployment fixes and its place in the
+        order."""
         values = _values(one)
         kind = one["kind"] or "oidc"
         way = values.get("provisioning") or "off"
@@ -461,7 +545,7 @@ def routes(site):
             facts["connection"] = said(language, "signin.fact.ldap", urls=", ".join(urls) or "-",
                                        how=strings.words(language)("signin.how." + one["tls"]["how"]))
             facts["bind"] = said(language, "signin.fact.bind", bind=values["bind"]) if values.get("bind") else None
-        facts["tls"], facts["failure"] = _tls_facts(one, language), _failure_words(one, language)
+        facts["tls"], facts["failure"] = _tls_facts(one, language), failure_words(one, language)
         facts["standing"] = said(language, "signin.standing." + standing, minutes=values.get("check_minutes") or 60,
                                  provider=one["name"])
         secret = next((f for f in one["fields"] if f["key"].endswith((".client_secret", ".bind_password"))), None)
@@ -469,9 +553,8 @@ def routes(site):
         more = [(name, _field_views(one, names, language)) for name, names in MORE.get(kind, ())]
         keys = signin_tab.provider_keys(site)
         return {"v": values, "urls": urls, "facts": facts, "secret_set": bool(secret and secret.get("set")),
-                "rows": {row: _field_views(one, names, language) for row, names in ROWS.items()},
                 "groups": _groups(one), "new_way": "first" if way == "held" else way, "held": way == "held",
-                "standing_way": standing, "fixed": fixed, "more": more, "more_rows": [name for name, _ in more],
+                "standing_way": standing, "fixed": fixed, "more": more,
                 "position": keys.index(one["key"]) + 1 if one["key"] in keys else 0, "total": len(keys)}
 
     def _tls_facts(one, language):
@@ -504,22 +587,8 @@ def routes(site):
             out.append(said(language, "signin.fact.no_client"))
         return out
 
-    def _failure_words(one, language):
-        """Why the provider's connection fails, for its row: its TLS that cannot be made, or its last failure to reach
-        it (a TLS failure by its code), with when; None while it answers."""
-        tls = one["tls"]
-        if tls["problem"]:
-            return tls_words(language, tls["problem"]["code"], tls["problem"]["error"])
-        failure = tls["failure"]
-        if not failure:
-            return None
-        why = tls_words(language, failure["code"], failure["error"], failure["host"]) if failure["code"] else \
-            failure["error"]
-        return strings.words(language)("signin.failure", at=time.strftime("%H:%M", time.localtime(failure["at"])),
-                                       why=why)
-
     def groups(request):
-        """GET /admin/sign_in/{key}/groups?q=: a directory's groups for the page's picker, as JSON."""
+        """GET /admin/sign_in/{key}/groups?q=: a directory's groups for the sheet's picker, as JSON."""
         if admin_user(request) is None:
             return JSONResponse({"groups": []}, status_code=403)
         try:
@@ -527,192 +596,6 @@ def routes(site):
         except (signin_tab.NotFound, signin_tab.Refused, Unreachable):
             found = []
         return JSONResponse({"groups": [dict(g, short=_group_name(g["dn"])) for g in found]})
-
-    # ------------------------------------------------------------------------------------ a new provider
-
-    async def new(request):
-        form = await request.form() if request.method == "POST" else None
-        return await long(_new, request, form)
-
-    def _draft(request):
-        """The new provider's answers so far (sealed in its cookie), or a fresh start."""
-        text = request.cookies.get(DRAFT_COOKIE)
-        if text:
-            opened = site.sealer.open(text, DRAFT_PLACE)
-            try:
-                draft = json.loads(opened) if opened else None
-            except ValueError:
-                draft = None
-            if isinstance(draft, dict) and 0 <= time.time() - draft.get("made", 0) <= DRAFT_SECONDS:
-                return draft
-        return {"made": int(time.time()), "step": "kind", "kind": None, "fields": {}, "tested": None}
-
-    def _draft_files(draft):
-        """The draft's client certificate and key files (the data folder's certs/client/draft-<id>.*), kept there
-        between the steps: a cookie could not hold them."""
-        name = os.path.join(trust.folder(site.data_dir), trust.CLIENT, "draft-%s" % draft.get("id", "none"))
-        return name + ".crt", name + ".key"
-
-    def _draft_client(draft):
-        """{"tls_cert", "tls_key"} of the draft (their PEM texts), or {} without them."""
-        if not draft.get("client"):
-            return {}
-        texts = {}
-        for name, path in zip(("tls_cert", "tls_key"), _draft_files(draft)):
-            try:
-                with open(path, encoding="utf-8") as f:
-                    texts[name] = f.read()
-            except OSError:
-                return {}
-        return texts
-
-    def _forget_client(draft):
-        """The draft's client files removed (taken away, kept with the provider, or the draft's time over)."""
-        for path in _draft_files(draft):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
-        draft["client"] = False
-
-    def _forget_old_drafts():
-        """Every draft's client files older than a draft lives: a step never finished leaves nothing behind."""
-        folder = os.path.join(trust.folder(site.data_dir), trust.CLIENT)
-        try:
-            names = os.listdir(folder)
-        except OSError:
-            return
-        for name in names:
-            path = os.path.join(folder, name)
-            try:
-                if name.startswith("draft-") and time.time() - os.stat(path).st_mtime > DRAFT_SECONDS:
-                    os.remove(path)
-            except OSError:
-                pass
-
-    def _keep_client(draft, form, w):
-        """The client certificate and key the connect step was given, checked as a pair and written as the draft's
-        files; None, or the words of why they are not kept."""
-        if form.get("client_remove") == "on":
-            _forget_client(draft)
-        cert, private = form.get("tls_cert", "").strip(), form.get("tls_key", "").strip()
-        if not (cert or private):
-            return None
-        if not (cert and private):
-            return w("signin.tls.pair")
-        try:
-            trust.check_pair(cert, private)
-        except trust.TrustError as e:
-            return w("trust.key_mismatch") if e.code == "key_mismatch" else w("trust.unreadable_pem", why=str(e))
-        draft.setdefault("id", secrets.token_hex(8))
-        trust.client_files(site.data_dir, "draft-%s" % draft["id"], cert, private)
-        draft["client"] = True
-        return None
-
-    def _new(request, form):
-        user = admin_user(request)
-        if user is None:
-            return _not_found(site, request)
-        language = site.language(request)
-        w = strings.words(language)
-        _forget_old_drafts()
-        draft = _draft(request)
-        error = None
-        if form is not None:
-            if not good_form(request, form):
-                error = w("form.expired")
-            else:
-                move = form.get("move", "next")
-                step = draft["step"]
-                if move == "back":
-                    draft["step"] = STEPS[max(0, STEPS.index(step) - 1)]
-                elif step == "kind":
-                    kind = form.get("kind")
-                    if kind in pv.KINDS:
-                        if kind != draft.get("kind"):
-                            draft["fields"], draft["tested"] = {}, None
-                        draft["kind"], draft["step"] = kind, "connect"
-                    else:
-                        error = w("signin.new.pick")
-                elif step == "connect":
-                    for name in ROWS["connection"] + ("base", "tls", "tls_ca"):
-                        if name in form:
-                            value = form.get(name, "")
-                            if pv.BY_NAME[name].kind == "secret" and not value:
-                                continue
-                            draft["fields"][name] = " ".join(value.split()) if name in SPACED else value.strip()
-                    error = _keep_client(draft, form, w)
-                    if error is None:
-                        tested = signin_tab.test_draft(site, draft["kind"], dict(draft["fields"],
-                                                                                 **_draft_client(draft)))
-                        # A TLS failure opens the step's More, where TLS is.
-                        draft["tested"] = {"ok": tested["ok"], "words": test_words(language, tested),
-                                           "tls": bool(tested.get("tls_problem"))}
-                        if tested["ok"]:
-                            draft["step"] = "who"
-                        else:
-                            error = draft["tested"]["words"]
-                elif step == "who":
-                    name = form.get("name", "").strip()
-                    if not name:
-                        error = w("signin.new.name.missing")
-                    else:
-                        way = form.get("provisioning", "first")
-                        draft["fields"].update(
-                            name=name, provisioning="held" if way == "first" and form.get("held") == "on" else way,
-                            **{door: form.get(door) == "on" for door in ("site", "admin", "launcher")})
-                        required = [g.strip() for g in form.get("required", "").splitlines() if g.strip()]
-                        draft["fields"]["required"] = json.dumps(required) if required else None
-                        draft["step"] = "done"
-                elif step == "done":
-                    taken = signin_tab.provider_keys(site)
-                    key = _key_from(draft["fields"].get("name"), taken)
-                    try:
-                        signin_tab.add(site, key, draft["kind"], dict(draft["fields"], enabled=True,
-                                                                      **_draft_client(draft)))
-                    except signin_tab.SettingsError as e:
-                        error = str(e)
-                    else:
-                        # Kept with the provider (its own files now): the draft's go.
-                        _forget_client(draft)
-                        response = _redirect("/admin/sign_in/%s?added=1" % urllib.parse.quote(key))
-                        response.delete_cookie(DRAFT_COOKIE, path="/admin/sign_in/new")
-                        return response
-        # The step's own refusal says itself under the step's fields (not as the page's toast); a form token that
-        # expired is the page's.
-        expired = error == w("form.expired")
-        response = site.render(request, "admin_sign_in_new.html", user=user, draft=draft, steps=STEPS,
-                               step=draft["step"], error=error if expired else None,
-                               step_error=None if expired else error, heading=w("signin.tab.add"),
-                               addresses=_draft_addresses(request, draft), preview_keys=_draft_keys(draft),
-                               preview_directories=preview_directories() + (
-                                   [draft["fields"].get("name") or w("signin.kind.ldap.ad")]
-                                   if draft.get("kind") == "ldap" and draft["fields"].get("site", True) else []),
-                               key_made=_key_from(draft["fields"].get("name"), signin_tab.provider_keys(site)),
-                               required_list=json.loads(draft["fields"].get("required") or "[]"),
-                               draft_how=signin_tab.how_of(draft.get("kind"), draft["fields"]),
-                               client_words=_client_words(w, pv.pem_facts(_draft_client(draft).get("tls_cert"))))
-        response.set_cookie(DRAFT_COOKIE, site.sealer.seal(json.dumps(draft), DRAFT_PLACE), max_age=DRAFT_SECONDS,
-                            path="/admin/sign_in/new", httponly=True, samesite="strict",
-                            secure=request.url.scheme == "https")
-        return response
-
-    def _draft_addresses(request, draft):
-        """The addresses a new OpenID Connect provider needs from this server, under the key it will get."""
-        if draft.get("kind") != "oidc":
-            return None
-        key = _key_from(draft["fields"].get("name") or "provider", signin_tab.provider_keys(site))
-        return {"back": oidc_pages.back_address(site, request, key), "logout": oidc_pages.logout_address(site, request,
-                                                                                                         key)}
-
-    def _draft_keys(draft):
-        """The sign-in page's keys as they will be with the new provider (one more at the end when it serves the
-        players' site and is an OpenID Connect provider)."""
-        keys = preview_keys()
-        fields = draft.get("fields") or {}
-        if draft.get("kind") == "oidc" and fields.get("site", True):
-            keys = keys + [fields.get("name") or strings.TEXT["signin.kind.oidc"][0]]
-        return keys
 
     # --------------------------------------------------------------------------------- a player's ways in
 

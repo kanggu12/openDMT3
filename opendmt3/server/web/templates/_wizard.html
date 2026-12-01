@@ -9,7 +9,9 @@
 {% from "_upload.html" import drop with context %}
 
 {# One field of a step: its label over its slot, then what was wrong with it or a fact it needs; a port's slot as wide
-   as a port; a secret never typed back (Show beside it); a PEM text pasted; a choice of a few as segments. #}
+   as a port; a secret never typed back (Show beside it); a PEM text pasted; a choice of a few as segments; a tick as
+   a box with its words; groups as chips (each ticked to be kept, struck when let go) with a slot to add one, a
+   directory's finder under it when it has one (site.js). #}
 {% macro field(f) %}
 {% set id = "w-" ~ (f.key|replace(".", "-")) %}
 {% if f.fixed_by %}
@@ -31,6 +33,19 @@
   <span class="field-slot keyed"><input id="{{ id }}" name="{{ f.key }}" type="password" autocomplete="new-password"{% if f.error %} aria-invalid="true" aria-describedby="{{ id }}-said"{% elif f.hint %} aria-describedby="{{ id }}-said"{% endif %}><button type="button" class="slot-key" data-reveal="{{ id }}" data-show="{{ w('me.password.show') }}" data-hide="{{ w('me.password.hide') }}" aria-pressed="false" aria-label="{{ w('me.password.show') }}: {{ f.words }}" hidden>{{ w("me.password.show") }}</button></span>
   {% if f.error %}<p class="field-error" id="{{ id }}-said">{{ f.error }}</p>{% elif f.hint %}<p class="field-hint" id="{{ id }}-said">{{ f.hint }}</p>{% endif %}
 </div>
+{% elif f.kind == "tick" %}
+<div class="field wide tick-field">
+  <label class="check"><input type="checkbox" name="{{ f.key }}" value="on"{% if f.value %} checked{% endif %}{% if f.error or f.hint %} aria-describedby="{{ id }}-said"{% endif %}>{{ f.words }}</label>
+  {% if f.error %}<p class="field-error" id="{{ id }}-said">{{ f.error }}</p>{% elif f.hint %}<p class="field-hint" id="{{ id }}-said">{{ f.hint }}</p>{% endif %}
+</div>
+{% elif f.kind == "groups" %}
+<div class="field wide groups-field" data-chips="{{ f.key }}">
+  <label class="label" for="{{ id }}">{{ f.words }}</label>
+  <ul class="chips-line">{% for g in f.groups %}<li><label class="group-chip{{ ' admin' if f.key == 'admins' }}" title="{{ g.value }}"><input type="checkbox" name="{{ f.key }}" value="{{ g.value }}" checked hidden>{{ g.name }}<span aria-hidden="true">&times;</span></label></li>{% endfor %}</ul>
+  <input id="{{ id }}" type="text" name="add_{{ f.key }}" autocomplete="off" spellcheck="false"{% if f.placeholder %} placeholder="{{ f.placeholder }}"{% endif %}{% if f.find %} data-find-groups="{{ f.find }}"{% endif %}{% if f.error %} aria-invalid="true" aria-describedby="{{ id }}-said"{% elif f.hint %} aria-describedby="{{ id }}-said"{% endif %}>
+  <div class="found-groups" aria-live="polite"></div>
+  {% if f.error %}<p class="field-error" id="{{ id }}-said">{{ f.error }}</p>{% elif f.hint %}<p class="field-hint" id="{{ id }}-said">{{ f.hint }}</p>{% endif %}
+</div>
 {% else %}
 <div class="field{{ ' w-port' if f.width == 'port' }}">
   <label class="label" for="{{ id }}">{{ f.words }}</label>
@@ -40,13 +55,14 @@
 {% endif %}
 {% endmacro %}
 
-{# The big cards one is chosen of: each its drawn icon, its name, one fact and what it needs; the chosen one with the
-   section's edge and its tick; the one in use marked Now (and not chosen again when it cannot be). #}
+{# The big cards one is chosen of (several, each its own tick, when the step says `multiple`): each its drawn icon,
+   its name, one fact and what it needs; the chosen one with the section's edge and its tick; the one in use marked Now
+   (and not chosen again when it cannot be). A few fields of the same question may stand under them (`under`). #}
 {% macro choices(s) %}
-<div class="choice-cards" role="radiogroup" aria-labelledby="sheet-question">
+<div class="choice-cards" role="{{ 'group' if s.multiple else 'radiogroup' }}" aria-labelledby="sheet-question">
   {% for c in s.choices %}
   <label class="choice-card{{ ' off' if c.off }}{{ ' current' if c.current }}">
-    <input type="radio" name="{{ s.field }}" value="{{ c.value }}"{% if c.chosen %} checked{% endif %}{% if c.off %} disabled{% endif %}>
+    <input type="{{ 'checkbox' if s.multiple else 'radio' }}" name="{{ c.field or s.field }}" value="{{ c.value }}"{% if c.chosen %} checked{% endif %}{% if c.off %} disabled{% endif %}>
     <span class="choice-face">
       {{ icon(c.icon, "choice-icon") }}
       <span class="choice-words">
@@ -60,6 +76,7 @@
   {% endfor %}
 </div>
 {% if s.with %}<div class="choice-with" data-with="{{ s.field }}:own">{{ field(s.with) }}</div>{% endif %}
+{% if s.under %}<div class="step-fields choice-under">{% for f in s.under %}{{ field(f) }}{% endfor %}</div>{% endif %}
 {% endmacro %}
 
 {% macro fields(s) %}
@@ -205,6 +222,8 @@
       {% if v.step.kind == "done" %}
       {# Restart: the server's row's own form, which asks first (the change waits for the next start). #}
       {% if v.step.restart %}<button class="btn" form="server-restart">{{ w("server.restart") }}</button>{% endif %}
+      {# A second way on from what was made (a new sign-in service's own page): its address and words. #}
+      {% if v.step.also %}<a class="btn" href="{{ v.step.also[0] }}">{{ v.step.also[1] }}</a>{% endif %}
       <a class="btn primary" href="{{ v.close }}">{{ v.main }}</a>
       {% elif v.again %}
       {# Checks refused: Check again is the main key, where Next stands once they pass. #}

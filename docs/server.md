@@ -615,6 +615,13 @@ launcher) and how it lets new people in: not at all (only accounts linked to it)
 first sign-in, or at their first sign-in and then held until an admin lets them in. The server's own accounts stay as
 they are, the owner's first account always among them.
 
+On the Sign-in tab, **Add a sign-in service** asks a question a step in a sheet at the window's edge: what people sign
+in with (OpenID Connect, Active Directory, an LDAP directory), how this server reaches it, then a check of it that
+must pass before anything is kept (a name not found, a port that turns connections away, a certificate no trusted
+authority signed, a service account refused: each said with what to do, an authority's file taken on the spot), who
+gets an account, and its name and places. Each part of a provider is changed the same way from its page, its
+connection checked again before it is kept.
+
 A person of a provider is tied to an account by the provider and the person's own ID there (an OpenID Connect
 `sub`, a directory's `objectGUID` or `entryUUID`), never by a name or an e-mail address. A new person gets an ID made
 from their name there (8 letters and digits, numbered when taken: `ALEXANDR`, then `ALEXAND2`) and a DJ name, which

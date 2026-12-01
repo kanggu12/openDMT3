@@ -11,7 +11,7 @@
   {% if admin and ways.held %}
   <form method="post" action="{{ action }}" class="state-line">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="let_in">
-    <span class="dot look" aria-hidden="true"></span><p>{{ w("ways.held") }}</p><button class="btn primary">{{ w("ways.let_in") }}</button>
+    <span class="dot wait" aria-hidden="true"></span><p>{{ w("ways.held") }}</p><button class="btn primary">{{ w("ways.let_in") }}</button>
   </form>
   {% elif admin and ways.blocked_by %}
   <p class="state-line"><span class="dot bad" aria-hidden="true"></span>{{ w("ways.blocked", provider=ways.blocked_by) }}</p>
@@ -35,7 +35,7 @@
   {% if admin %}
   {# Where the standing and the admin right come from: a sentence, its Change opening the two choices in its place. #}
   <div class="rows ways-rows">
-    <div class="row fact{{ ' open' if open == 'providers' }}">
+    <div class="row said{{ ' open' if open == 'providers' }}">
       <p class="row-label">{{ w("ways.sources") }}</p>
       <div class="row-value">
         {% if open == "providers" %}
@@ -61,13 +61,14 @@
   {% if keys or ways.directories %}
   <div class="rows ways-rows">
     {% if keys %}
-    <div class="row fact">
+    {# Its value is keys alone: its name on their middle. #}
+    <div class="row said keys-only">
       <p class="row-label">{{ w("ways.link.more") }}</p>
       <div class="row-value"><div class="switches">{% for p in keys %}<form method="post" action="/signin/oidc/{{ p.key }}/link"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">{{ w("ways.link", provider=p.name) }}</button></form>{% endfor %}</div></div>
     </div>
     {% endif %}
     {% if ways.directories %}
-    <div class="row fact{{ ' open' if open == 'directory' }}">
+    <div class="row said{{ ' open' if open == 'directory' }}">
       <p class="row-label">{{ w("ways.link.directory") }}</p>
       <div class="row-value">
         {% if open == "directory" %}
