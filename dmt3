@@ -1743,9 +1743,9 @@ def cache_now():
     """./dmt3 cache: whether a Valkey runs beside the server (its container's state), the server's own check of the
     cache it is set to (any: the Server tab's too) while it runs, and the command to the other."""
     beside = cache_beside()
-    say("Cache: %s" % ("Valkey beside the server (%s), %s" % (os.path.relpath(VALKEY_FILE, ROOT),
-                                                             read_env().get(CACHE_URL_ENV) or CACHE_URL_BESIDE)
-                       if beside else "none beside the server"))
+    # Its file as the database's is named (./dmt3 layout); its address on the check's own line below.
+    say("Cache: %s" % ("Valkey beside the server (%s)" % os.path.relpath(VALKEY_FILE, ROOT) if beside
+                       else "none beside the server"))
     if beside:
         state, health = compose_states().get(CACHE_SERVICE, ("not made", ""))
         say("  %-7s %s%s" % (CACHE_SERVICE, state or "not made", " (%s)" % health if health else ""))
@@ -1754,13 +1754,13 @@ def cache_now():
         code, out = run(in_server(["--cache-check"], True), capture=True)
         lines = check_lines(out)
         if code == 2 and any(line.startswith("refused: no cache is set") for line in lines):
-            say("The server has no cache: it reads everything from its database (one process needs none).")
+            say("The server has no cache: it reads everything from its database.")
         else:
             say_check(lines, indent="")
     else:
         say("The server is stopped: ./dmt3 up starts it.")
     say("Off: ./dmt3 cache off (the server reads from its database alone)" if beside else
-        "On: ./dmt3 cache on (a Valkey beside the server, its password made and kept in .env)")
+        "On: ./dmt3 cache on (a Valkey beside the server, its password kept in .env)")
     return 0
 
 
@@ -1791,7 +1791,9 @@ def cache_on():
     def undo(step, why, out=""):
         # As it was: the Valkey made here gone, .env without it, the server's services as they ran (without a cache).
         for line in [line for line in out.strip().splitlines() if line.strip()][-6:]:
-            say("    | %s" % line)
+            # Each within a terminal's 80 columns, its own spaces kept (a usage's columns).
+            say(textwrap.fill(line, 80, initial_indent="    | ", subsequent_indent="    |   ", drop_whitespace=False,
+                              break_on_hyphens=False, break_long_words=False).rstrip())
         run(compose("rm", "--stop", "--force", CACHE_SERVICE, files=(VALKEY_FILE,)), capture=True)
         write_env({key: before.get(key) for key in (CACHE_BESIDE_ENV, CACHE_URL_ENV, CACHE_PASSWORD_ENV)})
         if step == 3 and was_running:
@@ -1816,6 +1818,10 @@ def cache_on():
     say_check(lines)
     if code != 0:
         why = [line for line in lines if line.startswith("refused:")]
+        if not why and "unrecognized arguments: --cache-check" in out:
+            # A server image without the check (older than this ./dmt3): said with its one next step.
+            undo(2, "the server's image has no cache check, an older one: ./dmt3 image gets this version's, then "
+                    "./dmt3 cache on")
         undo(2, why[-1][len("refused:"):].strip() if why else "the server's check did not pass", "" if why else out)
     # 3. Kept: .env names it to the server (its owner's alone from now on), and the services start again with it.
     write_env({CACHE_BESIDE_ENV: "valkey", CACHE_URL_ENV: CACHE_URL_BESIDE, CACHE_PASSWORD_ENV: password})

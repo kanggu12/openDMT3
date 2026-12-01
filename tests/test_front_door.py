@@ -1714,8 +1714,7 @@ class CacheCommandTest(RecordedDocker):
         del self.said[:]
         with mock.patch.object(dmt3, "is_running", return_value=True):
             self.assertEqual(dmt3.main(["cache"]), 0)
-        self.assertEqual(self.said[0], "Cache: Valkey beside the server (packaging/docker/valkey.yaml), "
-                                       "redis://cache:6379/0")
+        self.assertEqual(self.said[0], "Cache: Valkey beside the server (packaging/docker/valkey.yaml)")
         self.assertIn("  cache   running (healthy)", self.said)
         self.assertIn("  ok    Its release: Valkey 8.1.12", self.said)
         self.assertEqual(self.said[-1], "Off: ./dmt3 cache off (the server reads from its database alone)")
@@ -1759,9 +1758,9 @@ class CacheCommandTest(RecordedDocker):
                                          "or the\n      user is off. Check both. The server runs as before, without a "
                                          "cache.\n")
 
-    def test_a_server_without_the_check_is_said_in_its_last_lines(self):
-        # An older server image (no --cache-check): its whole usage never runs under the step; the last lines of what
-        # it said do, the step's refusal after them, and the server as it was.
+    def test_a_server_without_the_check_is_refused_with_its_next_step(self):
+        # An older server image (no --cache-check): its whole usage never runs under the step, and the refusal says
+        # why with its one next step (this version's image); the server as it was.
         self.healthy("server", "cache")
         usage = ("Container odt3-server-run-1 Creating\nusage: __main__.py [-h] " +
                  " ".join("[--option-%d X]" % n for n in range(40)) +
@@ -1771,10 +1770,20 @@ class CacheCommandTest(RecordedDocker):
         with mock.patch.object(dmt3, "is_running", return_value=True), self.assertRaises(SystemExit), \
                 contextlib.redirect_stderr(err):
             dmt3.main(["cache", "on"])
-        self.assertIn("    | __main__.py: error: unrecognized arguments: --cache-check redis://cache:6379/0", self.said)
-        self.assertFalse([line for line in self.said if "--option-30" in line and not line.startswith("    | ")])
-        self.assertIn("step 2 did not finish: the server's check did not pass.", err.getvalue())
+        self.assertFalse([line for line in self.said if "--option-30" in line])
+        self.assertEqual(err.getvalue(), "dmt3: step 2 did not finish: the server's image has no cache check, an older\n"
+                                         "      one: ./dmt3 image gets this version's, then ./dmt3 cache on. The server\n"
+                                         "      runs as before, without a cache.\n")
         self.assertNotIn("CACHE_BESIDE", self.env())
+        # Another failure's last lines within a terminal's 80 columns, each under its bar.
+        del self.said[:]
+        self.answers["--cache-check"] = (2, "Container odt3-server-run-1 Creating\n" + "x" * 30 + " " +
+                                            "y" * 70 + "\nTraceback (most recent call last): a made-up failure\n")
+        with mock.patch.object(dmt3, "is_running", return_value=True), self.assertRaises(SystemExit), \
+                contextlib.redirect_stderr(io.StringIO()):
+            dmt3.main(["cache", "on"])
+        tail = [line for said in self.said for line in said.splitlines() if line.startswith("    |")]
+        self.assertTrue(tail and all(len(line) <= 80 for line in tail), tail)
 
     def test_apart_the_three_take_it_and_a_stopped_server_takes_it_at_its_start(self):
         split, valkey = os.path.join(ROOT, "compose.split.yaml"), os.path.join(ROOT, "packaging", "docker",
@@ -1808,7 +1817,7 @@ class CacheCommandTest(RecordedDocker):
         with mock.patch.object(dmt3, "is_running", return_value=True):
             self.assertEqual(dmt3.main(["cache"]), 0)
         self.assertEqual(self.said, ["Cache: none beside the server",
-                                     "The server has no cache: it reads everything from its database (one process "
-                                     "needs none).",
-                                     "On: ./dmt3 cache on (a Valkey beside the server, its password made and kept in "
-                                     ".env)"])
+                                     "The server has no cache: it reads everything from its database.",
+                                     "On: ./dmt3 cache on (a Valkey beside the server, its password kept in .env)"])
+        # Within a terminal's 80 columns, as every ./dmt3 command's words.
+        self.assertTrue(all(len(line) <= 80 for line in self.said))
