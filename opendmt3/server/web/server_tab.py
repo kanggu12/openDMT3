@@ -650,7 +650,9 @@ def overview(w, p, running, coming, values):
     # The network: each listener's port, who reaches the site and the admin pages.
     listeners = {l["key"]: l for l in p["listeners"]}
     shown = [l for l in p["listeners"] if l["lamp"] != "off" or l["key"] != "ops"]
-    ports = " · ".join("%s %s" % (w("tile.network." + l["key"]), l["where"].rsplit(":", 1)[-1]) for l in shown)
+    # Each listener's name and port kept together (a no-break space): the sentence breaks between them alone, never
+    # leaving a port at the start of a line without its name.
+    ports = " · ".join("%s\u00a0%s" % (w("tile.network." + l["key"]), l["where"].rsplit(":", 1)[-1]) for l in shown)
     lamps = [l["lamp"] for l in p["listeners"] if l["lamp"] is not None and l["where"] != w("settings.listen.off")]
     fixed = all(values[port_key].get("fixed_by") for _, _, port_key in LISTENERS)
     facts = [{"name": w("tile.network.reach_site"), "value": listeners["site"]["reach"] or "-"},

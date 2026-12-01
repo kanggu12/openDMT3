@@ -224,8 +224,8 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn("<dt>Last backup</dt><dd>None</dd>", page)
         self.assertIn('<a class="btn tile-key" href="/admin/server?flow=database#sheet">Move the database</a>', page)
         # The layout first (SPLIT-23), then each listener's port.
-        self.assertIn('<p class="tile-sentence">One process: Game 4725 · Site 4730 · Admin 4731 · Operations 4729</p>',
-                      page)
+        self.assertIn('<p class="tile-sentence">One process: Game\u00a04725 · Site\u00a04730 · Admin\u00a04731 · '
+                      'Operations\u00a04729</p>', page)
         self.assertIn('href="/admin/server?flow=ports#sheet">Change the ports</a>', page)
         self.assertRegex(page, r'<h3 id="tile-monitoring"><i class="dot quiet" aria-hidden="true"></i>')
         self.assertIn('<p class="tile-sentence">Off</p>', page)
