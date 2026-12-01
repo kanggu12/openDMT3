@@ -94,8 +94,9 @@ class ProvidersCallsTest(ApiBase):
         self.assertIn("for alice", page.text)
         listed = self.call("GET", "/api/v1/server/invitations", self.admin).json()["invitations"]
         self.assertEqual([i["id"] for i in listed], [made["id"]])
-        # The secret is in the link alone: the list never has it.
-        self.assertNotIn(made["link"].rsplit("_", 1)[1], json.dumps(listed))
+        # The secret is in the link alone: the list never has it. The link is /invite/<id>_<secret>, the secret
+        # everything after the id's underscore (it may hold underscores of its own: a piece of it could be anything).
+        self.assertNotIn(made["link"].rsplit("/", 1)[1].split("_", 1)[1], json.dumps(listed))
         self.assertEqual(self.call("DELETE", "/api/v1/server/invitations/" + made["id"], self.admin).status_code, 200)
         self.refused(self.call("DELETE", "/api/v1/server/invitations/" + made["id"], self.admin), 404,
                      "unknown_invitation")
