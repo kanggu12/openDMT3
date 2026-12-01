@@ -33,7 +33,7 @@ from opendmt3.server import banner, db
 # The lines a person meets first in the language the system is shown in (Korean, else English).
 from opendmt3.server.terminal_words import tr
 from opendmt3.server.server import DEFAULT_PORT, GameServer
-from opendmt3.core import errors
+from opendmt3.core import errors, language
 from opendmt3.server.services import accounts, activity, backups, catalog, notify, records, songlist, sources
 
 WEB_PORT = 4730
@@ -124,6 +124,12 @@ PASSWORD_ENV = "OPENDMT3_ARCHIVE_PASSWORD"
 WORDED = (sources.SourceError, songlist.SongListError, errors.Worded)
 
 
+def refusal(error):
+    """A refused account or backup in the terminal's language: in Korean as the site says it (core/errors.py), else in
+    the English the error writes."""
+    return errors.say(error, "ko") if language.terminal() == "ko" else str(error)
+
+
 def read_catalog(path, data):
     """--catalog: the song list, its jackets and the DJ cards read from a game folder, an archive holding one or a song
     list the launcher saved, into data, each part one plain line on the screen (a missing optional part says what
@@ -133,6 +139,8 @@ def read_catalog(path, data):
     data folder is written by its owner alone (catalog.read_as)."""
     password = os.environ.get(PASSWORD_ENV) or None
     writer = catalog.writer_for(data)
+    # Its lines in the terminal's language (core/language.py): Korean on a system shown in Korean.
+    said = language.terminal()
     try:
         if writer is None:
             report = sources.read(path, data, password=password)
@@ -140,15 +148,16 @@ def read_catalog(path, data):
             report = catalog.read_as(writer, data, lambda into: sources.read(path, into, password=password))
     except Exception as e:  # noqa: BLE001  (every reason a list cannot be read is said the same way)
         if isinstance(e, WORDED):
-            print("song list: not read. %s" % errors.say(e))
+            print(tr("song list: not read. %s") % errors.say(e, said))
             return 2
         catalog.keep_trace(data, "the song list", e)
-        print("song list: not read (%s); details in %s" % (catalog.why(e), os.path.join(data, catalog.LOG_FILE)))
+        print(tr("song list: not read (%s); details in %s") % (catalog.why(e, said),
+                                                               os.path.join(data, catalog.LOG_FILE)))
         return 2
-    for _, text in catalog.lines(report):
+    for _, text in catalog.lines(report, said):
         print(text)
     if report["missing"]:
-        print("details in %s" % os.path.join(data, catalog.LOG_FILE))
+        print(tr("details in %s") % os.path.join(data, catalog.LOG_FILE))
     return 0
 
 
@@ -162,6 +171,8 @@ def save_song_list(path, out):
     password = os.environ.get(PASSWORD_ENV) or None
     # Saved as root into a folder someone else owns: root only reads, the file is written by that owner alone.
     writer = catalog.writer_for(os.path.dirname(out))
+    # Its lines in the terminal's language (core/language.py).
+    said = language.terminal()
     try:
         if writer is None:
             manifest, report = sources.save(path, out, password=password)
@@ -170,11 +181,12 @@ def save_song_list(path, out):
                                                                                            password=password,
                                                                                            work=work))
     except Exception as e:  # noqa: BLE001  (said in one line, never a traceback on the screen)
-        print("song list: not saved. %s" % (errors.say(e) if isinstance(e, WORDED) else catalog.why(e)))
+        print(tr("song list: not saved. %s") % (errors.say(e, said) if isinstance(e, WORDED)
+                                                else catalog.why(e, said)))
         return 2
-    for _, text in catalog.lines(report):
+    for _, text in catalog.lines(report, said):
         print(text)
-    print("saved %s (%d KB)" % (out, os.path.getsize(out) // 1024))
+    print(tr("saved %s (%d KB)") % (out, os.path.getsize(out) // 1024))
     return 0
 
 
@@ -391,7 +403,7 @@ def main(argv=None):
             row = accounts.Accounts(connection).create(args.add_player.upper(), password, args.dj, is_admin=args.admin,
                                                        who="command line")
         except accounts.AccountError as e:
-            print("refused: %s" % e, file=sys.stderr)
+            print(tr("refused: %s") % refusal(e), file=sys.stderr)
             return 2
         finally:
             connection.close()
@@ -406,15 +418,15 @@ def main(argv=None):
         try:
             if args.backup:
                 db.connect(database).close()
-                print("backed up as %s" % backups.make(database, data, "manual"))
+                print(tr("backed up as %s") % backups.make(database, data, "manual"))
             elif args.restore:
-                print("restored %s; the database as it was is backed up as %s"
+                print(tr("restored %s; the database as it was is backed up as %s")
                       % (args.restore, backups.restore(database, data, args.restore)))
             else:
                 for b in backups.all_backups(data):
                     print("%s  %-7s  %8d bytes" % (b["name"], b["kind"], b["size"]))
         except backups.BackupError as e:
-            print("refused: %s" % e, file=sys.stderr)
+            print(tr("refused: %s") % refusal(e), file=sys.stderr)
             return 2
         return 0
     if args.add_player or args.setup_only:
@@ -469,7 +481,7 @@ def main(argv=None):
         run_by = runner()
     if asked["action"] == "remove" and asked["delete_data"]:
         kept = remove_data(data)
-        print("removed the server's data in %s; its last backup is %s" % (data, kept))
+        print(tr("removed the server's data in %s; its last backup is %s") % (data, kept))
     return 0
 
 

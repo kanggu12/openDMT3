@@ -801,7 +801,8 @@ class KoreanFirstWordsTest(unittest.TestCase):
                 tree = ast.parse(f.read())
             # Each tr("...") of the file: its English as the code writes it (pieces side by side joined).
             asked += [node.args[0].value for node in ast.walk(tree) if isinstance(node, ast.Call)
-                      and getattr(node.func, "id", None) == "tr" and node.args and isinstance(node.args[0], ast.Constant)]
+                      and getattr(node.func, "id", None) == "tr" and node.args
+                      and isinstance(node.args[0], ast.Constant)]
         self.assertGreater(len(asked), 40)
         for english in asked:
             self.assertIn(english, terminal_words.KO)
@@ -809,6 +810,36 @@ class KoreanFirstWordsTest(unittest.TestCase):
             self.assertEqual(re.findall(r"%[sd]", english), re.findall(r"%[sd]", terminal_words.KO[english]), english)
         # No Korean for an English nothing asks for any more (a line changed in the code and not in the table).
         self.assertEqual(sorted(set(terminal_words.KO) - set(asked)), [])
+
+    def test_no_line_of_the_servers_commands_is_said_without_asking_for_its_korean(self):
+        import ast
+        # What is the same in every language: a value alone, a command to type, a listing's columns.
+        alike = {"  %s", "%s: %s", "  %d. %s", "  sudo ufw %s %d/tcp",
+                 "  sudo firewall-cmd --permanent --%s-port=%d/tcp", "  sudo firewall-cmd --reload",
+                 "%s  %-7s  %8d bytes"}
+
+        def written(node):
+            """The texts written in place in what a line says: a literal, a format's, either side of a choice;
+            never one inside tr(...), which asks for its Korean."""
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                return [node.value]
+            if isinstance(node, ast.BinOp):
+                return written(node.left)
+            if isinstance(node, ast.IfExp):
+                return written(node.body) + written(node.orelse)
+            return []
+
+        bare = []
+        for name in ("standalone.py", "__main__.py"):
+            with open(os.path.join(os.path.dirname(standalone.__file__), name), encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            # Each line said (say, print), asked (input) or refused (Refused) with its words written there.
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("say", "print", "input",
+                                                                                    "Refused") and node.args:
+                    bare += ["%s:%d %s" % (name, node.lineno, text) for text in written(node.args[0])
+                             if text.strip() and text not in alike]
+        self.assertEqual(bare, [])
 
 
 class FreePortTest(unittest.TestCase):
@@ -1002,7 +1033,8 @@ class ReadyTest(unittest.TestCase):
                 return False
 
         # The run's listeners: the game's, and with a site the site's and the admin pages' (none without a site).
-        ports = [args.port] + ([args.web_port] + ([args.admin_port] if args.admin_port else []) if args.web_port else [])
+        ports = [args.port] + ([args.web_port] + ([args.admin_port] if args.admin_port else [])
+                               if args.web_port else [])
 
         def ready():
             said.append([connects(port) for port in ports])

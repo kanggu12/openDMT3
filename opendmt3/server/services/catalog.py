@@ -63,6 +63,10 @@ STILL_WORKS = {"jackets": "songs show without them",
                "cards": "every DJ card keeps the basic icon and plate"}
 # Each part's name in the lines.
 NAMES = {"songs": "song list", "jackets": "jackets", "cards": "DJ cards"}
+# A part not read, in Korean (the server's --catalog at a terminal shown in Korean), as the Status page says it: its
+# name, that it is not there yet, what still works, then why (%s).
+MISSING_KO = {"jackets": "자켓: 아직 없음. 곡이 자켓 없이 나옵니다. %s",
+              "cards": "DJ 카드: 아직 없음. DJ 카드는 기본 아이콘과 플레이트를 씁니다. %s"}
 # What each part is in the data folder: its files and folders, moved into place together.
 PLACES = {"songs": (FILE,), "jackets": (JACKETS,), "cards": (cards.FILE, cards.FOLDER)}
 # A reading's own folder inside the data folder while it is made (moved from there at once), and how old one left by a
@@ -395,20 +399,21 @@ def _problem(found, key, text=None):
 
 # ------------------------------------------------------------------------------------------- the words
 
-def why(error):
+def why(error, language="en"):
     """A plain reason for an error, without a traceback, as a sentence: what is missing or what stopped the reading.
-    Errors with words of their own (errors.py) say them."""
+    Errors with words of their own (errors.py) say them, in `language` ("ko": a terminal shown in Korean)."""
     if isinstance(error, FileNotFoundError) or (isinstance(error, OSError) and error.errno == errno.ENOENT):
-        return errors.say(g.GameError("the client data has no file this part is in", "error.game.no_file"))
+        return errors.say(g.GameError("the client data has no file this part is in", "error.game.no_file"), language)
     if isinstance(error, PermissionError):
-        return errors.say(g.GameError("the game's files cannot be read by this user", "error.game.permission"))
+        return errors.say(g.GameError("the game's files cannot be read by this user", "error.game.permission"),
+                          language)
     if isinstance(error, errors.Worded):
         # These carry their own sentence (errors.py).
-        return errors.say(error)
+        return errors.say(error, language)
     if isinstance(error, P.PakError):
         # A file of the game's damaged or cut short, the part unknown here.
         return errors.say(g.GameError("One of the game's files is damaged. Copy the client data again, or unpack the "
-                                      "archive again.", "error.game.damaged"))
+                                      "archive again.", "error.game.damaged"), language)
     if isinstance(error, OSError) and error.strerror:
         # By its kind and the system's words alone: its paths are the server's own (the API says this to its caller).
         return "%s: %s" % (type(error).__name__, error.strerror)
@@ -417,30 +422,50 @@ def why(error):
     return "%s%s" % (type(error).__name__, ": " + text[0][:120] if text else "")
 
 
-def line(part, report):
-    """One part of a survey or a read as one plain line."""
+def line(part, report, language="en"):
+    """One part of a survey or a read as one plain line, in English (the API and ./dmt3 read it) or in Korean ("ko":
+    the server's --catalog at a terminal shown in Korean, in the Status page's names)."""
+    ko = language == "ko"
     if part in report.get("missing", {}):
         # The part, its state, what still works, and why it is not there with the one thing to do.
+        if ko:
+            return MISSING_KO[part] % worded(report["missing"][part], (report.get("reasons") or {}).get(part), language)
         return "%s: not yet, %s. %s" % (NAMES[part], STILL_WORKS[part], report["missing"][part])
     count = report.get(part)
     if part == "songs":
-        return "song list: %d songs" % count
+        return ("곡 목록: 곡 %d개" if ko else "song list: %d songs") % count
     if part == "jackets":
+        # Korean names the whole first (of 1,200 songs, 1,180), English the part first.
+        if ko:
+            return "자켓: 곡 %d개 중 %d개" % (report["songs"], count)
         return "jackets: %d of %d songs" % (count, report["songs"])
     # The DJ cards' pictures by kind, in the card's own order; the crew emblems' after them when there are any.
-    said = "DJ cards: %d icons, %d plates, %d patterns" % tuple(count.get(k, 0) for k in cards.KINDS)
+    said = ("DJ 카드: 아이콘 %d개, 플레이트 %d개, 플레이트 패턴 %d개" if ko else "DJ cards: %d icons, %d plates, %d patterns") \
+        % tuple(count.get(k, 0) for k in cards.KINDS)
     if any(kind in count for kind in cards.CREW_KINDS):
-        said += "; crew emblems: %d plates, %d patterns" % tuple(count.get(k, 0) for k in cards.CREW_KINDS)
+        said += ("; 크루 엠블럼: 플레이트 %d개, 패턴 %d개" if ko else "; crew emblems: %d plates, %d patterns") \
+            % tuple(count.get(k, 0) for k in cards.CREW_KINDS)
     return said
 
 
-def lines(report):
-    """A survey or a read as plain lines, each (ok, text): the problem alone when there is one, else every part."""
+def worded(english, key, language):
+    """A reason kept in English (a report's), in `language`: in Korean by its words' key (errors.py) when those need
+    no values of the error's (a report keeps none), else the English as kept."""
+    korean = errors.TEXT.get(key, (None, None))[1] if language == "ko" else None
+    if not korean or "{" in korean:
+        return english
+    # As errors.say makes a sentence of them: its first letter and its end.
+    return errors.closed(errors.sentence(korean), {})
+
+
+def lines(report, language="en"):
+    """A survey or a read as plain lines, each (ok, text): the problem alone when there is one, else every part; in
+    `language` ("ko": a terminal shown in Korean)."""
     if report.get("problem"):
-        return [(False, report["problem"])]
-    out = [(True, line("songs", report))]
+        return [(False, worded(report["problem"], report.get("problem_key"), language))]
+    out = [(True, line("songs", report, language))]
     for part in OPTIONAL:
-        out.append((part not in report["missing"], line(part, report)))
+        out.append((part not in report["missing"], line(part, report, language)))
     return out
 
 

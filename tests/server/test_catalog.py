@@ -215,6 +215,34 @@ class CatalogTest(FolderCase):
         self.assertIn("Traceback (most recent call last)", kept)
         self.assertEqual(catalog.read_report(self.data)["missing"], report["missing"])
 
+    def test_each_part_in_korean_as_the_status_page_names_it(self):
+        # The server's --catalog at a terminal shown in Korean: each part's line, and each reason by its key, in
+        # Korean; the English the API and ./dmt3 read stays as it was.
+        os.remove(os.path.join(self.game.root, "pack", "DiscImg.pak")) if self.picture is not None else None
+        report = catalog.read(self.tmp, self.data, now=1000)
+        self.assertEqual(catalog.lines(report, "ko"), [
+            (True, "곡 목록: 곡 2개"),
+            (False, "자켓: 아직 없음. 곡이 자켓 없이 나옵니다. 게임 파일에 자켓이 없습니다."),
+            (False, "DJ 카드: 아직 없음. DJ 카드는 기본 아이콘과 플레이트를 씁니다. 게임 파일에 DJ 카드가 없습니다.")])
+        self.assertEqual(catalog.lines(report)[0], (True, "song list: 2 songs"))
+        # The counts in Korean's order: the whole before the part, the DJ cards' kinds in the card's own order.
+        counted = {"songs": 1200, "jackets": 1180, "missing": {},
+                   "cards": {"icon": 3, "plate": 4, "pattern": 5, "crew_plate": 2, "crew_pattern": 1}}
+        self.assertEqual(catalog.line("jackets", counted, "ko"), "자켓: 곡 1200개 중 1180개")
+        self.assertEqual(catalog.line("cards", counted, "ko"),
+                         "DJ 카드: 아이콘 3개, 플레이트 4개, 플레이트 패턴 5개; 크루 엠블럼: 플레이트 2개, 패턴 1개")
+        # A reason whose words need the error's values (a report keeps none) stays as it was kept.
+        kept = dict(report, missing={"jackets": "There is no icon 7.", "cards": report["missing"]["cards"]},
+                    reasons={"jackets": "error.card.icon", "cards": None})
+        self.assertEqual(catalog.lines(kept, "ko")[1:], [
+            (False, "자켓: 아직 없음. 곡이 자켓 없이 나옵니다. There is no icon 7."),
+            (False, "DJ 카드: 아직 없음. DJ 카드는 기본 아이콘과 플레이트를 씁니다. The game's files have no DJ cards.")])
+        # A survey's problem in Korean too.
+        empty = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, empty)
+        self.assertEqual(catalog.lines(catalog.survey(empty), "ko"),
+                         [(False, "클라이언트 데이터가 든 폴더나 압축 파일이 아닙니다.")])
+
     def test_the_log_of_tracebacks_stays_small(self):
         path = os.path.join(self.data, catalog.LOG_FILE)
         with open(path, "w") as f:

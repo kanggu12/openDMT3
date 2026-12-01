@@ -1,8 +1,10 @@
-"""The server's words at a terminal where its owner meets it first, in Korean (core/language.py says when): setup's
-questions for the owner's account and what it says then, run's, start's and status' lines, the start's reasons when
-it did not start, and the banner's names. Each Korean by its English as the code writes it (a format: its %s and %d in
-the same order), in the site's own terms (web/strings.py); every other line of the command line stays English, as logs
-and scripts read it. tests/server/test_standalone.py checks that each English the code asks for has its Korean here.
+"""The server's words at a terminal, in Korean (core/language.py says when): every line opendmt3-server's commands
+say to the person who runs them (setup's questions for the owner's account and what it says then, run's, start's,
+stop's and status' lines with the reasons a start did not start, the banner's names, the song list read, the firewall,
+expose, repair and remove), each Korean by its English as the code writes it (a format: its %s and %d in the same
+order), in the site's own terms (web/strings.py). The server's log stays English, as the scripts and the people who
+read it with others read it. tests/server/test_standalone.py checks that each English the code asks for has its Korean
+here, and that no line of those commands is said without asking.
 """
 
 KO = {
@@ -79,6 +81,119 @@ KO = {
     "This PC": "이 PC",
     "Admin": "관리",
     "Game": "게임",
+    # ---- stop, restart and logs (named under the banner; an uninstall stops the server first).
+    "The server is not running.": "서버가 실행 중이 아닙니다.",
+    "The server stopped.": "서버를 껐습니다.",
+    "The server did not stop within %d seconds; its process was ended.":
+        "서버가 %d초 안에 꺼지지 않아 프로세스를 끝냈습니다.",
+    "The server was not running; starting it.": "서버가 실행 중이 아니어서 시작합니다.",
+    "port %d is taken by another program: stop it first (Caddy, when it still has its settings from before expose "
+    "--off), then %s restart":
+        "포트 %d: 다른 프로그램이 쓰고 있습니다. 그 프로그램(expose --off 전의 설정이 남은 Caddy일 수 있습니다)을 먼저 "
+        "끄고 %s restart를 실행하세요",
+    "The server stopped instead of starting again; %s logs shows why.":
+        "서버가 다시 시작하지 못하고 꺼졌습니다. 이유: %s logs",
+    "The server runs again (process %s).": "서버가 다시 실행 중입니다(프로세스 %s).",
+    "The server did not answer again within %d seconds; %s logs shows why.":
+        "서버가 %d초 안에 다시 응답하지 않았습니다. 이유: %s logs",
+    "No log yet (%s).": "아직 로그가 없습니다(%s).",
+    # ---- setup's other settings, and what each one did.
+    "each part needs a port of its own: %s": "서버의 부분마다 포트가 따로 있어야 합니다: %s",
+    "ports: the game %d, the site %d": "포트: 게임 %d, 사이트 %d",
+    "the admin pages: off": "관리 페이지: 꺼짐",
+    "the admin pages: port %d, %s": "관리 페이지: 포트 %d, %s",
+    "other PCs on the network too": "네트워크의 다른 PC에서도",
+    "this PC only": "이 PC에서만",
+    "Caddy's settings, for the new ports: %s (Caddy reads them when it starts)":
+        "새 포트에 맞춘 Caddy 설정: %s (Caddy가 시작할 때 읽습니다)",
+    "the players' address: %s": "플레이어가 여는 주소: %s",
+    "no installer at %s": "설치 파일이 없습니다: %s",
+    "the Download page hands out %s": "다운로드 페이지에서 나눠 주는 파일: %s",
+    # ---- the song list (the first of the steps after an install), as the server's own command line says it.
+    "The site shows the new song list now; the game takes it at its next login.":
+        "이제 사이트에 새 곡 목록이 나옵니다. 게임에는 다음 로그인 때 들어갑니다.",
+    "song list: not read. %s": "곡 목록을 읽지 못했습니다. %s",
+    "song list: not read (%s); details in %s": "곡 목록을 읽지 못했습니다(%s). 자세한 내용: %s",
+    "details in %s": "자세한 내용: %s",
+    "song list: not saved. %s": "곡 목록을 저장하지 못했습니다. %s",
+    "saved %s (%d KB)": "저장했습니다: %s (%d KB)",
+    # ---- accounts and backups (the server's own command line: add-player, backup, restore).
+    "refused: %s": "할 수 없습니다. %s",
+    "backed up as %s": "백업했습니다: %s",
+    "restored %s; the database as it was is backed up as %s": "되살렸습니다: %s (그 전 데이터베이스의 백업: %s)",
+    "removed the server's data in %s; its last backup is %s": "%s의 서버 데이터를 지웠습니다. 마지막 백업: %s",
+    # ---- invite: the address players open.
+    "Players open %s": "플레이어가 여는 주소: %s",
+    "(that is this PC's own address: %s setup --address gives the one other PCs reach)":
+        "(이 PC 자신의 주소입니다. 다른 PC가 여는 주소는 %s setup --address로 정하세요)",
+    # ---- firewall (the second of the steps after an install).
+    "Windows' firewall still opens TCP %s: %s firewall --remove does it later.":
+        "Windows 방화벽에서 TCP %s 포트가 아직 열려 있습니다. 나중에 닫기: %s firewall --remove",
+    "Windows' firewall does not open TCP %s: %s firewall does it later.":
+        "Windows 방화벽에서 TCP %s 포트를 열지 않았습니다. 나중에 열기: %s firewall",
+    "ufw (Ubuntu, Debian):": "ufw(Ubuntu, Debian):",
+    "firewalld (Fedora, RHEL):": "firewalld(Fedora, RHEL):",
+    "macOS asks by itself the first time the server listens: choose Allow.":
+        "macOS는 서버가 처음 연결을 받을 때 직접 묻습니다. 허용을 고르세요.",
+    "the firewall was not changed: Windows' question was answered no":
+        "방화벽을 바꾸지 않았습니다. Windows의 확인 창에서 아니요를 골랐습니다",
+    "Windows' firewall no longer opens TCP %s.": "Windows 방화벽에서 TCP %s 포트를 닫았습니다.",
+    "Windows' firewall opens TCP %s.": "Windows 방화벽에서 TCP %s 포트를 열었습니다.",
+    # ---- expose: the site behind Caddy over HTTPS, and back.
+    "The players' address is %s again.": "플레이어가 여는 주소를 되돌렸습니다: %s",
+    "The site is on its own port again for other PCs: stop Caddy (it has port %d), then restart the server (%s "
+    "restart).":
+        "다른 PC는 다시 사이트의 포트로 바로 엽니다. Caddy를 끄고(포트 %d 사용 중) 서버를 다시 시작하세요(%s restart).",
+    "The site is on its own port again for other PCs (restart the server: %s restart).":
+        "다른 PC는 다시 사이트의 포트로 바로 엽니다(서버 다시 시작: %s restart).",
+    "expose needs the site's name: %s expose dmt3.example.org":
+        "expose에는 사이트 이름이 필요합니다: %s expose dmt3.example.org",
+    "the admin pages are off: %s setup --admin-port %d turns them on":
+        "관리 페이지가 꺼져 있습니다. 켜기: %s setup --admin-port %d",
+    "The players' address: https://%s/": "플레이어가 여는 주소: https://%s/",
+    "Caddy's settings: %s": "Caddy 설정: %s",
+    "Restart the server (%s stop, then %s start): the site then answers through Caddy only.":
+        "서버를 다시 시작하세요(%s stop 다음 %s start). 그 뒤로 사이트는 Caddy를 거쳐서만 응답합니다.",
+    "Run Caddy (https://caddyserver.com/download) beside it: caddy run --config \"%s\" (caddy reload, with the same "
+    "--config, while it runs)":
+        "서버 옆에서 Caddy(https://caddyserver.com/download)를 실행하세요: caddy run --config \"%s\" (실행 중이면 같은 "
+        "--config로 caddy reload)",
+    ", so it lets go of port %d": ", 그래야 Caddy가 포트 %d에서 물러납니다",
+    "Next:": "다음 할 일:",
+    " and TCP %d (the admin pages, HTTPS)": ", TCP %d(관리 페이지, HTTPS)",
+    "  3. On the router, forward TCP 80 and 443 (Caddy)%s and %d (the game) to this PC; %s firewall opens them here.":
+        "  3. 공유기에서 TCP 80과 443(Caddy)%s, %d(게임) 포트를 이 PC로 포워딩하세요. 이 PC에서는 %s firewall로 "
+        "엽니다.",
+    # ---- repair: each check's line, its state first.
+    "missing libraries: %s (fix: install them as docs/server.md says, With Python)":
+        "없는 라이브러리: %s (고치기: docs/server.md의 With Python대로 설치하세요)",
+    "ok    the server's libraries are there": "정상  서버의 라이브러리가 모두 있습니다",
+    "damaged or missing in %s: %s": "%s에서 망가졌거나 없는 파일: %s",
+    " and %d more": " 외 %d개",
+    "        fix: stop the server, unpack the %s of this version again over this folder (the data folder stays as it "
+    "is)":
+        "        고치기: 서버를 끄고 이 버전의 %s 파일을 이 폴더 위에 다시 푸세요(데이터 폴더는 그대로 남습니다)",
+    "ok    the package's files are as they were made": "정상  패키지 파일이 만들어진 그대로입니다",
+    "ok    the data folder %s can be written": "정상  데이터 폴더 %s에 쓸 수 있습니다",
+    "the data folder %s cannot be written (%s)": "데이터 폴더 %s에 쓸 수 없습니다(%s)",
+    "ok    port %d is free or the server's": "정상  포트 %d: 비어 있거나 서버가 쓰는 중입니다",
+    "port %d is taken by another program (fix: stop it, or %s setup --game-port/--web-port/--admin-port)":
+        "포트 %d: 다른 프로그램이 쓰고 있습니다(고치기: 그 프로그램을 끄거나 %s setup "
+        "--game-port/--web-port/--admin-port)",
+    # ---- remove (an uninstall's last step): the server stopped, its data deleted or kept.
+    "Delete the server's data in %s (accounts, plays, backups)? A backup is kept beside it first. [y/N] ":
+        "%s의 서버 데이터(계정, 플레이 기록, 백업)를 지울까요? 지우기 전에 옆에 백업을 남깁니다. [y/N] ",
+    "Nothing was removed.": "아무것도 지우지 않았습니다.",
+    "the last backup, kept: %s": "남겨 둔 마지막 백업: %s",
+    "The server's data is deleted.": "서버 데이터를 지웠습니다.",
+    "The server's data in %s is deleted; its last backup is %s": "%s의 서버 데이터를 지웠습니다. 마지막 백업: %s",
+    "Its firewall rules stay: %s firewall --remove takes them out.":
+        "방화벽 규칙이 남아 있습니다. 지우기: %s firewall --remove",
+    "Its firewall rules stay (TCP %s): %s firewall --remove takes them out.":
+        "방화벽 규칙이 남아 있습니다(TCP %s). 지우기: %s firewall --remove",
+    "this copy": "이 사본",
+    "The server is stopped%s. To remove it, delete %s.": "서버를 껐습니다%s. 지우려면 %s 폴더를 지우세요.",
+    " and its data kept in %s": "(데이터는 %s에 남아 있습니다)",
 }
 
 
