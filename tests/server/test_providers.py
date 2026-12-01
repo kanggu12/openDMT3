@@ -57,7 +57,9 @@ class ProvidersTest(unittest.TestCase):
                                                "client_secret": "Made-Up-Secret-3"}, environ={})
         with open(os.path.join(self.data, st.FILE)) as f:
             self.assertNotIn("Made-Up-Secret-3", f.read())
-        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.data, st.SECRETS)).st_mode), 0o600)
+        if os.name != "nt":
+            # Its owner's alone: file modes are POSIX's (Windows keeps none to check).
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.data, st.SECRETS)).st_mode), 0o600)
         self.assertNotIn("Made-Up-Secret-3", json.dumps(pv.view(self.data, environ={})))
 
     def test_what_the_environment_gives_is_the_deployments(self):

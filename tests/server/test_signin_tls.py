@@ -228,7 +228,9 @@ class OidcTlsTest(Base):
         # Written as the data folder's files, the key its owner's alone.
         folder = os.path.join(trust.folder(self.data), trust.CLIENT)
         self.assertEqual(sorted(os.listdir(folder)), ["signin-keycloak.crt", "signin-keycloak.key"])
-        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(folder, "signin-keycloak.key")).st_mode), 0o600)
+        if os.name != "nt":
+            # File modes are POSIX's (Windows keeps none to check).
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(folder, "signin-keycloak.key")).st_mode), 0o600)
 
 
 @unittest.skipUnless(CLIENTS and fx.HAVE, "needs PyJWT, cryptography and ldap3")

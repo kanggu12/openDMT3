@@ -65,7 +65,8 @@ class SettingsTest(unittest.TestCase):
         with open(os.path.join(self.data, st.FILE), encoding="utf-8") as f:
             values = f.read()
         self.assertNotIn("Secret", values)
-        for name in (st.FILE, st.SECRETS):
+        # Both files their owner's alone: file modes are POSIX's (Windows keeps none to check).
+        for name in (st.FILE, st.SECRETS) if os.name != "nt" else ():
             mode = stat.S_IMODE(os.stat(os.path.join(self.data, name)).st_mode)
             self.assertEqual(mode, 0o600, name)
         self.assertEqual(self.made().get("database.password"), "Pw-Secret-2")
