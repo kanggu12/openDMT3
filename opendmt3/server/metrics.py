@@ -14,6 +14,7 @@ process's memory), which sets gauges of its own.
 
 import math
 import os
+import sys
 import threading
 import time
 
@@ -229,22 +230,65 @@ REGISTRY = Registry()
 STARTED = time.time()
 START = REGISTRY.gauge("process_start_time_seconds", "When the process started, in seconds since the epoch.")
 CPU = REGISTRY.counter("process_cpu_seconds_total", "The process's CPU time, user and system, in seconds.")
-MEMORY = REGISTRY.gauge("process_resident_memory_bytes", "The process's resident memory, in bytes (Linux's alone).")
+MEMORY = REGISTRY.gauge("process_resident_memory_bytes",
+                        "The process's resident memory, in bytes (Linux's resident set, Windows' working set).")
+
+
+def _windows_working_set():
+    """The process's working set in bytes (Windows' GetProcessMemoryInfo, its WorkingSetSize: what Prometheus's own
+    Windows collector gives as the resident memory), or None when Windows does not answer."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):
+        # PROCESS_MEMORY_COUNTERS, field for field: the call fills it and checks its size (cb).
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+            (name, ctypes.c_size_t) for name in (
+                "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+    # A library object of its own: the argument types set below never change the shared ctypes.windll's.
+    kernel = ctypes.WinDLL("kernel32")
+    # The process's own pseudo handle (never closed), passed as the handle it is, not as a 32-bit int.
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    # kernel32's own name of the call (psapi's GetProcessMemoryInfo forwards to it on every supported Windows).
+    kernel.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    kernel.K32GetProcessMemoryInfo.restype = wintypes.BOOL
+    counters = Counters()
+    counters.cb = ctypes.sizeof(Counters)
+    if not kernel.K32GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        return None
+    return counters.WorkingSetSize
+
+
+def _resident():
+    """The process's resident memory in bytes, or None where the system does not tell it: Linux's resident set (the
+    pages /proc's statm counts), Windows' working set. Asked by the system's name: under Wine, a Windows program sees
+    the Linux /proc it runs on, whose numbers a Windows program cannot read (no sysconf)."""
+    if sys.platform.startswith("linux"):
+        with open("/proc/self/statm") as f:
+            # statm's second number: the resident pages.
+            pages = int(f.read().split()[1])
+        return pages * os.sysconf("SC_PAGE_SIZE")
+    if sys.platform == "win32":
+        return _windows_working_set()
+    # macOS and the rest: nothing read without a library of their own.
+    return None
 
 
 def _process():
-    """process_*: the start time, the CPU time and the resident memory (Linux's /proc; elsewhere no sample)."""
+    """process_*: the start time, the CPU time and the resident memory (Linux's and Windows'; elsewhere no sample)."""
     START.set(STARTED)
     # The CPU's seconds as a counter: set from the process's own clock (it only grows).
     with REGISTRY.lock:
         CPU.samples[()] = time.process_time()
     try:
-        with open("/proc/self/statm") as f:
-            pages = int(f.read().split()[1])
-        MEMORY.set(pages * os.sysconf("SC_PAGE_SIZE"))
+        resident = _resident()
     except (OSError, ValueError, IndexError, AttributeError):
-        # Not Linux: no sample rather than a made-up number.
-        pass
+        # A reading that fails (a /proc without statm, a Windows without the call): no sample this time.
+        resident = None
+    if resident is not None:
+        # Only a number the system gave: no sample rather than a made-up one.
+        MEMORY.set(resident)
 
 
 REGISTRY.collect(_process)

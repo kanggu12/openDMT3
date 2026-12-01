@@ -778,8 +778,9 @@ The metrics are named `opendmt3_...`, in seconds and bytes: the build (`opendmt3
 database's kind), the game's links and the addresses they come from now, the game's database work waiting, card
 logins by their result (`ok`, `unknown`, `retired`, `disabled`, `maintenance`) and how long they took, the stages
 kept by the game's mode and those not kept by why, the results waiting in the spool and those written from it, the
-site's requests by route, method and status class with their times, and the process's CPU, memory and start time.
-A route is its template (`/dj/{player:int}`), never a player's number or an address.
+site's requests by route, method and status class with their times, and the process's CPU, memory and start time
+(its memory on Linux and Windows: the resident set, the working set). A route is its template (`/dj/{player:int}`),
+never a player's number or an address.
 
 ```bash
 curl http://127.0.0.1:4729/health/ready

@@ -7,6 +7,7 @@ import math
 import os
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -102,10 +103,13 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("opendmt3_read 7\n", registry.render())
 
     def test_the_process_families_are_in_the_processs_registry(self):
+        # OPS-11
         found = parse(metrics.REGISTRY.render())
         self.assertEqual(found["process_cpu_seconds_total"]["type"], "counter")
         self.assertGreater(found["process_start_time_seconds"]["samples"][0][2], 1.7e9)
-        if os.path.exists("/proc/self/statm"):
+        # The resident memory on the systems that tell it: Linux's resident set, Windows' working set (asked by the
+        # system's name: under Wine a Windows program sees Linux's /proc/self/statm, and read none of it).
+        if sys.platform.startswith("linux") or sys.platform == "win32":
             self.assertGreater(found["process_resident_memory_bytes"]["samples"][0][2], 1e6)
 
 
