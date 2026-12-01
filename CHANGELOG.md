@@ -73,6 +73,10 @@ first words just work, in the system's language.
   the form that makes one with Top crews, its three places drawn empty.
 - A server the Helm chart runs names the cluster's commands in its first steps and the players' notices, not
   `./dmt3`'s.
+- A server container started by hand (`docker run`) is told its own way to keep the players' address
+  (`-e OPENDMT3_SITE_ADDRESS`), where it was told a setup it has none of.
+- When the launcher's first-start guide finds no client data, DISC CHECK draws its empty list with the places it
+  looked, and the two ways to choose, a folder or an archive, side by side.
 - Where the songs stay at 60, the game's log says why in one line, with the one step that changes it.
 - The safety net judges each frame by the song's own rate (240 frames at 240 Hz), and its toast says the rate it kept.
 - The motion clarity hint names the two choices that keep the game at 60 frames a second.
