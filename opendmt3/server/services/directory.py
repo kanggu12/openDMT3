@@ -691,16 +691,26 @@ def _said(connection):
 
 
 def _unreachable(host, error, original=None, context=None):
-    """ldap3's failure to reach a directory as Unreachable: "network" when it did not answer in time (a TLS handshake
-    that times out included: the directory is not there for this purpose); "tls" when its certificate or the TLS
-    handshake failed, with tls.explain()'s code, read from the ssl error the handshake met (`original`, which the
-    connection kept) when there is one, and said knowing whether the connection's `context` sent a client
-    certificate (reach.explain()); "network" otherwise."""
+    """ldap3's failure to reach a directory as Unreachable: "tls" when its certificate or the TLS handshake failed,
+    with tls.explain()'s code, read from the ssl error the handshake met (`original`, which the connection kept) when
+    there is one, and said knowing whether the connection's `context` sent a client certificate (reach.explain());
+    "network" when it did not answer in time (a TLS handshake that times out included: the directory is not there for
+    this purpose); "network" otherwise.
+
+    The handshake's own error comes first: a name with two addresses fails on each, and ldap3 says both in one error.
+    localhost on Windows is ::1 then 127.0.0.1, and a connect where nothing listens takes Windows two seconds there:
+    past the connect timeout ::1 "timed out", while 127.0.0.1 answered and its TLS failed for a reason the admin can
+    fix. Those words alone made it "network"."""
     text = " ".join(str(error).split())[:300]
     lower = text.lower()
+    if original is not None:
+        # A handshake met it (never a timeout: the handshake's timeout is no ssl error, the connection keeps none).
+        explained = explain(original, host, context)
+        if explained is not None:
+            return Unreachable("%s: %s" % (host, explained[1]), reason="tls", code=explained[0], host=host)
     if "timed out" in lower or "timeout" in lower:
         return Unreachable("%s: %s" % (host, text), reason="network")
-    explained = explain(original if original is not None else error, host, context)
+    explained = explain(error, host, context)
     if explained is not None:
         return Unreachable("%s: %s" % (host, explained[1]), reason="tls", code=explained[0], host=host)
     if isinstance(error, ldap_errors.LDAPStartTLSError) or any(

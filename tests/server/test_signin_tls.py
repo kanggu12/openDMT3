@@ -263,11 +263,16 @@ class DirectoryTlsTest(Base):
                                    "name_mismatch")):
             with self.subTest(code=code):
                 made = self.provider(url, **fields)
-                with self.assertRaises(reach.Unreachable) as caught:
-                    self.look(made)
-                self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", code))
-                self.assertEqual(made.client.failure[1].code, code)
-                pv.remove(self.data, "corp-ad", environ={})
+                try:
+                    with self.assertRaises(reach.Unreachable) as caught:
+                        self.look(made)
+                    # Its words in a failure's line: what this system raised, read where the run is.
+                    self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", code),
+                                     str(caught.exception))
+                    self.assertEqual(made.client.failure[1].code, code)
+                finally:
+                    # Gone whatever the subtest found: the next one adds it again (else it fails as already there).
+                    pv.remove(self.data, "corp-ad", environ={})
         # Mode on: the same name taken as it comes.
         self.provider("ldaps://127.0.0.1:%d" % server.port, tls="on").client._open(None, None).unbind()
 
@@ -278,13 +283,34 @@ class DirectoryTlsTest(Base):
         made = self.provider("ldaps://localhost:%d" % server.port, tls_ca=self.ca.cert_file)
         with self.assertRaises(reach.Unreachable) as caught:
             self.look(made)
-        self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", "client_cert_required"))
+        self.assertEqual((caught.exception.reason, caught.exception.code), ("tls", "client_cert_required"),
+                         str(caught.exception))
         pv.change(self.data, "corp-ad", {"tls_cert": self.client.cert_pem, "tls_key": self.client.key_pem},
                   environ={})
         # The handshake passes: what fails then is the made-up server's answer, which is no LDAP.
         with self.assertRaises(reach.Unreachable) as caught:
             self.look(self.made("corp-ad"))
         self.assertIsNone(caught.exception.code, caught.exception)
+
+    def test_the_handshakes_failure_is_said_though_another_address_timed_out(self):
+        # SIGN-73: a name with two addresses (localhost on Windows: ::1, then 127.0.0.1, where a connect to ::1 that
+        # nothing listens on outlasts a two-second connect timeout) fails on each, and ldap3 says both in one error:
+        # the handshake's failure on the address that answered is said, not the other's "timed out".
+        from ldap3.core import exceptions as ldap_errors
+        from opendmt3.server.services import directory
+        met = ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to "
+                                              "get local issuer certificate")
+        met.verify_code, met.verify_message = 20, "unable to get local issuer certificate"
+        # ldap3's own words for the two (its base strategy's open: each address's error and the address).
+        both = ldap_errors.LDAPSocketOpenError("unable to open socket", [
+            (ldap_errors.LDAPSocketOpenError("socket connection error while opening: timed out"), ("::1", 636, 0, 0)),
+            (ldap_errors.LDAPSocketOpenError("socket ssl wrapping error: %s" % met), ("127.0.0.1", 636))])
+        said = directory._unreachable("localhost", both, met, None)
+        self.assertEqual((said.reason, said.code, said.host), ("tls", "unknown_authority", "localhost"))
+        # No handshake met (every address timed out): the directory did not answer.
+        alone = ldap_errors.LDAPSocketOpenError("socket connection error while opening: timed out")
+        self.assertEqual((directory._unreachable("localhost", alone).reason, directory._unreachable(
+            "localhost", alone).code), ("network", None))
 
 
 @unittest.skipUnless(CLIENTS and fx.HAVE, "needs PyJWT, cryptography and ldap3")
@@ -307,6 +333,8 @@ class RefusedOverClientCertificateTest(Base):
                 # The service's first connection: the handshake meets the alert.
                 client._with(client._service, lambda c: None)
         pv.remove(self.data, "p", environ={})
+        # Its words for a failure's line (what this system raised).
+        self.words = str(caught.exception)
         return caught.exception.reason, caught.exception.code
 
     def test_a_refusal_over_a_client_certificate_says_whether_one_was_sent(self):
@@ -318,9 +346,9 @@ class RefusedOverClientCertificateTest(Base):
                               ("ldap", "ldaps://localhost:%d" % server.port)):
             with self.subTest(kind=kind):
                 # None sent: the provider is asking for one (the admin's next step is to add one).
-                self.assertEqual(self.refusal(kind, address), ("tls", "client_cert_required"))
+                self.assertEqual(self.refusal(kind, address), ("tls", "client_cert_required"), self.words)
                 # One sent: that one is refused (its authority is not one the provider trusts).
-                self.assertEqual(self.refusal(kind, address, **pair), ("tls", "client_cert_refused"))
+                self.assertEqual(self.refusal(kind, address, **pair), ("tls", "client_cert_refused"), self.words)
         # A client made outside the settings model makes its own context, with no client certificate in it.
         from opendmt3.server.services import oidc
         with self.assertRaises(reach.Unreachable) as caught:
