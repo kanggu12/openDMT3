@@ -44,6 +44,8 @@
         <h3 id="tile-{{ tile.key }}"><i class="dot {{ tile.lamp }}" aria-hidden="true"></i><span>{{ tile.title }}</span></h3>
       </div>
       <p class="tile-sentence">{{ tile.sentence }}</p>
+      {# A split's services, each its lamp (the Network tile in a split: services/presence.py's rows). #}
+      {% if tile.services %}<ul class="tile-services" aria-label="{{ w('tile.network.services') }}">{% for s in tile.services %}<li class="fact"><i class="dot {{ s.lamp }}" aria-hidden="true"></i><span>{{ s.words }}</span></li>{% endfor %}</ul>{% endif %}
       <dl class="tile-facts">
         {% for f in tile.facts %}<div><dt>{{ f.name }}</dt><dd>{% if f.path %}<code class="path">{{ data_dir|path }}</code>{% elif f.when %}{{ f.when|when }}{% else %}{{ f.value }}{% endif %}</dd></div>{% endfor %}
       </dl>

@@ -516,6 +516,41 @@ class ServerTabPageTest(PageHelpers, ApiBase):
                       "CREATE DATABASE opendmt3 OWNER opendmt3 ...;</textarea>", check)
         self.assertIn('<button class="btn primary" name="go" value="again">Check again</button>', check)
 
+    def test_a_splits_services_each_have_their_lamp_on_the_network_tile(self):
+        # SPLIT-10: the admin service of a split shows each service with its lamp from its rows of presence: the game
+        # listening, two site processes (one listening), itself; then the game gone quiet, pink, the tile too.
+        import time
+        from opendmt3.server import db as db_mod
+        from opendmt3.server.services import presence, records
+
+        def rows(game_at):
+            connection = db_mod.connect(self.site.db_path)
+            try:
+                now = time.time()
+                presence.write(connection, "game", "pod-a:1", now - 100, True, {"links": [], "messages": [],
+                                                                                "kept": 0}, now=game_at)
+                presence.write(connection, "site", "pod-b:1", now - 100, True, {}, now=now)
+                presence.write(connection, "site", "pod-c:1", now - 100, False, {}, now=now)
+            finally:
+                connection.close()
+            # A new reader (one read a READ_SECONDS): the rows as written now.
+            self.site.split("admin")
+        self.addCleanup(records.share, False)
+        rows(time.time())
+        page = self.client.get("/admin/server").text
+        self.assertIn('<ul class="tile-services" aria-label="Services"><li class="fact"><i class="dot on" '
+                      'aria-hidden="true"></i><span>Game</span></li><li class="fact"><i class="dot on" '
+                      'aria-hidden="true"></i><span>Site \u00d72</span></li><li class="fact"><i class="dot on" '
+                      'aria-hidden="true"></i><span>Admin</span></li></ul>', page)
+        self.assertIn('<h3 id="tile-network"><i class="dot on" aria-hidden="true"></i>', page)
+        self.client.get("/lang/ko")
+        self.assertIn("<span>사이트 2개</span>", self.client.get("/admin/server").text)
+        # The game service quiet past FRESH: its lamp pink, and the tile's.
+        rows(time.time() - presence.FRESH - 5)
+        page = self.client.get("/admin/server").text
+        self.assertIn('<li class="fact"><i class="dot bad" aria-hidden="true"></i><span>게임</span></li>', page)
+        self.assertIn('<h3 id="tile-network"><i class="dot bad" aria-hidden="true"></i>', page)
+
     def test_a_new_draft_opens_at_the_first_step_whatever_step_the_address_names(self):
         # SET-34: an address kept from before (its draft left too long, another admin's) or one naming a step alone.
         for address, first in (("/admin/server?flow=database&step=check&draft=gone", "kind"),

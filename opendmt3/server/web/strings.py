@@ -1737,6 +1737,9 @@ TEXT = {
     "tile.network.game": ("Game", "게임"),
     "tile.network.site": ("Site", "사이트"),
     "tile.network.admin": ("Admin", "관리"),
+    # A split's service with more than one process of it (the Network tile's lamps).
+    "tile.network.processes": ("{name} \u00d7{n}", "{name} {n}개"),
+    "tile.network.services": ("Services", "서비스"),
     "tile.network.ops": ("Operations", "운영"),
     "tile.network.reach_site": ("The site from", "사이트에 닿는 곳"),
     "tile.network.reach_admin": ("The admin pages from", "관리 페이지에 닿는 곳"),

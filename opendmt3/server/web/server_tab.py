@@ -224,6 +224,28 @@ def command_lines(command):
 REFUSALS = ("too_old", "encoding", "no_innodb")
 
 
+def split_services(site, w):
+    """A split's services as the admin service shows them (None in one process): game, site and admin, each its lamp
+    (on: a process of it here and listening; bad: none here, or none listening) and its words (its name, and how many
+    processes of it when more than one), from their rows of presence (services/presence.py)."""
+    if getattr(site, "role", "all") == "all":
+        return None
+    seen = presence.of(site)
+    rows = seen.rows() if hasattr(seen, "rows") else []
+    out = []
+    for service in ("game", "site", "admin"):
+        mine = [row for row in rows if row["service"] == service]
+        if service == site.role:
+            # This page's own service: here, and answering it.
+            lamp = "on"
+        else:
+            lamp = "on" if any(row["listening"] for row in mine) else "bad"
+        name = w("tile.network." + service)
+        out.append({"key": service, "lamp": lamp, "count": len(mine),
+                    "words": w("tile.network.processes", name=name, n=len(mine)) if len(mine) > 1 else name})
+    return out
+
+
 def copy_command(runner_kind, data, url):
     """The command that tries the copy to `url` and allows the next start's switch to replace what it holds, as who
     runs the server takes it (runner.KINDS): the compose's ./dmt3, the PC package's own, else the server's own command
@@ -500,6 +522,8 @@ def page(site, w, tested=None):
     ops = getattr(site, "ops", False)
     # Whether the game server listens (presence: this process's in memory), None when that is not known.
     game_listening = presence.of(site).listening()
+    # A split's services, each with its lamp from its rows of presence (this page is the admin service's own).
+    services = split_services(site, w)
     listeners = []
     for key, host_key, port_key in LISTENERS:
         host = values[host_key].get("value") or values["game.host"].get("value")
@@ -510,6 +534,9 @@ def page(site, w, tested=None):
             lamp = None if game_listening is None else ("on" if game_listening else "off")
         elif key == "ops":
             lamp = None if ops is False else ("on" if ops is not None and ops.listening() else "off")
+        elif services and key == "site":
+            # The site service of a split: as its rows of presence say.
+            lamp = services[1]["lamp"]
         else:
             lamp = "on"
         waiting = []
@@ -559,7 +586,9 @@ def page(site, w, tested=None):
         restart = w("settings.restart_line", what=_together(w, parts))
         restart = restart[:1].upper() + restart[1:]
     out = {"database": database, "test": _tested(w, tested) if tested is not None else None,
-           "listeners": listeners, "metrics": metrics, "restart": restart, "look": look, "trust": trust_view(site, w)}
+           "listeners": listeners, "metrics": metrics, "restart": restart, "look": look, "trust": trust_view(site, w),
+           # A split's services with their lamps (None in one process).
+           "services": services}
     out["tiles"] = overview(w, out, running, coming, values)
     return out
 
@@ -611,9 +640,13 @@ def overview(w, p, running, coming, values):
                                          not in (None, "") else "-"))
     if coming:
         facts[1] = {"name": w("tile.data.next"), "value": " · ".join(coming)}
+    # A split's services, each with its lamp (the admin service's view of the others: services/presence.py).
+    services = p.get("services")
+    if services and any(s["lamp"] != "on" for s in services):
+        lamps.append("off")
     tiles.append({"key": "network", "icon": "network", "title": w("tile.network"),
                   "lamp": "bad" if "off" in lamps else ("wait" if coming else "on"), "sentence": ports,
-                  "facts": facts,
+                  "facts": facts, "services": services,
                   "go": None if fixed else (w("settings.change_ports"), wizard.address("/admin/server", "ports")),
                   "fixed": None})
     # The monitoring: on or off, where it is read, its token, when it was last read.
