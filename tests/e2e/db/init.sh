@@ -10,7 +10,7 @@ OUT=$(realpath -m "${1:?usage: init.sh OUT [IMAGE...]}")
 shift
 IMAGES=${*:-postgres:12 postgres:13 postgres:15 postgres:17 postgres:18 postgres:19.0
 mysql:5.7 mysql:8.0.23 mysql:8.0 mysql:8.4 mysql:9.7.4
-mariadb:10.6 mariadb:10.11 mariadb:11.4 mariadb:11.8 mariadb:12.3.3}
+mariadb:10.5 mariadb:10.6 mariadb:10.11 mariadb:11.4 mariadb:11.8 mariadb:12.3.3}
 REPO=${OPENDMT3_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}
 PYTHON=python:3.12-slim-bookworm
 LIBRARIES="starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0 httpx==0.28.1
