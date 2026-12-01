@@ -81,6 +81,20 @@ WHEELS = [
     # What cffi needs (cryptography's, below): its parser of C declarations.
     (PYPI + "a0/e3/59cd50310fc9b59512193629e1984c1f95e5c8ae6e5d8c69532ccc65a7fe/pycparser-2.23-py3-none-any.whl",
      "e5c6e8d3fbad53479cab09ac03729e0a9faf2bee3db8208a550daf5af81a5934"),
+    # The database servers' drivers (server/db), pure Python: pg8000 with what it needs, and PyMySQL.
+    (PYPI + "a4/f6/28aa670fead0076daf55a59cbcfa1bb0ace9568427eb2c463f2598e8bb23/pg8000-1.31.6-py3-none-any.whl",
+     "1ffe27af94fa5b37ce6885b98d591dc75562ff076859bf50ca7729af59345a80"),
+    (PYPI + "ff/62/231ee179d8995d28981414432bf79492f0b909f5820452b77f422fdce259/scramp-1.5.0-py3-none-any.whl",
+     "8280608f568e81da9e9c9d69cac1331b836622d9b48bf5c5e400e16129c6d1fa"),
+    (PYPI + "c9/7f/09065fd9e27da0eda08b4d6897f1c13535066174cc023af248fc2a8d5e5a/asn1crypto-1.5.1-py2.py3-none-any.whl",
+     "db4e40728b728508912cbb3d44f19ce188f218e9eba635821bb4b68564f8fd67"),
+    (PYPI + "ec/57/56b9bcc3c9c6a792fcbaf139543cee77261f3651ca9da0c93f5c1221264b/"
+     "python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
+     "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427"),
+    (PYPI + "b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl",
+     "4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274"),
+    (PYPI + "a9/4b/0a906d8184f011ff8dbd4722743783867589b33269d2c5fff238d636fdcb/pymysql-1.2.3-py3-none-any.whl",
+     "14f1c68e2ed859243ae5ca41ffbe677027fc46bc136a9f0be8a4e928e5e7415a"),
 ]
 # cryptography (server/trust.py's certificates; MySQL 8's sign-in without TLS) and cffi, compiled for each target:
 # the manylinux_2_28 build on Linux (the oldest glibc the packages run on is 2.28), the abi3 build any Python 3.11 or

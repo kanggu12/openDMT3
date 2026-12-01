@@ -276,6 +276,19 @@ class BundleTest(unittest.TestCase):
                 self.assertEqual(wheels[name.replace("_", "-")], version, "%s on %s" % (name, key))
         for name, version in pinned.items():
             self.assertIn("%s==%s" % (name, version), ci)
+        # The database servers' drivers and what pg8000 needs, the same in the image, the Windows build machine, every
+        # package and CI.
+        drivers = r"\b(pg8000|scramp|asn1crypto|python-dateutil|six|PyMySQL)==([0-9][0-9A-Za-z.]*[0-9A-Za-z])"
+        found = {name.lower(): version for name, version in re.findall(drivers, dockerfile)}
+        self.assertEqual(len(found), 6)
+        windows_text = Path(ROOT, "packaging", "windows", "Dockerfile").read_text(encoding="utf-8")
+        self.assertEqual({name.lower(): version for name, version in re.findall(drivers, windows_text)}, found)
+        for key, target in bundle.TARGETS.items():
+            wheels = {re.sub(r"[-_]", "-", w.rsplit("/", 1)[1].split("-")[0].lower()): w.rsplit("/", 1)[1].split("-")[1]
+                      for w, _ in bundle.WHEELS + target.wheels}
+            for name, version in found.items():
+                self.assertEqual(wheels[name], version, "%s on %s" % (name, key))
+        self.assertEqual({name.lower(): version for name, version in re.findall(drivers, ci)}, found)
 
     def test_what_the_python_leaves_out(self):
         for gone in ("include/python3.12/Python.h", "share/terminfo/x/xterm", "lib/tcl9.0/init.tcl", "lib/libtcl9.0.so",

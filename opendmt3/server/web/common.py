@@ -143,6 +143,7 @@ LICENCE_PARTS = (
     ("AnyIO, idna, typing_extensions, MarkupSafe, Click, h11, packaging", "licenses.use.libs", "licenses.lic.libs"),
     ("Pillow", "licenses.use.pictures", "licenses.lic.pictures"),
     ("cryptography, cffi, pycparser", "licenses.use.tls", "licenses.lic.tls"),
+    ("pg8000, scramp, asn1crypto, python-dateutil, six, PyMySQL", "licenses.use.databases", "licenses.lic.databases"),
     ("Python 3.12", "licenses.use.python", "licenses.lic.python"),
     ("7-Zip 25.01", "licenses.use.7zip", "licenses.lic.7zip"),
     ("Tcl/Tk, Velopack, PyInstaller", "licenses.use.launcher", "licenses.lic.launcher"),

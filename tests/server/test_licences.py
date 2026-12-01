@@ -29,7 +29,9 @@ TARGETS = ({"python_version": (3, 12), "python_full_version": (3, 12, 0), "sys_p
 # A licence as package metadata says it, and the words of it the parts' table uses.
 SAID = {"BSD-3-Clause": "BSD 3-Clause", "BSD License": "BSD", "MIT": "MIT", "MIT License": "MIT",
         "Apache-2.0": "Apache License 2.0", "PSF-2.0": "PSF", "MIT-CMU": "MIT-CMU", "MIT-0": "MIT-0",
-        "Apache-2.0 OR BSD-3-Clause": "Apache License 2.0 or BSD 3-Clause"}
+        "Apache-2.0 OR BSD-3-Clause": "Apache License 2.0 or BSD 3-Clause", "BSD 3-Clause License": "BSD 3-Clause",
+        # python-dateutil's: its code under both (its LICENSE says which part is whose).
+        "Dual License": "Apache License 2.0 and BSD 3-Clause"}
 
 
 def read(path):

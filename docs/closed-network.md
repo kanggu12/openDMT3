@@ -25,7 +25,8 @@ From a PC with internet, onto a USB stick or a share:
   - **Python**: a copy of the repository, and the site's libraries as files, downloaded there on the same system and
     Python version as the server:
     `pip download -d wheels starlette==0.47.3 jinja2==3.1.6 uvicorn==0.35.0 python-multipart==0.0.20 pillow==11.3.0
-    cryptography==50.0.2 cffi==2.1.1 pycparser==2.23`.
+    cryptography==50.0.2 cffi==2.1.1 pycparser==2.23 pg8000==1.31.6 scramp==1.5.0 asn1crypto==1.5.1
+    python-dateutil==2.9.0.post0 six==1.17.0 PyMySQL==1.2.3`.
 
 ## Setting it up
 

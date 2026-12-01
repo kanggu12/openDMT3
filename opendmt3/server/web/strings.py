@@ -652,6 +652,12 @@ TEXT = {
                           "License 2.0 또는 BSD 2-Clause(packaging)"),
     "licenses.lic.pictures": ("MIT-CMU, with the licenses of the image libraries in it",
                               "MIT-CMU(안에 든 이미지 라이브러리의 라이선스 포함)"),
+    "licenses.use.databases": ("Connecting to a PostgreSQL, MySQL or MariaDB server",
+                               "PostgreSQL, MySQL, MariaDB 서버에 연결"),
+    "licenses.lic.databases": ("BSD 3-Clause (pg8000), MIT-0 (scramp), MIT (asn1crypto, six, PyMySQL), Apache License "
+                               "2.0 and BSD 3-Clause (python-dateutil)",
+                               "BSD 3-Clause(pg8000), MIT-0(scramp), MIT(asn1crypto, six, PyMySQL), Apache License 2.0과 "
+                               "BSD 3-Clause(python-dateutil)"),
     "licenses.lic.tls": ("Apache License 2.0 or BSD 3-Clause (cryptography, with OpenSSL's Apache License 2.0 in it), "
                          "MIT-0 (cffi), BSD 3-Clause (pycparser)",
                          "Apache License 2.0 또는 BSD 3-Clause(cryptography, 안에 든 OpenSSL은 Apache License 2.0), "
