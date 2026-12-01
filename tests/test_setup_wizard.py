@@ -777,6 +777,69 @@ class ScreenKeysTest(unittest.TestCase):
         self.assertEqual([y for y, _ in foot], [22, 23])
         self.assertEqual(foot[-1][1], "Enter  close")
 
+    def drawn_at_80_by_24(self, language, page, answers=None):
+        """What a page draws in a terminal of 80 x 24 with the words in `language`: (row, column, text) each."""
+        window = mock.Mock()
+        window.getmaxyx.return_value = (24, 80)
+        fake = mock.Mock(A_BOLD=1, A_DIM=2, A_NORMAL=0, A_REVERSE=4, A_UNDERLINE=8, KEY_UP=259, KEY_DOWN=258,
+                         KEY_BTAB=353, KEY_BACKSPACE=263, KEY_ENTER=343, KEY_RESIZE=410, error=Exception)
+        with mock.patch.dict("sys.modules", {"curses": fake}), \
+                mock.patch.object(wizard.words, "language", return_value=language):
+            env = FakeEnv()
+            s = wizard.Screen(window, env, answers or wizard.answers_for(env))
+            s.at = [p.name for p in s.ordered].index(page)
+            s.draw()
+        return [(call.args[0], call.args[1], call.args[2]) for call in window.addstr.call_args_list]
+
+    def test_in_an_80_by_24_terminal_the_first_page_stands_whole_in_either_language(self):
+        # REPO-115
+        for language, last in (("en", "Every page can be changed later."), ("ko", "모든 페이지는 나중에 바꿀 수 있습니다.")):
+            drawn = self.drawn_at_80_by_24(language, "Welcome")
+            # Its last line drawn, above the foot's rows (the rule and the keys: 22 and 23).
+            mine = [(y, text) for y, _, text in drawn if text.strip() == last]
+            self.assertEqual(len(mine), 1, language)
+            self.assertLess(mine[0][0], 21, language)
+
+    def test_a_paragraph_is_wrapped_by_the_window_never_by_its_english_lines(self):
+        # REPO-116
+        drawn = self.drawn_at_80_by_24("en", "Access")
+        lines = [text.rstrip() for y, _, text in drawn if 3 <= y < 21 and text.strip()]
+        # The paragraph the code writes in three lines of about 95 columns: wrapped at 80 into full lines, none of
+        # them a word or two left alone (the English's own breaks kept, they broke again as "the admin's / ID and").
+        start = next(i for i, text in enumerate(lines) if text.lstrip().startswith("The admin pages are a site"))
+        paragraph = []
+        for text in lines[start:]:
+            if not text.strip() or text.lstrip().startswith(">"):
+                break
+            paragraph.append(text)
+        self.assertGreaterEqual(len(paragraph), 2)
+        self.assertTrue(all(len(text) > 60 for text in paragraph[:-1]), paragraph)
+        self.assertEqual(" ".join(t.strip() for t in paragraph),
+                         "The admin pages are a site of their own, on port 4731. Only this PC opens them, unless you "
+                         "let the other PCs on this network open them too (a server with no screen of its own is run "
+                         "from another PC that way).")
+
+    def test_the_confirm_pages_answers_stand_in_one_column_whatever_their_names_widths(self):
+        # REPO-117
+        names = ("Docker and ports", "Address", "Admin pages", "Admin", "Song list from", "Installer")
+        for language in ("en", "ko"):
+            drawn = self.drawn_at_80_by_24(language, "Confirm")
+            rows = [text for _, _, text in drawn if text[:1].isdigit() and text[1:3] == "  "]
+            self.assertEqual(len(rows), 6, (language, rows))
+            with mock.patch.object(wizard.words, "language", return_value=language):
+                said = [wizard.tr(name) for name in names]
+            starts = set()
+            for row, name in zip(rows, said):
+                # Its name after the number, then the value after the name's column: where the value starts, in the
+                # columns a terminal gives them (a Hangul letter two).
+                self.assertTrue(row[3:].startswith(name), (language, row))
+                after = row[3 + len(name):]
+                value_at = 3 + len(name) + (len(after) - len(after.lstrip(" ")))
+                starts.add(wizard.words.columns(row[:value_at]))
+            # One column for every value, the widest name's (a Korean name of 19 columns pushed its value out of a
+            # column of 17).
+            self.assertEqual(len(starts), 1, (language, rows))
+
     def test_the_progress_and_done_pages_have_no_back(self):
         s, _ = self.screen()
         s.at = [p.name for p in s.ordered].index("Setup")

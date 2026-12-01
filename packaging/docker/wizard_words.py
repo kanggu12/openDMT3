@@ -29,11 +29,13 @@ def tr(english):
 
 
 def para(*lines):
-    """A paragraph the English breaks into lines by hand (each a format, filled after): those lines in English; in
-    Korean its one paragraph, wrapped by the page at its own width."""
+    """A paragraph whose English the code writes in lines (each a format, filled after; the Korean table keys it by
+    them): its one paragraph in either language, wrapped by the page at its own width. Lines broken by hand for a
+    terminal of 100 columns broke again in one of 80, a word or two left alone on a line; a line that goes on a list
+    item's words keeps under them (wrap)."""
     if language() == "ko" and "\n".join(lines) in KO:
         return [KO["\n".join(lines)]]
-    return list(lines)
+    return [" ".join([lines[0]] + [line.strip() for line in lines[1:]])]
 
 
 def columns(text):
@@ -143,20 +145,18 @@ KO = {
     "It will:": "할 일:",
     "  1. check Docker and the ports the server uses (%d, %d and %d)":
         "  1. Docker와 서버가 쓰는 포트(%d, %d, %d)를 확인합니다",
-    "  2. ask for this server's address, who may open the admin pages, the admin's ID and\n"
-    "     password, where the song list comes from and the installer to hand out":
+    "  2. ask for the server's address, who may open the admin pages, the admin's ID and password, the song list "
+    "and the installer to hand out":
         "  2. 이 서버의 주소, 관리 페이지를 열 수 있는 PC, 관리자 ID와 비밀번호, 곡 목록을 가져올 곳, 나눠 줄 설치 "
         "파일을 묻습니다",
     "  3. show every answer on one page before anything is done":
         "  3. 무엇이든 하기 전에 모든 답을 한 페이지에 보여 줍니다",
-    "  4. get the server's image, make the account, import the song list, and start it":
+    "  4. get the server's image, make the account, read the song list, start it":
         "  4. 서버 이미지를 받고, 계정을 만들고, 곡 목록을 가져온 뒤 서버를 시작합니다",
     "What you need:": "필요한 것:",
     "  - Docker, running on this PC": "  - 이 PC에서 실행 중인 Docker",
-    "  - your own client data (a folder or an archive), or a song list the launcher saved:\n"
-    "    the server reads only the song list, which holds the jackets and the DJ cards too":
-        "  - 직접 가지고 있는 클라이언트 데이터(폴더나 압축 파일), 또는 런처가 저장한 곡 목록: 서버는 곡 목록만 "
-        "읽으며, 곡 목록에는 자켓과 DJ 카드도 들어 있습니다",
+    "  - your own client data (a folder or an archive), or a song list the launcher saved":
+        "  - 직접 가지고 있는 클라이언트 데이터(폴더나 압축 파일), 또는 런처가 저장한 곡 목록",
     "Every page can be changed later.": "모든 페이지는 나중에 바꿀 수 있습니다.",
     # ---- Docker and ports
     "Looking at Docker and the ports...": "Docker와 포트를 확인하는 중...",

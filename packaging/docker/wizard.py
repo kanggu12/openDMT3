@@ -319,20 +319,17 @@ class Welcome(Page):
                 [plain(),
                  plain(tr("It will:")),
                  plain(tr("  1. check Docker and the ports the server uses (%d, %d and %d)") % a.ports)] +
-                [plain(text) for text in para("  2. ask for this server's address, who may open the admin pages, the "
-                                              "admin's ID and",
-                                              "     password, where the song list comes from and the installer to hand "
-                                              "out")] +
-                [plain(tr("  3. show every answer on one page before anything is done")),
-                 plain(tr("  4. get the server's image, make the account, import the song list, and start it")),
+                # Short enough that the page stands whole in a terminal of 80 x 24 in either language (the song
+                # list's page says what the server takes from the client data).
+                [plain(tr("  2. ask for the server's address, who may open the admin pages, the admin's ID and "
+                          "password, the song list and the installer to hand out")),
+                 plain(tr("  3. show every answer on one page before anything is done")),
+                 plain(tr("  4. get the server's image, make the account, read the song list, start it")),
                  plain(),
                  plain(tr("What you need:")),
-                 plain(tr("  - Docker, running on this PC"))] +
-                [plain(text) for text in para("  - your own client data (a folder or an archive), or a song list the "
-                                              "launcher saved:",
-                                              "    the server reads only the song list, which holds the jackets and "
-                                              "the DJ cards too")] +
-                [plain(),
+                 plain(tr("  - Docker, running on this PC")),
+                 plain(tr("  - your own client data (a folder or an archive), or a song list the launcher saved")),
+                 plain(),
                  # No key is named here: the drawn pages say theirs at the bottom, the plain prompts in each prompt.
                  dim(tr("Every page can be changed later."))])
 
@@ -710,13 +707,17 @@ class Confirm(Page):
                 ("5", "Song list from", game),
                 ("6", "Installer", installer or tr("none for now"))]
         out = [plain(tr("Nothing is done until Enter. Press a number to change that answer."))]
-        # Each answer's name in a column of 17 (Hangul counted as the two columns it takes), its value after it.
+        # Each answer's name in a column as wide as the widest name in the page's language (Hangul counted as the two
+        # columns it takes; 17 at least, as the English has it), its value after it: a Korean name of 19 columns
+        # pushed its value out of the column.
+        names = [tr(what) for _, what, _ in rows] + ([tr("Import again")] if kept else [])
+        column = max([17] + [words.columns(name) for name in names])
         for number, what, value in rows:
-            out.append(plain("%s  %s %s" % (number, words.pad(tr(what), 17), value)))
+            out.append(plain("%s  %s %s" % (number, words.pad(tr(what), column), value)))
             if number == "5":
-                out += [plain("   %s %s" % (words.pad("", 17), part)) for part in parts]
+                out += [plain("   %s %s" % (words.pad("", column), part)) for part in parts]
         if kept:
-            out.append(plain("   %s %s" % (words.pad(tr("Import again"), 17),
+            out.append(plain("   %s %s" % (words.pad(tr("Import again"), column),
                                            tr("offered on the admin pages' Song list") if kept[2]
                                            else tr("with ./dmt3 catalog"))))
         return out
