@@ -48,6 +48,8 @@ The other guides for server owners: [Playing from outside your home](internet.md
   `opendmt3-server-0.5.0-linux-arm64.tar.gz` on Linux, `opendmt3-server-0.5.0-macos-x64.tar.gz` (Intel) or
   `opendmt3-server-0.5.0-macos-arm64.tar.gz` (Apple silicon) on a Mac; with Docker or Python, a copy of this
   repository (a clone, or the release's source archive).
+- The database: the data folder's SQLite file, with nothing to set up; or a database server of your own, PostgreSQL
+  13 or newer, MySQL 8.0.23 or newer, or MariaDB 10.11 or newer ([A database server](#a-database-server)).
 - Memory and processor: the server held about 100 MB with 64 cabinets and 20 visitors at once
   ([Many players at once](#many-players-at-once)); its site works on two threads, and reading a song list uses up to
   eight cores.
@@ -568,6 +570,28 @@ not ticked), the server starts on the SQLite file and the **Server** tab says wh
 `POST /api/v1/server/settings/copy` is the try's twin ([api.md](api.md)), and on the command line
 `--copy-database URL [--replace]` (the same try, its counts printed); `--database-state` says where the server serves
 from, what the next start opens and why the last one did not switch.
+
+## A database server
+
+The server keeps its data in the data folder's SQLite file until it is moved ([Settings](#settings)). A database
+server takes it from there: PostgreSQL 13 or newer, MySQL 8.0.23 or newer, MariaDB 10.11 or newer. An older one is
+refused at the start in one line, with the version it needs. Every release is tried from a clean server of each of
+these, and of the newest, case by case ([testing.md](testing.md)).
+
+At its first start on a database server, the server makes what it needs:
+
+- The database the address names, when it is not there and the account may make one (PostgreSQL's `CREATEDB`, or
+  MySQL's and MariaDB's `CREATE` on that name): in UTF-8, the account its owner. When the account may not, the start
+  stops with one line that says what is missing and the one command the server's admin runs to make it; start the
+  server again after it.
+- Its tables, beside any another program keeps in the same database. An account that may not make tables, or may not
+  connect to the database, is said the same way: the right it needs and the command that gives it.
+- A database in another encoding than UTF-8 (PostgreSQL's `LATIN1`) is left as it is: the line says how to make one in
+  UTF-8 to name instead. MySQL's and MariaDB's own defaults (latin1, a language's collation) do not matter: the
+  tables say their own.
+
+A first start cut short (the server stopped, the database lost for a moment) finishes at the next start, from where
+it was; nothing is made twice. The **Server** tab's checks say each of these before a move, in the same words.
 
 ## Backups
 
