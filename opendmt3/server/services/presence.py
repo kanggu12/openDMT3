@@ -24,6 +24,9 @@ from opendmt3.server import db
 EVERY = 10
 FRESH = 30
 FORGOTTEN = 300
+# Seconds between a service's writes while it does not listen yet (its first write comes at its start, before its
+# listener is up): its lamp lights within this once it listens, rather than EVERY seconds after.
+STARTING = 1.0
 # A reader asks the database at most once in this many seconds (the rail on every admin page reads it).
 READ_SECONDS = 2.0
 # The newest messages the game service puts in its row (the log page's list; a row stays small).
@@ -133,32 +136,44 @@ def leave(connection, service, instance):
         "DELETE FROM service_presence WHERE service = ? AND instance = ?", (service, instance)))
 
 
-async def keep(database, role, collect, listening, stop, clock=time.time):
+async def keep(database, role, collect, listening, stop, clock=time.time, wait=None):
     """A split service's presence while it runs: its row written now and every EVERY seconds (collect(): its facts,
-    listening(): whether its listener listens), on a worker thread with a connection of its own, until `stop` (an
-    asyncio.Event) is set; then its row taken away. A write that fails is said once and tried at the next."""
+    listening(): whether its listener listens), every STARTING seconds while it does not listen yet, on a worker thread
+    with a connection of its own, until `stop` (an asyncio.Event) is set; then its row taken away. A write that fails
+    is said once and tried at the next. wait(seconds): the tests' (True once `stop` is set within them)."""
     instance, started, said = instance_name(), clock(), False
     loop = asyncio.get_running_loop()
+
+    async def waited(seconds):
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=seconds)
+            return True
+        except asyncio.TimeoutError:
+            return False
+    wait = wait or waited
 
     def once():
         connection = database.connect("site")
         try:
-            write(connection, role, instance, started, listening(), collect(), now=clock())
+            # Whether it listens, written and given back: the next write comes sooner while it does not yet.
+            heard = listening()
+            write(connection, role, instance, started, heard, collect(), now=clock())
+            return heard
         finally:
             connection.close()
     while True:
+        heard = False
         try:
-            await loop.run_in_executor(None, once)
+            heard = await loop.run_in_executor(None, once)
             said = False
         except Exception as e:  # noqa: BLE001 (the database away: the service runs on, its row ages)
             if not said:
                 log.warning("the %s service's presence was not written (%s): tried again every %d s", role, e, EVERY)
                 said = True
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=EVERY)
+        # Not listening yet (its start): written again within STARTING seconds, so its lamp lights as soon as it
+        # listens; before, the first row said "not listening" for EVERY seconds after the service was up.
+        if await wait(EVERY if heard else STARTING):
             break
-        except asyncio.TimeoutError:
-            continue
 
     def gone():
         connection = database.connect("site")

@@ -1,9 +1,10 @@
 """SPLIT-07: each service's row of presence (step 17, services/presence.py), which the site and admin services of a split
 read the game server by: the game's links, start and messages, whether it listens; rows not written for FRESH seconds
 not counted and those past FORGOTTEN taken away; a stopped service's row gone; the site services' unsigned launchers
-summed; a reader asking the database at most once a READ_SECONDS; the keeper writing at once and leaving at its stop;
-a Site of a split reading the game through the rows. On SQLite here, and on each server OPENDMT3_TEST_POSTGRESQL,
-_MYSQL and _MARIADB name (tests/e2e/db/run.sh): a database at step 16 brought up to 17, then the same."""
+summed; a reader asking the database at most once a READ_SECONDS; the keeper writing at once and leaving at its stop,
+and writing again within a second while its service does not listen yet (SPLIT-27); a Site of a split reading the game
+through the rows. On SQLite here, and on each server OPENDMT3_TEST_POSTGRESQL, _MYSQL and _MARIADB name
+(tests/e2e/db/run.sh): a database at step 16 brought up to 17, then the same."""
 
 import asyncio
 import os
@@ -103,6 +104,37 @@ class RowsBase:
             await keeper
         asyncio.run(run())
         self.assertEqual((seen[-1], self.count()), (1, 0))
+
+    def test_a_service_not_listening_yet_is_written_again_within_a_second(self):
+        # SPLIT-27: the first row comes at the service's start, before its listener is up (listening false): written
+        # again every STARTING seconds until it listens, then every EVERY seconds, so its lamp lights as soon as it
+        # does. Before, that first row said "not listening" for EVERY seconds after the service was up (on kind the
+        # Network tile showed the site and the admin pink ten seconds after their start).
+        database = self.database()
+        heard, waits, rows = iter([False, False, True, True]), [], []
+
+        def listening():
+            return next(heard)
+
+        async def wait(seconds):
+            # The keeper's pause between writes, kept; the stop after the fourth write.
+            waits.append(seconds)
+            rows.append(self.listening_now())
+            return len(waits) == 4
+
+        async def run():
+            await presence.keep(database, "site", lambda: {}, listening, asyncio.Event(), wait=wait)
+        asyncio.run(run())
+        self.assertEqual(waits, [presence.STARTING, presence.STARTING, presence.EVERY, presence.EVERY])
+        self.assertEqual(rows, [False, False, True, True])
+
+    def listening_now(self):
+        """The one row's listening, as written (0 or 1 on every backend)."""
+        connection = self.connect()
+        try:
+            return bool(connection.execute("SELECT listening FROM service_presence").fetchone()[0])
+        finally:
+            connection.close()
 
     def count(self):
         connection = self.connect()
