@@ -22,6 +22,11 @@ player's guide). Run one when others play from their own PCs, in one of these wa
 | [With Python](#with-python) | Python 3.10 or newer, from a copy of this repository | Working on the server, or a machine no package is made for |
 | [On Kubernetes](kubernetes.md) | The Helm chart, from the published image | A cluster you run already |
 
+A first run speaks the language the system is shown in, Korean or else English: the one-line installs, `./dmt3 setup`'s
+wizard and the server's own lines at its first start (its setup, start and status), Korean where Windows is shown in
+Korean, or elsewhere where the terminal's locale is (`LANGUAGE`, `LC_ALL`, `LC_MESSAGES` or `LANG`, the first one set).
+The rest of the command line, and the logs, stay in English.
+
 The other guides for server owners: [Playing from outside your home](internet.md) (a name, the router, HTTPS),
 [A closed network](closed-network.md) (no internet), [On Kubernetes](kubernetes.md) and
 [Questions and answers](faq.md#for-server-owners).

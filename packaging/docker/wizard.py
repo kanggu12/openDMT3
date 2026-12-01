@@ -18,10 +18,24 @@ import getpass
 import importlib.util
 import os
 import sys
-import textwrap
 import threading
 import time
 import urllib.parse
+
+def _words():
+    """The setup's words in the system's language (wizard_words.py, beside this file), loaded by its path as ./dmt3
+    loads this one."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wizard_words.py")
+    spec = importlib.util.spec_from_file_location("dmt3_wizard_words", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Each English text of the pages in the language the system is shown in (Korean, else English), and a paragraph the
+# English breaks into lines by hand as one in Korean.
+words = _words()
+tr, para = words.tr, words.para
 
 # The site's and the game's ports, as the server publishes them (compose.yaml), unless this server has others
 # (Answers.ports, from the front door).
@@ -299,23 +313,28 @@ class Welcome(Page):
     name, title = "Welcome", "Set up an openDMT3 server"
 
     def body(self, a, env):
-        return [plain("This sets up an openDMT3 server: the game connects to it, and its site keeps"),
-                plain("the logins, the records and the launcher to download."),
-                plain(),
-                plain("It will:"),
-                plain("  1. check Docker and the ports the server uses (%d, %d and %d)" % a.ports),
-                plain("  2. ask for this server's address, who may open the admin pages, the admin's ID and"),
-                plain("     password, where the song list comes from and the installer to hand out"),
-                plain("  3. show every answer on one page before anything is done"),
-                plain("  4. get the server's image, make the account, import the song list, and start it"),
-                plain(),
-                plain("What you need:"),
-                plain("  - Docker, running on this PC"),
-                plain("  - your own client data (a folder or an archive), or a song list the launcher saved:"),
-                plain("    the server reads only the song list, which holds the jackets and the DJ cards too"),
-                plain(),
-                # No key is named here: the drawn pages say theirs at the bottom, the plain prompts in each prompt.
-                dim("Every page can be changed later.")]
+        return ([plain(text) for text in para("This sets up an openDMT3 server: the game connects to it, and its site "
+                                              "keeps",
+                                              "the logins, the records and the launcher to download.")] +
+                [plain(),
+                 plain(tr("It will:")),
+                 plain(tr("  1. check Docker and the ports the server uses (%d, %d and %d)") % a.ports)] +
+                [plain(text) for text in para("  2. ask for this server's address, who may open the admin pages, the "
+                                              "admin's ID and",
+                                              "     password, where the song list comes from and the installer to hand "
+                                              "out")] +
+                [plain(tr("  3. show every answer on one page before anything is done")),
+                 plain(tr("  4. get the server's image, make the account, import the song list, and start it")),
+                 plain(),
+                 plain(tr("What you need:")),
+                 plain(tr("  - Docker, running on this PC"))] +
+                [plain(text) for text in para("  - your own client data (a folder or an archive), or a song list the "
+                                              "launcher saved:",
+                                              "    the server reads only the song list, which holds the jackets and "
+                                              "the DJ cards too")] +
+                [plain(),
+                 # No key is named here: the drawn pages say theirs at the bottom, the plain prompts in each prompt.
+                 dim(tr("Every page can be changed later."))])
 
 
 class Docker(Page):
@@ -329,20 +348,20 @@ class Docker(Page):
 
     def body(self, a, env):
         if a.docker is None:
-            return [dim("Looking at Docker and the ports...")]
+            return [dim(tr("Looking at Docker and the ports..."))]
         out = []
         for key, ok, text, fix in a.docker:
             out.append(good(text) if ok else bad(text))
             if not ok and fix:
-                out.append(dim("      fix: " + fix))
+                out.append(dim(tr("      fix: ") + fix))
         return out
 
     def preview(self, a, env):
         if a.docker is None:
             return []
         if blocking(a.docker):
-            return [bad("The server cannot start until these are fixed.")]
-        return [good("Docker is ready, and the ports are free for the server.")]
+            return [bad(tr("The server cannot start until these are fixed."))]
+        return [good(tr("Docker is ready, and the ports are free for the server."))]
 
     def again(self, a):
         if a.docker is not None and blocking(a.docker):
@@ -353,10 +372,10 @@ class Docker(Page):
 
     def leave(self, a, env):
         if a.docker is None:
-            return "Docker is still being looked at."
+            return tr("Docker is still being looked at.")
         if blocking(a.docker):
             # Not reached by Enter (again() looks first); kept for a caller that asks leave() alone.
-            return "The server cannot start until the problems above are fixed."
+            return tr("The server cannot start until the problems above are fixed.")
         return None
 
     def key(self, a, env, k):
@@ -391,20 +410,24 @@ class Address(Page):
 
     def body(self, a, env):
         if a.addresses is None:
-            return [dim("Looking at this PC's addresses...")]
-        return [plain("Players reach the server at this PC's address: in their browser for the site, and"),
-                plain("in the launcher. These are the addresses this PC has on its networks.")]
+            return [dim(tr("Looking at this PC's addresses..."))]
+        return [plain(text) for text in para("Players reach the server at this PC's address: in their browser for the "
+                                             "site, and",
+                                             "in the launcher. These are the addresses this PC has on its networks.")]
 
     def fields(self, a, env):
-        return [Choice("address", "Address", lambda: [(addr, "%-15s  %s" % (addr, where))
+        # Each address with where it is (an interface's name, or the front door's words for it, said in the system's
+        # language).
+        return [Choice("address", "Address", lambda: [(addr, "%-15s  %s" % (addr, tr(where)))
                                                        for addr, where in (a.addresses or [])])]
 
     def preview(self, a, env):
         if not a.address:
             return []
-        out = [good("The site: " + site(a.address, a)), good("The game: %s:%d" % (host_of(a.address), a.ports[0]))]
+        out = [good(tr("The site: ") + site(a.address, a)),
+               good(tr("The game: %s:%d") % (host_of(a.address), a.ports[0]))]
         if host_of(a.address).startswith("127."):
-            out.append(dim("Only this PC reaches this address; other PCs need one of the others."))
+            out.append(dim(tr("Only this PC reaches this address; other PCs need one of the others.")))
         return out
 
 
@@ -418,19 +441,21 @@ class AdminAccess(Page):
     keys = "Up/Down  choose"
 
     def body(self, a, env):
-        return [plain("The admin pages are a site of their own, on port %d. Only this PC opens them, unless" % a.ports[2]),
-                plain("you let the other PCs on this network open them too (a server with no screen of its"),
-                plain("own is run from another PC that way).")]
+        lines = para("The admin pages are a site of their own, on port %d. Only this PC opens them, unless",
+                     "you let the other PCs on this network open them too (a server with no screen of its",
+                     "own is run from another PC that way).")
+        # The port in the first line: the English's, or the Korean's one line.
+        return [plain(lines[0] % a.ports[2])] + [plain(text) for text in lines[1:]]
 
     def fields(self, a, env):
-        return [Choice("admin_network", "Admin pages", lambda: [("no", "This PC only"),
-                                                                ("yes", "This PC and the other PCs on its network")])]
+        return [Choice("admin_network", "Admin pages",
+                       lambda: [("no", tr("This PC only")), ("yes", tr("This PC and the other PCs on its network"))])]
 
     def preview(self, a, env):
         here = admin_site("127.0.0.1", a)
         if a.admin_network != "yes":
-            return [good("The admin pages: %s (this PC only)" % here)]
-        return [good("The admin pages: " + admin_site(lan_host(a), a)), good("On this PC also " + here)]
+            return [good(tr("The admin pages: %s (this PC only)") % here)]
+        return [good(tr("The admin pages: ") + admin_site(lan_host(a), a)), good(tr("On this PC also ") + here)]
 
 
 class AdminId(Page):
@@ -443,28 +468,29 @@ class AdminId(Page):
 
     def body(self, a, env):
         if a.accounts is False:
-            return [dim("Looking at the server's database...")]
+            return [dim(tr("Looking at the server's database..."))]
         if a.accounts:
-            return [plain("Accounts in the server's database already: %d." % a.accounts),
-                    plain("No account is made: sign in with the admin account you have.")]
-        return [plain("The owner's account, with the admin pages: you sign in to the site with it, and play"),
-                plain("with it too. Its ID is what the game's keypad types.")]
+            return [plain(tr("Accounts in the server's database already: %d.") % a.accounts),
+                    plain(tr("No account is made: sign in with the admin account you have."))]
+        return [plain(text) for text in para("The owner's account, with the admin pages: you sign in to the site with "
+                                             "it, and play",
+                                             "with it too. Its ID is what the game's keypad types.")]
 
     def fields(self, a, env):
         return [] if a.accounts else [Text("admin", "ID")]
 
     def preview(self, a, env):
         if a.accounts:
-            return [good("The admin account you have stays as it is.")]
+            return [good(tr("The admin account you have stays as it is."))]
         rules = id_rules(a.admin)
         out = [(text, "ok" if ok else "bad") for ok, text in rules]
         if all(ok for ok, _ in rules):
-            out.append(dim("Signs in as %s (IDs are kept in capitals)." % a.admin.strip().upper()))
+            out.append(dim(tr("Signs in as %s (IDs are kept in capitals).") % a.admin.strip().upper()))
         return out
 
     def leave(self, a, env):
         if a.accounts is False:
-            return "The database is still being looked at."
+            return tr("The database is still being looked at.")
         if a.accounts:
             return None
         failed = [text for ok, text in id_rules(a.admin) if not ok]
@@ -474,8 +500,8 @@ class AdminId(Page):
 def id_rules(login_id):
     """Each rule of an ID as (met, words)."""
     login_id = login_id.strip()
-    return [(1 <= len(login_id) <= ID_MAX, "1 to %d characters" % ID_MAX),
-            (bool(login_id) and login_id.isascii() and login_id.isalnum(), "only letters and digits")]
+    return [(1 <= len(login_id) <= ID_MAX, tr("1 to %d characters") % ID_MAX),
+            (bool(login_id) and login_id.isascii() and login_id.isalnum(), tr("only letters and digits"))]
 
 
 class Password(Page):
@@ -487,16 +513,17 @@ class Password(Page):
         return bool(a.accounts)
 
     def body(self, a, env):
-        return [plain("Type a password twice, or leave both empty and one is made for you; it is shown once"),
-                plain("at the end. The game's keypad types it too: %d to %d letters or digits." %
-                      (PASSWORD_MIN, PASSWORD_MAX))]
+        lines = para("Type a password twice, or leave both empty and one is made for you; it is shown once",
+                     "at the end. The game's keypad types it too: %d to %d letters or digits.")
+        # The rule's numbers in the last line: the English's second, or the Korean's one line.
+        return [plain(text) for text in lines[:-1]] + [plain(lines[-1] % (PASSWORD_MIN, PASSWORD_MAX))]
 
     def fields(self, a, env):
         return [Text("password", "Password", secret=True), Text("again", "Again", secret=True)]
 
     def preview(self, a, env):
         if not a.password and not a.again:
-            return [good("A password is made for you and shown once at the end.")]
+            return [good(tr("A password is made for you and shown once at the end."))]
         return [(text, "ok" if ok else "bad") for ok, text in password_rules(a.password, a.again)]
 
     def leave(self, a, env):
@@ -508,9 +535,9 @@ class Password(Page):
 
 def password_rules(password, again):
     """Each rule of a password typed twice as (met, words)."""
-    return [(PASSWORD_MIN <= len(password) <= PASSWORD_MAX, "%d to %d characters" % (PASSWORD_MIN, PASSWORD_MAX)),
-            (bool(password) and password.isascii() and password.isalnum(), "only letters and digits"),
-            (bool(password) and password == again, "typed the same twice")]
+    return [(PASSWORD_MIN <= len(password) <= PASSWORD_MAX, tr("%d to %d characters") % (PASSWORD_MIN, PASSWORD_MAX)),
+            (bool(password) and password.isascii() and password.isalnum(), tr("only letters and digits")),
+            (bool(password) and password == again, tr("typed the same twice"))]
 
 
 class Game(Page):
@@ -533,14 +560,15 @@ class Game(Page):
         return None
 
     def body(self, a, env):
-        out = [plain("Type or paste the path to your client data: its folder (or a folder above it), an"),
-               plain("archive holding it (.zip, .7z, .rar; a split one by its first part), or a song list"),
-               plain("the launcher saved. The server reads only the song list, which holds the jackets and"),
-               plain("the DJ cards too. Empty: none now; ./dmt3 catalog PATH imports it later.")]
+        out = [plain(text) for text in para(
+            "Type or paste the path to your client data: its folder (or a folder above it), an",
+            "archive holding it (.zip, .7z, .rar; a split one by its first part), or a song list",
+            "the launcher saved. The server reads only the song list, which holds the jackets and",
+            "the DJ cards too. Empty: none now; ./dmt3 catalog PATH imports it later.")]
         if a.found is None:
-            out.append(dim("Looking in the usual places..."))
+            out.append(dim(tr("Looking in the usual places...")))
         elif a.found:
-            out.append(plain("Found on this PC:"))
+            out.append(plain(tr("Found on this PC:")))
             chosen = clean_path(a.game) if a.game.strip() else None
             for item in a.found[:5]:
                 # Each with its one line, as the admin pages' Song list shows it.
@@ -557,29 +585,30 @@ class Game(Page):
 
     def preview(self, a, env):
         if not a.game.strip():
-            return [dim("No song list now: songs show as numbers until ./dmt3 catalog PATH imports it.")]
+            return [dim(tr("No song list now: songs show as numbers until ./dmt3 catalog PATH imports it."))]
         found = a.survey()
         if found is None:
-            return [dim("Looking at it...")]
+            return [dim(tr("Looking at it..."))]
         out = [(found["line"], "ok" if found["ready"] else "bad")]
         if not found["ready"]:
             return out
         if found["kind"] == "folder":
-            out.append(good("the client data: " + short(found["path"], 78)))
+            out.append(good(tr("the client data: ") + short(found["path"], 78)))
         elif found["kind"] == "archive":
-            out.append(dim("only the files the server needs are taken out, into a folder of its own, then removed"))
-        out += [(text, "ok" if ok else "bad") for ok, text in found["parts"]]
+            out.append(dim(tr("only the files the server needs are taken out, into a folder of its own, then removed")))
+        # Each part's line as the server says it, in the system's language.
+        out += [(words.part(text), "ok" if ok else "bad") for ok, text in found["parts"]]
         kept = a.kept()
         if kept:
             mounts, refused, readable = kept
             if len(mounts) > 1:
-                out.append(good("links inside it are followed (more folders mounted read-only: %d)" %
+                out.append(good(tr("links inside it are followed (more folders mounted read-only: %d)") %
                                 (len(mounts) - 1)))
             for path in refused:
-                out.append(bad("links into %s cannot be followed in the container" % path))
-            out.append(good("the admin pages' Song list, Import: offered") if readable else
-                       dim("the admin pages' Song list, Import: not offered (only its owner reads these files); "
-                           "./dmt3 catalog imports it again"))
+                out.append(bad(tr("links into %s cannot be followed in the container") % path))
+            out.append(good(tr("the admin pages' Song list, Import: offered")) if readable else
+                       dim(tr("the admin pages' Song list, Import: not offered (only its owner reads these files); "
+                              "./dmt3 catalog imports it again")))
         return out
 
     def leave(self, a, env):
@@ -588,7 +617,7 @@ class Game(Page):
         found = a.survey()
         if found is None:
             # Pressed before the look finished: the page says when it has.
-            return "It is still being looked at."
+            return tr("It is still being looked at.")
         if not found["ready"]:
             return found["line"]
         return None
@@ -612,15 +641,15 @@ class Installer(Page):
     def options(self, a, env):
         """The choices: the one ./dmt3 build left (when there is one), a file, none for now."""
         built = env.default_installer()
-        out = [(BUILD, "The one ./dmt3 build left: " + built)] if built else []
-        return out + [(FILE, "A file"), (NONE, "None for now")]
+        out = [(BUILD, tr("The one ./dmt3 build left: ") + built)] if built else []
+        return out + [(FILE, tr("A file")), (NONE, tr("None for now"))]
 
     def body(self, a, env):
         if a.installer is None:
             # First shown: the build's own when there is one, else none.
             a.installer = BUILD if env.default_installer() else NONE
-        return [plain("The site's Download page hands out the launcher's installer."),
-                plain("./dmt3 build makes one; a file you have works too.")]
+        return [plain(tr("The site's Download page hands out the launcher's installer.")),
+                plain(tr("./dmt3 build makes one; a file you have works too."))]
 
     def fields(self, a, env):
         return [Choice("installer", "Installer", lambda: self.options(a, env)),
@@ -636,21 +665,22 @@ class Installer(Page):
 
     def preview(self, a, env):
         if a.installer == NONE:
-            return [dim("The Download page says there is no installer yet; ./dmt3 setup --installer FILE puts one.")]
+            return [dim(tr("The Download page says there is no installer yet; ./dmt3 setup --installer FILE puts "
+                           "one."))]
         path = self.chosen(a, env)
         if not path:
-            return [dim("Type the installer's path.")]
+            return [dim(tr("Type the installer's path."))]
         info = env.installer_info(path)
         if info is None:
-            return [bad("no such file: " + path)]
-        return [good("version %s, %s" % (info["version"] or "not written in the file", size(info["size"])))]
+            return [bad(tr("no such file: ") + path)]
+        return [good(tr("version %s, %s") % (info["version"] or tr("not written in the file"), size(info["size"])))]
 
     def leave(self, a, env):
         if a.installer == NONE:
             return None
         path = self.chosen(a, env)
         if not path or env.installer_info(path) is None:
-            return "Choose an installer that is there, or None for now."
+            return tr("Choose an installer that is there, or None for now.")
         return None
 
 
@@ -662,36 +692,39 @@ class Confirm(Page):
         found = a.survey()
         kept = a.kept()
         if a.accounts:
-            admin = "accounts in the database: %d (none is made)" % a.accounts
+            admin = tr("accounts in the database: %d (none is made)") % a.accounts
         else:
-            admin = "%s, password %s" % (a.admin.strip().upper(), "typed" if a.password else "made for you")
+            admin = tr("%s, password %s") % (a.admin.strip().upper(), tr("typed") if a.password else tr("made for you"))
         if not a.game.strip():
-            game, parts = "none now (./dmt3 catalog imports it later)", []
+            game, parts = tr("none now (./dmt3 catalog imports it later)"), []
         else:
             game = short(found["path"] if found and found.get("path") else a.game, 70)
             # Its line, then its parts under it, one a line.
-            parts = [text for _, text in env.lines(found)] if found else []
+            parts = [words.part(text) for _, text in env.lines(found)] if found else []
         installer = Installer().chosen(a, env) if a.installer != NONE else None
-        rows = [("1", "Docker and ports", "ready"),
+        rows = [("1", "Docker and ports", tr("ready")),
                 ("2", "Address", site(a.address or "127.0.0.1", a)),
-                ("3", "Admin pages", "this PC and the other PCs on its network" if a.admin_network == "yes"
-                 else "this PC only"),
+                ("3", "Admin pages", tr("this PC and the other PCs on its network") if a.admin_network == "yes"
+                 else tr("this PC only")),
                 ("4", "Admin", admin),
                 ("5", "Song list from", game),
-                ("6", "Installer", installer or "none for now")]
-        out = [plain("Nothing is done until Enter. Press a number to change that answer.")]
+                ("6", "Installer", installer or tr("none for now"))]
+        out = [plain(tr("Nothing is done until Enter. Press a number to change that answer."))]
+        # Each answer's name in a column of 17 (Hangul counted as the two columns it takes), its value after it.
         for number, what, value in rows:
-            out.append(plain("%s  %-17s %s" % (number, what, value)))
+            out.append(plain("%s  %s %s" % (number, words.pad(tr(what), 17), value)))
             if number == "5":
-                out += [plain("   %-17s %s" % ("", part)) for part in parts]
+                out += [plain("   %s %s" % (words.pad("", 17), part)) for part in parts]
         if kept:
-            out.append(plain("   %-17s %s" % ("Import again", "offered on the admin pages' Song list" if kept[2]
-                                              else "with ./dmt3 catalog")))
+            out.append(plain("   %s %s" % (words.pad(tr("Import again"), 17),
+                                           tr("offered on the admin pages' Song list") if kept[2]
+                                           else tr("with ./dmt3 catalog"))))
         return out
 
     def preview(self, a, env):
-        return [dim("Enter starts the setup. It gets the server's image first (pulled, or built when it cannot be),"),
-                dim("which takes a few minutes the first time.")]
+        return [dim(text) for text in para("Enter starts the setup. It gets the server's image first (pulled, or built "
+                                           "when it cannot be),",
+                                           "which takes a few minutes the first time.")]
 
 
 class Progress(Page):
@@ -712,25 +745,26 @@ class Progress(Page):
         for key, label in STEPS:
             state, text = a.progress.get(key, ("wait", ""))
             tone = {"ok": "ok", "bad": "bad"}.get(state)
-            words = {"wait": "waiting", "run": "running", "skip": "skipped", "ok": "", "bad": ""}[state]
-            line = "%-19s %s" % (label, text or words)
+            said = {"wait": "waiting", "run": "running", "skip": "skipped", "ok": "", "bad": ""}[state]
+            # The step's name in a column of 19 (Hangul counted as two), then its line or its state.
+            line = "%s %s" % (words.pad(tr(label), 19), text or (tr(said) if said else ""))
             out.append((("..  " if state == "run" else "    " if state in ("wait", "skip") else "") + line, tone))
         return out
 
     def preview(self, a, env):
         if a.failed:
             # What to press is said where the keys are (the drawn page's bottom line, the plain prompt).
-            return [bad("The setup stopped at %s." % a.failed)]
+            return [bad(tr("The setup stopped at %s.") % tr(a.failed))]
         if a.done:
-            return [good("The server is set up and running.")]
-        return [dim("Each step in turn; the image takes a few minutes the first time.")]
+            return [good(tr("The server is set up and running."))]
+        return [dim(tr("Each step in turn; the image takes a few minutes the first time."))]
 
     def leave(self, a, env):
         if a.failed:
             # Enter tries again: every step is safe to run again.
             a.progress, a.failed = {}, None
-            return "Trying again."
-        return None if a.done else "The setup is still running."
+            return tr("Trying again.")
+        return None if a.done else tr("The setup is still running.")
 
     @staticmethod
     def redraw():
@@ -746,44 +780,45 @@ class Done(Page):
         address = a.address or "127.0.0.1"
         # An address of this PC alone is one no other PC reaches: said so, with how to choose another.
         alone = host_of(address).startswith("127.")
-        out = [plain("The site:"),
-               good("  on this PC:      " + site("127.0.0.1", a)),
+        # Each address after its name in a column of 19 (Hangul counted as the two columns it takes).
+        out = [plain(tr("The site:")),
+               good(words.pad(tr("  on this PC:"), 19) + site("127.0.0.1", a)),
                # (Four spaces in the place of the line above's "ok  ", so the two addresses stand in one column.)
-               dim("      from other PCs:  not reachable at this address (./dmt3 setup again to choose another)") if alone
-               else good("  from other PCs:  " + site(address, a)),
+               dim("    " + words.pad(tr("  from other PCs:"), 19) +
+                   tr("not reachable at this address (./dmt3 setup again to choose another)")) if alone
+               else good(words.pad(tr("  from other PCs:"), 19) + site(address, a)),
                plain()]
         # The admin pages, a site of their own: on this PC, and the network's address too when it was opened to it.
         here = admin_site("127.0.0.1", a)
         opened = a.admin_network == "yes" and not alone
-        admin_where = (admin_site(lan_host(a), a) + " (on this PC also %s)" % here) if opened else \
-            here + " (this PC only)"
-        out += [good("The admin pages:  " + admin_where), plain()]
+        admin_where = (admin_site(lan_host(a), a) + tr(" (on this PC also %s)") % here) if opened else \
+            here + tr(" (this PC only)")
+        out += [good(tr("The admin pages:  ") + admin_where), plain()]
         if a.accounts:
-            out.append(plain("Sign in with the admin account you have."))
+            out.append(plain(tr("Sign in with the admin account you have.")))
         elif a.password:
             # A password the owner typed is their own: never shown back on the screen.
-            out.append(plain("The admin account:"))
+            out.append(plain(tr("The admin account:")))
             out.append(plain("  ID        " + a.admin.strip().upper()))
-            out.append(plain("  password  the one you typed"))
+            out.append(plain(tr("  password  ") + tr("the one you typed")))
         else:
-            out.append(plain("The admin account (the password is shown only this once):"))
+            out.append(plain(tr("The admin account (the password is shown only this once):")))
             out.append(plain("  ID        " + a.admin.strip().upper()))
-            out.append(plain("  password  " + (a.made_password or "(see the setup's log)")))
+            out.append(plain(tr("  password  ") + (a.made_password or tr("(see the setup's log)"))))
         # The admin pages first: the players' accounts are made there, and each account's message carries the site's
         # address chosen above (the one players reach).
-        out += [plain(),
-                plain("Next:"),
-                plain("  1. Open the admin pages, %s, and sign in." % (admin_site(lan_host(a), a) if opened else
-                                                                     here + " on this PC"))]
+        first = (tr("  1. Open the admin pages, %s, and sign in.") % admin_site(lan_host(a), a) if opened else
+                 tr("  1. Open the admin pages, %s on this PC, and sign in.") % here)
+        out += [plain(), plain(tr("Next:")), plain(first)]
         if not alone:
             # The accounts first: the Download page asks for a sign-in, and each account's message has it.
-            out += [plain("  2. Make the players' accounts on Players: each gives a message to send."),
-                    plain("  3. Send each player their message: it has the site's Download page and the steps.")]
+            out += [plain(tr("  2. Make the players' accounts on Players: each gives a message to send.")),
+                    plain(tr("  3. Send each player their message: it has the site's Download page and the steps."))]
         return out
 
     def preview(self, a, env):
         # What Enter does here is said where the keys are (the drawn page's bottom line, the plain prompt).
-        return [dim("./dmt3 alone lists the other commands.")]
+        return [dim(tr("./dmt3 alone lists the other commands."))]
 
 
 # The setup's lines, in order: the front door's steps by key, the catalog's three parts, and the check.
@@ -833,8 +868,8 @@ def run_setup(a, env, redraw):
         return fail(a, "image", "Server image", lines, mark)
     # What the image step did, by its own lines (./dmt3 image): found here, pulled, or built from this clone.
     said = " ".join(lines)
-    mark("image", "ok", "built" if "building the server image" in said else "pulled" if "pulling the server image"
-         in said else "ready")
+    mark("image", "ok", tr("built") if "building the server image" in said else tr("pulled")
+         if "pulling the server image" in said else tr("ready"))
     a.accounts = env.accounts()
     if a.address and hasattr(env, "keep_address"):
         # Kept before the server starts, so the server is given it: the message to send a player carries the address
@@ -857,7 +892,9 @@ def run_setup(a, env, redraw):
             said = dict(catalog_lines(lines))
             for part in ("songs", "jackets", "cards"):
                 text = said.get(part)
-                mark(part, "bad" if text is None or "not yet" in text else "ok", text or "not said by the server")
+                # Judged by the server's own English line, shown in the system's language.
+                mark(part, "bad" if text is None or "not yet" in text else "ok",
+                     words.part(text) if text else tr("not said by the server"))
             continue
         if code:
             return fail(a, key, dict(STEPS)[key], lines, mark)
@@ -866,19 +903,20 @@ def run_setup(a, env, redraw):
             made = [line for line in lines if line.startswith("made ")]
             if made and "password " in made[-1]:
                 a.made_password = made[-1].rsplit("password ", 1)[1].strip()
-            mark(key, "ok", "%s, with the admin pages" % a.admin.strip().upper())
+            mark(key, "ok", tr("%s, with the admin pages") % a.admin.strip().upper())
         else:
-            mark(key, "ok", {"data": "made", "installer": "on the Download page", "server": "started"}.get(key, ""))
+            done = {"data": "made", "installer": "on the Download page", "server": "started"}.get(key)
+            mark(key, "ok", tr(done) if done else "")
     for key in ("account", "songs", "jackets", "cards", "installer"):
         if key not in a.progress:
             why = {"account": "the database has accounts", "installer": "none for now"}.get(key, "no song list now")
-            mark(key, "skip", why)
-    mark("check", "run", "waiting for the server")
+            mark(key, "skip", tr(why))
+    mark("check", "run", tr("waiting for the server"))
     checks = env.check()
     failed = [text for ok, text in checks if not ok]
     if failed:
         return fail(a, "check", "Check", failed, mark)
-    mark("check", "ok", "the site and the game port answer")
+    mark("check", "ok", tr("the site and the game port answer"))
     a.done = True
     return True
 
@@ -896,7 +934,7 @@ def catalog_lines(lines):
 def fail(a, key, label, lines, mark):
     """A step that failed: its line says so with the last thing it printed."""
     last = [line.strip() for line in lines if line.strip()]
-    mark(key, "bad", (last[-1] if last else "failed")[:70])
+    mark(key, "bad", (last[-1] if last else tr("failed"))[:70])
     a.failed = label
     return False
 
@@ -919,7 +957,7 @@ def run_plain(env, ask=input, secret=getpass.getpass, out=print, a=None):
             if running:
                 # The setup's title first, then each step's line as it is done (printer).
                 out("")
-                out("== Step %d of %d: %s" % (at + 1, len(ordered), page.title))
+                out(tr("== Step %d of %d: %s") % (at + 1, len(ordered), tr(page.title)))
             # What the page looks up first (each look may give the next: the found folders, then a survey).
             for _ in range(4):
                 look = page.pending(a, env)
@@ -931,7 +969,7 @@ def run_plain(env, ask=input, secret=getpass.getpass, out=print, a=None):
             asks = bool([f for f in page.fields(a, env) if f.shown(a)])
             if not running:
                 out("")
-                out("== Step %d of %d: %s" % (at + 1, len(ordered), page.title))
+                out(tr("== Step %d of %d: %s") % (at + 1, len(ordered), tr(page.title)))
                 for text, tone in page.body(a, env):
                     out(marker(tone) + text)
             if not asks:
@@ -959,7 +997,7 @@ def run_plain(env, ask=input, secret=getpass.getpass, out=print, a=None):
             at = step(at, ordered, a)
     except (EOFError, KeyboardInterrupt):
         out("")
-        out("Setup stopped.")
+        out(tr("Setup stopped."))
         return 1
 
 
@@ -972,8 +1010,8 @@ def printer(a, out):
             state, text = a.progress.get(key, ("wait", ""))
             if state in ("ok", "bad", "skip") and shown.get(key) != (state, text):
                 shown[key] = (state, text)
-                out("%s%-19s %s" % (marker({"ok": "ok", "bad": "bad"}.get(state)) or "    ", label,
-                                     text or state))
+                out("%s%s %s" % (marker({"ok": "ok", "bad": "bad"}.get(state)) or "    ", words.pad(tr(label), 19),
+                                  text or state))
     return redraw
 
 
@@ -984,17 +1022,17 @@ def ask_fields(page, a, env, ask, secret, out):
         if isinstance(page, Progress) and not a.failed:
             return None
         if isinstance(page, Confirm):
-            hint = "Enter starts the setup, 1-%d changes an answer, b goes back" % len(CHANGE)
+            hint = tr("Enter starts the setup, 1-%d changes an answer, b goes back") % len(CHANGE)
         elif isinstance(page, Progress):
-            hint = "Enter tries again, b goes back"
+            hint = tr("Enter tries again, b goes back")
         elif isinstance(page, Docker) and a.docker is not None and blocking(a.docker):
             # Enter here looks again (Page.again): going on is not possible until the checks pass.
-            hint = "Enter checks again, b goes back"
+            hint = tr("Enter checks again, b goes back")
         elif isinstance(page, Done):
             # The last page: there is nothing to go on to.
-            hint = "Enter closes this"
+            hint = tr("Enter closes this")
         else:
-            hint = "Enter goes on" + (", b goes back" if page.can_back(a) else "")
+            hint = tr("Enter goes on") + (tr(", b goes back") if page.can_back(a) else "")
         reply = ask("[%s] " % hint).strip()
         return "back" if reply.lower() == "b" and page.can_back(a) else reply or None
     for field in fields:
@@ -1004,9 +1042,9 @@ def ask_fields(page, a, env, ask, secret, out):
         if isinstance(field, Choice):
             options = field.options()
             current = getattr(a, field.attr)
-            for number, (value, words) in enumerate(options, start=1):
-                out("  %d. %s%s" % (number, words, "   (chosen)" if value == current else ""))
-            reply = ask("%s: number, Enter keeps the chosen one, b goes back: " % field.label).strip()
+            for number, (value, said) in enumerate(options, start=1):
+                out("  %d. %s%s" % (number, said, tr("   (chosen)") if value == current else ""))
+            reply = ask(tr("%s: number, Enter keeps the chosen one, b goes back: ") % tr(field.label)).strip()
             if reply.lower() == "b":
                 return "back"
             if reply.isdigit() and 1 <= int(reply) <= len(options):
@@ -1014,7 +1052,7 @@ def ask_fields(page, a, env, ask, secret, out):
         else:
             current = getattr(a, field.attr)
             shown = "" if field.secret or not current else " [%s]" % current
-            reply = (secret if field.secret else ask)("%s%s (b goes back): " % (field.label, shown))
+            reply = (secret if field.secret else ask)(tr("%s%s (b goes back): ") % (tr(field.label), shown))
             if reply.strip().lower() == "b":
                 return "back"
             if reply.strip() or field.secret:
@@ -1063,7 +1101,8 @@ class Screen:
         rows, cols = self.scr.getmaxyx()
         if 0 <= y < rows and x < cols:
             try:
-                self.scr.addnstr(y, x, text, max(0, cols - x - (1 if y == rows - 1 else 0)), attr)
+                # Cut by the columns it takes (Hangul two each), never past the window's edge.
+                self.scr.addstr(y, x, words.fit(text, max(0, cols - x - (1 if y == rows - 1 else 0))), attr)
             except self.curses.error:
                 pass
 
@@ -1072,8 +1111,8 @@ class Screen:
         returns the row after it."""
         cols = self.scr.getmaxyx()[1]
         room = max(20, cols - x - len(mark) - 2)
-        # Words kept whole; a path longer than the room is cut where it must be.
-        parts = textwrap.wrap(text, room, break_on_hyphens=False) or [""]
+        # Words kept whole, measured by the columns they take; a path longer than the room is cut where it must be.
+        parts = words.wrap(text, room) or [""]
         for i, part in enumerate(parts):
             self.put(y, x, (mark if i == 0 else " " * len(mark)) + part, attr)
             y += 1
@@ -1085,19 +1124,19 @@ class Screen:
         scr.erase()
         rows, cols = scr.getmaxyx()
         if cols < MIN_COLUMNS or rows < MIN_LINES:
-            self.put(0, 0, "Make the window at least %d x %d to see the setup." % (MIN_COLUMNS, MIN_LINES))
+            self.put(0, 0, tr("Make the window at least %d x %d to see the setup.") % (MIN_COLUMNS, MIN_LINES))
             scr.refresh()
             return
         # The title row: the setup, the step, and every page's short name, this one in brackets.
-        self.put(0, 1, "openDMT3 server setup", curses.A_BOLD)
-        self.put(0, cols - 16, "step %2d of %2d" % (self.at + 1, len(self.ordered)))
+        self.put(0, 1, tr("openDMT3 server setup"), curses.A_BOLD)
+        self.put(0, cols - 16, tr("step %2d of %2d") % (self.at + 1, len(self.ordered)))
         x = 1
         for i, p in enumerate(self.ordered):
-            name = "[%s]" % p.name if i == self.at else " %s " % p.name
+            name = "[%s]" % tr(p.name) if i == self.at else " %s " % tr(p.name)
             self.put(1, x, name, curses.A_REVERSE if i == self.at else (curses.A_DIM if i > self.at else 0))
-            x += len(name) + 1
+            x += words.columns(name) + 1
         self.put(2, 0, "-" * (cols - 1), curses.A_DIM)
-        self.put(3, 1, page.title, curses.A_BOLD)
+        self.put(3, 1, tr(page.title), curses.A_BOLD)
         y = 5
         body = page.body(a, self.env)
         for text, tone in body:
@@ -1110,29 +1149,30 @@ class Screen:
         for i, field in enumerate(fields):
             mine = i == self.focus
             if isinstance(field, Choice):
-                self.put(y, 1, ("> " if mine else "  ") + field.label + ":", curses.A_BOLD if mine else 0)
+                self.put(y, 1, ("> " if mine else "  ") + tr(field.label) + ":", curses.A_BOLD if mine else 0)
                 y += 1
-                for value, words in field.options():
+                for value, said in field.options():
                     picked = value == getattr(a, field.attr)
-                    self.put(y, 3, ("(*) " if picked else "( ) ") + words, curses.A_BOLD if picked else 0)
+                    self.put(y, 3, ("(*) " if picked else "( ) ") + said, curses.A_BOLD if picked else 0)
                     y += 1
             else:
                 value = getattr(a, field.attr)
                 shown = "*" * len(value) if field.secret else value
-                label = ("> " if mine else "  ") + "%-9s" % (field.label + ":")
-                room = cols - len(label) - 4
+                # The label in a column of 9 (Hangul counted as the two columns it takes).
+                label = ("> " if mine else "  ") + words.pad(tr(field.label) + ":", 9)
+                room = cols - words.columns(label) - 4
                 # A long path shows its end, where the typing is.
-                shown = shown if len(shown) <= room else "..." + shown[-(room - 3):]
+                shown = shown if words.columns(shown) <= room else "..." + words.tail(shown, room - 3)
                 self.put(y, 1, label, curses.A_BOLD if mine else 0)
-                self.put(y, 2 + len(label), shown + " ", curses.A_UNDERLINE)
+                self.put(y, 2 + words.columns(label), shown + " ", curses.A_UNDERLINE)
                 if mine:
-                    cursor = (y, 2 + len(label) + len(shown))
+                    cursor = (y, 2 + words.columns(label) + words.columns(shown))
                 y += 1
         # What the answer means, under a line of its own.
         preview = page.preview(a, self.env)
         if preview:
             y += 1
-            self.put(y, 1, "What this means:", curses.A_DIM)
+            self.put(y, 1, tr("What this means:"), curses.A_DIM)
             y += 1
             for text, tone in preview:
                 y = self.lines(y, 3, marker(tone), text, self.tones.get(tone, 0))
@@ -1140,16 +1180,16 @@ class Screen:
             self.put(rows - 3, 1, "!!  " + self.error, self.tones["bad"])
         # The keys, at the bottom.
         if isinstance(page, Done):
-            enter = "Enter  close"
+            enter = tr("Enter  close")
         elif isinstance(page, Progress) and a.failed:
-            enter = "Enter  try again   Ctrl-C  quit"
+            enter = tr("Enter  try again   Ctrl-C  quit")
         elif isinstance(page, Docker) and a.docker is not None and blocking(a.docker):
-            enter = "Enter  check again   Ctrl-C  quit"
+            enter = tr("Enter  check again   Ctrl-C  quit")
         else:
-            enter = "Enter  next   Ctrl-C  quit"
-        keys = ("Esc  back   " if page.can_back(a) and self.at else "") + enter
+            enter = tr("Enter  next   Ctrl-C  quit")
+        keys = (tr("Esc  back   ") if page.can_back(a) and self.at else "") + enter
         if page.keys:
-            keys = page.keys + "   " + keys
+            keys = tr(page.keys) + "   " + keys
         self.put(rows - 2, 0, "-" * (cols - 1), curses.A_DIM)
         self.put(rows - 1, 1, keys, curses.A_DIM)
         if cursor:
@@ -1244,6 +1284,7 @@ class Screen:
             except Exception as e:  # noqa: BLE001  (shown, not raised, on a thread no one waits for)
                 self.error = "%s: %s" % (type(e).__name__, str(e).strip().splitlines()[0] if str(e).strip() else "")
                 if isinstance(self.page, Progress):
+                    # (Said in the system's language where it is shown: Progress.preview.)
                     self.a.failed = "the step that was running"
             self.dirty = True
         return runner
@@ -1291,7 +1332,7 @@ class Screen:
                     setattr(a, field.attr, done)
                     return None
                 if len(matches) > 1:
-                    self.error = "More than one: " + "  ".join(matches[:6])
+                    self.error = tr("More than one: ") + "  ".join(matches[:6])
                     return None
             # Tab, Up and Down move between the page's boxes.
             self.focus = (self.focus + (-1 if k in ("backtab", "up") else 1)) % len(fields)
@@ -1330,21 +1371,28 @@ def run(env):
     if not can_draw():
         return run_plain(env)
     import curses
+    import locale
+    try:
+        # The terminal's own locale for curses, so a wide letter (the Korean words) is drawn as itself.
+        locale.setlocale(locale.LC_ALL, "")
+    except locale.Error:
+        # A locale this system does not have: its English draws all the same.
+        pass
     # Esc goes back at once, not after curses' own wait for a longer key.
     os.environ.setdefault("ESCDELAY", "25")
     a = answers_for(env)
     try:
         code = curses.wrapper(lambda scr: Screen(scr, env, a, capture).run())
     except KeyboardInterrupt:
-        print("Setup stopped.")
+        print(tr("Setup stopped."))
         return 1
     if a.done:
         # The page closes with the screen; what to keep is said once more where it stays.
         chosen = a.address or "127.0.0.1"
-        print("The site: %s%s" % (site("127.0.0.1", a), "" if host_of(chosen).startswith("127.") else
-                                  " (from other PCs: %s)" % site(chosen, a)))
+        print(tr("The site: %s%s") % (site("127.0.0.1", a), "" if host_of(chosen).startswith("127.") else
+                                      tr(" (from other PCs: %s)") % site(chosen, a)))
         if not a.accounts:
             # The password made for the owner once more where it stays; one they typed is never shown back.
-            print("Admin %s, %s" % (a.admin.strip().upper(), "with the password you typed" if a.password else
-                                    "password %s" % (a.made_password or "(see the setup's log)")))
+            print(tr("Admin %s, %s") % (a.admin.strip().upper(), tr("with the password you typed") if a.password else
+                                        tr("password %s") % (a.made_password or tr("(see the setup's log)"))))
     return code

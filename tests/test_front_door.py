@@ -1311,3 +1311,26 @@ class OperationsReview2Test(RecordedDocker):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KoreanChecksTest(unittest.TestCase):
+    """./dmt3's checks, which the setup wizard's first page shows, in Korean on a system shown in Korean (the setup's
+    words made to say so), each with its fix; and a clash of two parts on one port named in Korean."""
+
+    def setUp(self):
+        korean = mock.patch.object(dmt3.words(), "language", return_value="ko")
+        korean.start()
+        self.addCleanup(korean.stop)
+
+    def test_no_docker_is_said_in_korean_with_its_fix(self):
+        with mock.patch.object(dmt3.shutil, "which", return_value=None):
+            checks = dmt3.doctor_checks()
+        self.assertEqual(checks, [("docker", False, "docker가 설치되어 있지 않습니다",
+                                   "Docker Engine(Linux)이나 Docker Desktop(Windows, macOS)을 설치하세요")])
+
+    def test_a_clash_names_its_parts_in_korean(self):
+        self.assertEqual(dmt3.clash_words(4731, ["the site's", "the admin pages'"], dmt3.tr),
+                         "포트 4731: 사이트, 관리 페이지 모두 이 포트를 씁니다")
+        # Without the words' language, the English every other command line says.
+        self.assertEqual(dmt3.clash_words(4731, ["the site's", "the admin pages'"]),
+                         "port 4731 is the site's and the admin pages' at once")

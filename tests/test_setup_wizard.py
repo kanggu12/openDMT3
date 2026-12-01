@@ -723,9 +723,9 @@ class ScreenKeysTest(unittest.TestCase):
 
         def bottom():
             """The keys' line as drawn: the last row of the made-up window."""
-            window.addnstr.reset_mock()
+            window.addstr.reset_mock()
             s.draw()
-            return [call.args[2] for call in window.addnstr.call_args_list if call.args[0] == 33][-1]
+            return [call.args[2] for call in window.addstr.call_args_list if call.args[0] == 33][-1]
 
         # The Docker page while something stops the setup: Enter checks again (as r does), and says so.
         s.at = [p.name for p in s.ordered].index("Docker")
@@ -760,3 +760,121 @@ class ScreenKeysTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KoreanWordsTest(unittest.TestCase):
+    """The setup in Korean, on a system shown in Korean (the words' language made to say so): every English text the
+    wizard and ./dmt3's checks ask for has its Korean with the same values, the pages and the plain prompts say it in
+    the site's terms, a paragraph is one Korean paragraph, and a drawn page never runs past the window (a Hangul letter
+    takes two columns)."""
+
+    def setUp(self):
+        korean = mock.patch.object(wizard.words, "language", return_value="ko")
+        korean.start()
+        self.addCleanup(korean.stop)
+
+    def asked(self, path, names=("tr",)):
+        """Each English text a file asks for by name (tr("..."), and para's lines as one text), as the code writes it."""
+        import ast
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        out = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) in names and node.args and \
+                    all(isinstance(arg, ast.Constant) and isinstance(arg.value, str) for arg in node.args):
+                out.append("\n".join(arg.value for arg in node.args) if node.func.id == "para" else node.args[0].value)
+        return out
+
+    def test_every_english_asked_for_has_its_korean_with_the_same_values(self):
+        asked = self.asked(os.path.join(ROOT, "packaging", "docker", "wizard.py"), ("tr", "para"))
+        asked += self.asked(os.path.join(ROOT, "dmt3"))
+        # The names a page and a field are shown by (said where they are drawn), the steps' and the addresses' words.
+        asked += [text for p in wizard.pages() for text in (p.name, p.title, p.keys) if text]
+        asked += [label for _, label in wizard.STEPS] + ["Admin pages", "ID", "Again", "Path", "File", "Address",
+                                                         "Password", "Installer", "this PC only", "kept for this server",
+                                                         "the default route", "the step that was running", "waiting",
+                                                         "running", "skipped", "the game's", "the site's",
+                                                         "the admin pages'", "Caddy's HTTP", "Caddy's HTTPS",
+                                                         "Caddy's own for the admin pages",
+                                                         # Said through a name (tr(done), tr(why), tr(what), and
+                                                         # ./dmt3's archive line and its clash's words).
+                                                         "made", "on the Download page", "started",
+                                                         "no song list now", "the database has accounts",
+                                                         "Song list from", "port %d is %s and %s at once",
+                                                         "An archive: the server's own 7-Zip looks into it when it "
+                                                         "reads it"]
+        self.assertGreater(len(asked), 150)
+        missing = sorted(set(text for text in asked if text not in wizard.words.KO))
+        self.assertEqual(missing, [])
+        for english in asked:
+            self.assertEqual(re.findall(r"%[-0-9]*[sd]", english), re.findall(r"%[-0-9]*[sd]", wizard.words.KO[english]),
+                             english)
+        # No Korean for an English nothing asks for any more (a text changed in the code and not in the table).
+        self.assertEqual(sorted(set(wizard.words.KO) - set(asked)), [])
+
+    def test_the_pages_say_it_in_korean_one_paragraph_each(self):
+        env = FakeEnv()
+        a = wizard.Answers()
+        welcome = [text for text, _ in page(wizard.Welcome).body(a, env)]
+        # A paragraph the English breaks by hand is one Korean line, wrapped by the page.
+        self.assertEqual(welcome[0], "openDMT3 서버를 설정합니다. 게임이 이 서버에 접속하고, 서버의 사이트가 로그인과 기록, "
+                                     "내려받을 런처를 맡습니다.")
+        self.assertIn("  1. Docker와 서버가 쓰는 포트(4725, 4730, 4731)를 확인합니다", welcome)
+        a.accounts, a.address = 0, "192.168.0.20"
+        done = [text for text, _ in page(wizard.Done).body(a, env)]
+        self.assertIn("사이트:", done)
+        # The names in one column of 19 (Hangul counted as two), the addresses after them.
+        self.assertIn("  이 PC에서:       http://127.0.0.1:4730/", done)
+        self.assertIn("  다른 PC에서:     http://192.168.0.20:4730/", done)
+        self.assertIn("  1. 이 PC에서 관리 페이지(http://127.0.0.1:4731/)를 열고 로그인하세요.", done)
+        # The parts of a song list in the Status page's words.
+        a.game = "/games/no-cards"
+        looked(page(wizard.Game), a, env)
+        preview = [text for text, _ in page(wizard.Game).preview(a, env)]
+        self.assertIn("곡 목록: 곡 3개", preview)
+        self.assertIn("자켓: 곡 3개 중 2개", preview)
+        self.assertTrue(any(text.startswith("DJ 카드: 아직 없음.") for text in preview), preview)
+
+    def test_the_plain_prompts_in_korean(self):
+        said, answers = [], iter([""])
+
+        def ask(prompt):
+            # Enter on the first page, then the input's end, as a terminal closed.
+            said.append(prompt)
+            for reply in answers:
+                return reply
+            raise EOFError
+
+        code = wizard.run_plain(FakeEnv(), ask=ask, out=said.append)
+        # The input ends after the first page: stopped, said so.
+        self.assertEqual(code, 1)
+        self.assertIn("== 1/11단계: openDMT3 서버 설정", said)
+        self.assertIn("[Enter: 다음, b: 뒤로] ", said)
+        self.assertEqual(said[-1], "설정을 멈췄습니다.")
+
+    def test_a_long_line_wraps_by_the_columns_it_takes_its_list_items_under_their_words(self):
+        w = wizard.words
+        lines = w.wrap("  2. 이 서버의 주소, 관리 페이지를 열 수 있는 PC, 관리자 ID와 비밀번호, 곡 목록을 가져올 곳", 40)
+        # Each line inside 40 columns (a Hangul letter two), the first with its own indent, the rest under its words.
+        self.assertTrue(all(w.columns(line) <= 40 for line in lines), lines)
+        self.assertTrue(lines[0].startswith("  2. "))
+        self.assertTrue(all(line.startswith("     ") and line[5] != " " for line in lines[1:]), lines)
+        # A word wider than a line is cut where it must be; an English line as textwrap breaks it.
+        self.assertEqual(w.wrap("/a/b/c/d/e/f/g/h", 6), ["/a/b/c", "/d/e/f", "/g/h"])
+        self.assertEqual(w.wrap("one two three", 7), ["one two", "three"])
+
+    def test_a_drawn_page_in_korean_never_runs_past_the_window(self):
+        window = mock.Mock()
+        window.getmaxyx.return_value = (20, 64)
+        fake = mock.Mock(A_BOLD=1, A_DIM=2, A_NORMAL=0, A_REVERSE=4, A_UNDERLINE=8, KEY_UP=259, KEY_DOWN=258,
+                         KEY_BTAB=353, KEY_BACKSPACE=263, KEY_ENTER=343, KEY_RESIZE=410, error=Exception)
+        with mock.patch.dict("sys.modules", {"curses": fake}):
+            s = wizard.Screen(window, FakeEnv(), wizard.Answers())
+            for at in range(len(s.ordered) - 2):
+                s.at = at
+                s.draw()
+        drawn = [(call.args[0], call.args[1], call.args[2]) for call in window.addstr.call_args_list]
+        self.assertTrue(any("관리 페이지" in text for _, _, text in drawn))
+        for y, x, text in drawn:
+            # Each piece ends inside the window's 64 columns (the last row one short of its last cell).
+            self.assertLessEqual(x + wizard.words.columns(text), 64 - (1 if y == 19 else 0), text)

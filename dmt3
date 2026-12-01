@@ -60,6 +60,9 @@ EVERY_ADDRESS = "0.0.0.0"
 SERVER_CLI = ["python", "-m", "opendmt3.server", "--data", "/data"]
 # The setup wizard, beside the Docker files: plain Python too, loaded only when ./dmt3 setup asks nothing.
 WIZARD = os.path.join("packaging", "docker", "wizard.py")
+# Its words in the system's language, which ./dmt3's checks share (loaded once, when first asked for: words()).
+WIZARD_WORDS = os.path.join("packaging", "docker", "wizard_words.py")
+WORDS = None
 # Where ./dmt3 build leaves the Windows build by default; setup looks there for the installer to hand out.
 BUILD_DIR = os.path.join(ROOT, "build", "windows")
 # The name setup copies the installer under into /data/downloads, whatever the file given is called: the one servers set
@@ -236,9 +239,10 @@ def clashes(env=None, edge=None, public=None):
     return found
 
 
-def clash_words(port, whose):
-    """One clash as a line: port 4731 is the site's and the admin pages' at once."""
-    return "port %d is %s and %s at once" % (port, ", ".join(whose[:-1]), whose[-1])
+def clash_words(port, whose, said=lambda english: english):
+    """One clash as a line: port 4731 is the site's and the admin pages' at once (`said`: the words in a language, the
+    doctor's and the setup's the system's own; English as every other command line says it)."""
+    return said("port %d is %s and %s at once") % (port, ", ".join(said(w) for w in whose[:-1]), said(whose[-1]))
 
 
 def settle_admin_port():
@@ -774,6 +778,17 @@ def look(path, password=None):
                   "missing": manifest["missing"]}
         found["parts"] = catalog.lines(report)
     return found
+
+
+def said_look(found):
+    """A look's line in the system's language for the setup wizard: in Korean as the admin pages' Song list says it
+    (sources.said), the archive the server's own 7-Zip opens in the setup's own words; in English as it is."""
+    if words().language() != "ko":
+        return found
+    from opendmt3.server.services import sources
+    if found.get("key") == "error.source.no_7zip" and found.get("ready"):
+        return dict(found, line=tr(found["line"]))
+    return dict(found, line=sources.said(found, "ko"))
 
 
 def missing(text):
@@ -1425,57 +1440,58 @@ def doctor_checks():
     out = []
     if not shutil.which("docker"):
         # Nothing else can be looked at without it.
-        return [("docker", False, "docker is not installed",
-                 "install Docker Engine (Linux) or Docker Desktop (Windows, macOS)")]
-    out.append(("docker", True, "docker is installed", None))
+        return [("docker", False, tr("docker is not installed"),
+                 tr("install Docker Engine (Linux) or Docker Desktop (Windows, macOS)"))]
+    out.append(("docker", True, tr("docker is installed"), None))
     if run(["docker", "info"], capture=True)[0] != 0:
-        return out + [("docker", False, "Docker does not answer",
-                       "start Docker (sudo systemctl start docker, or open Docker Desktop)")]
-    out.append(("docker", True, "Docker answers", None))
+        return out + [("docker", False, tr("Docker does not answer"),
+                       tr("start Docker (sudo systemctl start docker, or open Docker Desktop)"))]
+    out.append(("docker", True, tr("Docker answers"), None))
     if run(["docker", "compose", "version"], capture=True)[0] != 0:
-        return out + [("compose", False, "docker compose is missing",
-                       "install the Docker Compose plugin (docker-compose-plugin)")]
-    out.append(("compose", True, "docker compose is installed", None))
+        return out + [("compose", False, tr("docker compose is missing"),
+                       tr("install the Docker Compose plugin (docker-compose-plugin)"))]
+    out.append(("compose", True, tr("docker compose is installed"), None))
     image = chosen_image()
     built = run(["docker", "image", "inspect", image], capture=True)[0] == 0
     if built:
-        out.append(("image", True, "the server image %s is here" % image, None))
+        out.append(("image", True, tr("the server image %s is here") % image, None))
     else:
-        out.append(("image", False, "the server image %s is not here yet" % image,
-                    "./dmt3 up (it gets the image first: the published one, or --build builds this clone's)"))
+        out.append(("image", False, tr("the server image %s is not here yet") % image,
+                    tr("./dmt3 up (it gets the image first: the published one, or --build builds this clone's)")))
     running = is_running()
     # Each port once, however many parts have it (a clash is said below).
     for port in sorted({game_port(), web_port(), admin_port()}, key=[game_port(), web_port(), admin_port()].index):
         if running:
             # The ports are the running server's own.
-            out.append(("port", True, "port %d is the server's" % port, None))
+            out.append(("port", True, tr("port %d is the server's") % port, None))
         elif port_free(port):
-            out.append(("port", True, "port %d is free" % port, None))
+            out.append(("port", True, tr("port %d is free") % port, None))
         else:
-            out.append(("port", False, "port %d is taken by another program" % port,
-                        "stop that program, or publish another port under ports: in compose.yaml"))
+            out.append(("port", False, tr("port %d is taken by another program") % port,
+                        tr("stop that program, or publish another port under ports: in compose.yaml")))
     kept_admin = bool(read_env().get(ADMIN_PORT_ENV))
     for port, whose in clashes():
         # Two parts on one port: one of them cannot listen. The admin pages' own, from before they had a port, moves
         # by itself at the next up; any other is the owner's to move.
         moves_itself = "the admin pages'" in whose and port == ADMIN_PORT and not kept_admin
-        out.append(("port", False, clash_words(port, whose),
-                    "./dmt3 up gives the admin pages the next free port" if moves_itself else
-                    "./dmt3 ports --game N, --web N, --admin N, --http N or --https N gives one of them another"))
+        out.append(("port", False, clash_words(port, whose, tr),
+                    tr("./dmt3 up gives the admin pages the next free port") if moves_itself else
+                    tr("./dmt3 ports --game N, --web N, --admin N, --http N or --https N gives one of them another")))
     volume = "%s_data" % PROJECT
     if run(["docker", "volume", "inspect", volume], capture=True)[0] != 0:
         # Not a problem: setup makes it. Nothing is made here, so doctor changes nothing.
-        out.append(("volume", True, "no data folder yet (the volume %s): ./dmt3 setup makes it" % volume, None))
+        out.append(("volume", True, tr("no data folder yet (the volume %s): ./dmt3 setup makes it") % volume, None))
     elif not built:
         # The write check runs as the image's own user, so it waits for the image (named above).
-        out.append(("volume", None, "the data folder is looked at once the image is built", None))
+        out.append(("volume", None, tr("the data folder is looked at once the image is built"), None))
     else:
         # The image's own user must be able to write the volume (the database, backups, downloads).
         writable = compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "test", SERVICE, "-w", "/data")
         if run(writable, capture=True)[0] == 0:
-            out.append(("volume", True, "the data folder (the volume %s) is writable by the server" % volume, None))
+            out.append(("volume", True, tr("the data folder (the volume %s) is writable by the server") % volume,
+                        None))
         else:
-            out.append(("volume", False, "the server cannot write its data folder (the volume %s)" % volume,
+            out.append(("volume", False, tr("the server cannot write its data folder (the volume %s)") % volume,
                         "docker compose run --rm --no-deps --user root --entrypoint chown server -R opendmt3 /data"))
     return out
 
@@ -1499,6 +1515,23 @@ def cmd_doctor(args):
 
 
 # ------------------------------------------------------------------------------------------------ the wizard
+
+def words():
+    """The setup's words in the system's language (packaging/docker/wizard_words.py: the wizard's, and the checks the
+    wizard shows), loaded from its path once."""
+    global WORDS
+    if WORDS is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("dmt3_wizard_words", os.path.join(ROOT, WIZARD_WORDS))
+        WORDS = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(WORDS)
+    return WORDS
+
+
+def tr(english):
+    """`english` in the system's language (Korean, else English), as the setup wizard says it."""
+    return words().tr(english)
+
 
 def wizard():
     """The setup wizard's module (packaging/docker/wizard.py), loaded from its path."""
@@ -1612,7 +1645,7 @@ class FrontDoor:
         """What a path is (look()): kept by the path and the password, so each is looked at once."""
         key = (os.path.abspath(path), password)
         if key not in self.surveyed:
-            self.surveyed[key] = look(path, password)
+            self.surveyed[key] = said_look(look(path, password))
         return self.surveyed[key]
 
     def lines(self, found):
@@ -1632,7 +1665,8 @@ class FrontDoor:
             if item.get("key") == "error.source.no_7zip":
                 # Opened by the server's own 7-Zip during the setup.
                 item.update(ready=True, line="An archive: the server's own 7-Zip looks into it when it reads it")
-        return found
+        # Each line in the system's language, as the admin pages' Song list says it.
+        return [said_look(item) for item in found]
 
     def default_installer(self):
         return default_installer()
