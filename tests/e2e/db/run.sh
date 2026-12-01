@@ -5,9 +5,10 @@
 # tests/server/test_db_servers.py gets its address from here; then the layer's own tests, the settings', the copy's,
 # the Server tab's and SQLite's upgrade tests run too, so one run says the whole layer works, and the sign-in's step and
 # services on each server (tests/server/test_signin_schema.py, test_signin_servers.py), and the rows of state a
-# split's services share (tests/server/test_state.py, test_launchers_seen.py), and the admin's Status
-# (test_status_servers.py). Then the TLS run: the three servers again with certificates an internal CA of the run's
-# own signed (tests/e2e/db/make_certs.py), verify mode and PostgreSQL's client certificate (tests/server/test_db_tls.py).
+# split's services share (tests/server/test_state.py, test_launchers_seen.py, test_presence_rows.py), and the
+# first account made once on each (test_first_account.py), and the admin's Status (test_status_servers.py). Then
+# the TLS run: the three servers again with certificates an internal CA of the run's own signed
+# (tests/e2e/db/make_certs.py), verify mode and PostgreSQL's client certificate (tests/server/test_db_tls.py).
 #
 #   tests/e2e/db/run.sh                   the release of each the layer was made on (POSTGRES, MYSQL, MARIADB below)
 #   OPENDMT3_DB_IMAGES=oldest tests/e2e/db/run.sh     the oldest openDMT3 takes (OLDEST in db/postgresql.py and

@@ -637,7 +637,10 @@ one line with that next step. With Docker Compose:
 (`packaging/docker/mariadb.yaml` for MariaDB, or none with `DATABASE_URL` naming a server you run already); on
 Kubernetes, the chart's `layout: split` with `database.url` or `database.existingSecret` (one claim the three mount: a
 ReadWriteMany class, else the chart keeps the pods on one node). Started at the same moment on an empty database,
-one makes the tables and the others wait for them.
+one makes the tables and the others wait for them. The first account, with the same files as `up` (they name the
+database; a command naming another is refused):
+
+    docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml run --rm admin --add-player BOSS --admin
 
 The services meet in the database: each writes its row of presence every 10 seconds (the game's with its links and
 the messages it kept), so the admin service's **Server** tab shows each service with its lamp on the Network tile and

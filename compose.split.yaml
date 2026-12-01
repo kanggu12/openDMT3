@@ -9,8 +9,8 @@
 #   docker compose -f compose.split.yaml -f packaging/docker/mariadb.yaml up -d
 # A data folder that served from its SQLite file moves its data into the database server first, with one start of the
 # one process (compose.yaml) given the database server; the split then starts on it (a split moves no data).
-# The first (owner's) account, made once on any service:
-#   docker compose -f compose.split.yaml run --rm admin --add-player BOSS --admin
+# The first (owner's) account, made once on any service, with the same files as up (the database is named there):
+#   docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml run --rm admin --add-player BOSS --admin
 # .env as compose.yaml reads it (GAME_PORT, WEB_PORT, ADMIN_PORT, ADMIN_BIND, SITE_ADDRESS, OPENDMT3_IMAGE), and
 # DATABASE_URL (postgresql://USER@HOST/NAME, mysql://..., mariadb://...) with DB_PASSWORD.
 name: opendmt3
