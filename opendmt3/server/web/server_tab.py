@@ -499,6 +499,9 @@ def page(site, w, typed=None, tested=None):
                if on else w("settings.metrics.off"),
                "token": w("settings.metrics.token_set") if values["metrics.token"].get("set") else
                w("settings.metrics.token_none"),
+               # Where they are read once on (the tile says it while they are off).
+               "at": (w("tile.monitoring.at.port", port=port) if everywhere else address) if port else
+               w("tile.monitoring.at.none"),
                "last_read": read, "notes": metric_notes,
                "can_change": not (values["metrics.enabled"].get("fixed_by") and values["metrics.token"].get("fixed_by"))}
     metric_fields = [_field(w, values, "metrics.enabled", typed), _field(w, values, "metrics.token", typed)]
@@ -578,6 +581,10 @@ def overview(w, p, running, coming, values):
               "value": None if m["last_read"] else w("settings.metrics.not_read")}]
     # On or off waiting for the next start: the lamp amber, the second fact what comes.
     waiting = "next_start" in values["metrics.enabled"] or "next_start" in values["metrics.token"]
+    if not m["on"] and not waiting:
+        # Off, nothing to read yet: where they would be read and by what, instead of a token and a last read.
+        facts = [{"name": w("tile.monitoring.at"), "value": m["at"]},
+                 {"name": w("tile.monitoring.by"), "value": w("tile.monitoring.tools")}]
     if waiting:
         facts[1] = {"name": w("tile.data.next"), "value": w("tile.monitoring.on") if (
             values["metrics.enabled"]["next_start"] if "next_start" in values["metrics.enabled"] else m["on"]) else
@@ -596,13 +603,17 @@ def overview(w, p, running, coming, values):
     lamp = "bad" if "bad" in states else ("wait" if "wait" in states else ("on" if states else "quiet"))
     ending = sorted((r for r in t.get("entries", [])), key=lambda e: e["not_after"])
     first = ending[0] if ending else None
+    facts = [{"name": w("tile.trust.first_end"), "value": w(
+        "tile.trust.day", day=clock_day(first["not_after"]), n=max(first.get("days_left", 0), 0))
+        if first else w("tile.none")},
+        {"name": w("tile.trust.own"), "value": w("tile.trust.own.n", n=len(t["own"])) if t["own"] else w("tile.none")}]
+    if not t["rows"] and not t["own"]:
+        # None added and no connection's own: what the tile is for, instead of two "none".
+        facts = [{"name": w("tile.trust.added"), "value": w("tile.trust.none_yet")},
+                 {"name": w("tile.trust.for"), "value": w("tile.trust.for.what")}]
     tiles.append({"key": "trust", "icon": "trust", "title": w("tile.trust"), "lamp": lamp,
                   "sentence": w("tile.trust.some", n=len(t["rows"])) if t["rows"] else w("tile.trust.none"),
-                  "facts": [{"name": w("tile.trust.first_end"), "value": w(
-                      "tile.trust.day", day=clock_day(first["not_after"]), n=max(first.get("days_left", 0), 0))
-                      if first else w("tile.none")},
-                      {"name": w("tile.trust.own"), "value": w("tile.trust.own.n", n=len(t["own"])) if t["own"] else
-                       w("tile.none")}],
+                  "facts": facts,
                   "go": (w("tile.trust.add"), wizard.address("/admin/server", "trust")) if t["readable"] else None,
                   "fixed": None})
     return tiles

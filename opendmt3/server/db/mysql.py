@@ -66,6 +66,11 @@ def version_of(words):
     return flavor, tuple(int(n) for n in found.groups()) if found else (0, 0, 0)
 
 
+def shown_version(version):
+    """A release as people name it: 10.11 (its first), 8.0.23 (a release within 8.0)."""
+    return ".".join(map(str, version[:2] if version[2] == 0 else version))
+
+
 class Dialect(servers.Dialect):
     name = "mysql"
     placeholders = "format"
@@ -154,8 +159,7 @@ class Dialect(servers.Dialect):
         if version >= oldest:
             return None
         kind = "MariaDB" if flavor == "mariadb" else "MySQL"
-        # The oldest as people name a release: 10.11 (its first), 8.0.23 (a release within 8.0).
-        shown, least = ".".join(map(str, version)), ".".join(map(str, oldest[:2] if oldest[2] == 0 else oldest))
+        shown, least = ".".join(map(str, version)), shown_version(oldest)
         return errors.Unsupported(
             "%s %s is older than %s, the oldest openDMT3 runs on: upgrade the server, or keep the SQLite file"
             % (kind, shown, least), code="too_old", dialect=self.name,

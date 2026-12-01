@@ -165,9 +165,14 @@ def kind_content(ctx):
     choices.append({"value": "sqlite", "icon": "file", "title": ctx.w("flow.db.card.sqlite"),
                     "fact": ctx.w("flow.db.card.sqlite.fact"), "needs": ctx.w("flow.db.card.sqlite.needs"),
                     "current": running == "sqlite", "chosen": False, "off": True})
+    # The oldest release of each taken, as its refusal at the checks says it (db/postgresql.py, db/mysql.py).
+    from opendmt3.server.db import mysql, postgresql
+    oldest = {"version": str(postgresql.OLDEST // 10000), "mysql": mysql.shown_version(mysql.OLDEST["mysql"]),
+              "mariadb": mysql.shown_version(mysql.OLDEST["mariadb"])}
     for value, icon in (("postgresql", "server"), ("mysql", "server")):
         choices.append({"value": value, "icon": icon, "title": ctx.w("flow.db.card." + value),
-                        "fact": ctx.w("flow.db.card.%s.fact" % value), "needs": ctx.w("flow.db.card.server.needs"),
+                        "fact": ctx.w("flow.db.card.%s.fact" % value, **oldest),
+                        "needs": ctx.w("flow.db.card.server.needs"),
                         "current": False, "chosen": chosen in ((value, "mariadb") if value == "mysql" else (value,)),
                         "off": False})
     return {"field": "kind", "choices": choices}

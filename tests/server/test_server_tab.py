@@ -230,6 +230,14 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn('href="/admin/server?flow=metrics#sheet">Turn monitoring on</a>', page)
         self.assertIn('<p class="tile-sentence">The system&#39;s authorities only</p>', page)
         self.assertIn('href="/admin/server?flow=trust#sheet">Add an authority</a>', page)
+        # Off, and nothing added: what each is for as its two facts (where the metrics would be read and by what;
+        # what the trusted authorities are used for), never a token or a last read of nothing, nor two "None".
+        self.assertIn("<dt>Read at, once on</dt><dd>http://127.0.0.1:4729/metrics</dd>", page)
+        self.assertIn("<dt>Read by</dt><dd>Prometheus, Grafana and the like</dd>", page)
+        self.assertIn("<dt>Added here</dt><dd>None yet</dd>", page)
+        self.assertIn("<dt>Used for</dt><dd>The server&#39;s encrypted connections: a database server, sign-in "
+                      "providers</dd>", page)
+        self.assertNotIn("<dt>Token</dt>", page)
         # No TLS on the first screen, and no field at all: only a change asked for opens one.
         first = re.sub(r'<section class="card tile-rows".*?</section>', "", page, flags=re.S)
         self.assertNotIn("TLS", first)
@@ -267,6 +275,8 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn("이 PC의 파일(SQLite) · ", page)
         self.assertIn(">데이터베이스 옮기기</a>", page)
         self.assertIn(">인증 기관 추가</a>", page)
+        self.assertIn("<dt>켜면 읽는 곳</dt><dd>http://127.0.0.1:4729/metrics</dd>", page)
+        self.assertIn("<dt>쓰이는 곳</dt><dd>서버가 여는 암호화 연결: 데이터베이스 서버, 로그인 공급자</dd>", page)
 
     def test_each_change_opens_only_its_few_fields_the_rest_folded_with_its_values_said(self):
         # SET-17
@@ -276,6 +286,14 @@ class ServerTabPageTest(PageHelpers, ApiBase):
                          ["sqlite", "postgresql", "mysql"])
         self.assertIn('value="sqlite" disabled', kind)
         self.assertEqual(self.shown(kind), [])
+        # Each card in plain words: the file needs nothing; a server, the oldest release taken, and what is asked
+        # (a database not there is made when the account may).
+        self.assertEqual(re.findall(r'<span class="choice-fact">([^<]*)</span>', kind),
+                         ["A file in the data folder (SQLite)", "A PostgreSQL server you run, 13 or newer",
+                          "A MySQL (8.0.23 or newer) or MariaDB (10.11 or newer) server you run"])
+        self.assertEqual(re.findall(r'<span class="choice-needs">([^<]*)</span>', kind),
+                         ["Nothing to install or set up"] + ["Its address and an account; a database not there yet "
+                                                            "is made when the account may"] * 2)
         self.assertEqual(self.shown(where), ["database.host", "database.port", "database.name", "database.user",
                                              "database.password"])
         # The port is the kind's, the name and the user given; another way (a whole address) and the encryption
