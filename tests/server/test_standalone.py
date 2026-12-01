@@ -892,13 +892,19 @@ class StartGivesUpTest(unittest.TestCase):
         self.addCleanup(__import__("shutil").rmtree, self.data, True)
         # A server a start left behind (before this rule) stopped all the same, so a failing run leaves none either.
         self.addCleanup(quiet, "--data", self.data, "stop")
-        self.game, self.web, self.admin = free_port(), free_port(), free_port()
-        quiet("--data", self.data, "setup", "--game-port", str(self.game), "--web-port", str(self.web))
-        # The child is this same Python with this tree's package, its admin pages on a free port too.
-        self.environ = mock.patch.dict(os.environ, {"PYTHONPATH": os.pathsep.join([os.getcwd()] + sys.path),
-                                                    "OPENDMT3_ADMIN_PORT": str(self.admin)})
+        # The child is this same Python with this tree's package.
+        self.environ = mock.patch.dict(os.environ, {"PYTHONPATH": os.pathsep.join([os.getcwd()] + sys.path)})
         self.environ.start()
         self.addCleanup(self.environ.stop)
+        self.choose_ports()
+
+    def choose_ports(self):
+        """Free ports for the game, the site and the admin pages (from the environment, as a run reads it), kept for
+        the next start."""
+        self.game, self.web, self.admin = free_port(), free_port(), free_port()
+        quiet("--data", self.data, "setup", "--game-port", str(self.game), "--web-port", str(self.web))
+        # In the environment patched for the test: put back as it was when the test ends.
+        os.environ["OPENDMT3_ADMIN_PORT"] = str(self.admin)
 
     def left(self):
         """What is left of the server once a start gave up: its record (a running process) and the ports held."""
@@ -911,9 +917,16 @@ class StartGivesUpTest(unittest.TestCase):
     def test_a_start_that_gives_up_ends_the_server_it_began(self):
         # The start never sees it answer (its health asked of nothing), and waits a second: it gives up while the
         # server it began is starting, as on a PC too slow for its wait.
-        with mock.patch.object(standalone, "health", lambda port, timeout=2.0: False), \
-                mock.patch.object(standalone, "START_SECONDS", 1, create=True):
-            code, said = quiet("--data", self.data, "start")
+        for _ in range(5):
+            with mock.patch.object(standalone, "health", lambda port, timeout=2.0: False), \
+                    mock.patch.object(standalone, "START_SECONDS", 1, create=True):
+                code, said = quiet("--data", self.data, "start")
+            # Another process on this PC may take a port between the look and the start (tests run on several
+            # processes at once): the server then refuses at once, which is not this test's case. Other ports are
+            # tried, as StartStopTest tries them.
+            if "is taken by another program" not in said:
+                break
+            self.choose_ports()
         self.assertEqual(code, 1)
         self.assertIn("The server did not start: it did not answer within 1 seconds", said)
         self.assertEqual(self.left(), (None, []))
