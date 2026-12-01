@@ -14,7 +14,7 @@ from unittest import mock
 
 from opendmt3.server import edge, standalone
 from tests.server.test_web import WEB
-from tests.ports import free_port
+from tests.ports import free_port, not_a_web_server
 
 
 def quiet(*argv):
@@ -25,6 +25,20 @@ def quiet(*argv):
     return code, out.getvalue()
 
 
+
+
+class HealthTest(unittest.TestCase):
+    """The site's /health as start waits for it: no answer is None, whatever holds the port."""
+
+    def test_a_program_that_answers_but_not_as_a_web_server_is_no_answer(self):
+        # Another program on the site's port (here one that greets as SSH does): http.client raises BadStatusLine,
+        # not an OSError, which went up through start as a traceback instead of the start's own words.
+        with not_a_web_server() as port:
+            self.assertIsNone(standalone.health(port, timeout=2.0))
+
+    def test_nothing_listening_is_no_answer(self):
+        # The usual no answer, kept as it was.
+        self.assertIsNone(standalone.health(free_port(), timeout=0.5))
 
 
 class SettingsTest(unittest.TestCase):

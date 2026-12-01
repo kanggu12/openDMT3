@@ -8,6 +8,8 @@ own command line (python -m opendmt3.server) inside its container, so this file 
 import argparse
 import contextlib
 import glob
+# A port another program holds may answer, but not as a web server does (http.client.HTTPException).
+import http.client
 import io
 import os
 import re
@@ -1374,6 +1376,12 @@ def check_health(host, port, what="the site"):
                 "./dmt3 logs")
     except OSError as e:
         problem("%s does not answer (%s)" % (url, e), "./dmt3 logs, then ./dmt3 restart")
+    except http.client.HTTPException as e:
+        # Something answered on the port, but not as a web server does: another program holds it, not the site.
+        problem("%s answers, but not as a web server (%s): another program holds port %d" % (url, type(e).__name__, port),
+                # The flag that moves this part: the admin pages' own, else the site's.
+                "stop that program, or move %s with ./dmt3 ports %s PORT"
+                % (what, "--admin" if what.endswith("pages") else "--web"))
     return False
 
 
@@ -1731,7 +1739,8 @@ class FrontDoor:
                 try:
                     with urllib.request.urlopen("http://%s:%d/health" % (host, port), timeout=3):
                         break
-                except (OSError, urllib.error.HTTPError):
+                except (OSError, urllib.error.HTTPError, http.client.HTTPException):
+                    # Not up yet, or another program answers there for now: the wait goes on.
                     pass
             time.sleep(1)
         # cmd_check's own lines, read back.

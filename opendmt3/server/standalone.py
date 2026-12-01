@@ -25,6 +25,8 @@ import argparse
 import asyncio
 import contextlib
 import getpass
+# A port another program holds may answer, but not as a web server does (http.client.HTTPException).
+import http.client
 import json
 import logging
 import logging.handlers
@@ -340,11 +342,13 @@ def port_free(port, host="0.0.0.0"):
 
 
 def health(port, timeout=2.0):
-    """The site's /health answer ({"ok": true, "version": ...}) on this PC, or None."""
+    """The site's /health answer ({"ok": true, "version": ...}) on this PC, or None: nothing listening, a page that
+    is not JSON, and a program that answers but not as a web server does (another one holding the port: a
+    http.client.HTTPException such as BadStatusLine, which is not an OSError) are all no answer from the site."""
     try:
         with urllib.request.urlopen("http://127.0.0.1:%d/health" % port, timeout=timeout) as answer:
             return json.loads(answer.read().decode("utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return None
 
 

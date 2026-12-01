@@ -33,3 +33,44 @@ def free_port(host="127.0.0.1"):
                 _GIVEN.add(port)
                 return port
     raise RuntimeError("no free port this process has not handed out already, in %d tries" % TRIES)
+
+
+@contextlib.contextmanager
+def not_a_web_server(host="127.0.0.1"):
+    """A port held by a program that answers, but not as a web server does: each connection gets a few bytes of
+    something else and is closed. A client of the site's /health meets this when another program holds the site's
+    port; http.client then raises an HTTPException (BadStatusLine), which is not an OSError.
+
+        with not_a_web_server() as port:
+            ...
+    """
+    listener = socket.socket()
+    # Port 0: the system's free pick, held from now on (no other test can take it while this one runs).
+    listener.bind((host, 0))
+    listener.listen(8)
+    # A short wait on accept, so the thread sees the end asked for without a connection to wake it.
+    listener.settimeout(0.2)
+    done = threading.Event()
+
+    def answer():
+        while not done.is_set():
+            try:
+                connection, _ = listener.accept()
+            except (socket.timeout, OSError):
+                continue
+            with contextlib.closing(connection):
+                connection.settimeout(2.0)
+                with contextlib.suppress(OSError):
+                    # The request read (or as much as came), then bytes no HTTP client takes for a status line.
+                    connection.recv(4096)
+                    connection.sendall(b"\x00\x01SSH-2.0-not-a-web-server\r\n\r\n")
+
+    thread = threading.Thread(target=answer, daemon=True)
+    thread.start()
+    try:
+        yield listener.getsockname()[1]
+    finally:
+        # The thread ends at its next turn; the listener closes after it, so no accept runs on a closed socket.
+        done.set()
+        thread.join(5)
+        listener.close()

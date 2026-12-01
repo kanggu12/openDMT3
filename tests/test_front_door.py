@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.ports import not_a_web_server
+
 # The repository's top folder (this file is in tests/).
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -55,6 +57,22 @@ class LoadedAsModuleTest(unittest.TestCase):
         done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[-400:])
         self.assertIn("usage: ./dmt3 <command>", done.stdout)
+
+
+class HealthCheckTest(unittest.TestCase):
+    """./dmt3 check's look at /health: every way it fails is one line with its fix, never a traceback."""
+
+    def test_a_program_that_answers_but_not_as_a_web_server_is_named_with_the_flag_that_moves_the_part(self):
+        for what, flag in (("the site", "--web"), ("the admin pages", "--admin")):
+            with self.subTest(what=what), not_a_web_server() as port:
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    # Before, http.client's BadStatusLine (not an OSError) went up as a traceback.
+                    self.assertFalse(dmt3.check_health("127.0.0.1", port, what))
+                said = out.getvalue()
+                self.assertIn("answers, but not as a web server (BadStatusLine): another program holds port %d" % port,
+                              said)
+                self.assertIn("move %s with ./dmt3 ports %s PORT" % (what, flag), said)
 
 
 class ArgumentsTest(unittest.TestCase):
