@@ -49,7 +49,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   with a traceback: one line now names it, with the next step (in a container, the user's numbers for `chown`).
 - The server stopped only its site at SIGTERM: in a container (its first process) the rest ran on until it was
   killed 10 s (`docker stop`, exit 137) or 30 s (Kubernetes) later, nothing closed, and elsewhere it ended halfway
-  through its stop. It now stops as the admin page's Stop does, in about a second, exit 0.
+  through its stop. It now stops as the admin page's Stop does, in about a second, exit 0; a start still waiting
+  for its database server stops at once, its log saying what it waited for.
 
 ## [0.5.0] - 2026-12-01
 

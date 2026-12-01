@@ -242,10 +242,11 @@ DATABASE_START_WAIT = 90.0
 DATABASE_RETRY = 2.0
 
 
-async def open_waiting(config, wait=DATABASE_START_WAIT, clock=None, sleep=None):
+async def open_waiting(config, wait=DATABASE_START_WAIT, clock=None, sleep=None, stop=None):
     """db.open_database of `config`, a database server that does not answer yet (errors.Gone: refused, unreachable,
     a name not known yet) asked again until `wait` seconds have passed, the wait said once in the log; then its own
-    refusal, said in one line by main(). Anything else at once (a wrong password, a right missing)."""
+    refusal, said in one line by main(). Anything else at once (a wrong password, a right missing). stop: the event
+    the system's stop sets (serve's, at SIGTERM): it ends the wait at once, said in one line, and None comes back."""
     import time
     clock = clock or time.monotonic
     sleep = sleep or asyncio.sleep
@@ -260,7 +261,28 @@ async def open_waiting(config, wait=DATABASE_START_WAIT, clock=None, sleep=None)
                 logging.getLogger("opendmt3.server").info("the database server at %s does not answer yet (%s): "
                                                           "waiting for it, %d s at most", config.shown(), e, wait)
                 said = True
-        await sleep(DATABASE_RETRY)
+        if stop is None:
+            # Nothing ends the wait but its own end (a loop that takes no signal: Windows').
+            await sleep(DATABASE_RETRY)
+            continue
+        # Asleep until the next ask, or until the system asks the process to end (a first start beside its database's
+        # container, stopped before the database came up: docker compose down, Ctrl+C at docker compose up).
+        napping, stopping = asyncio.ensure_future(sleep(DATABASE_RETRY)), asyncio.ensure_future(stop.wait())
+        try:
+            await asyncio.wait([napping, stopping], return_when=asyncio.FIRST_COMPLETED)
+        except asyncio.CancelledError:
+            # Ctrl+C where the server runs in a terminal: it ends as before, saying what it waited for.
+            logging.getLogger("opendmt3.server").info("stopping: interrupted while waiting for the database server "
+                                                      "at %s", config.shown())
+            raise
+        finally:
+            # The one still waiting goes too: nothing of the wait is left on the loop.
+            napping.cancel()
+            stopping.cancel()
+        if stop.is_set():
+            logging.getLogger("opendmt3.server").info("stopping: asked by the system (SIGTERM) while waiting for the "
+                                                      "database server at %s", config.shown())
+            return None
 
 
 async def serve(args, data, until=None, notes=(), runner=None, ready=None, settings=None):
@@ -274,6 +296,13 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
     that answers alone is no server that runs, since a listener after it may still fail to listen and end it."""
     # The folder the Download page hands the installer out from, there to put the file in.
     os.makedirs(os.path.join(data, "downloads"), exist_ok=True)
+    # The system's stop (SIGTERM: docker stop, Kubernetes ending a pod, a service manager), taken from the start on:
+    # while the start waits for a database server it ends the wait (open_waiting), once the run is up it is the admin
+    # page's clean stop (below). Without a handler a container's first process ignored it and was killed 10 s
+    # (Docker) or 30 s (Kubernetes) later, nothing closed. In before the sites start listening, whose library keeps
+    # the handler it finds.
+    terminated = asyncio.Event()
+    handled = on_terminate(terminated.set)
     # The database this start opens: a start whose settings change it first makes the final copy of the SQLite file
     # into the new one, before anything is served (switch.py), or stays on the file and says why.
     opened, switched = open_database_for(data, settings)
@@ -281,7 +310,12 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         notes = list(notes) + [switched]
     # The database this run serves from (db.open_database): SQLite's file as before, or a server's, made or brought
     # up to this version now, whose pools lend the game server, the site and the operations port their connections.
-    database = await open_waiting(opened)
+    database = await open_waiting(opened, stop=terminated if handled else None)
+    if database is None:
+        # Asked to end while the start waited for its database server (said in the log): nothing opened, nothing to
+        # close; the handler goes with the run.
+        off_terminate()
+        return
     connection = database.connect("game")
     switch.record(data, opened)
     # The results a cabinet sends while the database cannot take them, kept on this PC until it can (services/spool).
@@ -354,12 +388,8 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         # No site: the game server's listener, started above, is the run's only one.
         ready()
     try:
-        # The system's stop (SIGTERM: docker stop, Kubernetes ending a pod, a service manager) is the admin page's
-        # clean stop: the sites' answers finished, the game's links and the database closed. Without a handler of its
-        # own the site's library stopped the site alone, and a container's first process ignored the signal after it:
-        # killed 10 s (Docker) or 30 s (Kubernetes) later, nothing closed. Put in before the sites start listening.
-        terminated = asyncio.Event()
-        handled = on_terminate(terminated.set)
+        # The system's stop (taken at the start, above) is the admin page's clean stop: the sites' answers finished,
+        # the game's links and the database closed. Without it the site's library stopped the site alone.
         # What stops the run: the admin page's stop (until), and the system's where the loop takes its signal.
         asked = ([asyncio.ensure_future(until())] if until is not None else []) + (
             [asyncio.ensure_future(terminated.wait())] if handled else [])

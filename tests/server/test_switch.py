@@ -215,6 +215,60 @@ class StartWaitTest(unittest.TestCase):
             asyncio.run(server.open_waiting(given, wait=90, clock=lambda: now[0], sleep=sleep))
         self.assertEqual(slept, [])
 
+    @unittest.skipIf(os.name == "nt", "Windows sends no SIGTERM: its package stops the server its own way")
+    def test_the_systems_stop_ends_the_wait_at_once(self):
+        # DB-23: SIGTERM while the start waits for a database server that does not answer yet (a first start beside
+        # its database's container, stopped by docker compose down before the database came up): the wait ends at
+        # once, exit 0, one line saying what it waited for. Before, nothing took the signal until the site listened:
+        # a container's first process ignored it and was killed 10 s (Docker) or 30 s (Kubernetes) later.
+        import importlib.util
+        import signal
+        import subprocess
+        import sys
+        import time
+        from tests.ports import free_port
+        # A server backend whose driver this Python has, at a port nothing listens on: refused, so waited for.
+        kind = next((name for name, module in (("mysql", "pymysql"), ("postgresql", "pg8000"))
+                     if importlib.util.find_spec(module) is not None), None)
+        if kind is None:
+            self.skipTest("needs PyMySQL or pg8000")
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        log = os.path.join(data, "server.log")
+
+        def said():
+            # What the server has written so far.
+            with open(log, encoding="utf-8", errors="replace") as f:
+                return f.read()
+        # The repository's top (this file is in tests/server/), for the server's package; a made-up password.
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        env = dict(os.environ, PYTHONPATH=root, OPENDMT3_DB_PASSWORD="made-up1")
+        address = "%s://dj@127.0.0.1:%d/odt3" % (kind, free_port())
+        with open(log, "wb") as out:
+            server = subprocess.Popen([sys.executable, "-m", "opendmt3.server", "--data", data, "--port",
+                                       str(free_port()), "--web-port", str(free_port()), "--admin-port", "0",
+                                       "--ops-port", "0", "--database", address],
+                                      env=env, stdout=out, stderr=subprocess.STDOUT)
+        try:
+            # Up to 60 s for the wait to begin (a busy runner), said once in the log.
+            for _ in range(1200):
+                if "does not answer yet" in said() or server.poll() is not None:
+                    break
+                time.sleep(0.05)
+            self.assertIn("does not answer yet", said())
+            server.send_signal(signal.SIGTERM)
+            # Far less than the wait's 90 s: a server that went on waiting fails here.
+            server.wait(timeout=60)
+        finally:
+            if server.poll() is None:
+                # Still running: ended, so the test's run never keeps it.
+                server.kill()
+                server.wait()
+        self.assertEqual(server.returncode, 0, said())
+        self.assertEqual(said().count("stopping: asked by the system (SIGTERM) while waiting for the database "
+                                      "server at %s" % address), 1, said())
+        self.assertNotIn("Traceback", said())
+
 
 class CommandTest(unittest.TestCase):
     """The command-line twin: --copy-database URL [--replace] as the page's dry run (its counts and words), and
