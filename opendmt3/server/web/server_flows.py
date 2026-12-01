@@ -1154,6 +1154,7 @@ def cache_done_content(ctx):
 
 
 CACHE = wizard.Flow("cache", "flow.cache.title", [
+    # The first step named for what it asks (the sheet's title already says Cache).
     wizard.Step("kind", "flow.cache.step.kind", "flow.cache.q.kind", "choose", content=cache_kind_content,
                 accept=cache_kind_accept),
     wizard.Step("where", "flow.cache.step.where", "flow.cache.q.where", "fields", content=cache_where_content,

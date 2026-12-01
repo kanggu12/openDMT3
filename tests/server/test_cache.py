@@ -230,7 +230,8 @@ class CheckTest(unittest.TestCase):
         limited.refuse = "subscribe"
         row = run(limited, user="dj", password="secret")["rows"][-1]
         self.assertEqual((row["key"], row["code"]), ("events", "rights"))
-        self.assertEqual(row["command"], "ACL SETUSER dj on >PASSWORD ~opendmt3:* &opendmt3:* " + " ".join(cache.RIGHTS))
+        self.assertEqual(row["command"], "ACL SETUSER dj on >PASSWORD resetchannels ~opendmt3:* &opendmt3:* " +
+                         " ".join(cache.RIGHTS))
         self.assertNotIn("secret", row["command"])
         # What a failed connection says, by its error.
         import socket

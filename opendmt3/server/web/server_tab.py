@@ -280,6 +280,9 @@ def cache_view(site, w, settings=None):
                 "settings.cache.old", server=(running.server or "").split(" ")[0], version=(running.server or " ")
                 .split(" ")[-1], needed=running.old))
         else:
+            # Asked now (a ping, 0.2 s at most; none during a failure's pause): the row says how it answers, not how
+            # it answered at the last list a page read through it.
+            running.alive()
             state = running.state()
             out.update(up=state["up"], server=state["server"], since=state["since"], error=state["error"])
             if state["up"]:

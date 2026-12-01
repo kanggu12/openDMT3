@@ -1577,7 +1577,7 @@ TEXT = {
     "settings.cache.set_up": ("Set up a cache", "캐시 설정"),
     "settings.cache.change": ("Change the cache", "캐시 바꾸기"),
     "flow.cache.title": ("Cache", "캐시"),
-    "flow.cache.step.kind": ("Cache", "캐시"),
+    "flow.cache.step.kind": ("Kind", "종류"),
     "flow.cache.q.kind": ("Use a cache?", "캐시를 쓸까요?"),
     "flow.cache.redis": ("Redis or Valkey", "Redis 또는 Valkey"),
     "flow.cache.redis.fact": ("The services share lists, limits and events through it; the database stays the record.",

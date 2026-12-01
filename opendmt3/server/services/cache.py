@@ -107,8 +107,16 @@ def client_for(config, wait=WAIT):
         import redis
     except ImportError as e:
         raise CacheError("this openDMT3 has no driver for a cache (redis-py: %s)" % e, "no_library") from None
+    from redis.backoff import NoBackoff
+    from redis.retry import Retry
     options = dict(host=config.host, port=config.port, db=config.db, username=config.user, password=config.password,
-                   socket_timeout=wait, socket_connect_timeout=wait, health_check_interval=0)
+                   socket_timeout=wait, socket_connect_timeout=wait, health_check_interval=0,
+                   # Never tried again by the driver (its default tries 3 times with growing pauses: seconds a call):
+                   # the breaker here leaves the cache alone instead.
+                   retry=Retry(NoBackoff(), 0),
+                   # RESP2's AUTH (HELLO is a command an ACL user may not be given), and no CLIENT SETINFO: the
+                   # narrow user's rights are the commands this module sends (RIGHTS), nothing else.
+                   protocol=2, lib_name=None, lib_version=None)
     if config.tls != "off":
         options.update(ssl=True, ssl_cert_reqs="required" if config.tls == "verify" else "none",
                        ssl_check_hostname=config.tls == "verify", ssl_ca_data=config.cadata,
@@ -235,6 +243,10 @@ class Cache:
         return {"address": self.config.shown(), "up": self.up and self.error is None, "since": self.since,
                 "error": self.error, "server": self.server}
 
+    def alive(self):
+        """True when the cache answers a ping now (asked unless a failure's pause runs: then False at once)."""
+        return self.call("ping", lambda c: c.ping()) is not None
+
     def hello(self):
         """The server and release that answer (INFO), kept for the page; one older than openDMT3 takes is never used
         (said once, every call then None as while away). True when it answered."""
@@ -269,14 +281,17 @@ class Cache:
 # prefix, and pass events on (publish and subscribe on the prefix's channels).
 CHECKS = ("reach", "sign_in", "version", "keys", "events")
 # The ACL rule a user needs (the commands this module sends, its keys and channels alone), for the refusal's command.
-RIGHTS = ("+ping", "+info", "+get", "+set", "+incr", "+multi", "+exec", "+scan", "+unlink", "+publish", "+subscribe",
+# redis-py's incr() is INCRBY on the wire.
+RIGHTS = ("+ping", "+info", "+get", "+set", "+incrby", "+multi", "+exec", "+scan", "+unlink", "+publish", "+subscribe",
           "+unsubscribe")
 
 
 def acl_command(user, prefix="opendmt3:"):
     """The command the cache's admin runs to give `user` what openDMT3 needs: its keys and channels under the prefix,
     those commands alone (the password a placeholder, never the one typed)."""
-    return "ACL SETUSER %s on >PASSWORD ~%s* &%s* %s" % (user or "opendmt3", prefix, prefix, " ".join(RIGHTS))
+    # resetchannels first: Redis 6.2 starts a new user on every channel, where a channel's pattern is refused.
+    return "ACL SETUSER %s on >PASSWORD resetchannels ~%s* &%s* %s" % (user or "opendmt3", prefix, prefix,
+                                                                     " ".join(RIGHTS))
 
 
 def _why(error):
