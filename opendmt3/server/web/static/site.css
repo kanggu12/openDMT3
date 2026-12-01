@@ -1855,6 +1855,8 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 /* A split's services under the Network tile's sentence: each its lamp and its name, in a row that wraps. */
 .tile-services { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; padding: 0; list-style: none;
                  font: 600 14px/1.4 var(--text-face); color: var(--ash); }
+/* On one line, each beside the other: no stacked facts' space above the second and the third. */
+.tile-services > .fact + .fact { margin-top: 0; }
 .tile-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; margin: 0; }
 .tile-facts > div { min-width: 0; }
 .tile-facts dt { margin: 0 0 3px; font: 600 12px/1.3 var(--text-face); color: var(--hint); }

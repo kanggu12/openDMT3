@@ -88,7 +88,8 @@ while True:
         time.sleep(1)
 " || { status=1; continue; }
   fi
-  echo "== $spec: $MINUTES minutes" | tee -a "$OUT/crowd.txt"
+  # Named as its files are (postgresql-split for the services apart).
+  echo "== $label: $MINUTES minutes" | tee -a "$OUT/crowd.txt"
   timeout $(( MINUTES * 60 + 1200 )) docker exec "$NAME-load" python tests/e2e/load/cabinets.py --cabinets 64 \
     --minutes "$MINUTES" --sample 60 --plays 300000 --site 20 ${address:+--database "$address"} $split \
     --keep-log "/out/server-$label.log" \
