@@ -61,6 +61,19 @@ class SignInCommandTest(unittest.TestCase):
         self.assertEqual(self.run_command("remove", "corp-ad"), (0, "removed corp-ad\n", ""))
 
     @unittest.skipUnless(fx.HAVE, "needs the cryptography package")
+    def test_the_command_speaks_the_terminals_language(self):
+        # SIGN-71: on a system shown in Korean the command's lines and refusals are Korean (terminal_words.py), as
+        # every other command of the server's; elsewhere English, as before.
+        with mock.patch.dict(os.environ, {"LANG": "ko_KR.UTF-8"}):
+            code, out, _ = self.run_command("providers")
+            self.assertEqual((code, out.strip()), (0, "로그인 공급자가 없습니다"))
+            code, out, _ = self.run_command("add", "corp-ad", "ldap", "urls=ldaps://dc1.odt3.test")
+            self.assertEqual((code, out.strip()), (0, "추가했습니다: corp-ad"))
+            code, _, err = self.run_command("identities", "NOBODY")
+            self.assertEqual((code, err.strip()), (2, "할 수 없습니다. 이 서버에 없는 플레이어입니다: NOBODY"))
+        code, out, _ = self.run_command("remove", "corp-ad")
+        self.assertEqual((code, out.strip()), (0, "removed corp-ad"))
+
     def test_a_client_certificate_from_files_exported_by_its_variable(self):
         # SIGN-50
         where = tempfile.mkdtemp()

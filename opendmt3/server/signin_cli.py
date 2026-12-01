@@ -32,6 +32,8 @@ import sys
 import time
 
 from opendmt3.server.services import providers as pv
+# Every line in the language the system is shown in (Korean, else English), as the server's other commands say theirs.
+from opendmt3.server.terminal_words import tr
 
 
 def parser():
@@ -98,7 +100,8 @@ def _pem_of(text, field):
     else:
         found = [block for block, kind in blocks if kind.endswith("PRIVATE KEY")][:1]
     if not found:
-        raise ValueError("standard input holds no %s" % ("certificate" if field == "tls_cert" else "private key"))
+        raise ValueError(tr("standard input holds no %s") % (tr("certificate") if field == "tls_cert"
+                                                             else tr("private key")))
     return "\n".join(found) + "\n"
 
 
@@ -111,7 +114,7 @@ def _pairs(given):
     for pair in given:
         name, sep, value = pair.partition("=")
         if not sep or not name:
-            raise ValueError("%s is not FIELD=VALUE" % pair)
+            raise ValueError(tr("%s is not FIELD=VALUE") % pair)
         name = name.strip()
         if name in FROM_FILES and value == "@-":
             stdin = sys.stdin.read() if stdin is None else stdin
@@ -121,7 +124,7 @@ def _pairs(given):
                 with open(value[1:], encoding="utf-8") as f:
                     value = f.read()
             except OSError as e:
-                raise ValueError("%s cannot be read (%s)" % (value[1:], e.strerror)) from None
+                raise ValueError(tr("%s cannot be read (%s)") % (value[1:], e.strerror)) from None
         out[name] = value if value != "" else None
     return out
 
@@ -130,7 +133,7 @@ def _password():
     """A password from stdin when it is not a terminal (a script's), else asked without echo."""
     if not sys.stdin.isatty():
         return sys.stdin.readline().rstrip("\n")
-    return getpass.getpass("password: ")
+    return getpass.getpass(tr("password: "))
 
 
 def _site(data, address=None, database=None):
@@ -150,8 +153,11 @@ def _say(args, answer, lines):
 
 
 def _provider_lines(p):
-    state = {"ready": "ready", "missing": "needs " + ", ".join(p["missing"]), "problem": "problem: %s" % p["problem"]}
-    return "%-16s %-5s %-20s %-30s %d linked" % (p["key"], p["kind"] or "?", p["name"], state[p["state"]], p["people"])
+    # Its state in words: ready, what it still needs, or its problem.
+    state = {"ready": tr("ready"), "missing": tr("needs %s") % ", ".join(p["missing"]),
+             "problem": tr("problem: %s") % p["problem"]}
+    return tr("%-16s %-5s %-20s %-30s %d linked") % (p["key"], p["kind"] or "?", p["name"], state[p["state"]],
+                                                     p["people"])
 
 
 def run(args, database=None):
@@ -161,48 +167,48 @@ def run(args, database=None):
     c = args.command
     if c == "providers":
         model = signin_tab.model(site)
-        _say(args, model, [_provider_lines(p) for p in model["providers"]] or ["no sign-in providers"])
+        _say(args, model, [_provider_lines(p) for p in model["providers"]] or [tr("no sign-in providers")])
     elif c == "show":
         one = signin_tab.one(site, None, args.key)
         lines = [_provider_lines(one)]
         for f in one["fields"]:
-            value = ("set" if f.get("set") else "not set") if "set" in f else f.get("value")
+            value = (tr("set") if f.get("set") else tr("not set")) if "set" in f else f.get("value")
             lines.append("  %-34s %-40s %s" % (f["key"], value, f.get("fixed_by") or f.get("source")))
         _say(args, one, lines)
     elif c == "add":
         signin_tab.add(site, args.key, args.kind, _pairs(args.fields))
-        _say(args, signin_tab.one(site, None, args.key), ["added %s" % args.key])
+        _say(args, signin_tab.one(site, None, args.key), [tr("added %s") % args.key])
     elif c == "set":
         # The pairs read once: a file's, or standard input's (@-), is read as it is given.
         fields = _pairs(args.fields)
         signin_tab.change(site, args.key, fields)
-        _say(args, signin_tab.one(site, None, args.key), ["kept %s" % ", ".join(sorted(fields))])
+        _say(args, signin_tab.one(site, None, args.key), [tr("kept %s") % ", ".join(sorted(fields))])
     elif c == "order":
         signin_tab.order(site, args.keys)
-        _say(args, signin_tab.model(site), ["the order: %s" % " ".join(args.keys)])
+        _say(args, signin_tab.model(site), [tr("the order: %s") % " ".join(args.keys)])
     elif c == "remove":
         signin_tab.remove(site, args.key)
-        _say(args, {"removed": args.key}, ["removed %s" % args.key])
+        _say(args, {"removed": args.key}, [tr("removed %s") % args.key])
     elif c == "test":
         said = signin_tab.test(site, args.key)
-        _say(args, said, ["%s answered in %d ms: %s" % (args.key, said["ms"], json.dumps(said["said"]))] if said["ok"]
-             else ["%s: %s (%s)" % (args.key, said["error"], said["reason"])])
+        _say(args, said, [tr("%s answered in %d ms: %s") % (args.key, said["ms"], json.dumps(said["said"]))]
+             if said["ok"] else ["%s: %s (%s)" % (args.key, said["error"], said["reason"])])
         return 0 if said["ok"] else 1
     elif c == "test-person":
         said = signin_tab.test_person(site, args.key, args.name, _password())
         if said["ok"]:
             person = said["person"]
-            _say(args, said, ["%s: %s, groups %s, %s%s, would be %s (%s)%s" % (
-                args.name, person["dn"], len(person["groups"]), "allowed" if person["allowed"] else "outside",
-                ", admin" if person["admin"] else "", person["login_id"], person["dj_name"],
-                ", linked to %s" % person["linked_to"] if person["linked_to"] else "")])
+            _say(args, said, [tr("%s: %s, groups %s, %s%s, would be %s (%s)%s") % (
+                args.name, person["dn"], len(person["groups"]), tr("allowed") if person["allowed"] else tr("outside"),
+                tr(", admin") if person["admin"] else "", person["login_id"], person["dj_name"],
+                tr(", linked to %s") % person["linked_to"] if person["linked_to"] else "")])
         else:
             _say(args, said, ["%s: %s (%s)" % (args.name, said["error"], said["reason"])])
         return 0 if said["ok"] else 1
     elif c == "find":
         people = signin_tab.find(site, args.key, args.name)
         _say(args, {"people": people}, ["%s  %s  %s" % (p["subject"], p["name"], p["dn"]) for p in people]
-             or ["nobody"])
+             or [tr("nobody")])
     elif c == "check":
         ran = signin_tab.check(site, args.key)
         _say(args, ran, [", ".join("%s %d" % kv for kv in ran.items())])
@@ -213,7 +219,7 @@ def run(args, database=None):
                 if "set" in f:
                     # A secret's value never leaves its file: its variable named, for the deployment to give.
                     if f["set"]:
-                        lines.append("# %s (or %s_FILE): set in this data folder's secrets.json" % (
+                        lines.append(tr("# %s (or %s_FILE): set in this data folder's secrets.json") % (
                             pv.env_name(p["key"], f["key"].rsplit(".", 1)[1]),
                             pv.env_name(p["key"], f["key"].rsplit(".", 1)[1])))
                     continue
@@ -222,8 +228,8 @@ def run(args, database=None):
                 name = pv.env_name(p["key"], f["key"].rsplit(".", 1)[1])
                 if f.get("kind") == "pem":
                     # A certificate is many lines: its variable named with its file twin, and its facts.
-                    lines.append("# %s_FILE (or %s): the client certificate in this data folder's settings.json (%s)"
-                                 % (name, name, f["value"]))
+                    lines.append(tr("# %s_FILE (or %s): the client certificate in this data folder's settings.json "
+                                    "(%s)") % (name, name, f["value"]))
                     continue
                 lines.append("%s=%s" % (name, f["value"] if not isinstance(f["value"], bool) else
                                         ("true" if f["value"] else "false")))
@@ -233,37 +239,38 @@ def run(args, database=None):
         made = signin_tab.invite(site, None, "command line", provider=args.provider, login_id=args.login_id,
                                  note=args.note)
         made.pop("svg")
-        _say(args, made, [made["link"], "works once, until %s" % time.strftime("%Y-%m-%d %H:%M",
-                                                                              time.localtime(made["expires_at"]))])
+        _say(args, made, [made["link"], tr("works once, until %s") % time.strftime("%Y-%m-%d %H:%M",
+                                                                                  time.localtime(made["expires_at"]))])
     elif c == "invitations":
         found = signin_tab.invitations(site)
-        _say(args, {"invitations": found}, ["%s  %-10s %-8s %s" % (i["id"], i["provider"] or "any",
-                                                                   i["login_id"] or "new", "used" if i["used_at"]
-                                                                   else "open") for i in found] or ["none"])
+        _say(args, {"invitations": found}, ["%s  %-10s %-8s %s" % (i["id"], i["provider"] or tr("any"),
+                                                                   i["login_id"] or tr("new"),
+                                                                   tr("used") if i["used_at"] else tr("open"))
+                                            for i in found] or [tr("none")])
     elif c == "revoke":
         signin_tab.revoke(site, args.id)
-        _say(args, {"revoked": args.id}, ["revoked %s" % args.id])
+        _say(args, {"revoked": args.id}, [tr("revoked %s") % args.id])
     else:
         login_id = args.login_id.upper()
         store = site.accounts()
         row = store.by_login(login_id)
         if row is None:
-            raise signin_tab.NotFound("no player %s on this server" % login_id)
+            raise signin_tab.NotFound(tr("no player %s on this server") % login_id)
         if c == "link":
             signin_tab.link_subject(site, login_id, args.key, args.subject, "command line")
         elif c == "unlink":
             signin_tab.unlink(site, row["id"], args.way, "command line")
         elif c == "let-in":
             if not store.let_in(login_id, who="command line"):
-                raise ValueError("%s is not waiting to be let in" % login_id)
+                raise ValueError(tr("%s is not waiting to be let in") % login_id)
         elif c in ("home", "admin-from"):
             key = None if args.key.lower() == "none" else args.key
             if key is not None and key not in signin_tab.provider_keys(site):
-                raise signin_tab.NotFound("there is no provider %s" % key)
+                raise signin_tab.NotFound(tr("there is no provider %s") % key)
             (store.set_home_provider if c == "home" else store.set_admin_from)(login_id, key, who="command line")
         ways = signin_tab.ways_in(site, store.by_login(login_id), admin=True)
-        lines = ["%s: password %s, home provider %s" % (login_id, "set" if ways["password"] else "none",
-                                                        ways["home_provider"] or "none")]
+        lines = [tr("%s: password %s, home provider %s") % (login_id, tr("set") if ways["password"] else tr("none"),
+                                                            ways["home_provider"] or tr("none"))]
         lines += ["  %d  %-12s %-24s %s" % (i["id"], i["provider"], i["name"] or i["subject"], i["standing"])
                   for i in ways["identities"]]
         _say(args, ways, lines)
@@ -287,7 +294,9 @@ def main(argv, database_now=None):
         return run(args, database)
     except (settings_mod.SettingsError, signin_tab.NotFound, signin_tab.Refused, signin_tab.Linked, ValueError,
             Worded) as e:
-        print("refused: %s" % e, file=sys.stderr)
+        # The refusal in the terminal's language: a worded error's own Korean, else its sentence as it is.
+        from opendmt3.core import errors, language
+        print(tr("refused: %s") % (errors.say(e, "ko") if language.terminal() == "ko" else str(e)), file=sys.stderr)
         return 2
     finally:
         if database is not None:

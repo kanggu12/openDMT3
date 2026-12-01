@@ -932,7 +932,8 @@ class KoreanFirstWordsTest(unittest.TestCase):
         import re
         from opendmt3.server import terminal_words
         asked = []
-        for name in ("standalone.py", "__main__.py", "banner.py"):
+        # The sign-in command's file too (opendmt3-server sign-in): its lines are the server's command's.
+        for name in ("standalone.py", "__main__.py", "banner.py", "signin_cli.py"):
             with open(os.path.join(os.path.dirname(standalone.__file__), name), encoding="utf-8") as f:
                 tree = ast.parse(f.read())
             # Each tr("...") of the file: its English as the code writes it (pieces side by side joined).
@@ -955,7 +956,11 @@ class KoreanFirstWordsTest(unittest.TestCase):
                  "%s  %-7s  %8d bytes",
                  # The database's try of the copy, table by table, and the trusted authorities' list: their words
                  # are the site's in the terminal's language, the columns the same in both.
-                 "  %-24s %10s %10s", "%s  %s", "  %s  %s", "%s  %s, %s, %s (%s)"}
+                 "  %-24s %10s %10s", "%s  %s", "  %s  %s", "%s  %s, %s, %s (%s)",
+                 # The sign-in command's: a provider's refusal by its own words, its fields, the people a name finds,
+                 # its variables, the invitations and a player's ways in.
+                 "%s: %s (%s)", "  %-34s %-40s %s", "%s  %s  %s", "%s=%s", "%s  %-10s %-8s %s",
+                 "  %d  %-12s %-24s %s"}
 
         def written(node):
             """The texts written in place in what a line says: a literal, a format's, either side of a choice;
@@ -968,8 +973,38 @@ class KoreanFirstWordsTest(unittest.TestCase):
                 return written(node.body) + written(node.orelse)
             return []
 
+        def items(node):
+            """What a list of lines holds: a list's elements, a comprehension's element, either side of an `or`, a
+            `+` or a choice."""
+            if isinstance(node, ast.List):
+                return list(node.elts)
+            if isinstance(node, ast.ListComp):
+                return [node.elt]
+            if isinstance(node, ast.BoolOp):
+                return [item for value in node.values for item in items(value)]
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+                return items(node.left) + items(node.right)
+            if isinstance(node, ast.IfExp):
+                return items(node.body) + items(node.orelse)
+            return []
+
+        def lines_built(node):
+            """The sign-in command's own way to say lines: the list its _say(args, answer, lines) is handed, those
+            it appends to or makes as `lines`, and the words of a refusal it raises (said after "refused: ")."""
+            if isinstance(node, (ast.Assign, ast.AugAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                return items(node.value) if any(getattr(t, "id", None) == "lines" for t in targets) else []
+            if not isinstance(node, ast.Call) or not node.args:
+                return []
+            name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+            if name == "_say" and len(node.args) == 3:
+                return items(node.args[2])
+            if name == "append" and getattr(node.func.value, "id", None) == "lines":
+                return [node.args[0]]
+            return [node.args[0]] if name in ("ValueError", "NotFound") else []
+
         bare = []
-        for name in ("standalone.py", "__main__.py"):
+        for name in ("standalone.py", "__main__.py", "signin_cli.py"):
             with open(os.path.join(os.path.dirname(standalone.__file__), name), encoding="utf-8") as f:
                 tree = ast.parse(f.read())
             # Each line said (say, print), asked (input) or refused (Refused) with its words written there.
@@ -978,6 +1013,9 @@ class KoreanFirstWordsTest(unittest.TestCase):
                                                                                     "Refused") and node.args:
                     bare += ["%s:%d %s" % (name, node.lineno, text) for text in written(node.args[0])
                              if text.strip() and text not in alike]
+                if name == "signin_cli.py":
+                    bare += ["%s:%d %s" % (name, node.lineno, text) for said in lines_built(node)
+                             for text in written(said) if text.strip() and text not in alike]
         self.assertEqual(bare, [])
 
 
