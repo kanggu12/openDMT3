@@ -525,7 +525,9 @@ In it: the database, `openDMT3.sqlite`, with its backups in `backups/`; the logs
 jackets and DJ cards; the players' pictures; the installer the **Download** page hands out, in `downloads/`, and the
 launcher's updates in `updates/` when you hand them out; `web.secret`, which signs the sign-ins; and the notice and
 maintenance ([What the pages keep on disk](admin.md#what-the-pages-keep-on-disk)). The server's own program keeps its
-settings there too; Docker keeps them in `.env` beside `compose.yaml`.
+settings there too; Docker keeps them in `.env` beside `compose.yaml`. The user the server runs as writes the folder:
+when it may not (a folder from the host given to a container, owned by another user), the start stops in one line
+that names it and how to give it to that user (in a container, its user's numbers for `chown -R`).
 
 To move a server to another PC, take its database with it: download a backup on the old server's **Backups**, upload it
 on the new one's and restore it ([Backups](#backups)). It holds the accounts with their cards, and the plays. Read the

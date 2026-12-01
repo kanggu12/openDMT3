@@ -147,6 +147,46 @@ The crews' lists made from the database before they are kept, on the made-up his
 week's 0.2 and 0.4 ms, every crew for the admin's list 2.0 and 6.4 ms, the busiest crew's members by their points 0.3
 and 8.3 ms, a crew's points and its ledger's newest rows under a millisecond.
 
+## The database servers under the crowd, before and after
+
+`tests/e2e/db/crowd.sh OUT 2`: the load test's crowd (64 cabinets, one of them bad; 20 visitors on the site; a program
+asking for every play as a file over and over) on a made-up history of 300,000 plays, two minutes a backend, one
+after another in the same containers (two processors each: the load with the server, and the database server beside
+it), the history made in SQLite and copied to the server database by the server's own start. Before: the server
+databases as first ported; after: what the measurements below found, done.
+
+| Backend | Pages' 95th percentile, before | After | Keep-alives' 95th percentile, after | Card logins' median, after | Result after |
+|:---|---:|---:|---:|---:|:---|
+| SQLite | 0.20 - 0.44 s | 0.25 - 0.48 s | 10.8 ms | 23 ms | passed |
+| PostgreSQL 17 | 3.4 - 7.5 s | 0.14 - 0.24 s | 21 ms | 59 ms | passed |
+| MySQL 8.4 | 12.6 - 22.4 s | 0.12 - 0.21 s | 34 ms | 32 ms | passed |
+| MariaDB 11.8 | 15.0 - 24.5 s | 0.12 - 0.20 s | 20 ms | 40 ms | passed |
+
+After, on all four: every cabinet online all the time, every stage kept, every daily backup made, no traceback in any
+server's log. SQLite's "before" ran at another hour of a PC busy with other work; within the "after" batch every
+server database's pages are at or under SQLite's. A server database hands everyone's lists out as they are for 2 s,
+then at once while they are made again behind the answer; SQLite makes them in the state each request reads.
+
+What made them slow, measured (each page alone with every statement's time and rows, the plans of the slowest, the
+interpreter's time under the crowd), and what was done:
+
+| Found | Measured | Done |
+|:---|:---|:---|
+| The program's plays file read 300,000 rows in one statement on a site thread | half the interpreter on PostgreSQL, 200 MB | a span of time a statement on servers |
+| A play every third of a second made every visitor's lists again | the lists 18 % of the interpreter | the lists behind the plays on servers (2 s, made again after the answer) |
+| PostgreSQL's driver sent a statement a row for many rows | a page's 2,000-row table 1.2 s; the copy 255 s | many rows a statement: the copy 12.8 s |
+| A fresh copy's statistics said its tables were empty | a 46 ms statement took 8.9 s on MySQL | the tables analysed after the copy |
+| MySQL's recursive walks of an index | 2 s (songs) and 160 ms (modes) a page | statements of the servers' own |
+| Home looked each connected cabinet's player up alone | 64 round trips a page | one statement |
+
+The crowd also found, each fixed with its test: MySQL's and MariaDB's backup reading under READ COMMITTED (DB-15),
+PostgreSQL's backup ended by its minute idle in a transaction (DB-16), and the site's pool of ten connections spent
+by requests waiting for a thread (SERVICES-04).
+
+`tests/e2e/db/crash.sh`: 200 results through the game server's path with its spool, the database server stopped for
+22 s and the sender killed while it was away, a new sender going on: on PostgreSQL, MySQL and MariaDB every result
+kept exactly once (4, 5 and 1 of them through the spool), none lost, the spool empty after.
+
 ## Wine
 
 `packaging/wine` is the image: Wine, a virtual screen and the tools to click and take screenshots, with no network.
