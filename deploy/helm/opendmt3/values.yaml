@@ -94,6 +94,33 @@ database:
   existingSecret: ""
   clientSecret: ""
 
+# A cache the server's services share (docs/server.md "A cache"): none by default, which one pod needs none of; apart
+# (layout: split) the services share the lists made from everyone's plays through it. Either a cache of yours, Redis
+# 6.2 or later or Valkey 7.2 or later: its address without a password in url (redis://HOST:6379/0; an ACL user as
+# redis://USER@HOST:6379/0; rediss:// with TLS, its certificate checked against the trusted authorities above), the
+# password from a Secret of yours (key "password"); or valkey.enabled, a Valkey of the chart's own beside the server,
+# with a password the chart makes once and keeps. Fixed on the Server tab either way (the deployment's). A cache that
+# is away never stops the server: every read is made from the database meanwhile.
+cache:
+  url: ""
+  existingSecret: ""
+  valkey:
+    enabled: false
+    # The release openDMT3's tests ran on (Valkey's own image, BSD 3-Clause).
+    image:
+      repository: valkey/valkey
+      tag: "8.1.12"
+      pullPolicy: IfNotPresent
+    # Its own limit, under the container's: past it the least used keys go (nothing in it is kept only there), so it
+    # is never killed for its memory. The lists of a long history take a few megabytes.
+    maxmemory: 64mb
+    resources:
+      requests:
+        cpu: 50m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+
 # Signing in through other services (docs/server.md): OpenID Connect providers (Keycloak, Entra ID, Google ...) and
 # directories (Active Directory, OpenLDAP), the deployment's, fixed on the admin's Sign-in tab. Each provider is its key
 # (a small letter, then small letters, digits and dashes) and its fields as the tab and `sign-in export` name them

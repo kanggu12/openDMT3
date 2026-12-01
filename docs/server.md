@@ -627,7 +627,8 @@ trusted authorities; `?tls=on` encrypts without the check), the password apart i
 `OPENDMT3_CACHE_PASSWORD_FILE`), an ACL user in the address. `GET /api/v1/server/cache` says how it answers and `POST
 /api/v1/server/cache/test` checks one ([api.md](api.md)). The server's image and its packages carry the driver
 (redis-py), and [With Python](#with-python) installs it with the rest; the launcher's own server, one process, has
-none.
+none. On Kubernetes the chart runs a Valkey of its own beside the server, or names yours
+([kubernetes.md](kubernetes.md#a-cache)).
 
 A cache that is away, slow or restarted never stops the server: a call waits 0.2 s at most, and a failure leaves the
 cache alone for 5 s, then 30 s while it stays away, every read made from the database meanwhile; the Data tile says

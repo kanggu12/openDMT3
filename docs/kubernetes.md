@@ -18,6 +18,7 @@ the game's port and the site in one pod and the data on one volume. The other wa
 - **The operations port's Service.** Port 4729, inside the cluster only (ClusterIP): the health checks and, when
   they are on, the metrics ([Metrics](#metrics)).
 - **An Ingress**, when asked for: the site at a host name, over HTTPS.
+- **A Valkey**, when asked for: a cache the server's services share, inside the cluster only ([A cache](#a-cache)).
 
 The pod runs as the image's own user (4725), with a read-only root file system. Its probes ask the operations port:
 `/health/live` for liveness (the database is never asked, so a database that is away never restarts the pod and
@@ -163,7 +164,32 @@ The chart's [values.yaml](https://github.com/kanggu12/openDMT3/blob/main/deploy/
   ([The services apart](server.md#the-services-apart)). A release that served from SQLite moves apart in two upgrades,
   so its data is moved once, by one pod: first `database.url` (or `database.existingSecret`) with `layout: all`, whose
   start copies the SQLite file into the database server; once it is ready, `layout: split`. Back: `layout: all`.
+- `cache.*`, below.
 - `resources`, `nodeSelector`, `tolerations`, `affinity`, `podAnnotations`, `podLabels`.
+
+## A cache
+
+A cache the server's services share ([A cache](server.md#a-cache)) is none by default, and one pod needs none. Apart
+(`layout: split`) the services share the lists made from everyone's plays through it, instead of each making them
+again. Two ways, each the deployment's (the admin's Server tab shows it fixed there):
+
+- **The chart's own Valkey**: `cache.valkey.enabled=true`. One pod of Valkey's image beside the server, inside the
+  cluster only (`dmt3-opendmt3-cache:6379`), its password made by the chart at the install and kept at every upgrade,
+  nothing of it saved on a disk, the least used keys let go at its own limit (`cache.valkey.maxmemory`, 64 MB).
+- **A cache of yours** (Redis 6.2 or later, Valkey 7.2 or later): `cache.url` its address without a password
+  (`redis://HOST:6379/0`, an ACL user as `redis://USER@HOST:6379/0`, `rediss://` with TLS, its certificate checked
+  against `trust.*`), `cache.existingSecret` a Secret of yours with its password under the key `password`, mounted
+  read only for the server alone.
+
+```bash
+helm upgrade --install dmt3 deploy/helm/opendmt3 -n opendmt3 --set layout=split \
+  --set database.url=postgresql://opendmt3@db:5432/opendmt3 --set database.existingSecret=opendmt3-db \
+  --set cache.valkey.enabled=true
+```
+
+A cache that is away, restarted or slow never stops the server: every read is made from the database meanwhile, the
+Server tab's Data tile says so, and `opendmt3_cache_up` counts it ([Metrics](#metrics)). The chart refuses at install
+both ways at once, a Secret of yours for its own Valkey, and a Secret with no `cache.url`.
 
 ## Signing in through other services
 

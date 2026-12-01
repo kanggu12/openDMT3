@@ -173,6 +173,9 @@ spec:
             {{- with (include "opendmt3.databaseEnv" .) }}
             {{- . | trim | nindent 12 }}
             {{- end }}
+            {{- with (include "opendmt3.cacheEnv" .) }}
+            {{- . | trim | nindent 12 }}
+            {{- end }}
             {{- with .Values.signIn.providers }}
             # The sign-in providers, the deployment's (fixed on the Sign-in tab): their keys in their order, each field
             # as its variable (OPENDMT3_SIGNIN_<KEY>_<FIELD>, the key in capitals, dashes as underscores), each secret
@@ -278,6 +281,11 @@ spec:
             {{- with (include "opendmt3.databaseMounts" .) }}
             {{- . | trim | nindent 12 }}
             {{- end }}
+            {{- if include "opendmt3.cacheSecret" . }}
+            - name: cache-password
+              mountPath: /etc/opendmt3/cache
+              readOnly: true
+            {{- end }}
             {{- if include "opendmt3.signInFiles" . }}
             - name: sign-in
               mountPath: /etc/opendmt3/sign-in
@@ -323,6 +331,16 @@ spec:
                 path: tls.crt
               - key: tls.key
                 path: tls.key
+        {{- end }}
+        {{- with (include "opendmt3.cacheSecret" .) }}
+        # The cache's password, its key alone (the chart's Valkey's Secret holds its settings too).
+        - name: cache-password
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0440
+            items:
+              - key: password
+                path: password
         {{- end }}
         {{- with (include "opendmt3.signInFiles" .) }}
         # The providers' secrets the providers name, each its own file.

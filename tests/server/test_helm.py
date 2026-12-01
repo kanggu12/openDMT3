@@ -438,6 +438,68 @@ class ChartTest(unittest.TestCase):
         # A CR inside a quoted value is written \r: none anywhere in what the chart makes.
         self.assertNotIn("\\r", text)
 
+    def test_a_cache_of_the_owners_or_the_charts_own_valkey(self):
+        # CACHE-11: no cache by default; a cache of the owner's (its address, its password a file from their Secret)
+        # or the chart's own Valkey (a Secret with its password and its settings, one pod, its Service), told to every
+        # service's server alone, never the first account's init container; refused at install when both are asked
+        # for, the owner's Secret is given for the chart's Valkey, or a Secret names no cache.
+        plain = render()
+        self.assertNotIn("OPENDMT3_CACHE", plain)
+        self.assertNotIn("valkey", plain)
+        split = ["layout=split", "database.url=postgresql://odt3@db.example:5432/odt3", "admin.enabled=true",
+                 "admin.password=abc12345"]
+        out = render(*split, "cache.url=rediss://opendmt3@cache.example:6380/2", "cache.existingSecret=our-cache")
+        deployments = [d for d in out.split("\n---") if "\nkind: Deployment" in d]
+        self.assertEqual(len(deployments), 3)
+        for d in deployments:
+            server = d.split("\n      containers:", 1)[1]
+            self.assertRegex(server, r"- name: OPENDMT3_CACHE\n\s+value: \"rediss://opendmt3@cache.example:6380/2\"\n")
+            self.assertRegex(server, r"- name: OPENDMT3_CACHE_PASSWORD_FILE\n\s+value: /etc/opendmt3/cache/password\n")
+            self.assertIn("mountPath: /etc/opendmt3/cache\n              readOnly: true", server)
+            self.assertRegex(server, r"- name: cache-password\n\s+secret:\n\s+secretName: our-cache\n")
+            if "initContainers:" in d:
+                self.assertNotIn("OPENDMT3_CACHE", d.split("initContainers:", 1)[1].split("\n      containers:")[0])
+        self.assertNotIn("valkey", out)
+        # The chart's own Valkey, beside a split.
+        helm("lint", "--strict", CHART, "--set", "cache.valkey.enabled=true")
+        out = render(*split, "cache.valkey.enabled=true")
+        docs = out.split("\n---")
+        [secret] = [d for d in docs if "\nkind: Secret" in d and "\n  name: dmt3-opendmt3-cache\n" in d]
+        password = re.search(r'\n  password: "(\w+)"\n', secret).group(1)
+        self.assertEqual(len(password), 32)
+        # Its settings carry the same password, nothing saved on a disk, its own limit.
+        self.assertIn("    requirepass %s\n    save \"\"\n    appendonly no\n    maxmemory 64mb\n" % password, secret)
+        [valkey] = [d for d in docs if "\nkind: Deployment" in d and "\n  name: dmt3-opendmt3-cache\n" in d]
+        self.assertIn("image: valkey/valkey:8.1.12", valkey)
+        self.assertIn('args: ["/etc/valkey/valkey.conf"]', valkey)
+        # The password only in the Secret: never in the pod's command, its environment or its annotations.
+        self.assertNotIn(password, valkey)
+        self.assertIn("runAsUser: 999", valkey)
+        self.assertIn("readOnlyRootFilesystem: true", valkey)
+        # Its pods carry Valkey's name, so no Service of the server's selects them (theirs is opendmt3's).
+        self.assertIn("      labels:\n        app.kubernetes.io/name: valkey\n", valkey)
+        [service] = [d for d in docs if "\nkind: Service" in d and "\n  name: dmt3-opendmt3-cache\n" in d]
+        self.assertIn("  selector:\n    app.kubernetes.io/name: valkey\n", service)
+        for d in docs:
+            if "\nkind: Service" in d and "\n  name: dmt3-opendmt3-cache\n" not in d:
+                self.assertIn("app.kubernetes.io/name: opendmt3", d.split("selector:", 1)[1])
+        servers = [d for d in docs if "\nkind: Deployment" in d and "OPENDMT3_ROLE" in d]
+        self.assertEqual(len(servers), 3)
+        for d in servers:
+            self.assertRegex(d, r"- name: OPENDMT3_CACHE\n\s+value: \"redis://dmt3-opendmt3-cache:6379/0\"\n")
+            self.assertRegex(d, r"- name: cache-password\n\s+secret:\n\s+secretName: dmt3-opendmt3-cache\n")
+        # The one pod takes it the same way.
+        self.assertRegex(render("cache.valkey.enabled=true"),
+                         r"- name: OPENDMT3_CACHE\n\s+value: \"redis://dmt3-opendmt3-cache:6379/0\"\n")
+        for values, said in ((("cache.url=redis://cache.example:6379/0", "cache.valkey.enabled=true"),
+                              "cache.url names a cache of yours and cache.valkey.enabled makes the chart's own"),
+                             (("cache.existingSecret=our-cache", "cache.valkey.enabled=true"),
+                              "the chart's Valkey keeps a password of its own"),
+                             (("cache.existingSecret=our-cache",),
+                              "cache.existingSecret holds a cache's password: name that cache in cache.url")):
+            with self.assertRaisesRegex(AssertionError, re.escape(said)):
+                render(*values)
+
 
 @unittest.skipIf(sys.platform == "win32", "deploy/kind/up.sh runs on Linux and macOS")
 class KindRunnerTest(unittest.TestCase):

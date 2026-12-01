@@ -125,6 +125,72 @@ JSON, the rest as written. Called with (list field value). */}}
 {{- end -}}
 {{- end -}}
 
+{{/* The cache the server is told of (docs/server.md "A cache"), none by default: a cache of the owner's (cache.url) or
+the chart's own Valkey (cache.valkey.enabled). Refused at install: both at once, the owner's Secret for the chart's
+Valkey (which keeps a password of its own), and a Secret with no cache to sign in to. */}}
+{{- define "opendmt3.cacheChecked" -}}
+{{- if and .Values.cache.url .Values.cache.valkey.enabled }}
+{{- fail "cache.url names a cache of yours and cache.valkey.enabled makes the chart's own: set one of them" }}
+{{- end }}
+{{- if and .Values.cache.existingSecret .Values.cache.valkey.enabled }}
+{{- fail (printf "%s: leave cache.existingSecret empty, or name your cache in cache.url"
+          "the chart's Valkey keeps a password of its own") }}
+{{- end }}
+{{- if and .Values.cache.existingSecret (not .Values.cache.url) }}
+{{- fail "cache.existingSecret holds a cache's password: name that cache in cache.url" }}
+{{- end }}
+{{- end -}}
+
+{{/* The chart's Valkey's name: its Service, Deployment and Secret. */}}
+{{- define "opendmt3.cacheName" -}}
+{{- printf "%s-cache" (include "opendmt3.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/* The chart's Valkey's pod labels: never the server's (app.kubernetes.io/name differs), so no Service of the
+server's ever selects it. */}}
+{{- define "opendmt3.cacheSelectorLabels" -}}
+app.kubernetes.io/name: valkey
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: cache
+{{- end -}}
+
+{{/* Every label of the chart's Valkey's objects: Valkey's own name and version, part of this release's server. */}}
+{{- define "opendmt3.cacheLabels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{ include "opendmt3.cacheSelectorLabels" . }}
+app.kubernetes.io/part-of: {{ include "opendmt3.name" . }}
+app.kubernetes.io/version: {{ .Values.cache.valkey.image.tag | toString | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end -}}
+
+{{/* The Secret the cache's password is read from: the owner's own, the chart's Valkey's, or none. */}}
+{{- define "opendmt3.cacheSecret" -}}
+{{- if .Values.cache.valkey.enabled -}}
+{{ include "opendmt3.cacheName" . }}
+{{- else if .Values.cache.existingSecret -}}
+{{ .Values.cache.existingSecret }}
+{{- end -}}
+{{- end -}}
+
+{{/* The cache as the server reads it: its address (the chart's Valkey's Service, or the owner's), the password as a
+file. The server's container alone: the first account's init container never asks the cache. */}}
+{{- define "opendmt3.cacheEnv" -}}
+{{- include "opendmt3.cacheChecked" . }}
+{{- if .Values.cache.valkey.enabled }}
+# The chart's Valkey, by its Service's name in this namespace.
+- name: OPENDMT3_CACHE
+  value: {{ printf "redis://%s:6379/0" (include "opendmt3.cacheName" .) | quote }}
+{{- else if .Values.cache.url }}
+# The owner's cache, its address without a password.
+- name: OPENDMT3_CACHE
+  value: {{ .Values.cache.url | quote }}
+{{- end }}
+{{- if include "opendmt3.cacheSecret" . }}
+- name: OPENDMT3_CACHE_PASSWORD_FILE
+  value: /etc/opendmt3/cache/password
+{{- end }}
+{{- end -}}
+
 {{/* The volume's claim: the owner's own, or the chart's. */}}
 {{- define "opendmt3.claim" -}}
 {{- .Values.persistence.existingClaim | default (printf "%s-data" (include "opendmt3.fullname" .)) -}}

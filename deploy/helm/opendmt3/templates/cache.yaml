@@ -1,0 +1,135 @@
+{{- /* The chart's own Valkey for the cache the server's services share (cache.valkey.enabled): a Secret with its
+password and its settings, one pod that keeps nothing on a disk (the database is the record of everything), and its
+Service inside the cluster, which the server is told of (opendmt3.cacheEnv). */}}
+{{- if .Values.cache.valkey.enabled }}
+{{- include "opendmt3.cacheChecked" . }}
+{{- $name := include "opendmt3.cacheName" . }}
+{{- /* The password made once and kept: the one the cluster's Secret holds already (an upgrade), else a new one (the
+install; helm template makes a new one each time, which no server ever reads). */}}
+{{- $password := randAlphaNum 32 }}
+{{- $kept := lookup "v1" "Secret" .Release.Namespace $name }}
+{{- if $kept }}
+{{- if $kept.data }}
+{{- if hasKey $kept.data "password" }}
+{{- $password = index $kept.data "password" | b64dec }}
+{{- end }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "opendmt3.cacheLabels" . | nindent 4 }}
+type: Opaque
+stringData:
+  # The server's file (OPENDMT3_CACHE_PASSWORD_FILE).
+  password: {{ $password | quote }}
+  # Valkey's settings, from this file so the password is on no command line: nothing saved on a disk, and at its own
+  # limit the least used keys let go (each is kept in the database too).
+  valkey.conf: |
+    requirepass {{ $password }}
+    save ""
+    appendonly no
+    maxmemory {{ .Values.cache.valkey.maxmemory }}
+    maxmemory-policy allkeys-lru
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "opendmt3.cacheLabels" . | nindent 4 }}
+spec:
+  # One cache: the server's services share it, and a restart only empties it (the server reads the database meanwhile).
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "opendmt3.cacheSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "opendmt3.cacheSelectorLabels" . | nindent 8 }}
+      annotations:
+        # New settings (its limit, a password made again) start a new pod, which reads them at its start.
+        checksum/cache: {{ printf "%s %s" $password (toString .Values.cache.valkey.maxmemory) | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # Valkey never calls the Kubernetes API: no token in the pod.
+      automountServiceAccountToken: false
+      securityContext:
+        # The image's own user (valkey, 999), never root: its entry point then starts Valkey as it is.
+        runAsUser: 999
+        runAsGroup: 999
+        runAsNonRoot: true
+        # The settings' file readable by that group alone, and its working folder writable.
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: valkey
+          image: {{ printf "%s:%s" .Values.cache.valkey.image.repository (toString .Values.cache.valkey.image.tag) }}
+          imagePullPolicy: {{ .Values.cache.valkey.image.pullPolicy }}
+          # After the image's entry point, which starts valkey-server with a .conf file it is given.
+          args: ["/etc/valkey/valkey.conf"]
+          ports:
+            - name: cache
+              containerPort: 6379
+              protocol: TCP
+          # Ready and live while it takes connections (the password is never in the pod's spec for a ping).
+          readinessProbe:
+            tcpSocket:
+              port: cache
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: cache
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.cache.valkey.resources | nindent 12 }}
+          volumeMounts:
+            - name: settings
+              mountPath: /etc/valkey
+              readOnly: true
+            # Its working folder: nothing is saved there, but Valkey starts in it.
+            - name: work
+              mountPath: /data
+      volumes:
+        - name: settings
+          secret:
+            secretName: {{ $name }}
+            defaultMode: 0440
+            items:
+              - key: valkey.conf
+                path: valkey.conf
+        - name: work
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "opendmt3.cacheLabels" . | nindent 4 }}
+spec:
+  # Inside the cluster only: the server's services reach it by this name.
+  type: ClusterIP
+  selector:
+    {{- include "opendmt3.cacheSelectorLabels" . | nindent 4 }}
+  ports:
+    - name: cache
+      protocol: TCP
+      port: 6379
+      targetPort: cache
+{{- end }}
