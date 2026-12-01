@@ -227,6 +227,35 @@ class ChartTest(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("admin.password or admin.existingSecret", done.stderr)
 
+    def test_the_split_makes_a_deployment_a_service_on_a_database_server(self):
+        # SPLIT-14: layout split, three Deployments, each its role, its own port and the operations port, its startup
+        # asked there; each Service its role's pods; a ReadWriteOnce claim keeps them on one node, ReadWriteMany lets
+        # them spread; with no database server named, refused at install.
+        done = subprocess.run([HELM, "template", "dmt3", CHART, "--set", "layout=split"], capture_output=True,
+                              text=True, timeout=60)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("layout: split runs on a database server: set database.url or database.existingSecret",
+                      done.stderr)
+        out = render("layout=split", "database.url=postgresql://odt3@db.example:5432/odt3")
+        deployments = [d for d in out.split("\n---") if "\nkind: Deployment" in d]
+        self.assertEqual([re.search(r"\n  name: (\S+)", d).group(1) for d in deployments],
+                         ["dmt3-opendmt3-game", "dmt3-opendmt3-site", "dmt3-opendmt3-admin"])
+        for d, role, port in zip(deployments, ("game", "site", "admin"), (4725, 4730, 4731)):
+            self.assertIn('- name: OPENDMT3_ROLE\n              value: "%s"' % role, d)
+            self.assertEqual(sorted(int(p) for p in re.findall(r"containerPort: (\d+)", d)), sorted([port, 4729]))
+            self.assertIn("app.kubernetes.io/component: %s" % role, d)
+            self.assertIn("podAffinity", d)
+            self.assertNotIn("path: /health\n", d)
+        services = [s for s in out.split("\n---") if "\nkind: Service" in s]
+        for role in ("game", "site", "admin"):
+            [service] = [s for s in services if "\n  name: dmt3-opendmt3-%s\n" % role in s]
+            self.assertIn("    app.kubernetes.io/component: %s\n" % role, service.split("selector:")[1])
+        # A ReadWriteMany claim: the pods may spread.
+        self.assertNotIn("podAffinity", render("layout=split", "database.url=postgresql://odt3@db.example:5432/odt3",
+                                               "persistence.accessMode=ReadWriteMany"))
+        # The one pod (the default) is as before: no role, no component.
+        self.assertNotIn("OPENDMT3_ROLE", render())
+
     def test_the_first_account_is_made_in_the_database_the_server_serves_from(self):
         # DB-25: the first account's init container takes the server's database as the server does (its address,
         # the password and the client pair as files, the trusted authorities), and the server's own count of accounts

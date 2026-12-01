@@ -142,6 +142,12 @@ the node's port with type NodePort when one is named, else the Service's port.
 {{- end -}}
 {{- end }}
 
+{{/* The services of this layout, a Deployment each (docs/server.md "The services apart"): all of them in one pod, or
+game, site and admin apart (layout: split), as JSON for fromJsonArray. */}}
+{{- define "opendmt3.roles" -}}
+{{- if eq .Values.layout "split" -}}["game","site","admin"]{{- else -}}["all"]{{- end -}}
+{{- end -}}
+
 {{/* The database server and the trusted authorities as the server reads them: the authorities' file, the server's
 address without a password, the password and the client pair as files. The server's container and the first account's
 init container take the same, so the first account is made in the database the server serves from. */}}

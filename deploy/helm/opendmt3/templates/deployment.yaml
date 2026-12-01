@@ -1,12 +1,23 @@
 {{- include "opendmt3.added" . -}}
+{{- /* One Deployment, or one a service in a split (layout: split), each its role (opendmt3.roles). */}}
+{{- if and (eq .Values.layout "split") (not (or .Values.database.url .Values.database.existingSecret)) }}
+{{- fail "layout: split runs on a database server: set database.url or database.existingSecret" }}
+{{- end }}
+{{- $root := . }}
+{{- range $role := (include "opendmt3.roles" . | fromJsonArray) }}
+{{- with $root }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "opendmt3.fullname" . }}
+  name: {{ include "opendmt3.fullname" . }}{{ if ne $role "all" }}-{{ $role }}{{ end }}
   labels:
     {{- include "opendmt3.labels" . | nindent 4 }}
+    {{- if ne $role "all" }}
+    app.kubernetes.io/component: {{ $role }}
+    {{- end }}
 spec:
-  # One server: its database is SQLite on one volume, which takes one writer.
+  # One server: its database is SQLite on one volume, which takes one writer (in a split, one pod a service).
   replicas: 1
   # The old pod goes before the new one starts, so two never hold the database at once (an update, a changed value).
   strategy:
@@ -14,11 +25,17 @@ spec:
   selector:
     matchLabels:
       {{- include "opendmt3.selectorLabels" . | nindent 6 }}
+      {{- if ne $role "all" }}
+      app.kubernetes.io/component: {{ $role }}
+      {{- end }}
   template:
     metadata:
       labels:
         {{- /* The owner's labels under the chart's own, which win: the Services find the pod by them. */}}
         {{- toYaml (merge (include "opendmt3.labels" . | fromYaml) (.Values.podLabels | default dict)) | nindent 8 }}
+        {{- if ne $role "all" }}
+        app.kubernetes.io/component: {{ $role }}
+        {{- end }}
       annotations:
         {{- if and .Values.admin.enabled (not .Values.admin.existingSecret) }}
         # A new password in the values starts a new pod, whose init container then sees it (it makes the account only
@@ -52,7 +69,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
-      {{- if .Values.admin.enabled }}
+      {{- if and .Values.admin.enabled (has $role (list "all" "admin")) }}
       initContainers:
         # The first account, with the admin pages, when the database has none yet: on a cluster no visit comes from
         # the server's own PC, so the site's first-run page never shows. With any account there it does nothing.
@@ -125,6 +142,11 @@ spec:
             - {{ . | quote }}
             {{- end }}
           env:
+            {{- if ne $role "all" }}
+            # The service this pod runs of the split (DESIGN 11): its own listener alone.
+            - name: OPENDMT3_ROLE
+              value: {{ $role | quote }}
+            {{- end }}
             # The server listens on the game's port as the cabinets reach it (opendmt3.gamePort), and the site tells
             # launchers that one.
             - name: OPENDMT3_GAME_PORT
@@ -185,18 +207,24 @@ spec:
               value: {{ include "opendmt3.claim" . | quote }}
             {{- end }}
           ports:
+            {{- if has $role (list "all" "game") }}
             # The game's port, for the cabinets.
             - name: game
               containerPort: {{ include "opendmt3.gamePort" . }}
               protocol: TCP
+            {{- end }}
+            {{- if has $role (list "all" "site") }}
             # The site and the launcher's API.
             - name: site
               containerPort: 4730
               protocol: TCP
+            {{- end }}
+            {{- if has $role (list "all" "admin") }}
             # The admin pages, a site of their own, reached through their own Service inside the cluster.
             - name: admin
               containerPort: 4731
               protocol: TCP
+            {{- end }}
             # The operations port: the probes below, and /metrics through the ops Service.
             - name: ops
               containerPort: 4729
@@ -223,8 +251,14 @@ spec:
           # slow volume.
           startupProbe:
             httpGet:
+              {{- if eq $role "all" }}
               path: /health
               port: site
+              {{- else }}
+              # A service of a split: its operations port (the game's has no site).
+              path: /health/live
+              port: ops
+              {{- end }}
             periodSeconds: 2
             failureThreshold: 60
           securityContext:
@@ -315,4 +349,18 @@ spec:
       {{- with .Values.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
+      {{- else }}
+      {{- if and (ne $role "all") .Values.persistence.enabled (eq .Values.persistence.accessMode "ReadWriteOnce") }}
+      # A split's pods share the one claim, which a ReadWriteOnce volume mounts on one node alone: they are kept on the
+      # same node (a ReadWriteMany class lets them spread).
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  {{- include "opendmt3.selectorLabels" . | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
       {{- end }}
+      {{- end }}
+{{- end }}
+{{- end }}

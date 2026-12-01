@@ -613,6 +613,46 @@ rows it found. One with none is refused at the start, with the address the data 
 a server with no players. To go back to the SQLite file, download a backup in **Backups**, start a server on a new data
 folder and restore it there.
 
+## The services apart
+
+One process runs every part of the server, and stays the simple way. On a database server the parts can also run
+apart, each in a process (a container, a pod) of its own, so the cabinets' game and the site never share a process
+and one restarts without the other:
+
+| Service | `--role` | Listens | Runs |
+|---|---|---|---|
+| game | `game` | the game's port (4725) | the cabinets' links, their results and their spool |
+| site | `site` | the site's port (4730) | the players' pages, the API, the downloads and the launcher's updates |
+| admin | `admin` | the admin pages' port (4731) | the admin pages, the jobs, the daily backup |
+
+Each takes its role from `--role` or `OPENDMT3_ROLE`, and each has its own operations port for its health and its
+metrics ([Health and metrics](#health-and-metrics)). They need a database server they all reach ([A database
+server](#a-database-server)) and the one data folder (the song list, the pictures, the backups, the signing secret).
+A split moves no data: a data folder whose data is still in its SQLite file starts once without `--role`, with the
+database server named, which moves it at that start; a split on SQLite, or with data left in the file, is refused in
+one line with that next step. With Docker Compose:
+
+    docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml up -d
+
+(`packaging/docker/mariadb.yaml` for MariaDB, or none with `DATABASE_URL` naming a server you run already); on
+Kubernetes, the chart's `layout: split` with `database.url` or `database.existingSecret` (one claim the three mount: a
+ReadWriteMany class, else the chart keeps the pods on one node). Started at the same moment on an empty database,
+one makes the tables and the others wait for them.
+
+The services meet in the database: each writes its row of presence every 10 seconds (the game's with its links and
+the messages it kept), so the admin service's **Server** tab shows each service with its lamp on the Network tile and
+its pages show the game service's cabinets; a change to the players moves a count every service reads its lists by,
+and the launchers heard are kept there. No service calls another. What a split does not share yet, each with when it
+does:
+
+- The maintenance switch and the notice are files in the data folder: on a ReadWriteMany network volume a change can
+  take a few seconds to reach the other services (the file system's cache of a file's times). They move into the
+  database if that ever matters.
+- The sign-in pages' counts of wrong passwords and the game's limits per address are each process's: right with one
+  process of each service; several site or game processes (and the game's count of plays for its lists) need them in
+  the database, which comes with several of them.
+- The admin service's Logs tab shows its own requests; the site's are in `logs/requests.site.log` of the data folder.
+
 ## Signing in through other services
 
 Beside its own accounts, a server signs people in through **OpenID Connect providers** (Keycloak, Authentik, Entra
@@ -942,6 +982,7 @@ openDMT3 makes these files readable by their owner only (on Linux and macOS).
 | `--admin-port N`, `--admin-host ADDRESS` | The admin pages' port (4731, `OPENDMT3_ADMIN_PORT`; 0 for none) and the address they listen on (`127.0.0.1`, this PC alone, `OPENDMT3_ADMIN_HOST`; `0.0.0.0` for the network too) |
 | `--database URL` | The database to serve from: a server's address, `postgresql://`, `mysql://` or `mariadb://USER@HOST[:PORT]/NAME`, its password apart in `OPENDMT3_DB_PASSWORD` (`OPENDMT3_DATABASE`; without one, the data folder's SQLite file or what the Server tab kept). A start that changes the database copies the SQLite file there first ([Settings](#settings)) |
 | `--ops-port N`, `--ops-host ADDRESS` | The operations port, for health checks and the metrics (4729, `OPENDMT3_OPS_PORT`; 0 for none), and its address (`127.0.0.1`, this PC alone, `OPENDMT3_OPS_HOST`) ([Health and metrics](#health-and-metrics)) |
+| `--role all\|game\|site\|admin` | The services this process runs: all of them (the default), or one of them apart on a database server (`OPENDMT3_ROLE`) ([The services apart](#the-services-apart)) |
 | `--metrics` | The metrics at `/metrics` on the operations port (`OPENDMT3_METRICS=1`; a token asked for with `OPENDMT3_METRICS_TOKEN`) |
 | `--admin-on-site-port` | The admin pages on the site's port too, at `/admin/` (one port for both, as behind one Ingress; `OPENDMT3_ADMIN_ON_SITE_PORT`) |
 | `--admin-host-bind ADDRESS`, `--admin-host-port N` | In a container, the server PC's side of the admin port, which compose passes (`OPENDMT3_ADMIN_HOST_BIND` from `ADMIN_BIND`, `OPENDMT3_ADMIN_HOST_PORT` from `ADMIN_PORT`): a loopback address keeps the admin pages to this PC (and their door never holds back its visits), any other opens them to the network; the links and redirects to them name that port. Outside a container the listener's own address and port say it |

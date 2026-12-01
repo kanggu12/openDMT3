@@ -84,6 +84,11 @@ trust:
 # backends): its address without a password (postgresql://USER@HOST:5432/NAME?tls=verify), the password from a Secret
 # of yours (key "password"), and for a server that asks for a client certificate a TLS Secret of yours (tls.crt,
 # tls.key).
+# The server's services (docs/server.md "The services apart"): all, one pod running every one (the default), or split,
+# a Deployment a service (game, site and admin) on one database server (database.url or existingSecret, required) and
+# the one claim, mounted by the three (a ReadWriteMany class, else the pods kept on one node).
+layout: all
+
 database:
   url: ""
   existingSecret: ""

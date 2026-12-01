@@ -22,6 +22,9 @@ spec:
   {{- end }}
   selector:
     {{- include "opendmt3.selectorLabels" . | nindent 4 }}
+    {{- if eq .Values.layout "split" }}
+    app.kubernetes.io/component: game
+    {{- end }}
   ports:
     # The game's own protocol over TCP, passed on as it is.
     - name: game
@@ -46,6 +49,9 @@ spec:
   type: {{ .Values.site.service.type }}
   selector:
     {{- include "opendmt3.selectorLabels" . | nindent 4 }}
+    {{- if eq .Values.layout "split" }}
+    app.kubernetes.io/component: site
+    {{- end }}
   ports:
     # The players' site, the API and the launcher's updates: plain HTTP, HTTPS is the Ingress's (the admin pages have a
     # Service of their own, below).
@@ -69,6 +75,9 @@ spec:
   type: ClusterIP
   selector:
     {{- include "opendmt3.selectorLabels" . | nindent 4 }}
+    {{- if eq .Values.layout "split" }}
+    app.kubernetes.io/component: admin
+    {{- end }}
   ports:
     - name: admin
       protocol: TCP

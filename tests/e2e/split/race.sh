@@ -102,7 +102,7 @@ print('version', version, 'of', db.VERSION, 'services', ','.join(services))
   fi
 done
 # Each service's median and slowest seconds to ready over the rounds.
-python3 - "$OUT/race.txt" <<'PY' | tee -a "$OUT/race.txt"
+python3 - "$OUT/race.txt" > "$OUT/race-summary.txt" <<'PY'
 import statistics, sys
 times = {"game": [], "site": [], "admin": []}
 for line in open(sys.argv[1]):
@@ -117,5 +117,7 @@ for role, found in times.items():
         print("%s: median %.1f s, slowest %.1f s to ready over %d rounds" % (role, statistics.median(found), max(found),
                                                                            len(found)))
 PY
+# Said, then kept with the rounds (read whole before it is added to).
+cat "$OUT/race-summary.txt" | tee -a "$OUT/race.txt"
 [ $status -eq 0 ] && echo "PASS: $ROUNDS rounds, the three services started at once on $BACKEND" || echo "FAIL: see above"
 exit $status
