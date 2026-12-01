@@ -223,6 +223,10 @@ CARD_FILE = "openDMT3-card.txt"
 # The in-game layer's note when its safety net made the picture lighter to keep 60 frames a second (one line a step),
 # beside the library.
 PICTURE_NOTE = "openDMT3-picture.txt"
+# The in-game layer's note of the rate a song ran at in the run that ended (native/cardreader/native.c note_songs): one
+# line, "<hz> <why> <the layer's own line>", the why by native/cardreader/logic.c NATIVE_WHY_NAMES.
+SONGS_NOTE = "openDMT3-songs.txt"
+SONGS_WHYS = ("screen", "pacing", "motion", "display", "unknown", "measuring", "build", "turns")
 # The in-game layer's note of the picture's GPU time by pass (the Screen page's Measure the picture's GPU time): a line
 # each ten seconds of play, each pass's median, beside the library; an hour's lines at most.
 PICTURE_TIMES_NOTE = "openDMT3-picture-times.txt"
@@ -470,6 +474,8 @@ def finish(state, session):
     record["picture_steps"] = picture_steps(own)
     # The picture's GPU time by pass, when it was measured: into the log (and so into a report), then the note goes.
     record["picture_times"] = picture_times(own)
+    # The rate the songs ran at and why: into the log, and kept for the Screen page's Songs row; then the note goes.
+    record["songs"] = songs_note(own)
     # Who mixed the game's sound and the sound engine's period it ran at: into the log, and kept for the Sound page;
     # then the note goes.
     record["sound_mixer"], record["sound_engine"] = sound_notes(own)
@@ -514,6 +520,30 @@ def picture_steps(own):
     except OSError:
         log.warning("could not remove the in-game picture note", exc_info=True)
     return steps
+
+
+def songs_note(own):
+    """The rate the songs ran at in the run that ended and why, from the in-game layer's note (its line logged; the note
+    goes): {"hz": the rate, "why": one of SONGS_WHYS, "line": the layer's words}, or None with no note (a run that
+    never made its device) or one this launcher cannot read."""
+    path = own.path(SONGS_NOTE)
+    try:
+        with open(path, encoding="ascii", errors="replace") as f:
+            # One short line (the layer writes one, a few hundred bytes).
+            line = f.read(1024).splitlines()[0].strip() if os.path.getsize(path) else ""
+    except (OSError, IndexError):
+        return None
+    try:
+        os.remove(path)
+    except OSError:
+        log.warning("could not remove the in-game songs note", exc_info=True)
+    parts = line.split(" ", 2)
+    # A rate, a reason this launcher knows, and the words: anything else is not the layer's.
+    if len(parts) < 3 or not parts[0].isdigit() or parts[1] not in SONGS_WHYS:
+        log.warning("the in-game songs note was not read: %r", line[:200])
+        return None
+    log.info("the in-game songs ran: %s", parts[2])
+    return {"hz": int(parts[0]), "why": parts[1], "line": parts[2]}
 
 
 def picture_times(own):

@@ -40,6 +40,32 @@ def _row(card_, ui, title, control, hint, first=False):
     widgets.setting_row(card_.body, ui, title, control, hint).pack(fill="x")
 
 
+# Windows' display settings, where a screen's refresh rate is chosen (the Songs row's one key).
+DISPLAY_SETTINGS = "ms-settings:display"
+
+
+def _state_row(card_, ui, title, text, key=None):
+    """A row of what is, not a choice, parted from the row before it as the setting rows are: its name, the state in
+    the controls' column, and, only where there is one thing to do about it, that thing's key (words, command) right
+    after it; the words wrap in the room the key leaves."""
+    widgets.divider(card_.body, ui)
+
+    def value(row):
+        box = tk.Frame(row, bg=row.cget("bg"))
+        words = widgets.label(box, ui, text, bg=box.cget("bg"))
+        words.pack(side="left")
+        if key:
+            button = widgets.Button(box, ui, key[0], key[1])
+            button.pack(side="left", padx=(ui.px(widgets.LABEL_GAP), 0))
+            # The words' wrap: the column less the key and the room before it.
+            widgets.follow_width(ui, words, widgets.LABEL_GAP, (button,))
+        else:
+            widgets.follow_width(ui, words, 0)
+        return box
+
+    widgets.setting_row(card_.body, ui, title, value, None, stretch=True).pack(fill="x")
+
+
 def _not_as_set(card_, ui, text):
     """A line under the row just made, with the amber lamp of something to look at: what did not go as the row is set
     (the device chosen is gone, the last game's mixer fell back), never folded into the row's grey hint (the final
@@ -82,22 +108,39 @@ def build_screen(app, parent):
     def frames(holder):
         v = app.state.values
         made = card(holder, ui, w("screen.frames"))
+        from opendmt3.client import window_room
+        # The main screen asked for once: on Windows that lists every display mode of every screen, and the card asked
+        # twice (for the rate, then for the hint) at each visit of the page and each time it was made again.
+        screen = window_room.main_screen()
+
+        def songs_now():
+            """The Songs row's state for the choices as they are now (window_room.songs_rate; None: no row)."""
+            return window_room.songs_rate(screen, v["frame_pacing"], v["motion_clarity"], v["vsync"],
+                                          (app.state.last_session or {}).get("songs"))
+
+        def chosen(name):
+            """A choice the Songs row reads (VSync, the pacing, motion clarity): kept, then this card again only when
+            the row says otherwise now (the keyboard stays on the control either way)."""
+            def keep(value):
+                before = songs_now()
+                app.changed(name, value)
+                if songs_now() != before:
+                    sections.redo("frames")
+            return keep
+
         _row(made, ui, w("screen.vsync"),
-             lambda p: widgets.Toggle(p, ui, v["vsync"], lambda on: app.changed("vsync", on)), None, first=True)
-        # The game's logic runs once a frame, so it stays at 60 a second; how those frames are paced is the choice.
+             lambda p: widgets.Toggle(p, ui, v["vsync"], chosen("vsync")), None, first=True)
+        # The game's frames: 60 a second, a song's at the display's refresh (the in-game layer's native rate); how they
+        # are paced is the choice (the game's own keeps every state at 60).
         _row(made, ui, w("screen.pacing"),
              lambda p: widgets.Segmented(p, ui, [(value, w("screen.pacing." + value))
                                                  for value in choices.FRAME_PACINGS],
-                                         v["frame_pacing"], lambda value: app.changed("frame_pacing", value)),
+                                         v["frame_pacing"], chosen("frame_pacing")),
              w("screen.pacing.hint"))
         # Motion clarity: only on a main screen whose highest rate at its size is a whole multiple of 60 Hz from 120
         # up, where each frame has whole refreshes of its own to be lit over (the in-game overlay turns it off on any
         # other). The highest, never the rate Windows gives programs now (dynamic refresh rate gives them 60): when the
         # two differ the hint says what of Windows' to change, as the in-game layer's log does.
-        from opendmt3.client import window_room
-        # The main screen asked for once: on Windows that lists every display mode of every screen, and the card asked
-        # twice (for the rate, then for the hint) at each visit of the page and each time it was made again.
-        screen = window_room.main_screen()
         offered = window_room.rate_of(screen)
         if window_room.strobe_offered(offered):
             advice = screen.get("advice", window_room.AS_IS)
@@ -109,8 +152,17 @@ def build_screen(app, parent):
             _row(made, ui, w("screen.motion"),
                  lambda p: widgets.Segmented(p, ui, [(value, w("screen.motion." + value))
                                                      for value in choices.MOTION_CLARITIES],
-                                             v["motion_clarity"], lambda value: app.changed("motion_clarity", value)),
+                                             v["motion_clarity"], chosen("motion_clarity")),
                  hint)
+        # The rate the songs run at in the next game, and why (window_room.songs_rate: the in-game layer's own rule, the
+        # last game's note for a version of the game it left at 60): a state, never a choice; where Windows' display
+        # settings give more, the one key that opens them.
+        songs = songs_now()
+        if songs:
+            facts = {k: window_room.hz_words(songs[k]) for k in ("hz", "now", "highest", "signal") if k in songs}
+            more = songs["why"] in (window_room.SONGS_SET_LOWER, window_room.SONGS_DYNAMIC)
+            _state_row(made, ui, w("screen.songs"), w("screen.songs." + songs["why"], **facts),
+                       (w("screen.songs.settings"), lambda: actions.open_link(DISPLAY_SETTINGS)) if more else None)
 
         def set_fps(on):
             app.changed("show_fps", on)

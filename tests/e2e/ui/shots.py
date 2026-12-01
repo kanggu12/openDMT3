@@ -2661,6 +2661,96 @@ def game_page_check(app, out, tag, problems):
     settle(app, 10)
 
 
+def songs_row_check(app, label, why, key, problems):
+    """The Screen page's Songs row as it stands: its words those of `why` with the main screen's facts, and the key to
+    Windows' display settings there only when `key` (pressed: the address it would open, never opened)."""
+    from opendmt3.client import actions, window_room
+    from opendmt3.client.pages import settings as settings_page
+    v = app.state.values
+    songs = window_room.songs_rate(window_room.main_screen(), v["frame_pacing"], v["motion_clarity"], v["vsync"],
+                                   (app.state.last_session or {}).get("songs"))
+    facts = {k: window_room.hz_words(songs[k]) for k in ("hz", "now", "highest", "signal") if k in songs}
+    said = app.words("screen.songs." + why, **facts)
+    if songs["why"] != why or said not in labels(app):
+        problems.append("%s: the Songs row says %r, not %r" % (label, songs["why"], why))
+    keys = [x for x in widgets_of(app.root) if isinstance(x, widgets.Button) and x.winfo_ismapped()
+            and x.words == app.words("screen.songs.settings")]
+    if bool(keys) != key:
+        problems.append("%s: the Songs row has %d keys to Windows' display settings" % (label, len(keys)))
+    if keys:
+        # Pressed as a person presses it: the address it opens, taken here, never handed to Windows.
+        kept, opened = actions.open_link, []
+        actions.open_link = opened.append
+        try:
+            keys[0].press()
+            app.root.update()
+        finally:
+            actions.open_link = kept
+        if opened != [settings_page.DISPLAY_SETTINGS]:
+            problems.append("%s: the display settings key opened %r" % (label, opened))
+
+
+def songs_states_check(app, out, tag, problems, smallest=False):
+    """The Screen page's Songs row in the states a player meets it in, each shot and measured: a 240 Hz screen (its own
+    rate, nothing to do), a 144 Hz monitor set to 60 Hz (60, and the key), the CRT beam on a 240 Hz screen (60 for it),
+    the game's own frame pacing, and the last game's note of a version of the game the layer left at 60; with
+    `smallest`, each again at the smallest size the window takes, the row in view there too."""
+    from opendmt3.client import window_room
+    main, last = window_room.main_screen, app.state.last_session
+    kept = {name: app.state.values[name] for name in ("frame_pacing", "motion_clarity", "display_mode")}
+
+    def screen(now, highest, signal):
+        return {"name": "DISPLAY1", "main": True, "size": (1920, 1080), "current": now, "highest": highest,
+                "signal": signal, "signal_exact": None,
+                "advice": window_room.refresh_advice(now, highest, signal)}
+
+    states = (("240", screen(240, 240, 240), {}, None, "screen", False),
+              ("set-lower", screen(60, 144, 60), {}, None, "set_lower", True),
+              ("motion", screen(240, 240, 240), {"motion_clarity": "crt"}, None, "motion", False),
+              ("pacing", screen(240, 240, 240), {"frame_pacing": "game"}, None, "pacing", False),
+              ("build", screen(240, 240, 240), {}, {"hz": 60, "why": "build", "line": "every state at 60"}, "build",
+               False))
+    try:
+        for name, scr, values, note, why, key in states:
+            window_room.main_screen = lambda scr=scr: scr
+            for value_name, value in dict(kept, **values).items():
+                app.state.values[value_name] = value
+            app.state.last_session = dict(last or {}, songs=note)
+            app.go("screen")
+            settle(app)
+            label = "%s_screen-songs-%s" % (tag, name)
+
+            def in_view():
+                """The row in view: the page scrolled to it as a person scrolls (the Frames card under Display)."""
+                row = [x for x in widgets_of(app.root) if x.winfo_class() == "Label" and x.winfo_ismapped()
+                       and x.cget("text") == app.words("screen.songs")]
+                if row:
+                    app.body.show(row[0], app.ui.px(16))
+                    settle(app)
+
+            in_view()
+            shot(app, out, label)
+            measure(app, label, problems)
+            songs_row_check(app, label, why, key, problems)
+            if smallest:
+                # The smallest window a person can drag it to: the row's words wrap in the room the key leaves.
+                back = app.root.geometry()
+                app.root.geometry("%dx%d+0+0" % tuple(app.root.minsize()))
+                settle(app)
+                in_view()
+                shot(app, out, label + "-smallest")
+                measure(app, label + "-smallest", problems)
+                songs_row_check(app, label + "-smallest", why, key, problems)
+                app.root.geometry(back)
+                settle(app)
+    finally:
+        window_room.main_screen = main
+        app.state.last_session = last
+        for value_name, value in kept.items():
+            app.state.values[value_name] = value
+        app.state.save()
+
+
 def labels(app):
     """The words of every label and button showing on the page, as a person reads them."""
     return [x.cget("text") for x in widgets_of(app.root)
@@ -3436,10 +3526,14 @@ def main():
             problems.append("%s_screen-sharpness: no motion clarity row on a 240 Hz screen" % tag)
         if not any(app.words("screen.motion.hint.dynamic", now=60, hz=240) in t for t in labels(app)):
             problems.append("%s_screen-sharpness: the motion clarity row does not say dynamic refresh rate's 60 Hz" % tag)
+        # The Songs row there: 60 Hz, Windows' dynamic refresh rate keeping the screen's 240 from programs, and the
+        # one key that opens Windows' display settings.
+        songs_row_check(app, tag + "_screen-sharpness", "dynamic", True, problems)
     finally:
         window_room.refresh_rate, window_room.main_screen = rate, main
     # Back to the default, so the screens after this one look as before.
     app.changed("upscale", choices.UPSCALE_DEFAULT)
+    songs_states_check(app, args.out, tag, problems, args.smallest)
     # ---- the screen page with the game drawn at the screen's size: the upscale filter's rows leave, its hint says why
     app.changed("render_size", "display")
     app.go("screen")
@@ -3458,10 +3552,14 @@ def main():
     measure(app, tag + "_focus-switch", problems)
     switch.event_generate("<space>")
     wait_out(app, 0.2)
-    if switch.value == before:
-        problems.append("keyboard: Space did not flip the focused switch")
-    switch.event_generate("<space>")
-    wait_out(app, 0.2)
+    # The keyboard as a person follows it: a switch whose card is made again (a row that says otherwise) is the new
+    # card's switch at the same place, with the focus on it.
+    switch = app.root.focus_get()
+    if not isinstance(switch, widgets.Toggle) or switch.value == before:
+        problems.append("keyboard: Space did not flip the focused switch (the focus on %r)" % (switch,))
+    else:
+        switch.event_generate("<space>")
+        wait_out(app, 0.2)
     # A page with buttons (Screen has none; the column's foot has a link and PLAY): HELP's tools.
     app.go("help")
     settle(app)

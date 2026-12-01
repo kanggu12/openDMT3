@@ -644,6 +644,8 @@ class FinalReviewTest(unittest.TestCase):
         self.assertIn("연결할" + nbsp + "수" + nbsp + "없습니다", i18n.keep_phrases("서버에 연결할 수 없습니다."))
         self.assertIn("준비하는" + nbsp + "중입니다", i18n.keep_phrases("제거를 준비하는 중입니다."))
         self.assertIn("(약" + nbsp + "14" + nbsp + "MB)", i18n.keep_phrases("곡 목록 (약 14 MB)"))
+        # "(최대 / 144Hz)" came apart on the Screen page's Songs row at 150 % in the smallest window.
+        self.assertIn("(최대" + nbsp + "144Hz)", ko("screen.songs.set_lower", hz="60", now="60", highest="144"))
         # A dialog's even lines never cut such a phrase: the narrowest width keeps it whole.
         font = self.Font()
         text = i18n.keep_phrases("이 런처는 openDMT3 설치 프로그램으로 설치하지 않았습니다.")

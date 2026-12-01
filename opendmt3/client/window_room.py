@@ -100,8 +100,8 @@ def _devmode_type():
 
 
 def _signal_rates():
-    """{GDI name of a screen: the rate the cable carries to its monitor, whole hertz rounded down} from Windows 7's
-    QueryDisplayConfig (the active paths), {} where it cannot be read."""
+    """{GDI name of a screen: the rate the cable carries to its monitor, as exactly as its signal gives it (119.88)}
+    from Windows 7's QueryDisplayConfig (the active paths), {} where it cannot be read."""
     import ctypes
     from ctypes import wintypes
 
@@ -152,14 +152,15 @@ def _signal_rates():
         if path.t_mode < nm.value and modes[path.t_mode].type == MODE_TARGET and modes[path.t_mode].v_sync.den:
             rate = modes[path.t_mode].v_sync
         if rate.den:
-            rates[name.name.lower()] = rate.num // rate.den
+            rates[name.name.lower()] = rate.num / rate.den
     return rates
 
 
 def screen_rates():
     """Each screen on the desktop as Windows reads it: a dict of its GDI name, whether it is the main one, its size,
-    the rate programs are given now, the highest of its modes at that size and the rate on the cable (None where not
-    known), and what is said of it (refresh_advice). [] elsewhere than Windows or where nothing can be read."""
+    the rate programs are given now, the highest of its modes at that size and the rate on the cable (whole hertz
+    rounded down, and as exactly as its signal gives it: None where not known), and what is said of it
+    (refresh_advice). [] elsewhere than Windows or where nothing can be read."""
     import sys
     if sys.platform != "win32":
         return []
@@ -203,10 +204,13 @@ def screen_rates():
                     highest = max(highest, int(m.dmDisplayFrequency))
             # 0 and 1 stand for the display's own default rate, which says nothing of what it is.
             current = int(now.dmDisplayFrequency) if now.dmDisplayFrequency > 1 else None
-            signal = signals.get(dd.DeviceName.lower())
+            # The cable's rate as its signal gives it (119.88), and in whole hertz rounded down as the rules take it.
+            exact = signals.get(dd.DeviceName.lower())
+            signal = int(exact) if exact else None
             screens.append({"name": dd.DeviceName, "main": bool(dd.StateFlags & PRIMARY),
                             "size": (int(now.dmPelsWidth), int(now.dmPelsHeight)), "current": current,
                             "highest": highest or None, "signal": signal,
+                            "signal_exact": round(exact, 2) if exact else None,
                             "advice": refresh_advice(current, highest, signal)})
         return screens
     except (AttributeError, OSError, ValueError):
@@ -245,3 +249,51 @@ def strobe_offered(hz):
     # The nearest whole multiple of 60, and the rate's distance from it.
     n = (hz + 30) // 60
     return n >= 2 and abs(hz - n * 60) <= 1
+
+
+# Why a song runs at the rate it does in the next game (the in-game layer's native rate, native/cardreader/native.c and
+# logic.c native_line, whose reasons the layer's note names the same): the screen's own rate (as it is, set below its
+# highest at its size, or kept from programs by Windows' dynamic refresh rate), or 60 for the game's own frame pacing,
+# motion clarity's sub-frames, or a build of the game the layer leaves as it is (only the last game's note knows that).
+SONGS_SCREEN, SONGS_SET_LOWER, SONGS_DYNAMIC, SONGS_PACING, SONGS_MOTION, SONGS_BUILD = (
+    "screen", "set_lower", "dynamic", "pacing", "motion", "build")
+# The highest rate the songs run at (native/cardreader/logic.h NATIVE_HIGHEST).
+SONGS_HIGHEST = 1000
+
+
+def songs_rate(screen, pacing, motion, vsync, last=None):
+    """The rate a song's frames run at in the next game, and why, by the in-game layer's own rules (logic.c native_rate,
+    native_motion, display_rate_exact, refresh_advice): a dict of "hz" (the cable's exact rate where it is the mode's,
+    119.88; whole otherwise), "why" (one of SONGS_*) and, where the screen is known, its "now", "highest" and "signal"
+    for the words; None when nothing says 60 and nothing of the main screen is known (elsewhere than Windows).
+    `pacing`, `motion` and `vsync` are the player's choices (values' frame_pacing, motion_clarity, vsync); `last` the
+    last game's note (actions.songs_note: {"hz", "why"}), which alone knows a build of the game the layer left at 60."""
+    # The game's own frame pacing: every state at 60, whatever the screen.
+    if pacing == "game":
+        return {"hz": 60, "why": SONGS_PACING}
+    now = (screen or {}).get("current") or 0
+    if now <= 0:
+        return None
+    highest, signal = screen.get("highest") or 0, screen.get("signal") or 0
+    facts = {"now": now, "highest": max(highest, now), "signal": signal or now}
+    # Motion clarity holds the songs at 60 only where its sub-frames run: VSync on and the rate programs are given a
+    # whole multiple of 60 from 120 up (chosen elsewhere it holds nothing, logic.c native_motion).
+    if motion in ("crt", "bfi") and vsync and strobe_offered(now):
+        return dict(facts, hz=60, why=SONGS_MOTION)
+    # Above 61 Hz the songs run at the rate programs are given (the cable's exact one where it is that mode's), else 60.
+    hz = now if 61 < now <= SONGS_HIGHEST else 60
+    exact = screen.get("signal_exact")
+    if hz != 60 and exact and abs(exact - now) < 1 and abs(exact - round(exact)) >= 0.005:
+        hz = exact
+    # The last game's build, where the songs would have run at the screen's rate: the layer left every state at 60.
+    if hz != 60 and last and last.get("why") == SONGS_BUILD:
+        return dict(facts, hz=60, why=SONGS_BUILD)
+    # One step in Windows' display settings gives more: the rate Dynamic keeps from programs, or a faster mode.
+    advice = refresh_advice(now, highest, signal)
+    why = {DYNAMIC: SONGS_DYNAMIC, SET_LOWER: SONGS_SET_LOWER}.get(advice, SONGS_SCREEN)
+    return dict(facts, hz=hz, why=why)
+
+
+def hz_words(hz):
+    """A rate as the Screen page writes it: whole hertz as they are (240), an exact rate to two places (119.88)."""
+    return "%d" % hz if float(hz).is_integer() else ("%.2f" % hz).rstrip("0").rstrip(".")

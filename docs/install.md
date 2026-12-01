@@ -263,12 +263,18 @@ is read as late as the frame's own work allows.
   beam** lights the picture row by row from the top down, as a CRT's beam did, so its lower rows show later in the frame
   (the bottom about 12.5 ms after the top at 240 Hz); **Black frames** lights the whole of it at once for a part of the
   frame. Each pixel stays lit for less of the frame the darker it is, so moving notes smear less, and the picture keeps
-  less of its light (half at 120 Hz, 70 % from 240 Hz). It needs VSync on. With either, the game stays at 60 frames a
-  second, its songs too (it runs its logic once a frame); a faster screen shows each of them over more refreshes. The row
+  less of its light (half at 120 Hz, 70 % from 240 Hz). It needs VSync on. With either running, the game stays at 60
+  frames a second, its songs too; a faster screen shows each of them over more refreshes. The row
   says when Windows keeps it off: a screen set below its highest rate (choose that rate in Windows' display settings),
   or Windows 11's **Dynamic** refresh rate, which gives programs 60 Hz while the monitor runs faster (choose the rate
   itself, 120 Hz say, in place of **Dynamic**). The in-game log names each screen's rate now, its highest and whether it
   is dynamic.
+- **Songs** (**Screen**, on Windows): the rate a song runs at in the next game and why, a state, not a choice: the
+  main screen's own rate (`240 Hz · this screen's refresh rate`), or 60 for **The game's own** frame pacing, for motion
+  clarity where it runs, or for a version of the game openDMT3 has not measured (known after a game). Where Windows'
+  display settings would give the songs more, it says so and has one key, **Display settings**, which opens them: a
+  screen set below its highest rate at its size (`60 Hz · the screen is set to 60 Hz (up to 144 Hz)`), or Windows 11's
+  **Dynamic** refresh rate keeping the monitor's rate from programs.
 - **Flip model** (**Screen**, **Advanced**, off by default): in full screen, each frame is handed to Windows instead
   of copied into its own surface (Direct3D 9Ex), the way Windows can show a game as in exclusive full screen and a
   display's variable refresh rate (G-SYNC, FreeSync) can follow the frames.

@@ -138,6 +138,20 @@ TEXT = {
                                      "Windows' display settings.",
                                      "이 화면은 {now}Hz로 설정되어 있습니다. 잔상 줄이기를 쓰려면 Windows 디스플레이 "
                                      "설정에서 {hz}Hz로 바꾸세요."),
+    # The rate the songs run at in the next game, and why (window_room.songs_rate, the in-game layer's own rule): a state
+    # and, only where Windows' display settings give more, the one key that opens them.
+    "screen.songs": ("Songs", "곡"),
+    "screen.songs.screen": ("{hz} Hz · this screen's refresh rate", "{hz}Hz · 이 화면의 주사율"),
+    "screen.songs.set_lower": ("{hz} Hz · the screen is set to {now} Hz (up to {highest} Hz)",
+                               "{hz}Hz · 화면이 {now}Hz로 설정됨 (최대 {highest}Hz)"),
+    "screen.songs.dynamic": ("{hz} Hz · Windows' dynamic refresh rate gives programs {now} Hz (the screen runs at "
+                             "{signal} Hz)",
+                             "{hz}Hz · Windows의 동적 새로 고침 빈도로 프로그램에는 {now}Hz (화면은 {signal}Hz)"),
+    "screen.songs.pacing": ("60 Hz · frame pacing is the game's own", "60Hz · 프레임 간격이 게임 기본"),
+    "screen.songs.motion": ("60 Hz · motion clarity is on", "60Hz · 잔상 줄이기가 켜짐"),
+    "screen.songs.build": ("60 Hz · the game in the client data is another version",
+                           "60Hz · 클라이언트 데이터의 게임이 다른 버전"),
+    "screen.songs.settings": ("Display settings", "디스플레이 설정"),
     "screen.fps": ("FPS counter", "FPS 표시"),
     "screen.fps.hint.on": ("The frames a second and the time of a frame, small and faint in a corner of the game.",
                            "초당 프레임 수와 한 프레임의 시간을 게임 화면 구석에 작고 흐리게 표시합니다."),
@@ -943,9 +957,9 @@ KO_KEEP = (
     (re.compile(r"(?<=\S) (수도?) (?=있|없)"), NBSP + r"\1" + NBSP),
     # "하는 중", "실행 중입니다": the word before "중" stays with it.
     (re.compile(r"(?<=\S) (?=중(?:입니다|이|에|인|입|$|[\s.,)]))"), NBSP),
-    # A number and its unit, and "약" before a number ("약 14 MB").
+    # A number and its unit, and "약" or "최대" before a number ("약 14 MB", "최대 144Hz").
     (re.compile(r"(?<=\d) (?=(?:MB|GB|KB|ms|Hz|kHz|fps|px|%)(?![A-Za-z]))"), NBSP),
-    (re.compile(r"(?:(?<=^)|(?<=[\s(]))약 (?=\d)"), "약" + NBSP),
+    (re.compile(r"(?:(?<=^)|(?<=[\s(]))(약|최대) (?=\d)"), r"\1" + NBSP),
     # A word that points at the next one: "이 PC", "다른 서버", "이 설치 파일", "한 번".
     (re.compile(r"(?:(?<=^)|(?<=[\s(]))(이|그|저|다른|새|모든|각|한|두|세) (?=\S)"), r"\1" + NBSP),
 )

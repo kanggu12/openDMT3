@@ -616,6 +616,24 @@ class LauncherTest(FolderCase):
         self.assertTrue(any("sound engine ran at 128 frames (2.7 ms) a period on Windows' default output" in line
                             for line in said.output), said.output)
         self.assertFalse(os.path.exists(own.path(actions.SOUND_NOTE)))
+        self.assertIsNone(record["songs"])
+        # The rate the songs ran at and why: the layer's note read into the log, kept with the run for the Screen
+        # page, and gone; one this launcher cannot read is said and goes too.
+        with open(own.path(actions.SONGS_NOTE), "w", encoding="ascii") as f:
+            f.write("60 build every state at 60 (another build of the game: the game's manager is not where it was "
+                    "measured, nothing turned)\n")
+        with self.assertLogs("opendmt3", level="INFO") as said:
+            record = actions.finish(self.state, session)
+        self.assertEqual((record["songs"]["hz"], record["songs"]["why"]), (60, "build"))
+        self.assertTrue(any("in-game songs ran: every state at 60 (another build" in line for line in said.output))
+        self.assertFalse(os.path.exists(own.path(actions.SONGS_NOTE)))
+        self.assertEqual(self.state.last_session["songs"]["why"], "build")
+        for bad in ("240 faster song states at 240 Hz", "fast screen song states", "240\n", ""):
+            with self.subTest(note=bad):
+                with open(own.path(actions.SONGS_NOTE), "w", encoding="ascii") as f:
+                    f.write(bad)
+                self.assertIsNone(actions.songs_note(own))
+                self.assertFalse(os.path.exists(own.path(actions.SONGS_NOTE)))
         # An error code within the first half minute: the game never got going (a missing DLL under Wine did this).
         session.process.code = 53
         self.assertTrue(actions.finish(self.state, session)["crashed"])
@@ -2048,6 +2066,62 @@ class LauncherTest(FolderCase):
         if sys.platform != "win32":
             self.assertIsNone(window_room.refresh_rate())
             self.assertEqual(window_room.screen_rates(), [])
+
+    def test_the_songs_rate_as_the_layer_runs_them_and_the_one_step_that_gives_more(self):
+        from opendmt3.client import i18n
+        from opendmt3.client import window_room as room
+
+        def screen(now, highest=None, signal=None, exact=None):
+            """A main screen as Windows reads it: the rate programs are given, its highest at its size, the cable's."""
+            return {"current": now, "highest": highest or now, "signal": signal or now, "signal_exact": exact}
+
+        # The in-game layer's rules (logic.c native_rate, native_motion, display_rate_exact, refresh_advice): each
+        # screen and choice, the songs' rate and why.
+        cases = [
+            (screen(240), "music", "off", True, None, 240, room.SONGS_SCREEN),
+            (screen(239, 240, 239, 239.76), "music", "off", True, None, 239.76, room.SONGS_SCREEN),
+            (screen(119, 119, 119, 119.88), "even", "off", False, None, 119.88, room.SONGS_SCREEN),
+            (screen(165, 165, 165, 164.8), "music", "off", True, None, 164.8, room.SONGS_SCREEN),
+            (screen(60, 144, 60), "music", "off", True, None, 60, room.SONGS_SET_LOWER),
+            (screen(120, 240, 120), "music", "off", True, None, 120, room.SONGS_SET_LOWER),
+            (screen(60, 240, 240), "music", "off", True, None, 60, room.SONGS_DYNAMIC),
+            (screen(60), "music", "off", True, None, 60, room.SONGS_SCREEN),
+            (screen(59, 59, 59, 59.94), "music", "off", True, None, 60, room.SONGS_SCREEN),
+            # Motion clarity holds the songs at 60 only where its sub-frames run.
+            (screen(240), "music", "crt", True, None, 60, room.SONGS_MOTION),
+            (screen(144), "music", "crt", True, None, 144, room.SONGS_SCREEN),
+            (screen(240), "music", "bfi", False, None, 240, room.SONGS_SCREEN),
+            (screen(60, 240, 240), "music", "crt", True, None, 60, room.SONGS_DYNAMIC),
+            # The game's own pacing, whatever the screen (known or not).
+            (screen(240), "game", "off", True, None, 60, room.SONGS_PACING),
+            (None, "game", "crt", True, None, 60, room.SONGS_PACING),
+            # The last game's note: a version of the game the layer left at 60, where the screen would give more.
+            (screen(240), "music", "off", True, {"hz": 60, "why": "build"}, 60, room.SONGS_BUILD),
+            (screen(60), "music", "off", True, {"hz": 60, "why": "build"}, 60, room.SONGS_SCREEN),
+            (screen(240), "music", "off", True, {"hz": 240, "why": "screen"}, 240, room.SONGS_SCREEN),
+        ]
+        for scr, pacing, motion, vsync, last, hz, why in cases:
+            with self.subTest(screen=scr, pacing=pacing, motion=motion, vsync=vsync, last=last):
+                got = room.songs_rate(scr, pacing, motion, vsync, last)
+                self.assertEqual((got["hz"], got["why"]), (hz, why))
+        # Nothing of the screen known (elsewhere than Windows) and nothing else that says 60: no row.
+        self.assertIsNone(room.songs_rate(None, "music", "off", True))
+        self.assertIsNone(room.songs_rate({"current": None}, "music", "crt", True))
+        # The rates as the page writes them.
+        self.assertEqual([room.hz_words(x) for x in (240, 239.76, 119.88, 60.0, 143.98, 164.8)],
+                         ["240", "239.76", "119.88", "60", "143.98", "164.8"])
+        # Every reason's words in both languages, each with its facts in it.
+        facts = {"hz": "60", "now": "60", "highest": "144", "signal": "240"}
+        for language in ("en", "ko"):
+            words = i18n.Words(language)
+            for why in (room.SONGS_SCREEN, room.SONGS_SET_LOWER, room.SONGS_DYNAMIC, room.SONGS_PACING,
+                        room.SONGS_MOTION, room.SONGS_BUILD):
+                with self.subTest(language=language, why=why):
+                    said = str(words("screen.songs." + why, **facts))
+                    self.assertTrue(said.startswith("60"), said)
+                    self.assertNotIn("{", said)
+            self.assertIn("144", str(words("screen.songs.set_lower", **facts)))
+            self.assertIn("240", str(words("screen.songs.dynamic", **facts)))
 
     def test_a_screens_rates_say_what_of_windows_keeps_motion_clarity_off(self):
         from opendmt3.client import window_room as room

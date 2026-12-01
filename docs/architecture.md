@@ -1094,6 +1094,12 @@ screen's rates `screens_said` read, followed at a new mode), and the line goes t
 `openDMT3-songs.txt` beside the DLL (the rate, the reason by `logic.c` `NATIVE_WHY_NAMES`, the line; written again
 whenever the line changes).
 
+The launcher logs that note when the game ends, keeps it with the run and removes it. Its **Screen** page has a
+**Songs** row that says the rate the next game's songs run at and why, by the layer's own rules
+(`window_room.songs_rate`): the main screen's rate as Windows gives it, the player's choices, and the last game's note
+for a version of the game the layer left at 60; where Windows' display settings would give the songs more, the row says
+so and has one key that opens them (`ms-settings:display`).
+
 The music lock keeps frame k of a song at k/R s of its music: its step is milliseconds of a 60 a second frame turned to
 ticks by the frame's period, so its 1 ms and 4 ms limits are 60/R ms a frame at R (the same a second), and its readings
 are smoothed by the share that weighs them as a tenth a 60th of a second does (`logic.c` `music_lock_step_at`). The
