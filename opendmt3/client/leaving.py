@@ -57,10 +57,12 @@ LOG_NAME = re.compile(r"^launcher\.log(\.\d+)?$")
 # made before an upgrade (db.connect), what was read from the game for the site (catalog.json, cards.json, the
 # report of the last reading in catalog-read.json, each with its temporary name), the song list's log and the one
 # before it, its lock and a file of its unfinished work (catalog.LOG_FILE, LOCK_FILE, STAGING), the maintenance and
-# notice settings (services/maintenance.py, notice.py), and the site's sign-in secret. Every *FILE name the server's
-# code gives a file is here (tests/client/test_launcher.py checks it).
+# notice settings (services/maintenance.py, notice.py), the Status tab's first steps hidden (services/first_steps.py),
+# and the site's sign-in secret. Every *FILE name the server's code gives a file is here (tests/client/test_launcher.py
+# checks it).
 SERVER_NAME = re.compile(r"^(openDMT3\.sqlite(-wal|-shm|-journal|\.v\d+-\d{8}-\d{6}\.bak)?"
-                         r"|(catalog|catalog-read|cards|maintenance|notice)\.json(\.new)?|web\.secret(\.new)?"
+                         r"|(catalog|catalog-read|cards|maintenance|notice|first-steps)\.json(\.new)?"
+                         r"|web\.secret(\.new)?"
                          # The machine's last day for the admin's Status tab (server/services/machine.py).
                          r"|machine\.json(\.part)?"
                          r"|catalog\.log(\.1)?|\.song-list\.lock|\.song-list-[^\\/]+)$")
