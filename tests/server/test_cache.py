@@ -216,12 +216,45 @@ class CallsTest(unittest.TestCase):
             self.cache.alive()
             said.append(cache.UP.value())
 
+        # Named at the start (its release answered then): the keeper's steady pace.
+        self.cache.server = "Redis 7.4.2"
         with self.assertLogs("opendmt3.server", "INFO"):
             with self.assertRaises(asyncio.CancelledError):
                 asyncio.run(cache.keep(self.cache, sleep=sleep, ask=ask))
         # Away at the first ask, still away within its pause (not asked), answering again past it.
         self.assertEqual(said, [0, 0, 1])
         self.assertEqual(waits, [cache.KEEP_SECONDS] * 4)
+
+    def test_a_cache_that_has_not_answered_yet_is_asked_at_its_first_pause(self):
+        # CACHE-24: till the cache has answered once since the start (its release named), the keeper asks every
+        # STARTING_SECONDS, the first pause after a failure (so no ask falls within it), then every KEEP_SECONDS: a
+        # cache that comes up after the server (a cluster starts both at once) is said answering within seconds.
+        # Before, the gauge said 0 a whole KEEP_SECONDS more (on kind, the game and admin services' still said 0 13 s
+        # after their start, the site's, asked by a page, 1).
+        import asyncio
+        said, waits = [], []
+        self.client.down = True
+
+        async def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) == 2:
+                # The cache up by the second ask, past the first failure's pause.
+                self.clock.now += cache.STARTING_SECONDS + 0.1
+                self.client.down = False
+            if len(waits) > 4:
+                raise asyncio.CancelledError()
+
+        async def ask():
+            self.cache.ask()
+            said.append(cache.UP.value())
+
+        with self.assertLogs("opendmt3.server", "INFO"):
+            with self.assertRaises(asyncio.CancelledError):
+                asyncio.run(cache.keep(self.cache, sleep=sleep, ask=ask))
+        self.assertEqual(said, [0, 1, 1, 1])
+        self.assertEqual(self.cache.server, "Redis 7.4.2")
+        self.assertEqual(waits, [cache.STARTING_SECONDS] * 2 + [cache.KEEP_SECONDS] * 3)
+        self.assertEqual(cache.STARTING_SECONDS, cache.AWAY[0])
 
     def test_a_cache_not_up_at_the_start_is_named_and_checked_once_it_answers(self):
         # CACHE-21: the start's own ask of its release (hello) meets a cache that is not up yet (a pod starting beside
@@ -387,7 +420,8 @@ class SharedListsTest(unittest.TestCase):
         client = FakeClient()
         shared = cache.Cache(cache.Config("cache.example"), "opendmt3:42:", client=client)
         made = []
-        value = {"rows": [(1, "NOVA", 990000), (2, "RIO", 980000)], "by_song": {56: [1, 2]}, "total": 2.5}
+        value = {"rows": [(1, "NOVA", 990000), (2, "RIO", 980000)], "by_song": {56: [1, 2]}, "total": 2.5,
+                 "record": b"\x00\x01made-up\xff"}
 
         def make():
             made.append(1)

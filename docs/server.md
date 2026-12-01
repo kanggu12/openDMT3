@@ -617,18 +617,18 @@ folder and restore it there.
 
 ## A cache
 
-The services can share a cache: Redis 6.2 or later, or Valkey 7.2 or later, at one address (Cluster and Sentinel are
-out of scope: put a single endpoint, a proxy, in front of them). None is needed, and none is the fastest as openDMT3
-runs today ([what a cache is worth](#what-a-cache-is-worth)); the database stays the record of everything with a cache
-too, each write made there first. The admin pages' **Server** tab sets one on the Data tile's Details (Cache): what to use, its address and its account,
-then a check that must pass before anything is kept (it answers, signs in, is a release openDMT3 takes, writes, reads
-and deletes its keys, passes events on; a user without the rights gets the ACL command its admin runs). The
-deployment's way: `OPENDMT3_CACHE=redis://HOST:6379/0` (`rediss://` with TLS, its certificate checked against the
-trusted authorities; `?tls=on` encrypts without the check), the password apart in `OPENDMT3_CACHE_PASSWORD` (or
-`OPENDMT3_CACHE_PASSWORD_FILE`), an ACL user in the address. `GET /api/v1/server/cache` says how it answers and `POST
-/api/v1/server/cache/test` checks one ([api.md](api.md)). The server's image and its packages carry the driver
-(redis-py), and [With Python](#with-python) installs it with the rest; the launcher's own server, one process, has
-none. On Kubernetes the chart runs a Valkey of its own beside the server, or names yours
+The services can share a cache: Redis 6.2 or later, or Valkey 7.2 or later, at one address (Cluster and Sentinel are out
+of scope: put a single endpoint, a proxy, in front of them). None is needed, and none is the fastest as openDMT3 runs
+today ([what a cache is worth](#what-a-cache-is-worth)); the database stays the record of everything with a cache too,
+each write made there first. The admin pages' **Server** tab sets one on the Data tile's Details (Cache): what to use,
+its address and its account, then a check that must pass before anything is kept (it answers, signs in, is a release
+openDMT3 takes, writes, reads and deletes its keys, passes events on; a user without the rights gets the ACL command its
+admin runs). The deployment's way: `OPENDMT3_CACHE=redis://HOST:6379/0` (`rediss://` with TLS, its certificate checked
+against the trusted authorities; `?tls=on` encrypts without the check), the password apart in `OPENDMT3_CACHE_PASSWORD`
+(or `OPENDMT3_CACHE_PASSWORD_FILE`), an ACL user in the address. `GET /api/v1/server/cache` says how it answers and
+`POST /api/v1/server/cache/test` checks one ([api.md](api.md)). The server's image and its packages carry the driver
+(redis-py), and [With Python](#with-python) installs it with the rest; the launcher's own server, one process, has none.
+On Kubernetes the chart runs a Valkey of its own beside the server, or names yours
 ([kubernetes.md](kubernetes.md#a-cache)).
 
 With Docker Compose, one command puts a Valkey beside the server, with either layout:
@@ -648,10 +648,10 @@ takes it away. The admin pages' Server tab gives either command under the Data t
 cache `./dmt3 cache on` set as the deployment's, fixed there; a cache of yours is set from its sheet as before.
 
 A cache that is away, slow or restarted never stops the server: a call waits 0.2 s at most, and a failure leaves the
-cache alone for 5 s, then 30 s while it stays away, every read made from the database meanwhile; the Data tile says
-so in plain words, the log says it once, and `opendmt3_cache_up` and `opendmt3_cache_requests_total` count it (each
-process asks it every 15 s besides, so each says how it is now). Every key is under the database's own prefix
-(`opendmt3:<number>:`), so two servers can share one cache, and goes after 300 s at most.
+cache alone for 5 s, then 30 s while it stays away, every read made from the database meanwhile; the Data tile says so
+in plain words, the log says it once, and `opendmt3_cache_up` and `opendmt3_cache_requests_total` count it (each process
+asks it every 15 s besides, every 5 s until it has first answered, so each says how it is now). Every key is under the
+database's own prefix (`opendmt3:<number>:`), so two servers can share one cache, and goes after 300 s at most.
 
 What the services apart share through it today: the site's lists made from everyone's plays (the rankings, the songs and
 their boards, Home's), each kept 300 s under the state of the database it was made in (its newest play and its count of

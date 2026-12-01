@@ -12,6 +12,7 @@ deleting. incr, publish and delete_all (SCAN and UNLINK, never FLUSHDB) are the 
 sign-in pages' counts, the events, a clean-up), checked by the sheet's rights already. The driver is redis-py, pure
 Python, which speaks to Valkey alike."""
 
+import base64
 import json
 import logging
 import ssl
@@ -420,18 +421,24 @@ def check(config, prefix, client=None, wait=3.0):
 # how the cache is now, whether or not its pages ask it: a game service's never do, and a gauge set only by the calls
 # made said 1 for good after the cache had gone away.
 KEEP_SECONDS = 15.0
+# Seconds between those asks while the cache has not answered once since the start (a cache starting beside the
+# server, as a cluster or Compose starts both at once): its first pause after a failure, so no ask falls within it,
+# and the lamp and the gauge say it answers within that much of its coming up, not a whole KEEP_SECONDS later.
+STARTING_SECONDS = AWAY[0]
 
 
-async def keep(cache, every=KEEP_SECONDS, sleep=None, ask=None):
-    """`cache` asked every `every` seconds until cancelled (on a worker thread, never on the loop): its release (INFO)
-    until it has answered it once (the start's own ask finds a cache that is not up yet, a pod starting beside the
-    server), then a ping. A failure marks it away as any call's does, and the first answer after its pause says it
-    answers again. sleep and ask are the tests' (asyncio.sleep and cache.ask on a thread by default)."""
+async def keep(cache, every=KEEP_SECONDS, sleep=None, ask=None, starting=STARTING_SECONDS):
+    """`cache` asked until cancelled (on a worker thread, never on the loop): every `starting` seconds for its release
+    (INFO) until it has answered that once (the start's own ask finds a cache that is not up yet, a pod starting
+    beside the server), then a ping every `every` seconds. A failure marks it away as any call's does, and the first
+    answer after its pause says it answers again. sleep and ask are the tests' (asyncio.sleep and cache.ask on a thread
+    by default)."""
     import asyncio
     sleep = sleep or asyncio.sleep
     ask = ask or (lambda: asyncio.to_thread(cache.ask))
     while True:
-        await sleep(every)
+        # Named (it answered its release once, or one too old was refused for good): the steady pace.
+        await sleep(every if cache.server is not None or cache.old is not None else starting)
         await ask()
 
 
@@ -455,17 +462,21 @@ def start(settings, connect):
     return Cache(config, prefix)
 
 
-# A list's value as the cache keeps it (encode, decode): JSON, its tuples and its dicts keyed by anything but text
-# tagged, so the list another service reads is exactly the one made (a tuple stays a tuple, a song's number a number).
-TUPLE, PAIRS = "\u0000t", "\u0000d"
+# A list's value as the cache keeps it (encode, decode): JSON, its tuples, its dicts keyed by anything but text and its
+# bytes (a play's record as the game sent it, in Home's newest plays) tagged, so the list another service reads is
+# exactly the one made (a tuple stays a tuple, a song's number a number, a record its bytes).
+TUPLE, PAIRS, BYTES = "\u0000t", "\u0000d", "\u0000b"
 
 
 def encode(value):
-    """`value` (dicts, lists, tuples and plain values: the site's lists) as the cache's bytes; TypeError or
+    """`value` (dicts, lists, tuples, bytes and plain values: the site's lists) as the cache's bytes; TypeError or
     ValueError for one it cannot give back exactly (another type, a float that is no number)."""
     def walk(v):
         if v is None or isinstance(v, (bool, int, float, str)):
             return v
+        if isinstance(v, (bytes, bytearray, memoryview)):
+            # As base64 text (JSON has no bytes), read back as bytes (what every driver here gives a record as).
+            return {BYTES: base64.b64encode(bytes(v)).decode("ascii")}
         if isinstance(v, tuple):
             return {TUPLE: [walk(x) for x in v]}
         if isinstance(v, list):
@@ -488,6 +499,8 @@ def decode(data):
                 return tuple(walk(x) for x in v[TUPLE])
             if len(v) == 1 and PAIRS in v:
                 return {walk(k): walk(x) for k, x in v[PAIRS]}
+            if len(v) == 1 and BYTES in v:
+                return base64.b64decode(v[BYTES])
             return {k: walk(x) for k, x in v.items()}
         return v
     return walk(json.loads(data))
