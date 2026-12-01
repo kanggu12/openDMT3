@@ -89,6 +89,8 @@
 <ul class="checklist" role="status" aria-live="polite">
   {% for c in s.checks %}<li class="check-row {{ c.state }}"><i class="dot {{ c.state }}" aria-hidden="true"></i><span class="check-name">{{ c.name }}</span><span class="check-words">{{ c.words }}</span></li>{% endfor %}
 </ul>
+{# A refusal's one command (the server's admin runs it), in the box to copy, never read out of a sentence. #}
+{% if s.code %}{{ code_box(s) }}{% endif %}
 {% if s.ask_authority %}
 <div class="check-ask step-drop" data-upload-most="262144">{{ drop("w-authority", w("flow.check.authority"), accept=".pem,.crt,.cer,application/x-pem-file", required=False) }}</div>
 {% endif %}

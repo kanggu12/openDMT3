@@ -495,7 +495,10 @@ class ServerTabPageTest(PageHelpers, ApiBase):
             check = self.flow("database", {"kind": "postgresql"}, {"database.host": "db", "database.name": "other",
                                                                      "database.password": "pw"})[-1]
         self.assertIn('<span class="check-words">the database opendmt3 does not exist, and opendmt3 may not make one; '
-                      "as the server&#39;s admin: CREATE DATABASE opendmt3 OWNER opendmt3 ...;</span>", check)
+                      "as the server&#39;s admin, run the command below</span>", check)
+        # The command in the box to copy under the rows, never read out of the sentence.
+        self.assertIn('<textarea id="sheet-code" class="code" readonly rows="1" spellcheck="false">CREATE DATABASE '
+                      "opendmt3 OWNER opendmt3 ...;</textarea>", check)
         self.assertIn('<button class="btn primary" name="go" value="next" disabled>', check)
 
     def test_no_step_shows_more_than_ten_fields_and_no_secret_is_written_back(self):
@@ -946,6 +949,31 @@ class ServerTestOnServersTest(unittest.TestCase):
                 self.assertEqual(wrong["error"], "refused")
                 self.assertNotIn("Not-The-One-77", json.dumps(wrong))
                 self.assertNotIn(config.password or "\x00", json.dumps(found))
+
+
+class RefusalRowTest(unittest.TestCase):
+    """SET-33: a refusal that carries a command, on the checks' row: its sentence the start of the Test's one line (in
+    Korean and English), where the command is said, and the command's statements a line each in the box."""
+
+    def test_the_rows_sentence_is_the_lines_own_and_the_command_goes_in_the_box(self):
+        values = {"name": "odt3", "user": "dj", "command": "GRANT ...;", "right": "CREATE", "encoding": "LATIN1"}
+        for lang in ("en", "ko"):
+            w = strings.words(lang)
+            for code in server_tab.BELOW:
+                full, row = w("db.refusal." + code, **values), w("db.refusal.%s.row" % code, **values)
+                self.assertTrue(full.startswith(row.rstrip(".")), (lang, code))
+        found = {"sign_in_problem": "no_access_or_missing", "user": "dj", "name": "odt3",
+                 "command": "CREATE DATABASE IF NOT EXISTS `odt3` CHARACTER SET utf8mb4; GRANT ALL PRIVILEGES ON "
+                            "`odt3`.* TO 'dj'@'%';"}
+        words, command = server_tab.refusal_row(strings.words("en"), found)
+        self.assertEqual(words, "dj may not open the database odt3, or it is not there yet; as the server's admin, run "
+                                "the command below")
+        self.assertEqual(server_tab.command_lines(command), "CREATE DATABASE IF NOT EXISTS `odt3` CHARACTER SET "
+                                                            "utf8mb4;\nGRANT ALL PRIVILEGES ON `odt3`.* TO 'dj'@'%';")
+        # A refusal with no command of its own (a password), or a database the account may make: no box.
+        self.assertIsNone(server_tab.refusal_row(strings.words("en"), {"sign_in_problem": "password"}))
+        self.assertIsNone(server_tab.refusal_row(strings.words("en"), {"sign_in_problem": "no_database",
+                                                                       "may_make": True, "command": "CREATE ..."}))
 
 
 if __name__ == "__main__":

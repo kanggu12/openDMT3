@@ -188,6 +188,38 @@ def refusal_words(w, found):
     return None
 
 
+# The refusals that carry a command, each with where the checks' row says it is (the box under the rows).
+BELOW = {"not_made": "below", "no_access": "below_in", "no_access_or_missing": "below", "no_tables": "below_in",
+         "encoding": "below_new"}
+
+
+def refusal_row(w, found):
+    """A Test's refusal that carries the one command the server's admin runs, as the checks' row says it: (its
+    sentence with where the command is, the command), or None for a refusal with no command."""
+    names = {"user": found.get("user") or "", "name": found.get("name") or ""}
+    problem = found.get("sign_in_problem")
+    if problem == "no_database" and not found.get("may_make"):
+        code, values, command = "not_made", names, found.get("command")
+    elif problem in ("no_access", "no_access_or_missing"):
+        code, values, command = problem, names, found.get("command")
+    elif found.get("no_tables"):
+        code, values = "no_tables", dict(names, right=w("db.right." + found["no_tables"]["right"]))
+        command = found["no_tables"]["command"]
+    elif (found.get("refusal") or {}).get("code") == "encoding":
+        code, values = "encoding", found["refusal"].get("values") or {}
+        command = values.get("command")
+    else:
+        return None
+    if not command:
+        return None
+    return w("db.refusal.%s.row" % code, **values) + w("db.refusal." + BELOW[code], **values), command
+
+
+def command_lines(command):
+    """A command's statements a line each (as typed at the server's prompt), each ending in its semicolon."""
+    return "\n".join(part if part.endswith(";") else part + ";" for part in command.split("; ") if part.strip())
+
+
 # The dialects' refusals of a server the page words for itself (db/postgresql.py's, db/mysql.py's refusal()).
 REFUSALS = ("too_old", "encoding", "no_innodb")
 

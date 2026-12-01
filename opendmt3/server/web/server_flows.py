@@ -326,8 +326,20 @@ def check_rows(w, tested, holds, kind, on_server=False, where=None):
     rows = []
     failed = False
 
-    def row(key, state, words):
-        rows.append({"key": key, "name": w("flow.check." + key), "state": state, "words": words})
+    def row(key, state, words, command=None):
+        # command: the one the server's admin runs (a refusal's), shown in the box to copy under the rows.
+        found = {"key": key, "name": w("flow.check." + key), "state": state, "words": words}
+        if command:
+            found["command"] = command
+        rows.append(found)
+
+    def refused_row(key):
+        # A refusal's row: its sentence, and its command apart when it has one; else its words as the Test says them.
+        said = tab.refusal_row(w, tested)
+        if said is None:
+            row(key, "bad", tab.refusal_words(w, tested))
+        else:
+            row(key, "bad", said[0], said[1])
     error = tested.get("error")
     reached = (error not in ("gone", "unsupported") or tested.get("tls_problem") or tested.get("sign_in_problem")
                or tested.get("refusal"))
@@ -360,7 +372,7 @@ def check_rows(w, tested, holds, kind, on_server=False, where=None):
     elif tested.get("sign_in_problem"):
         # A password, the address, a database not there or no right on it: in the reader's words, with the one
         # command the server's admin runs where one does it.
-        row("sign_in", "bad", tab.refusal_words(w, tested))
+        refused_row("sign_in")
         failed = True
     elif tested.get("ok") or tested.get("tables") or tested.get("version") or tested.get("refusal"):
         # Signed in (a server refused as it is took the sign-in first).
@@ -373,7 +385,7 @@ def check_rows(w, tested, holds, kind, on_server=False, where=None):
     elif tested.get("no_tables") or (tested.get("refusal") or {}).get("code") == "encoding":
         # No right to make tables, or a database whose encoding cannot keep the names: what to do, in the reader's
         # words.
-        row("write", "bad", tab.refusal_words(w, tested))
+        refused_row("write")
         failed = True
     elif tested.get("refusal"):
         # Refused as it is (too old, no InnoDB): its version's row says why; no table tried.
@@ -429,7 +441,12 @@ def check_content(ctx):
     if ask_client:
         ctx.draft.asked.update(("tls_cert", "tls_key"))
     holds_rows = (holds or {}).get("rows") or 0
+    # A refusal's command in the box under the rows (its statements a line each), to copy and run as the server's
+    # admin; then Check again.
+    command = next((r["command"] for r in rows if r.get("command")), None)
     return {"checks": rows, "passed": _checks_passed(found), "ask_authority": ask_authority,
+            "code": server_tab.command_lines(command) if command else None,
+            "code_words": ctx.w("flow.check.command") if command else None,
             "ask_client": wizard.address(BASE, "database", "where", ctx.draft.id) if ask_client else None,
             "replace": {"rows": "{:,}".format(holds_rows), "checked": bool(ctx.values.get("replace")),
                         "error": ctx.errors.get("replace")} if holds_rows and not _on_server(ctx) else None,

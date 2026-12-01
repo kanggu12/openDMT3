@@ -1180,6 +1180,26 @@ TEXT = {
                             "관리자 계정으로 UTF8 데이터베이스를 만들고 주소에 그 이름을 쓰세요: {command}"),
     "db.refusal.no_innodb": ("this server has no InnoDB, which openDMT3's tables need: turn it on in the server's "
                              "settings", "이 서버에 InnoDB가 없습니다. 서버 설정에서 InnoDB를 켜세요"),
+    # The same refusals on the checks' rows: the sentence, then where its command is (in the box under the rows, to
+    # copy), so a command is never read out of the middle of a sentence.
+    "db.refusal.not_made.row": ("the database {name} does not exist, and {user} may not make one",
+                                "{name} 데이터베이스가 없고 {user} 계정은 만들 수 없습니다."),
+    "db.refusal.no_access.row": ("{user} may not connect to the database {name}",
+                                 "{user} 계정은 {name} 데이터베이스에 접속할 수 없습니다."),
+    "db.refusal.no_access_or_missing.row": ("{user} may not open the database {name}, or it is not there yet",
+                                            "{user} 계정이 {name} 데이터베이스를 열 수 없거나 아직 그 데이터베이스가 "
+                                            "없습니다."),
+    "db.refusal.no_tables.row": ("{user} may not make tables in the database {name} (it needs {right})",
+                                 "{user} 계정은 {name}에 표를 만들 수 없습니다({right} 필요)."),
+    "db.refusal.encoding.row": ("the database {name} is in {encoding}, and openDMT3 keeps its names in UTF8",
+                                "{name} 데이터베이스의 인코딩이 {encoding}입니다. 이름을 담으려면 UTF8이어야 합니다."),
+    "db.refusal.below": ("; as the server's admin, run the command below", " 서버 관리자 계정으로 아래 명령을 실행하세요."),
+    "db.refusal.below_in": ("; as the server's admin, run the command below in the database {name}",
+                            " 서버 관리자 계정으로 {name}에서 아래 명령을 실행하세요."),
+    "db.refusal.below_new": ("; as the server's admin, make one in UTF8 with the command below and name it in the "
+                             "address", " 서버 관리자 계정으로 아래 명령으로 UTF8 데이터베이스를 만들고 주소에 그 이름을 "
+                             "쓰세요."),
+    "flow.check.command": ("As the server's admin", "서버 관리자 계정으로 실행할 명령"),
     "db.right.public_create": ("CREATE on the schema public", "public 스키마의 CREATE 권한"),
     "db.right.create": ("the CREATE privilege there", "CREATE 권한"),
     "flow.check.holds.rows": ("openDMT3's data already: {rows} rows", "openDMT3 데이터가 이미 있음: {rows}행"),
