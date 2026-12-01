@@ -128,6 +128,34 @@ class CopyBase:
         self.assertEqual(dbcopy.holds(config)["rows"], 0)
 
 
+    def test_the_servers_own_rows_of_state_stay_out_of_a_copy(self):
+        # SPLIT-03: server_state is the running server's (the counts a split's services share): a copy neither
+        # brings the backup's rows nor empties the target's, and none of it makes a database one that holds data.
+        from opendmt3.server.services import state
+        source = sqlite3.connect(self.backup)
+        try:
+            source.execute("INSERT INTO server_state (name, value, at) VALUES ('changes', 7, 1)")
+            source.commit()
+        finally:
+            source.close()
+        config = self.target()
+        dbcopy.copy(self.backup, config)
+        connection, close = self.open(config)
+        try:
+            self.assertEqual(state.read(connection, state.CHANGES), 0)
+            # The target's own count, then a copy that replaces everything: the count stays where it was.
+            state.bump(connection, state.CHANGES)
+            state.bump(connection, state.CHANGES)
+        finally:
+            close()
+        dbcopy.copy(self.backup, config, replace=True)
+        connection, close = self.open(config)
+        try:
+            self.assertEqual(state.read(connection, state.CHANGES), 2)
+        finally:
+            close()
+        self.assertNotIn("server_state", dbcopy.holds(config)["tables"])
+
 class SQLiteCopyTest(CopyBase, unittest.TestCase):
 
     def target(self):

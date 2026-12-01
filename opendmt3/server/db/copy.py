@@ -110,10 +110,17 @@ class CopyError(errors.Refused):
         self.held = held
 
 
+# The running server's own rows (services/state.py: the counts the services of a split share): its state, not its
+# data, so never in a backup, a copy or a restore (a count put back by a restore would go back to a value the
+# services' lists were already kept under), and no row of it makes a database one that holds openDMT3's data.
+LIVE_TABLES = ("server_state",)
+
+
 def _tables(version):
-    """The tables of a database of `version`, each after the tables it refers to (baseline.sqlite_tables' order)."""
+    """The tables of a database of `version` that hold its data (not LIVE_TABLES), each after the tables it refers to
+    (baseline.sqlite_tables' order)."""
     steps = [db.statements(step, "sqlite") for step in db.STEPS]
-    return baseline.sqlite_tables(steps, version)
+    return [t for t in baseline.sqlite_tables(steps, version) if t.name not in LIVE_TABLES]
 
 
 def _count(connection, table):

@@ -243,7 +243,7 @@ class Accounts:
                 (login_id, fold(login_id), secret, name, fold(name), self._new_card(), int(bool(is_admin)), now, now))
             self._log(who, "made the account %s" % login_id, login_id)
         # A new player in the lists of every player (the API's players with their cards).
-        changed()
+        changed(self.db)
         return self.by_login(login_id)
 
     def create_outside(self, login_id, dj_name, provider_key, is_admin=False, admin_from=None, held=False,
@@ -267,7 +267,7 @@ class Accounts:
                  int(bool(held)), int(bool(held)), now, now, provider_key, admin_from))
             self._log(who, ("made the account %s for a person of %s, held for an admin" if held else
                             "made the account %s for a person of %s") % (login_id, provider_key), login_id)
-        changed()
+        changed(self.db)
         return self.by_login(login_id)
 
     def let_in(self, login_id, who="system"):
@@ -279,7 +279,7 @@ class Accounts:
         if cursor.rowcount != 1:
             return False
         self._log(who, "let %s in" % login_id, login_id)
-        changed()
+        changed(self.db)
         return True
 
     def set_home_provider(self, login_id, provider_key, who="system"):
@@ -434,7 +434,7 @@ class Accounts:
         self.db.execute("UPDATE accounts SET dj_name = ?, dj_key = ? WHERE login_key = ?",
                         (dj_name, fold(dj_name), fold(login_id)))
         # The rankings and the boards show the name.
-        changed()
+        changed(self.db)
         self._log(who, "named %s %s" % (login_id, dj_name), login_id)
 
     def set_card(self, login_id, tables, icon=None, plate=None, pattern=None, comment=None, who="system"):
@@ -451,7 +451,7 @@ class Accounts:
         self.db.execute("UPDATE accounts SET %s WHERE login_key = ?" % ", ".join("%s = ?" % k for k in fields),
                         list(fields.values()) + [fold(login_id)])
         # The DJ page shows the card.
-        changed()
+        changed(self.db)
         self._log(who, "changed the DJ card of %s (%s)" % (login_id, ", ".join(sorted(fields))), login_id)
 
     def leaves_no_admin(self, login_id):
@@ -511,7 +511,7 @@ class Accounts:
             # No such account: nothing changed, so nothing goes into the change log either.
             return
         # A disabled player leaves everything that shows other players (and comes back when enabled).
-        changed()
+        changed(self.db)
         self._log(who, "%s the account %s" % ("disabled" if disabled else "enabled", login_id), login_id)
 
     def delete(self, login_id, who="system"):
@@ -526,4 +526,4 @@ class Accounts:
             self._log(who, "deleted the account %s" % login_id, login_id)
             self.db.execute("DELETE FROM accounts WHERE login_key = ?", (fold(login_id),))
         # Its plays go with it (ON DELETE CASCADE).
-        changed()
+        changed(self.db)

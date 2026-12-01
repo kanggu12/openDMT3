@@ -198,7 +198,7 @@ class Players:
         extra = level_start(tables, level) - earned
         self.db.execute("UPDATE accounts SET exp_extra = ? WHERE id = ?", (extra, row["id"]))
         # The DJ page and the lists show the level.
-        changed()
+        changed(self.db)
         self.accounts._log(who, "set the level of %s to %d" % (login_id, level), login_id)
         return extra
 
@@ -206,7 +206,7 @@ class Players:
         """The admin's change taken away: the level is the stages cleared's again."""
         row = self._row(login_id)
         self.db.execute("UPDATE accounts SET exp_extra = 0 WHERE id = ?", (row["id"],))
-        changed()
+        changed(self.db)
         self.accounts._log(who, "gave %s the level of their plays again" % login_id, login_id)
 
     # ------------------------------------------------------------------------------ bans
@@ -246,7 +246,7 @@ class Players:
         """A new picture kept for the account (save_picture): its count goes up, so its address is new."""
         row = self._row(login_id)
         self.db.execute("UPDATE accounts SET picture = picture + 1 WHERE id = ?", (row["id"],))
-        changed()
+        changed(self.db)
         self.accounts._log(who, "changed the picture of %s" % login_id, login_id)
         return self._row(login_id)["picture"]
 
@@ -257,7 +257,7 @@ class Players:
         path = picture_path(data_dir, row["id"])
         if os.path.exists(path):
             os.remove(path)
-        changed()
+        changed(self.db)
         self.accounts._log(who, "removed the picture of %s" % login_id, login_id)
 
 

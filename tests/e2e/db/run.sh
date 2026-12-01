@@ -4,10 +4,10 @@
 # with the drivers the server's packages carry (pinned below, as the image pins them). Every server named in
 # tests/server/test_db_servers.py gets its address from here; then the layer's own tests, the settings', the copy's,
 # the Server tab's and SQLite's upgrade tests run too, so one run says the whole layer works, and the sign-in's step and
-# services on each server (tests/server/test_signin_schema.py, test_signin_servers.py), the first account made once on
-# each (test_first_account.py), and the admin's Status (test_status_servers.py). Then the TLS run: the three servers
-# again with certificates an internal CA of the run's own signed (tests/e2e/db/make_certs.py), verify mode and
-# PostgreSQL's client certificate (tests/server/test_db_tls.py).
+# services on each server (tests/server/test_signin_schema.py, test_signin_servers.py), and the rows of state a
+# split's services share (tests/server/test_state.py), and the admin's Status (test_status_servers.py). Then the
+# TLS run: the three servers again with certificates an internal CA of the run's own signed
+# (tests/e2e/db/make_certs.py), verify mode and PostgreSQL's client certificate (tests/server/test_db_tls.py).
 #
 #   tests/e2e/db/run.sh                   the release of each the layer was made on (POSTGRES, MYSQL, MARIADB below)
 #   OPENDMT3_DB_IMAGES=oldest tests/e2e/db/run.sh     the oldest openDMT3 takes (OLDEST in db/postgresql.py and
@@ -88,7 +88,7 @@ docker exec \
   "$NAME-tests" python -m unittest tests.server.test_db_servers tests.server.test_db_layer tests.server.test_settings \
   tests.server.test_db tests.server.test_copy tests.server.test_server_tab tests.server.test_switch \
   tests.server.test_services_servers tests.server.test_signin_schema tests.server.test_signin_servers \
-  tests.server.test_first_account tests.server.test_status_servers
+  tests.server.test_state tests.server.test_first_account tests.server.test_status_servers
 status=$?
 [ $status -eq 0 ] && echo "PASS: the database layer on $POSTGRES, $MYSQL and $MARIADB" || echo "FAIL: see above"
 

@@ -194,7 +194,13 @@ def _restore_server(database, data_dir, name, path, safety):
     from opendmt3.server.db import copy as dbcopy
     with at_this_version(data_dir, name) as work:
         dbcopy.copy(work, database.config, replace=True, made_by="restore")
-    records.changed()
+    # Everything the lists were made of may differ now, in every service of a split too: the count of changes moves
+    # on the server's own row (its state, which the restore left as it was: copy.LIVE_TABLES).
+    connection = database.connect("site")
+    try:
+        records.changed(connection)
+    finally:
+        connection.close()
     prune(data_dir)
     log.info("restored the database from %s (it was kept as %s)", name, safety)
     return safety

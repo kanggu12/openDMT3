@@ -61,10 +61,17 @@ _changes = [0]
 _changes_lock = threading.Lock()
 
 
-def changed():
-    """Count one change of what the lists are made of (see _changes): the lists made before it are made again."""
+def changed(connection=None):
+    """Count one change of what the lists are made of (see _changes): the lists made before it are made again. On a
+    server database, also its row of state (services/state.py: CHANGES), in the transaction of `connection`, the one
+    the change was made on: the other services of a split read it (their lists, the game's logins). SQLite, which a
+    split never runs on, keeps the count of this process alone, as before."""
     with _changes_lock:
         _changes[0] += 1
+    if connection is not None and db.dialect_of(connection) is not db.SQLITE:
+        # Imported here: services/state.py reads the layer this module does, and nothing of it is needed on SQLite.
+        from opendmt3.server.services import state
+        state.bump(connection, state.CHANGES)
 
 
 def changes():
@@ -309,7 +316,7 @@ class Records:
             # The crew points those plays earned go with them; an admin's change of a crew's points stays.
             crews.forget_earned(self.db, account_id)
         # The site's lists of everyone's plays are made again (a reset can leave the newest play's number as it was).
-        changed()
+        changed(self.db)
         # How many went, for the change log and the answer.
         return cursor.rowcount
 
