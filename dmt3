@@ -40,6 +40,9 @@ BUILD_FILE = os.path.join(ROOT, "packaging", "docker", "build.yaml")
 REGISTRY_IMAGE = "ghcr.io/kanggu12/opendmt3-server"
 # The variable that names the image compose.yaml runs: kept in .env once --build or --published chose it.
 IMAGE_ENV = "OPENDMT3_IMAGE"
+# The image the person's own environment named when ./dmt3 started (None: none), which wins over .env as it does for
+# Compose; main() keeps it before it puts the chosen image in the environment for every Compose command.
+GIVEN_IMAGE = None
 # The label an image's version is in (the published images', and ./dmt3's builds' through build.yaml), and the
 # variable ./dmt3 gives a build for it.
 VERSION_LABEL, VERSION_ENV = "org.opencontainers.image.version", "OPENDMT3_VERSION"
@@ -168,6 +171,22 @@ def chosen_image():
     """The image the server runs: the one .env names (./dmt3 up --build or --published chose it), else the published
     one of this version. An OPENDMT3_IMAGE given in the environment wins, as Compose itself reads it."""
     return os.environ.get(IMAGE_ENV) or read_env().get(IMAGE_ENV) or published_image()
+
+
+def take_image():
+    """At the start: the image the person's environment names kept as theirs, then the chosen image put in the
+    environment, so every Compose command runs it (compose.yaml's own default is for docker compose run by hand)."""
+    global GIVEN_IMAGE
+    GIVEN_IMAGE = os.environ.get(IMAGE_ENV) or None
+    os.environ.setdefault(IMAGE_ENV, chosen_image())
+
+
+def follow_image():
+    """After an image step run in a process of its own (the wizard's ./dmt3 image): the image it chose, kept in .env
+    (a build's, when the published one could not be pulled), put in this process's environment, where every later
+    Compose command reads it; without this they ran the published image the start put there, which a clone between
+    releases cannot pull, and the setup stopped at its data folder. One the person's own environment named stays."""
+    os.environ[IMAGE_ENV] = GIVEN_IMAGE or read_env().get(IMAGE_ENV) or published_image()
 
 
 def game_port():
@@ -1641,6 +1660,8 @@ class FrontDoor:
 
     def accounts(self):
         """How many accounts the database has: 0 without a data volume, None when it cannot be told yet."""
+        # The wizard asks right after its image step, which ran as a process of its own: its image first.
+        follow_image()
         if run(["docker", "volume", "inspect", "%s_data" % PROJECT], capture=True)[0] != 0:
             return 0
         if run(["docker", "image", "inspect", chosen_image()], capture=True)[0] != 0:
@@ -1695,6 +1716,8 @@ class FrontDoor:
         server's container by the environment's name: catalog_command)."""
         if getattr(a, "archive_password", ""):
             os.environ[PASSWORD_ENV] = a.archive_password
+        # Every step after the image runs the image that step chose (a process of its own: its choice is in .env).
+        follow_image()
         # The build's installer, the file typed, or "" for none (setup_plan takes "" as none).
         installer = {"build": default_installer(), "file": a.installer_path()}.get(a.installer) or ""
         args = argparse.Namespace(admin=a.admin.strip().upper(), password=a.password or None, game=a.game_path(),
@@ -1931,8 +1954,8 @@ def main(argv=None):
     # .env as Compose reads it, before anything reads it (a file Notepad saved reads the same to both).
     tidy_env()
     # Every Compose command runs the chosen image (.env, else the published one of this version): compose.yaml's own
-    # default is for docker compose run by hand.
-    os.environ.setdefault(IMAGE_ENV, chosen_image())
+    # default is for docker compose run by hand. One the person's environment names stays theirs.
+    take_image()
     if not args.command:
         # ./dmt3 alone lists what it does.
         say(usage())

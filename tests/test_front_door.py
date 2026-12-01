@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from tests.ports import not_a_web_server
@@ -866,6 +867,54 @@ class RecordedDocker(unittest.TestCase):
     def env(self):
         """.env as written now."""
         return dmt3.read_env()
+
+
+class WizardImageStepTest(RecordedDocker):
+    """The wizard gets the server image in a process of its own (./dmt3 image, its first step): every step after it
+    runs the image that step chose (a build of this clone, when the published one could not be pulled), never the
+    published one the front door started with; one the person's own environment names stays theirs."""
+
+    def setUp(self):
+        # Each command with the image its environment names when it runs (this process's: Compose inherits it).
+        self.under = []
+        super().setUp()
+        self.addCleanup(setattr, dmt3, "GIVEN_IMAGE", None)
+
+    def fake_run(self, cmd, capture=False):
+        self.under.append((cmd, os.environ.get(dmt3.IMAGE_ENV)))
+        return super().fake_run(cmd, capture)
+
+    def taken(self):
+        """The wizard's answers as a person who takes every one as offered gives them (no song list, no installer)."""
+        return SimpleNamespace(admin="boss", password=None, archive_password="", installer="none", accounts=0,
+                               game_path=lambda: "", installer_path=lambda: "")
+
+    def test_after_a_build_in_its_own_process_every_step_runs_the_built_image(self):
+        # REPO-107
+        # The start, in a clone between releases: no image named anywhere, the published one of this version.
+        dmt3.take_image()
+        self.assertEqual(os.environ[dmt3.IMAGE_ENV], dmt3.published_image())
+        # The image step, a process of its own, could not pull it and built this clone's: .env names the build (the
+        # environment it changed went away with it).
+        dmt3.write_env({dmt3.IMAGE_ENV: dmt3.IMAGE})
+        door = dmt3.FrontDoor()
+        door.accounts()
+        for key, _, cmd in door.plan(self.taken()):
+            if key != "image":
+                dmt3.run(cmd)
+        steps = [image for cmd, image in self.under if cmd[:2] == ["docker", "compose"]]
+        # The accounts counted, the data folder, the first account and the server itself: each on the build, none on
+        # the published image (which Compose would go to pull, and could not).
+        self.assertEqual(len(steps), 4)
+        self.assertEqual(set(steps), {dmt3.IMAGE})
+
+    def test_an_image_the_persons_environment_names_stays_theirs(self):
+        # REPO-107
+        os.environ[dmt3.IMAGE_ENV] = "registry.example.org/opendmt3-server:own"
+        dmt3.take_image()
+        dmt3.write_env({dmt3.IMAGE_ENV: dmt3.IMAGE})
+        dmt3.FrontDoor().accounts()
+        self.assertEqual(os.environ[dmt3.IMAGE_ENV], "registry.example.org/opendmt3-server:own")
 
 
 class OperationsReviewTest(RecordedDocker):
