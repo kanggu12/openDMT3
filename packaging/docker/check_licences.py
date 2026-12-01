@@ -21,9 +21,14 @@ SEVENZIP = "/usr/local/bin/7zz"
 SEVENZIP_LICENCE = "/usr/local/share/doc/7-zip/License.txt"
 
 
+# A licence file's usual names (its name's start, in capitals), for older metadata that names none.
+USUAL_NAMES = ("LICENSE", "LICENCE", "COPYING")
+
+
 def licence_paths(dist):
     """Where a package's licence files are, as its metadata names them (PEP 639's .dist-info/licenses/ first, then
-    beside METADATA as older tools put them); the ones not there are left out."""
+    beside METADATA as older tools put them); where it names none (Metadata-Version 2.1, as asn1crypto's), the files of
+    a licence's usual names in its .dist-info folder. The ones not there are left out."""
     paths = []
     records = {str(f).replace("\\", "/"): f for f in dist.files or []}
     for name in dist.metadata.get_all("License-File") or []:
@@ -34,6 +39,16 @@ def licence_paths(dist):
                 if os.path.isfile(path):
                     paths.append(path)
                 break
+    if not paths:
+        # Older metadata names none: its wheel put the text beside METADATA (or in licenses/) under a usual name.
+        for record, entry in sorted(records.items()):
+            inside = record.split(".dist-info/", 1)[1] if ".dist-info/" in record else ""
+            # A file of the .dist-info folder itself or of its licenses/, never one of the package's modules.
+            if ("/" not in inside or inside.startswith("licenses/")) and \
+                    inside.rsplit("/", 1)[-1].upper().startswith(USUAL_NAMES):
+                path = str(entry.locate())
+                if os.path.isfile(path):
+                    paths.append(path)
     return paths
 
 

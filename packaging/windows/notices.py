@@ -184,9 +184,14 @@ def licence_of(metadata):
     return ", ".join(classifiers)
 
 
+# A licence file's usual names (its name's start, in capitals), for older metadata that names none.
+USUAL_NAMES = ("LICENSE", "LICENCE", "COPYING")
+
+
 def licence_files(dist):
     """A package's licence texts as (name in its metadata, text): the files License-File names (PEP 639 keeps them in
-    .dist-info/licenses/, older tools beside METADATA)."""
+    .dist-info/licenses/, older tools beside METADATA); where it names none (Metadata-Version 2.1, as asn1crypto's,
+    which the PostgreSQL driver needs), the files of a licence's usual names in its .dist-info folder."""
     found = []
     for name in dist.metadata.get_all("License-File") or []:
         # PEP 639's place first, then the older one.
@@ -195,6 +200,18 @@ def licence_files(dist):
             text = dist.read_text(name)
         if text is not None:
             found.append((name, text))
+    if not found:
+        # Older metadata names none: its wheel put the text beside METADATA (or in licenses/) under a usual name.
+        for record in sorted(dist.files or [], key=str):
+            parts = record.parts
+            # A file of the .dist-info folder itself, or of its licenses/ folder; never one of the package's modules.
+            if len(parts) < 2 or not parts[0].endswith(".dist-info") or (len(parts) > 2 and parts[1] != "licenses"):
+                continue
+            if parts[-1].upper().startswith(USUAL_NAMES):
+                name = "/".join(parts[1:])
+                text = dist.read_text(name)
+                if text is not None:
+                    found.append((name, text))
     return found
 
 

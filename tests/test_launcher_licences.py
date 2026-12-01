@@ -137,6 +137,19 @@ class LauncherLicencesTest(unittest.TestCase):
         problems = self.gather().problems
         self.assertTrue(any("made-web 1.0 names no licence file" in p for p in problems), problems)
 
+    def test_a_package_whose_metadata_names_no_licence_file_has_the_one_beside_its_metadata(self):
+        # Older metadata (Metadata-Version 2.1, as asn1crypto's, which the PostgreSQL driver needs) names no
+        # License-File: its LICENSE beside METADATA is its text, and the build goes on.
+        site = os.path.join(self.tmp, "site")
+        package(site, "made-old", "5.0", "made_old", "License: MIT\n", {"LICENSE": "Made-up old MIT text\n"})
+        self.installed = {notices._key(d.metadata["Name"]): d for d in importlib.metadata.distributions(path=[site])}
+        # The program holds its module, so its row is asked for.
+        self.owners["made_old"] = ["made-old"]
+        self.modules.add("made_old")
+        notes = self.gather()
+        self.assertEqual(notes.problems, [])
+        self.assertIn("made-old 5.0\n  License: MIT\n  Text:    made-old-LICENSE.txt", self.notices_text())
+
     def test_a_library_no_part_claims_stops_the_build(self):
         write(os.path.join(self.dist, "_internal", "mystery.dll"), "")
         problems = self.gather().problems
