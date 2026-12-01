@@ -21,7 +21,11 @@ longest combo `maxc`). Judged, a line each:
   sequences  each sequence the game steps a frame at a time in a song (the HUD's phase cycle, in the tutorial too, and
              each player's run from its start to its stop or to its start again) as long in milliseconds at R as at
              60, within one frame of each (1000/60 + 1000/R ms)
-  song end   each song's music start to its state's end as long at R as at 60, within the same
+  song end   each song's music start to its state's end as long at R as at 60, within two frames of each: both ends
+             are moments the game sees at its next frame, and the music lock puts the frames at the same place
+             against the music in every run, so one rate can see the end a whole frame later than another every time
+             (at 60 with VSync on a song ended 18 to 36 ms later than at 120 to 240 Hz; at 60 with VSync off it ended
+             as at 120, and at 62 Hz with every turn made as at 60: the frames' place, never the native rate's turns)
   results    each song's counts by level and longest combo the same at its end
   drawn      for a player whose drawn values are watched (columns PLAYER_dL_I: layer L's value I, beside PLAYER, its
              frame), in each song each value at R on a frame its player stepped (its frame moved) bit for bit one it
@@ -355,7 +359,8 @@ def main():
             break
         e60 = s60[i][-1][1] - ms60.get(st60[i + 1], s60[i][0][1])
         er = sr[i][-1][1] - msr.get(str_[i + 1], sr[i][0][1])
-        say(abs(e60 - er) <= tol, "song end: song %d %.1f ms from its music's start at 60, %.1f ms at %d" %
+        # Both ends are seen at a frame of each run (the music's first frame, the state's last): two frames of each.
+        say(abs(e60 - er) <= 2 * tol, "song end: song %d %.1f ms from its music's start at 60, %.1f ms at %d" %
             (i + 1, e60, er, rate))
     # The presses.
     compare_presses(run60, runr, rate, say)
