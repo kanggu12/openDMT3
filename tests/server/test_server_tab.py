@@ -447,6 +447,57 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         # Nothing kept by a check.
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "settings.json")))
 
+    def test_a_database_not_there_is_made_at_next_when_the_account_may_and_said_with_the_command_when_not(self):
+        # SET-32: as a first start does it (servers.Database.make), the flow's checks and Next.
+        from unittest import mock
+        from opendmt3.server import db
+        from opendmt3.server.db import servers
+        missing = {"ok": False, "error": "refused", "reason": "database \"opendmt3\" does not exist",
+                   "kind": "postgresql", "address": "db", "ms": 3, "tls": False, "sign_in_problem": "no_database",
+                   "user": "opendmt3", "name": "opendmt3", "may_make": True,
+                   "command": "CREATE DATABASE opendmt3 OWNER opendmt3 ...;"}
+        made = []
+        answers = {"now": dict(missing)}
+        ok = {"ok": True, "kind": "postgresql", "address": "db", "ms": 3, "version": "17.6", "tls": False,
+              "tables": True}
+
+        class Server:
+            """The database server the flow makes the database on: the next Test answers as one made."""
+            def __init__(self, config, dialect):
+                pass
+
+            def make(self):
+                made.append(1)
+                answers["now"] = dict(ok)
+
+            def close(self):
+                pass
+        with mock.patch.object(server_tab, "test_database", lambda site, given: dict(answers["now"])), \
+                mock.patch.object(servers, "Database", Server), \
+                mock.patch.object(db, "dialect_for", lambda k: object()), \
+                mock.patch("opendmt3.server.db.copy.holds", lambda config: {"version": None, "rows": 0, "tables": {}}):
+            pages = self.flow("database", {"kind": "postgresql"}, {"database.host": "db", "database.password": "pw"})
+            check = pages[-1]
+            self.assertEqual(self.at(check), "check")
+            # Not there yet, the account may make it: the sign-in's row amber with what Next does, what it holds a new
+            # one, Next on.
+            self.assertRegex(check, r'<li class="check-row wait"><i class="dot wait" aria-hidden="true"></i>'
+                                    r'<span class="check-name">Sign-in</span><span class="check-words">the database '
+                                    r'opendmt3 is not there yet; opendmt3 may make it, and Next makes it</span>')
+            self.assertIn('<span class="check-words">A new one: empty</span>', check)
+            self.assertIn('<button class="btn primary" name="go" value="next">', check)
+            after = self.step(check, {})
+        # Next made it, once, and went on with it as with any database.
+        self.assertEqual((len(made), self.at(after)), (1, "try"))
+        # One the account may not make: the row pink with the command its admin runs, Next off.
+        answers["now"] = dict(missing, may_make=False)
+        with mock.patch.object(server_tab, "test_database", lambda site, given: dict(answers["now"])):
+            check = self.flow("database", {"kind": "postgresql"}, {"database.host": "db", "database.name": "other",
+                                                                     "database.password": "pw"})[-1]
+        self.assertIn('<span class="check-words">the database opendmt3 does not exist, and opendmt3 may not make one; '
+                      "as the server&#39;s admin: CREATE DATABASE opendmt3 OWNER opendmt3 ...;</span>", check)
+        self.assertIn('<button class="btn primary" name="go" value="next" disabled>', check)
+
     def test_no_step_shows_more_than_ten_fields_and_no_secret_is_written_back(self):
         # SET-26: every step of each flow, its folded parts all open: ten fields at most; a secret typed (the database's
         # password, a client key, a token of one's own) in no page after it.
