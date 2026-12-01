@@ -163,6 +163,82 @@ class SQLiteFirstAccountTest(FirstAccountBase, unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("this command names SQLite", err)
 
+    def test_the_accounts_are_counted_where_the_server_serves_from(self):
+        # SPLIT-21: ./dmt3's count (setup, doctor) as the server's own: 0 before anything is made (and nothing made by
+        # asking), then the accounts there.
+        self.assertEqual(self.run_command("--count-accounts")[:2], (0, "0\n"))
+        if isinstance(self, SQLiteFirstAccountTest):
+            self.assertFalse(os.path.exists(os.path.join(self.data, "openDMT3.sqlite")), "a count made the database")
+        self.run_command("--add-player", "BOSS", "--admin", "--password", "pass1234")
+        self.run_command("--add-player", "NOVA", "--password", "pass1234")
+        self.assertEqual(self.run_command("--count-accounts")[:2], (0, "2\n"))
+
+
+class SwitchOnlyTest(unittest.TestCase):
+    """SPLIT-22: --switch-only, ./dmt3 layout split's move: the start's switch made now and said, a database server
+    still starting waited for, a refusal said in one line with the data left where it was."""
+
+    def setUp(self):
+        self.data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.data, True)
+        self.server = settings_mod.Settings(self.data, argv=(), environ={"OPENDMT3_DATABASE": "postgresql://dj@db/odt3"})
+
+    def said(self, settings, **kw):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = server_cli.switch_command(self.data, settings, **kw)
+        return code, out.getvalue().strip(), err.getvalue().strip()
+
+    def test_the_data_is_moved_waited_for_or_refused(self):
+        from opendmt3.server import switch
+        from opendmt3.server.db import config as dbconfig
+        # No database server named: nothing to move into.
+        code, _, err = self.said(settings_mod.Settings(self.data, argv=(), environ={}))
+        self.assertEqual(code, 2)
+        self.assertIn("the settings name no database server", err)
+        # A data folder no start has served from: nothing to move.
+        self.assertEqual(self.said(self.server)[:2], (0, "no data here yet: nothing to move into postgresql://dj@db"
+                                                         ":5432/odt3"))
+        # Its SQLite file served from: moved, after two tries the server did not answer (the start's wait).
+        open(switch.sqlite_file(self.data), "w").close()
+        tries, slept = [], []
+        wanted = settings_mod.database_config(self.server)
+
+        def at_start(data, settings):
+            tries.append(1)
+            if len(tries) < 3:
+                switch._write(data, switch.FAILED, {"code": "gone", "why": "connection refused"})
+                return dbconfig.Config("sqlite", path=switch.sqlite_file(data)), "Not switched"
+            return wanted, "Switched to postgresql://dj@db:5432/odt3: 12 rows copied in 0.1 s (backup b)."
+        with mock.patch.object(server_cli.switch, "at_start", at_start), \
+                self.assertLogs("opendmt3.server", "INFO") as logged:
+            code, out, _ = self.said(self.server, sleep=slept.append)
+        self.assertEqual((code, out, len(tries), slept), (0, "Switched to postgresql://dj@db:5432/odt3: 12 rows "
+                                                             "copied in 0.1 s (backup b).", 3, [2.0, 2.0]))
+        self.assertEqual(len([line for line in logged.output if "does not answer yet" in line]), 1)
+
+        # A refusal of the layer's (a target that holds other data): one line with its why, the data where it was.
+        def refused(data, settings):
+            switch._write(data, switch.FAILED, {"code": "holds_data", "why": "that database holds data"})
+            return dbconfig.Config("sqlite", path=switch.sqlite_file(data)), "Not switched"
+        with mock.patch.object(server_cli.switch, "at_start", refused):
+            code, out, err = self.said(self.server)
+        self.assertEqual((code, out, err), (2, "", "refused: not moved to postgresql://dj@db:5432/odt3: that "
+                                                    "database holds data"))
+        # A server that never answered within the wait: plain words with the next step, not the driver's.
+        def gone(data, settings):
+            switch._write(data, switch.FAILED, {"code": "gone", "why": "Can't create a connection (timeout is 10.0)"})
+            return dbconfig.Config("sqlite", path=switch.sqlite_file(data)), "Not switched"
+        with mock.patch.object(server_cli.switch, "at_start", gone):
+            code, _, err = self.said(self.server, wait=0)
+        self.assertEqual((code, err), (2, "refused: the database server at postgresql://dj@db:5432/odt3 did not "
+                                          "answer within 0 s: check that it runs and that this server reaches its "
+                                          "address"))
+        # The data there already: nothing to move.
+        switch.record(self.data, wanted)
+        self.assertEqual(self.said(self.server)[:2], (0, "the data is in postgresql://dj@db:5432/odt3 already: "
+                                                         "nothing to move"))
+
 
 def _server_case(kind):
     @unittest.skipUnless(os.environ.get(ENV[kind]), "%s is not set: no %s server to try (tests/e2e/db/run.sh)"
@@ -205,6 +281,20 @@ def _server_case(kind):
             settings = settings_mod.Settings(self.data, argv=(), environ=self.environ())
             wanted, words = switch.at_start(self.data, settings)
             self.assertEqual((wanted.kind, words), (kind, None))
+
+        def test_the_data_folders_sqlite_data_moves_into_the_server(self):
+            # SPLIT-22 on a real server: two accounts made on SQLite, --switch-only moves them, the count is there.
+            sqlite = {"OPENDMT3_DATABASE": "", "OPENDMT3_DB_PASSWORD": ""}
+            with mock.patch.object(self, "environ", lambda: sqlite):
+                self.run_command("--add-player", "BOSS", "--admin", "--password", "pass1234")
+                self.run_command("--add-player", "NOVA", "--password", "pass1234")
+            code, said, err = self.run_command("--switch-only")
+            self.assertEqual(code, 0, err)
+            self.assertRegex(said.strip(), r"^Switched to %s://.*: \d+ rows copied in" % kind)
+            self.assertEqual(self.run_command("--count-accounts")[:2], (0, "2\n"))
+            self.assertEqual(self.logins(), ["BOSS", "NOVA"])
+            # Again: there already.
+            self.assertIn("already: nothing to move", self.run_command("--switch-only")[1])
 
     ServerFirstAccountTest.__name__ = ServerFirstAccountTest.__qualname__ = "%sFirstAccountTest" % {
         "postgresql": "PostgreSQL", "mysql": "MySQL", "mariadb": "MariaDB"}[kind]

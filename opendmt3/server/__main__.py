@@ -514,6 +514,103 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         database.close()
 
 
+def count_command(data, settings):
+    """--count-accounts: the accounts of the database the server serves from, printed (0 for a data folder whose
+    SQLite file is not made yet: none is made by asking, and the file is read as it is, never brought up to this
+    version by a count; a database server is opened as a start opens it); 2 with the refusal in one line."""
+    import sqlite3
+    try:
+        wanted = settings_mod.database_config(settings)
+        last = switch.in_use(data)
+        if wanted.kind != "sqlite" and (last is None or last["kind"] != "sqlite"):
+            # A database server the server serves from (or will at its first start): asked as a start opens it.
+            database = database_now(data, settings)
+            try:
+                connection = database.connect("site")
+                try:
+                    print(connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0])
+                finally:
+                    connection.close()
+            finally:
+                database.close()
+            return 0
+        # SQLite: the settings' file, or the data folder's while a switch waits for the next start. Another database
+        # than the one served from is refused as every command refuses it (database_now).
+        if last is not None and last["kind"] != "sqlite":
+            database_now(data, settings)
+        path = wanted.path if wanted.kind == "sqlite" else switch.sqlite_file(data)
+    except (DatabaseConfigError, db_errors.Error) as e:
+        print("refused: %s" % e, file=sys.stderr)
+        return 2
+    count = 0
+    if os.path.isfile(path):
+        probe = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
+        try:
+            count = probe.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
+        except sqlite3.OperationalError:
+            # A file made before its tables (a start cut short): no account in it.
+            count = 0
+        finally:
+            probe.close()
+    print(count)
+    return 0
+
+
+def switch_command(data, settings, wait=None, clock=None, sleep=None):
+    """--switch-only: the switch the next start makes (switch.at_start: a backup of the SQLite file, its rows copied
+    into the database server the settings name and counted on both sides), made now and said; nothing served. A
+    database server that does not answer yet is asked again until `wait` seconds have passed (the start's wait). 0 when
+    the data is in that database server now (moved, or there already, or no data to move), 2 with the reason in one
+    line when it is not: the data folder then serves from its SQLite file as before."""
+    import time
+    wait = DATABASE_START_WAIT if wait is None else wait
+    clock, sleep = clock or time.monotonic, sleep or time.sleep
+    try:
+        wanted = settings_mod.database_config(settings)
+    except DatabaseConfigError as e:
+        print("refused: %s" % e, file=sys.stderr)
+        return 2
+    if wanted.kind == "sqlite":
+        print("refused: the settings name no database server to move the data into (--database URL or "
+              "OPENDMT3_DATABASE)", file=sys.stderr)
+        return 2
+    last = switch.in_use(data)
+    if last is not None and last["kind"] == wanted.kind and last["address"] == switch._address(wanted):
+        print("the data is in %s already: nothing to move" % switch._url(wanted))
+        return 0
+    if last is None:
+        # A data folder no start has served from: its first start makes the tables there.
+        print("no data here yet: nothing to move into %s" % switch._url(wanted))
+        return 0
+    deadline, said = clock() + wait, False
+    while True:
+        try:
+            opened, words = switch.at_start(data, settings)
+        except switch.SwitchError as e:
+            print("refused: %s" % e, file=sys.stderr)
+            return 2
+        if opened.kind == wanted.kind:
+            # The address as a command takes it (shown()'s note on the password is the page's).
+            print(words.replace(switch._address(wanted), switch._url(wanted)))
+            return 0
+        missed = switch.failed(data) or {}
+        if missed.get("code") == "gone" and clock() < deadline:
+            # Still starting (its container making its files): asked again, said once, as a start says it.
+            if not said:
+                logging.getLogger("opendmt3.server").info("the database server at %s does not answer yet: waiting "
+                                                          "for it, %d s at most", switch._url(wanted), wait)
+                said = True
+            sleep(DATABASE_RETRY)
+            continue
+        if missed.get("code") == "gone":
+            # Never answered within the wait: the one next step in plain words, not the driver's.
+            print("refused: the database server at %s did not answer within %d s: check that it runs and that this "
+                  "server reaches its address" % (switch._url(wanted), wait), file=sys.stderr)
+        else:
+            print("refused: not moved to %s: %s" % (switch._url(wanted), missed.get("why") or words), file=sys.stderr)
+        return 2
+
+
 def database_command(args, data, settings):
     """--copy-database URL [--replace] and --database-state: the Server tab's Copy (its dry run, the same counts and
     words) and the switch's state, printed; 0, or 2 with the refusal in one line."""
@@ -931,6 +1028,13 @@ def parser():
     p.add_argument("--trust-remove", metavar="FINGERPRINT",
                    help="stop trusting an authority added here, by its SHA-256 fingerprint, then exit")
     p.add_argument("--setup-only", action="store_true", help="do --catalog and --add-player, then exit without serving")
+    # ./dmt3's own steps (./dmt3 setup's count, ./dmt3 layout split's move): the server's answers, nothing served.
+    p.add_argument("--count-accounts", action="store_true",
+                   help="print how many accounts the database the server serves from has (0 before its first start), "
+                        "then exit")
+    p.add_argument("--switch-only", action="store_true",
+                   help="make the switch the next start would make (the data folder's SQLite file copied into the "
+                        "database server the settings name, waited for while it starts), say it, then exit")
     return p
 
 
@@ -979,7 +1083,7 @@ def main(argv=None):
     # A data folder this run may not write (a container's folder from the host owned by another user, a disk mounted
     # read only): said in one line with the one next step before anything is made in it, unless the run only reads
     # (a song list saved elsewhere, the backups or the authorities listed, the database's state).
-    reads_only = args.save or args.backups or args.database_state or (
+    reads_only = args.save or args.backups or args.database_state or args.count_accounts or (
         args.trust and not (args.trust_add or args.trust_remove))
     problem = None if reads_only else unwritable(data)
     if problem:
@@ -996,6 +1100,10 @@ def main(argv=None):
             return code
     if args.if_no_accounts and not args.add_player:
         p.error("--if-no-accounts goes with --add-player ID")
+    if args.count_accounts:
+        return count_command(data, run_settings)
+    if args.switch_only:
+        return switch_command(data, run_settings)
     if args.add_player:
         import secrets
         password = args.password or secrets.token_hex(4)
