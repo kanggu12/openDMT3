@@ -431,13 +431,14 @@ class ServerTabPageTest(PageHelpers, ApiBase):
                            "database.tls": "off"})
         check = pages[-1]
         self.assertEqual(self.at(check), "check")
-        # Its rows: the server not reached (or the driver missing), in words; the rest not tried; Next off.
+        # Its rows: the server not reached (or the driver missing), in words; the rest not tried; Check again the
+        # foot's main key (no Next until they pass).
         self.assertRegex(check, r'<li class="check-row bad"><i class="dot bad" aria-hidden="true"></i>'
                                 r'<span class="check-name">Server</span><span class="check-words">No answer from '
                                 r'127.0.0.1:9: ')
         self.assertIn('<span class="check-words">Not tried</span>', check)
-        self.assertIn('<button class="btn primary" name="go" value="next" disabled>', check)
-        self.assertIn('<button class="btn" name="go" value="again">Check again</button>', check)
+        self.assertIn('<button class="btn primary" name="go" value="again">Check again</button>', check)
+        self.assertNotIn('value="next"', check)
         # Back: what was typed is there, but the password.
         back = self.page(re.search(r'<a class="btn quiet" href="([^"]*step=where[^"]*)"', check).group(1)
                          .replace("&amp;", "&"))
@@ -500,7 +501,7 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         # (read whole before it is run), as many rows as it takes on a phone (40 letters a row: two for these 45).
         self.assertIn('<textarea id="sheet-code" class="code wrap" readonly rows="2" spellcheck="false">'
                       "CREATE DATABASE opendmt3 OWNER opendmt3 ...;</textarea>", check)
-        self.assertIn('<button class="btn primary" name="go" value="next" disabled>', check)
+        self.assertIn('<button class="btn primary" name="go" value="again">Check again</button>', check)
 
     def test_a_new_draft_opens_at_the_first_step_whatever_step_the_address_names(self):
         # SET-34: an address kept from before (its draft left too long, another admin's) or one naming a step alone.
@@ -626,12 +627,13 @@ class CopySheetTest(PageHelpers, ApiBase):
             again = self.step(check, {})
             self.assertEqual(self.at(again), "check")
             self.assertIn("That database holds openDMT3&#39;s data already.", again)
-        # A target whose holdings cannot be read: said in its row, Next off.
+        # A target whose holdings cannot be read: said in its row, Check again the main key (no Next).
         with mock.patch.object(server_tab, "test_database", lambda site, given: tried), \
                 mock.patch.object(dbcopy, "holds", mock.Mock(side_effect=OSError("it went away"))):
             check = self.flow("database", {"kind": "postgresql"}, given)[-1]
             self.assertIn('<span class="check-words">it went away</span>', check)
-            self.assertIn('value="next" disabled', check)
+            self.assertIn('<button class="btn primary" name="go" value="again">Check again</button>', check)
+            self.assertNotIn('value="next"', check)
 
     def test_a_start_that_did_not_switch_says_why_on_the_database_row(self):
         # SET-16

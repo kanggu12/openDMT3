@@ -98,8 +98,10 @@
 <label class="check step-replace"><input type="checkbox" name="replace" value="on"{% if s.replace.checked %} checked{% endif %}> {{ w("flow.check.replace", rows=s.replace.rows) }}</label>
 {% if s.replace.error %}<p class="field-error">{{ s.replace.error }}</p>{% endif %}
 {% endif %}
-{% if not s.passed or s.ask_authority %}
-<p class="step-keys">{% if s.ask_client %}<a class="btn" href="{{ s.ask_client }}">{{ w("flow.check.client") }}</a>{% endif %}<button class="btn" name="go" value="again">{{ w("flow.check.authority.add") if s.ask_authority else s.again }}</button></p>
+{# Check again is the foot's main key while the checks are refused (wizard.view: again); here only what a failed one
+   asks for itself: the client certificate's own flow, the dropped authority taken in. #}
+{% if s.ask_authority or (s.ask_client and not s.passed) %}
+<p class="step-keys">{% if s.ask_client %}<a class="btn" href="{{ s.ask_client }}">{{ w("flow.check.client") }}</a>{% endif %}{% if s.ask_authority %}<button class="btn" name="go" value="again">{{ w("flow.check.authority.add") }}</button>{% endif %}</p>
 {% endif %}
 {% endmacro %}
 
@@ -204,6 +206,9 @@
       {# Restart: the server's row's own form, which asks first (the change waits for the next start). #}
       {% if v.step.restart %}<button class="btn" form="server-restart">{{ w("server.restart") }}</button>{% endif %}
       <a class="btn primary" href="{{ v.close }}">{{ v.main }}</a>
+      {% elif v.again %}
+      {# Checks refused: Check again is the main key, where Next stands once they pass. #}
+      <button class="btn primary" name="go" value="again">{{ v.again }}</button>
       {% else %}
       <button class="btn primary" name="go" value="next"{% if v.waiting %} disabled{% endif %}>{{ v.main }}</button>
       {% endif %}

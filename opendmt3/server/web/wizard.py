@@ -17,7 +17,9 @@ A page that uses it:
                         {field: words, "base": words for the step}; a review's accept makes the change itself
     skip(ctx)           True when the step is not asked of this draft (a file needs no server's address)
     main(ctx)           the step's main key's words (Next unless it says)
-    waiting(ctx)        True while the step cannot go on (a job running): its main key is off
+    waiting(ctx)        True while the step cannot go on (a job running): its main key is off; a "checks" step
+                        that waits on a refusal (its content's passed false, its again words given) has Check again as
+                        its main key instead, the one way on once the refusal's step is done
 - Its drafts: Drafts() kept by the site (Site.drafts): start(flow, owner) makes one, get(id, owner) gives back the
   admin's own (none for another's, nor one left alone past DRAFT_SECONDS), end(id) forgets one.
 - On GET (?flow=&step=&draft=, address() makes it): view(flow, ctx, step) is the sheet's model, which the page's
@@ -151,7 +153,8 @@ def address(base, flow, step=None, draft=None):
 def view(flow, ctx, key, base):
     """The sheet's model for the step `key` of `flow` (its first when the draft no longer asks it): the title, every
     asked step with its state (done, now, later) and number, the step itself (its kind, question, lead and the flow's
-    content), what was wrong, Back's address, the main key's words and whether it is off, and the close's address."""
+    content), what was wrong, Back's address, the main key's words and whether it is off (or, for checks refused,
+    the words of Check again, the main key then), and the close's address."""
     w = ctx.w
     asked = flow.asked(ctx)
     step = flow.step(ctx, key)
@@ -165,10 +168,15 @@ def view(flow, ctx, key, base):
     # Back to the step before (none from the first, nor once the change is made: its done step is the end).
     back = address(base, flow.name, asked[at - 1].key, ctx.draft.id) if at > 0 and step.kind != "done" else None
     title = flow.title(ctx) if callable(flow.title) else w(flow.title)
+    waiting = bool(step.waiting and step.waiting(ctx))
+    # Checks refused: the one way on is to check again once the refusal's step is done (its command run, its right
+    # given), so Check again is the main key, where Next stands once they pass (never a Next that is off, with the
+    # key that goes on below the fold of a long refusal).
+    again = model.get("again") if waiting and step.kind == "checks" and not model.get("passed") else None
     return {"flow": flow.name, "title": title, "draft": ctx.draft.id, "steps": shown, "now": at + 1,
             "of": len(asked), "step": model, "errors": ctx.errors, "back": back,
             "main": step.main(ctx) if step.main else w("wizard.close" if step.kind == "done" else "wizard.next"),
-            "waiting": bool(step.waiting and step.waiting(ctx)), "close": base}
+            "waiting": waiting, "again": again, "close": base}
 
 
 def answer(flow, ctx, key, form):

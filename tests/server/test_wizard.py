@@ -135,5 +135,57 @@ class WizardTest(unittest.TestCase):
         self.assertIsNone(drafts.get(first.id, 1))
 
 
+    def test_checks_refused_have_check_again_as_the_main_key_and_next_once_they_pass(self):
+        # SET-40: a refused check's one way on is to check again once its step is done (a command run, a right
+        # given): Check again is the foot's main key where Next stands once the checks pass, never a Next that is off
+        # with the key that goes on below the fold of a long refusal.
+        def content(ctx):
+            return {"checks": [], "passed": ctx.values.get("passed", False), "again": "check again"}
+        flow = wizard.Flow("thing", "title.thing", [
+            wizard.Step("check", "step.check", "q.check", "checks", content=content,
+                        waiting=lambda ctx: not ctx.values.get("passed", False)),
+            wizard.Step("done", "step.done", "q.done", "done"),
+        ])
+        refused = wizard.view(flow, self.ctx(), "check", "/admin/x")
+        self.assertEqual((refused["waiting"], refused["again"]), (True, "check again"))
+        self.draft.values["passed"] = True
+        passed = wizard.view(flow, self.ctx(), "check", "/admin/x")
+        self.assertEqual((passed["waiting"], passed["again"], passed["main"]), (False, None, "wizard.next"))
+        # The foot as the template draws it: Back, then the one main key.
+        sheet = _sheet_macro()
+        if sheet is None:
+            self.skipTest("needs jinja2")
+        foot = _foot(str(sheet(refused)))
+        self.assertIn('<button class="btn primary" name="go" value="again">check again</button>', foot)
+        self.assertNotIn('value="next"', foot)
+        foot = _foot(str(sheet(passed)))
+        self.assertIn('<button class="btn primary" name="go" value="next">wizard.next</button>', foot)
+        self.assertNotIn('value="again"', foot)
+        # Waiting on anything else (a job running, a review held) keeps Next, off: only checks refused check again.
+        self.draft.values["hold"] = True
+        held = wizard.view(self.flow, self.ctx(), "review", "/admin/x")
+        self.assertIsNone(held["again"])
+        self.assertIn('<button class="btn primary" name="go" value="next" disabled>keep it</button>',
+                      _foot(str(sheet(held))))
+
+
+def _sheet_macro():
+    """The sheet's macro from templates/_wizard.html, with the page's globals made up (None without jinja2)."""
+    try:
+        import jinja2
+    except ImportError:
+        return None
+    import os
+    from opendmt3.server.web import strings
+    folder = os.path.join(os.path.dirname(__file__), "..", "..", "opendmt3", "server", "web", "templates")
+    env = jinja2.Environment(loader=jinja2.FileSystemLoader(folder), autoescape=True)
+    env.globals.update(w=strings.words("en"), csrf="made-up")
+    return env.get_template("_wizard.html").module.sheet
+
+
+def _foot(html):
+    """The sheet's foot: its keys."""
+    return html[html.index('<footer class="sheet-foot">'):html.index("</footer>")]
+
 if __name__ == "__main__":
     unittest.main()
