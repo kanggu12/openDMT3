@@ -1009,6 +1009,7 @@ class RouteDocsTest(ApiBase):
             ("GET", "/api/v1/server", "/api/v1/server", {}),
             ("GET", "/api/v1/server/invite", "/api/v1/server/invite", {}),
             ("GET", "/api/v1/status/machine", "/api/v1/status/machine", {}),
+            ("GET", "/api/v1/server/services", "/api/v1/server/services", {}),
             ("GET", "/api/v1/server/settings", "/api/v1/server/settings", {}),
             ("PATCH", "/api/v1/server/settings", "/api/v1/server/settings", {"json": {"changes": {"database.pool": 12}}}),
             # A server that is not there (a closed port of this PC): tried, and its answer said as an answer.

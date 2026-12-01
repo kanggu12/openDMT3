@@ -1286,6 +1286,22 @@ def routes(site):
             _hide_first_steps(site, row["who"])
         return JSONResponse(_first_steps_for(request))
 
+    async def api_services(request):
+        """GET (and HEAD): how the server's services run, as the Server tab's Network tile shows it: the layout (one
+        process, or game, site and admin apart), the command to the other where who runs the server takes one, and
+        apart each service with its lamp (from the services' rows of presence)."""
+        return await threaded(_services_view, request)
+
+    def _services_view(request):
+        """api_services on a worker thread: the database's kind and the rows of presence are read from the database."""
+        row, refused = _caller(request, admin=True)
+        if refused:
+            return refused
+        w = _words(request)
+        layout = server_tab.layout_view(site, w, server_tab.database_state(site).get("kind"))
+        return JSONResponse({"layout": layout["layout"], "words": layout["value"], "command": layout["command"],
+                             "note": layout["note"], "services": server_tab.split_services(site, w) or []})
+
     async def api_settings(request):
         """GET (and HEAD): the Server tab's settings (server_tab.model). PATCH {"changes": {key: value or null}}: kept
         in the data folder's files for the next start (or at once, as each says), refused whole when one key is
@@ -1862,6 +1878,7 @@ def routes(site):
         Route("/api/v1/jobs", api_jobs),
         Route("/api/v1/jobs/{id}", api_job),
         Route("/api/v1/server/song_list", api_song_list, methods=["GET", "POST"]),
+        Route("/api/v1/server/services", api_services),
         Route("/api/v1/server/settings", api_settings, methods=["GET", "PATCH"]),
         Route("/api/v1/server/settings/test", api_settings_test, methods=["POST"]),
         Route("/api/v1/server/settings/copy", api_settings_copy, methods=["GET", "POST"]),

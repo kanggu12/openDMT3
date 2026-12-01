@@ -80,6 +80,12 @@ directories, on the sites, the admin pages and the launcher.
   another, and start together on an empty database; the admin service's **Network** tile shows each with its lamp,
   out at once when that service stops. One process stays the default
   ([The services apart](docs/server.md#the-services-apart)).
+- `./dmt3 layout split` moves a server run by Docker Compose apart a step at a time: a PostgreSQL beside it (or
+  MariaDB, or a database server of yours), its data moved by the server's own switch (`--switch-only`), the three
+  started and waited for; a step that fails says why and leaves the server as it was. `./dmt3 layout one` goes back
+  on the same database, `./dmt3 layout` says how it runs, and every `./dmt3` command follows the layout. The admin's
+  Server tab says the layout on its Network tile and gives the command to the other under its Details (`GET
+  /api/v1/server/services`).
 
 ### Changed
 

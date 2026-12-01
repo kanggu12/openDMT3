@@ -527,6 +527,13 @@ CALLS = [
                  "database_bytes": "integer", "last_backup": "integer|null", "maintenance": "boolean",
                  "look": "array", "song_list": "object", "hours": "object", "runner": "object",
                  "first_steps": "object"}),
+    Call("GET", "/api/v1/server/services", "admin", ADMIN,
+         "How the server's services run, as the Server tab's Network tile shows it: layout one (one process) or split "
+         "(game, site and admin apart, each with its lamp), the command to the other layout where who runs the server "
+         "takes one (./dmt3 layout under Docker Compose), and a note in the page's words.",
+         params=(LANG,),
+         answer={"layout": "string", "words": "string", "command": "string|null", "note": "string|null",
+                 "services": "array"}),
     Call("GET", "/api/v1/server/settings", "admin", ADMIN,
          "The Server tab's settings: each by group with where its value comes from (a secret only as whether it is "
          "set), the database as it runs (its address without its password), and whether a change waits for the next "

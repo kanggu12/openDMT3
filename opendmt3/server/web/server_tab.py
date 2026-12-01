@@ -246,6 +246,28 @@ def split_services(site, w):
     return out
 
 
+def layout_view(site, w, database_kind=None):
+    """How the server's services run, as the Network tile and GET /api/v1/server/services say it: "one" (one process)
+    or "split" (game, site and admin apart), its words, and the way to the other where who runs the server has one:
+    ./dmt3 layout's command under Docker Compose (on SQLite, the data moved to a database server first, which that
+    command does too), the chart's value on a cluster, none elsewhere (the PC packages run one process)."""
+    apart = getattr(site, "role", "all") != "all"
+    runner_kind = getattr(getattr(site, "runner", None), "kind", None)
+    out = {"layout": "split" if apart else "one",
+           "words": w("tile.network.layout.split" if apart else "tile.network.layout.one"),
+           "value": w("settings.layout.split" if apart else "settings.layout.one"), "command": None, "note": None}
+    if runner_kind == "docker":
+        out["command"] = "./dmt3 layout one" if apart else "./dmt3 layout split"
+        out["note"] = w("settings.layout.back" if apart else (
+            "settings.layout.apart_sqlite" if (database_kind or "sqlite") == "sqlite" else "settings.layout.apart"))
+    elif runner_kind == "kubernetes":
+        out["note"] = w("settings.layout.chart_back" if apart else (
+            "settings.layout.chart_sqlite" if (database_kind or "sqlite") == "sqlite" else "settings.layout.chart"))
+    elif not apart:
+        out["note"] = w("settings.layout.elsewhere")
+    return out
+
+
 def copy_command(runner_kind, data, url):
     """The command that tries the copy to `url` and allows the next start's switch to replace what it holds, as who
     runs the server takes it (runner.KINDS): the compose's ./dmt3, the PC package's own, else the server's own command
@@ -524,6 +546,8 @@ def page(site, w, tested=None):
     game_listening = presence.of(site).listening()
     # A split's services, each with its lamp from its rows of presence (this page is the admin service's own).
     services = split_services(site, w)
+    # The layout (one process or apart) and the way to the other: the Network tile's sentence and its Details' row.
+    layout = layout_view(site, w, running.get("kind"))
     listeners = []
     for key, host_key, port_key in LISTENERS:
         host = values[host_key].get("value") or values["game.host"].get("value")
@@ -587,8 +611,8 @@ def page(site, w, tested=None):
         restart = restart[:1].upper() + restart[1:]
     out = {"database": database, "test": _tested(w, tested) if tested is not None else None,
            "listeners": listeners, "metrics": metrics, "restart": restart, "look": look, "trust": trust_view(site, w),
-           # A split's services with their lamps (None in one process).
-           "services": services}
+           # A split's services with their lamps (None in one process), and the layout they run in.
+           "services": services, "layout": layout}
     out["tiles"] = overview(w, out, running, coming, values)
     return out
 
@@ -645,7 +669,9 @@ def overview(w, p, running, coming, values):
     if services and any(s["lamp"] != "on" for s in services):
         lamps.append("off")
     tiles.append({"key": "network", "icon": "network", "title": w("tile.network"),
-                  "lamp": "bad" if "off" in lamps else ("wait" if coming else "on"), "sentence": ports,
+                  "lamp": "bad" if "off" in lamps else ("wait" if coming else "on"),
+                  # The layout first: one process, or the services apart (each its lamp below).
+                  "sentence": w("tile.network.sentence", layout=p["layout"]["words"], ports=ports),
                   "facts": facts, "services": services,
                   "go": None if fixed else (w("settings.change_ports"), wizard.address("/admin/server", "ports")),
                   "fixed": None})

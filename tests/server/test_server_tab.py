@@ -223,7 +223,9 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn('<p class="tile-sentence">This PC&#39;s file (SQLite) · ', page)
         self.assertIn("<dt>Last backup</dt><dd>None</dd>", page)
         self.assertIn('<a class="btn tile-key" href="/admin/server?flow=database#sheet">Move the database</a>', page)
-        self.assertIn('<p class="tile-sentence">Game 4725 · Site 4730 · Admin 4731 · Operations 4729</p>', page)
+        # The layout first (SPLIT-23), then each listener's port.
+        self.assertIn('<p class="tile-sentence">One process: Game 4725 · Site 4730 · Admin 4731 · Operations 4729</p>',
+                      page)
         self.assertIn('href="/admin/server?flow=ports#sheet">Change the ports</a>', page)
         self.assertRegex(page, r'<h3 id="tile-monitoring"><i class="dot quiet" aria-hidden="true"></i>')
         self.assertIn('<p class="tile-sentence">Off</p>', page)
@@ -515,6 +517,47 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn('<textarea id="sheet-code" class="code wrap" readonly rows="2" spellcheck="false">'
                       "CREATE DATABASE opendmt3 OWNER opendmt3 ...;</textarea>", check)
         self.assertIn('<button class="btn primary" name="go" value="again">Check again</button>', check)
+
+    def test_the_network_tile_says_the_layout_and_the_command_to_the_other(self):
+        # SPLIT-23: one process or apart in the tile's sentence and its Details' Layout row; under Docker Compose the
+        # ./dmt3 command to the other layout in a box to copy (on SQLite, saying it moves the data to a database
+        # server first), the chart's value on a cluster, none for a PC package; GET /api/v1/server/services the same.
+        from opendmt3.server.services import records
+        from opendmt3.server.web import runner as runners
+        from opendmt3.server.web.server_tab import layout_view
+        from opendmt3.server.web.strings import words
+        w = words("en")
+        self.site.runner = runners.Runner("docker")
+        view = layout_view(self.site, w, "sqlite")
+        self.assertEqual((view["layout"], view["command"]), ("one", "./dmt3 layout split"))
+        self.assertIn("starts a PostgreSQL beside them and moves the data into it first", view["note"])
+        self.assertEqual(layout_view(self.site, w, "postgresql")["note"], "To run them apart, on the server PC:")
+        page = self.client.get("/admin/server?more=network").text
+        self.assertIn('<p class="tile-sentence">One process: Game', page)
+        self.assertIn('<textarea id="layout-code" class="code" readonly rows="1" spellcheck="false">./dmt3 layout split'
+                      '</textarea>', page)
+        token = self.token("BOSS")
+        answer = self.call("GET", "/api/v1/server/services", token).json()
+        self.assertEqual((answer["layout"], answer["command"], answer["services"]), ("one", "./dmt3 layout split", []))
+        # Apart (the admin service of a split): the way back, the services each with its lamp.
+        self.site.split("admin")
+        self.addCleanup(records.share, False)
+        view = layout_view(self.site, w, "postgresql")
+        self.assertEqual((view["layout"], view["command"], view["note"]),
+                         ("split", "./dmt3 layout one", "Back to one process, on the server PC:"))
+        answer = self.call("GET", "/api/v1/server/services", token).json()
+        self.assertEqual((answer["layout"], [s["key"] for s in answer["services"]]), ("split", ["game", "site", "admin"]))
+        self.client.get("/lang/ko")
+        self.assertIn('<p class="tile-sentence">따로: 게임', self.client.get("/admin/server").text)
+        # A cluster: the chart's value, no command; a PC package: one process, apart elsewhere.
+        self.site.runner = runners.Runner("kubernetes", commands={})
+        self.assertEqual((layout_view(self.site, w, "postgresql")["command"], layout_view(self.site, w)["note"]),
+                         (None, "The chart's layout: all runs them in one pod again."))
+        self.site.role = "all"
+        self.assertIn("move the data first (Data)", layout_view(self.site, w, "sqlite")["note"])
+        self.site.runner = runners.Runner("standalone")
+        self.assertEqual(layout_view(self.site, w, "sqlite")["note"],
+                         "Running them apart takes Docker Compose or Kubernetes.")
 
     def test_a_splits_services_each_have_their_lamp_on_the_network_tile(self):
         # SPLIT-10: the admin service of a split shows each service with its lamp from its rows of presence: the game

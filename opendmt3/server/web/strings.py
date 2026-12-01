@@ -1739,6 +1739,30 @@ TEXT = {
     "tile.network.admin": ("Admin", "관리"),
     # A split's service with more than one process of it (the Network tile's lamps).
     "tile.network.processes": ("{name} \u00d7{n}", "{name} {n}개"),
+    # How the services run (server_tab.layout_view): the tile's sentence leads with it, its Details row says how.
+    "tile.network.sentence": ("{layout}: {ports}", "{layout}: {ports}"),
+    "tile.network.layout.one": ("One process", "한 프로세스"),
+    "tile.network.layout.split": ("Apart", "따로"),
+    "settings.layout": ("Layout", "배치"),
+    "settings.layout.command": ("Command", "명령"),
+    "settings.layout.one": ("Game, site and admin in one process", "게임, 사이트, 관리가 한 프로세스에서"),
+    "settings.layout.split": ("Game, site and admin apart, each a process of its own",
+                              "게임, 사이트, 관리가 각자 자기 프로세스에서"),
+    "settings.layout.apart": ("To run them apart, on the server PC:", "따로 돌리려면 서버 PC에서:"),
+    "settings.layout.apart_sqlite": ("Apart, they need a database server. On the server PC this command starts a "
+                                     "PostgreSQL beside them and moves the data into it first:",
+                                     "따로 돌리려면 데이터베이스 서버가 필요합니다. 서버 PC에서 이 명령이 옆에 "
+                                     "PostgreSQL을 띄우고 데이터부터 옮깁니다:"),
+    "settings.layout.back": ("Back to one process, on the server PC:", "한 프로세스로 되돌리려면 서버 PC에서:"),
+    "settings.layout.chart": ("The chart's layout: split runs them apart.", "차트 값 layout: split이 따로 돌립니다."),
+    "settings.layout.chart_sqlite": ("Apart, they need a database server: move the data first (Data), then the "
+                                     "chart's layout: split.",
+                                     "따로 돌리려면 데이터베이스 서버가 필요합니다. 먼저 데이터를 옮기고(데이터), "
+                                     "차트 값 layout: split으로 바꾸세요."),
+    "settings.layout.chart_back": ("The chart's layout: all runs them in one pod again.",
+                                   "차트 값 layout: all이 한 파드로 되돌립니다."),
+    "settings.layout.elsewhere": ("Running them apart takes Docker Compose or Kubernetes.",
+                                  "따로 돌리기는 Docker Compose나 Kubernetes에서 합니다."),
     "tile.network.services": ("Services", "서비스"),
     "tile.network.ops": ("Operations", "운영"),
     "tile.network.reach_site": ("The site from", "사이트에 닿는 곳"),
