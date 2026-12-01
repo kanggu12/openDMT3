@@ -97,6 +97,25 @@ class SharedPartsTest(unittest.TestCase):
         wrap = rule_of(css_rules(self.css), ".code-box > textarea.code.wrap")
         self.assertEqual(wrap, {"white-space": "pre-wrap", "overflow-wrap": "anywhere"})
 
+    @unittest.skipUnless(WEB, "needs the web libraries")
+    def test_the_copy_key_stands_in_the_boxs_head_row_at_the_right_of_its_name(self):
+        # SET-41
+        import jinja2
+        from opendmt3.server.web import strings
+        env = jinja2.Environment(loader=jinja2.FileSystemLoader(TEMPLATES), autoescape=True)
+        env.globals.update(w=strings.words("en"), csrf="made-up")
+        macros = env.get_template("_wizard.html").module
+        box = str(macros.code_box({"code": "CREATE DATABASE odt3;", "code_words": "As the server's admin"}))
+        # Its name and its Copy key in one head row (as a group's key in its head row), over the box: the key in sight
+        # with the box, never under a long one.
+        head = box[box.index('<div class="code-head">'):box.index("</div>")]
+        self.assertIn('<label class="label" for="sheet-code">As the server&#39;s admin</label><button type="button" '
+                      'class="btn small" data-copy="sheet-code"', head)
+        self.assertLess(box.index('<div class="code-head">'), box.index("<textarea"))
+        rule = rule_of(css_rules(self.css), ".code-box > .code-head")
+        self.assertEqual((rule["display"], rule["justify-content"], rule["align-items"]),
+                         ("flex", "space-between", "center"))
+
     def test_a_korean_keys_words_stand_apart(self):
         # SET-37
         # The text face's space is a fifth of a letter: in a key's bold, two Hangul blocks met over it ("화면 보기"

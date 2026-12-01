@@ -151,14 +151,14 @@
 {% endif %}
 {% endmacro %}
 
-{# An example to copy: a read-only box of its lines (all of them shown), Copy under it (site.js shows it); lines that
-   are each one long address, or a long statement, wrap where the box ends (`code_wrap`), the copy whole. Its rows: the
-   step's count of them as they break on a phone (`code_rows`), else a row a line. #}
+{# An example to copy: a read-only box of its lines (all of them shown), its name and Copy in the head row over it
+   (site.js shows the key), as a group's key stands in its head row; lines that are each one long address, or a long
+   statement, wrap where the box ends (`code_wrap`), the copy whole. Its rows: the step's count of them as they break
+   on a phone (`code_rows`), else a row a line. #}
 {% macro code_box(s) %}
 <div class="code-box">
-  <label class="label" for="sheet-code">{{ s.code_words }}</label>
+  <div class="code-head"><label class="label" for="sheet-code">{{ s.code_words }}</label><button type="button" class="btn small" data-copy="sheet-code" data-word="{{ w('wizard.copy') }}" data-done="{{ w('wizard.copied') }}" hidden>{{ w("wizard.copy") }}</button></div>
   <textarea id="sheet-code" class="code{{ ' wrap' if s.code_wrap }}" readonly rows="{{ s.code_rows or (s.code.rstrip().count('\n') + 1) }}" spellcheck="false">{{ s.code.rstrip() }}</textarea>
-  <button type="button" class="btn small" data-copy="sheet-code" data-word="{{ w('wizard.copy') }}" data-done="{{ w('wizard.copied') }}" hidden>{{ w("wizard.copy") }}</button>
 </div>
 {% endmacro %}
 

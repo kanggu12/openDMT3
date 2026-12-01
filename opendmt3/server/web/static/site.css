@@ -2042,12 +2042,14 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .cert-bar { display: block; height: 6px; margin: 4px 0; background: var(--deck); box-shadow: var(--sink); }
 .cert-bar > i { display: block; height: 100%; background: var(--lamp-net); }
 .cert-card.soon .cert-bar > i { background: var(--lamp-amber); }
-/* An example to copy (a scrape's settings): sunk, in the code's letters, its copy key under it. */
+/* An example to copy (a scrape's settings, a refusal's command): sunk, in the code's letters, its name and its Copy
+   key in the head row over it, the key at the right of the name as a group's key stands in its head row (in sight with
+   the box, never under a long one). */
 .code-box { display: grid; gap: 8px; margin-top: 18px; }
-.code-box > .label { margin: 0; font: 600 13px/18px var(--text-face); color: var(--ash); }
+.code-box > .code-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.code-box > .code-head > .label { margin: 0; font: 600 13px/18px var(--text-face); color: var(--ash); }
 .code-box > textarea.code { height: auto; padding: 12px 14px; resize: none; overflow-x: auto; white-space: pre;
                             font: 400 13px/1.55 ui-monospace, Consolas, monospace; color: var(--chalk); }
-.code-box > .btn { justify-self: start; }
 /* Lines that are each one long address (code_wrap) break where the box ends, never past it; the copy is whole. */
 .code-box > textarea.code.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* In the sheet a wrapped box is as tall as its lines as they break, where the browser sizes a field to its words (else
