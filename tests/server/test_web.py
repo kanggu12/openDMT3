@@ -22,7 +22,15 @@ class WebBase(unittest.TestCase):
 
     def setUp(self):
         from starlette.testclient import TestClient
+        from unittest import mock
+        from opendmt3.server.services import sources
         from opendmt3.server.web.app import Site, create_app
+        # The site as a server outside a container sees itself, wherever the tests run: the Site's runner and every
+        # page's words follow in_container() (/.dockerenv), which is true when the tests themselves run in a container
+        # (the local CI's python images, a developer's container). A test of a container's pages patches it itself.
+        outside = mock.patch.object(sources, "in_container", lambda: False)
+        outside.start()
+        self.addCleanup(outside.stop)
         self.tmp = tempfile.mkdtemp()
         self.site = Site(self.tmp)
         self.app = create_app(self.site)
