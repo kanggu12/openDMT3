@@ -21,6 +21,8 @@ NET=${OPENDMT3_E2E_NAME:-odt3-e2e}-net
 SRV=${OPENDMT3_E2E_NAME:-odt3-e2e}-server
 PC=${OPENDMT3_E2E_NAME:-odt3-e2e}-pc
 mkdir -p "$OUT"
+# The installer's window in either language, and the Windows a test runs on (installer_window.sh).
+. "$(cd "$(dirname "$0")" && pwd)/installer_window.sh"
 cleanup() { docker rm -f "$SRV" "$PC" >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1; }
 cleanup
 # --internal: the two can reach each other and nothing else.
@@ -63,7 +65,7 @@ docker run -d --name "$SRV" --network "$NET" --network-alias dmt-server -v "$DAT
 echo "== PC"
 mounts=(-v "$PARENT:/root/Desktop/$NAME" -v "$OUT:/out" "${links[@]}")
 [ -n "$DLLS" ] && mounts+=(-v "$(realpath "$DLLS"):/dlls:ro")
-docker run -d --name "$PC" --network "$NET" "${mounts[@]}" opendmt3-wine:local bash -c '
+docker run -d --name "$PC" --network "$NET" "${WINE_LANG[@]}" "${mounts[@]}" opendmt3-wine:local bash -c '
   Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
   export WINEPREFIX=/w DISPLAY=:99 WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all
   printf "pcm.!default { type null }\nctl.!default { type hw card 0 }\n" > /etc/asound.conf
@@ -114,9 +116,9 @@ C=$PC
 end=$((SECONDS + 180)); until [ -f "$OUT/.pc-ready" ] || [ $SECONDS -gt $end ]; do wait_s 1; done
 [ -f "$OUT/.pc-ready" ] || fail "the PC did not get the launcher from the server's site"
 # The installer's own window asks first; Enter presses its Install.
-wait_for "\|openDMT3 Setup\|" 120 || fail "the installer's window did not open"
+wait_for "$SETUP_LINE" 120 || fail "the installer's window did not open"
 wait_s 2; shot 00-setup
-docker exec -e DISPLAY=:99 "$PC" sh -c 'xdotool search --name "openDMT3 Setup" windowfocus --sync key Return'
+setup_keys Return
 wait_for "\|openDMT3\|" 120 || fail "the launcher did not open after the installer"
 wait_s 4; shot 01-guide
 echo "== guide"

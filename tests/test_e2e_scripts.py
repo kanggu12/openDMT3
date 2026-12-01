@@ -49,5 +49,54 @@ class ScriptsParseTest(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
 
 
+class InstallerWindowTest(unittest.TestCase):
+    """The Wine tests find the launcher's installer by its title in either language it speaks (installer_window.sh):
+    on a Korean Windows, or for a player who picked Korean in the launcher, it is titled "openDMT3 설치", and a test that
+    looked for "openDMT3 Setup" alone waited its two minutes and failed."""
+
+    HERE = os.path.join(ROOT, "tests", "e2e", "windows")
+
+    def line(self):
+        """SETUP_LINE as installer_window.sh writes it: an extended regular expression, the same in Python's re."""
+        import re
+        with open(os.path.join(self.HERE, "installer_window.sh"), encoding="utf-8") as f:
+            found = re.search(r"^SETUP_LINE='([^']*)'$", f.read(), re.M)
+        self.assertIsNotNone(found)
+        return re.compile(found.group(1))
+
+    def test_the_installers_window_is_found_under_either_title_and_no_other(self):
+        from opendmt3.client import i18n
+        line = self.line()
+        # Each title the installer can have (its words in English and in Korean), in both forms of the tests' lists
+        # of windows: with the window's place after it, and alone at the line's end.
+        for title in i18n.TEXT["setup.window"]:
+            self.assertTrue(line.search("4194310|%s|Window 4194310   Position: 683,208   Geometry: 552x279 " % title),
+                            title)
+            self.assertTrue(line.search("4194310|%s" % title), title)
+        # Never the launcher's own window, nor a title that only starts the same.
+        for other in ("4194311|openDMT3|Window 4194311", "4194311|openDMT3", "4194312|openDMT3 Setup helper|Window",
+                      "4194313|openDMT3 설치 중"):
+            self.assertIsNone(line.search(other), other)
+
+    def test_no_wine_test_looks_for_the_installer_by_one_title_of_its_own(self):
+        import re
+        users = []
+        for path in sorted(glob.glob(os.path.join(self.HERE, "*.sh"))):
+            name = os.path.basename(path)
+            if name == "installer_window.sh":
+                continue
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            # What the script runs, its comments left out.
+            code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+            self.assertNotIn("openDMT3 Setup", code, name)
+            if re.search(r"\b(SETUP_LINE|setup_shown|setup_keys|setup_size)\b", code):
+                # Each that uses the helper's names reads them from it, before its container starts.
+                self.assertIn('installer_window.sh"', code, name)
+                users.append(name)
+        self.assertEqual(users, ["ingame.sh", "install_and_play.sh", "offline_play.sh", "play_a_song.sh",
+                                 "remote_play.sh", "repair.sh", "setup_over.sh"])
+
+
 if __name__ == "__main__":
     unittest.main()

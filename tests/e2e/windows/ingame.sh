@@ -104,6 +104,8 @@ docker image inspect opendmt3-mingw:local >/dev/null 2>&1 || {
   docker build -q -t opendmt3-mingw:local "$ctx" >/dev/null
   rm -rf "$ctx"
 }
+# The installer's window in either language, and the Windows a test runs on (installer_window.sh).
+. "$HERE/installer_window.sh"
 # Its container: opendmt3-ingame (odt3-gpu-opendmt3-ingame on the GPU), or OPENDMT3_E2E_NAME's name, so a run beside
 # another of this test (another worker's) never takes that one's container; the helper's build is named after it.
 C=$(wine_name "${OPENDMT3_E2E_NAME:-opendmt3-ingame}")
@@ -118,8 +120,9 @@ mounts=(-v "$PARENT:/root/Desktop/$NAME" -v "$REL:/rel:ro" -v "$OUT:/out" -v "$H
 # The safety net off (measuring: OPENDMT3_SAFETY=off) wherever the layer's places and its frames are checked: on Wine's
 # software renderer a busy machine makes it step FSR 1 down, and its toast is one more part on the screen than the
 # step being checked; the run that tests the net (4) turns it on.
-docker run -d --name "$C" --network none -e SETUP="$SETUP" -e 'OPENDMT3_INGAME_LOG=Z:\out\ingame.log' -e 'OPENDMT3_POSTFX_DUMP=Z:\out' \
-  -e OPENDMT3_SAFETY=off "${WINE_RUN_ARGS[@]}" "${mounts[@]}" \
+docker run -d --name "$C" --network none "${WINE_LANG[@]}" -e SETUP="$SETUP" \
+  -e 'OPENDMT3_INGAME_LOG=Z:\out\ingame.log' -e 'OPENDMT3_POSTFX_DUMP=Z:\out' -e OPENDMT3_SAFETY=off \
+  "${WINE_RUN_ARGS[@]}" "${mounts[@]}" \
   "$(wine_image opendmt3-wine-ingame:local)" bash -c '
   # The virtual screen kept off the GPU (gpu.sh; plain Xvfb on the CPU image).
   env -u GALLIUM_DRIVER -u LD_LIBRARY_PATH Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
@@ -300,11 +303,11 @@ APP='C:\users\root\AppData\Local\openDMT3\current\openDMT3-cmd.exe'
 
 echo "== installer, guide, PLAY (as install_and_play.sh)"
 end=$((SECONDS + 120)); until [ -f "$OUT/.prefix-ready" ] || [ $SECONDS -gt $end ]; do wait_s 1; done
-wait_for "\|openDMT3 Setup\|" 120 || fail "the installer's window did not open"
+wait_for "$SETUP_LINE" 120 || fail "the installer's window did not open"
 wait_s 2
-x 'xdotool search --name "openDMT3 Setup" windowfocus --sync key Return'
+setup_keys Return
 wait_s 10
-windows | grep -q "|openDMT3 Setup|" && x 'xdotool search --name "openDMT3 Setup" windowfocus --sync key Return'
+setup_shown && setup_keys Return
 wait_for "\|openDMT3\|" 120 || fail "the launcher did not open after the installer"
 wait_s 6
 next_to 2 30 || fail "the guide did not go to its game folder step"

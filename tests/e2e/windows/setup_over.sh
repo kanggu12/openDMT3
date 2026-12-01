@@ -8,7 +8,8 @@
 #   tests/e2e/windows/setup_over.sh OLD_VELOPACK_SETUP NEW_RELEASES_DIR OUT_DIR
 #
 # OLD_VELOPACK_SETUP is an older build's Velopack setup (a build keeps it as setup/velopack-setup.exe);
-# NEW_RELEASES_DIR is a newer build's releases folder, with the installer people run.
+# NEW_RELEASES_DIR is a newer build's releases folder, with the installer people run. OPENDMT3_E2E_NAME names the
+# container (two runs at once each name their own); OPENDMT3_WINE_LANG the Windows' language (installer_window.sh).
 set -u
 OLD=$(realpath "${1:?usage: setup_over.sh OLD_VELOPACK_SETUP NEW_RELEASES_DIR OUT_DIR}")
 REL=$(realpath "${2:?}")
@@ -19,9 +20,12 @@ mkdir -p "$OUT"
 SETUP=$(cd "$REL" && ls opendmt3-launcher-*-windows-x64-installer.exe 2>/dev/null | sort -V | tail -1)
 [ -n "$SETUP" ] || { echo "FAIL: no opendmt3-launcher-*-windows-x64-installer.exe in $REL"; exit 1; }
 NEW_VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$(dirname "$0")/../../../opendmt3/__init__.py")
-C=opendmt3-setup-over
+# The installer's window in either language, and the Windows a test runs on (installer_window.sh).
+. "$(cd "$(dirname "$0")" && pwd)/installer_window.sh"
+C=${OPENDMT3_E2E_NAME:-opendmt3-setup-over}
 docker rm -f "$C" >/dev/null 2>&1
-docker run -d --name "$C" --network none -v "$OLD:/old/Setup.exe:ro" -v "$REL:/rel:ro" -v "$OUT:/out" opendmt3-wine:local bash -c '
+docker run -d --name "$C" --network none "${WINE_LANG[@]}" -v "$OLD:/old/Setup.exe:ro" -v "$REL:/rel:ro" \
+  -v "$OUT:/out" opendmt3-wine:local bash -c '
   Xvfb :99 -screen 0 1600x1000x24 -nolisten tcp >/dev/null 2>&1 &
   export WINEPREFIX=/w DISPLAY=:99 WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all
   wineboot -i >/dev/null 2>&1; wineserver -w
@@ -59,20 +63,21 @@ echo "  $OLD_VERSION installed and open"
 
 echo "== the installer"
 in_c "wine /rel/$SETUP > /out/setup.log 2>&1 &"
-end=$((SECONDS + 120)); until windows | grep -q "|openDMT3 Setup$" || [ $SECONDS -gt $end ]; do wait_s 1; done
-windows | grep -q "|openDMT3 Setup$" || fail "the installer's window did not open"
+end=$((SECONDS + 120)); until setup_shown || [ $SECONDS -gt $end ]; do wait_s 1; done
+setup_shown || fail "the installer's window did not open"
 wait_s 2; shot 01-asks
 # What the installer saw and so asked: an update, with the launcher open.
 in_c "cat /w/drive_c/users/root/AppData/Local/Temp/openDMT3-setup.log" > "$OUT/installer.log"
 grep -q "installed $OLD_VERSION, this $NEW_VERSION, launcher open True" "$OUT/installer.log" \
   || fail "the installer did not see $OLD_VERSION installed and the launcher open"
-in_c "xdotool search --name 'openDMT3 Setup' windowfocus --sync key Return"
+setup_keys Return
 wait_s 1; shot 02-updating
 end=$((SECONDS + 180)); until [ "$(installed)" = "$NEW_VERSION" ] || [ $SECONDS -gt $end ]; do wait_s 2; done
 [ "$(installed)" = "$NEW_VERSION" ] || fail "the installed version is $(installed), not $NEW_VERSION"
-end=$((SECONDS + 120)); until windows | grep -q "|openDMT3$" && ! windows | grep -q "|openDMT3 Setup$" || [ $SECONDS -gt $end ]; do wait_s 2; done
+end=$((SECONDS + 120))
+until windows | grep -q "|openDMT3$" && ! setup_shown || [ $SECONDS -gt $end ]; do wait_s 2; done
 windows | grep -q "|openDMT3$" || fail "the new launcher did not start"
-windows | grep -q "|openDMT3 Setup$" && fail "the installer's window stayed"
+setup_shown && fail "the installer's window stayed"
 wait_s 3; shot 03-new-launcher
 in_c "wine reg query '$RUN_KEY' /v openDMT3 2>/dev/null" | tr -d '\r' | grep -q "current.openDMT3.exe\" --play" \
   || fail "the installer took away playing when Windows starts"

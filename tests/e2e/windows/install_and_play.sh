@@ -32,6 +32,8 @@ NAME=$(basename "$PARENT")
 mkdir -p "$OUT"
 # The renderer: the CPU image by default, the GPU image with OPENDMT3_WINE_GPU=1 (gpu.sh).
 . "$(cd "$(dirname "$0")" && pwd)/gpu.sh"
+# The installer's window in either language, and the Windows a test runs on (installer_window.sh).
+. "$(cd "$(dirname "$0")" && pwd)/installer_window.sh"
 # The container's name: opendmt3-e2e as the other tests name theirs, or the one OPENDMT3_E2E_NAME gives.
 C=$(wine_name "${OPENDMT3_E2E_NAME:-opendmt3-e2e}")
 docker rm -f "$C" >/dev/null 2>&1
@@ -40,7 +42,8 @@ mounts=(-v "$PARENT:/root/Desktop/$NAME:ro" -v "$REL:/rel:ro" -v "$OUT:/out")
 [ -n "$LINKS" ] && mounts+=(-v "$LINKS:$LINKS:ro")
 [ -n "$DLLS" ] && mounts+=(-v "$(realpath "$DLLS"):/dlls:ro")
 # UTF-8 file names on the Linux side; Windows' own code page stays 1252.
-docker run -d --name "$C" --network none -e LANG=C.UTF-8 -e SETUP="$SETUP" "${WINE_RUN_ARGS[@]}" "${mounts[@]}" \
+docker run -d --name "$C" --network none -e LANG=C.UTF-8 "${WINE_LANG[@]}" -e SETUP="$SETUP" "${WINE_RUN_ARGS[@]}" \
+  "${mounts[@]}" \
   "$(wine_image opendmt3-wine:local)" bash -c '
   # The virtual screen kept off the GPU (gpu.sh; plain Xvfb on the CPU image).
   env -u GALLIUM_DRIVER -u LD_LIBRARY_PATH Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
@@ -79,13 +82,13 @@ click_from_foot() {
 echo "== installer"
 end=$((SECONDS + 120)); until [ -f "$OUT/.prefix-ready" ] || [ $SECONDS -gt $end ]; do wait_s 1; done
 # The installer's own window asks first; Install has the ring, so Enter installs, as a person pressing it would.
-wait_for "\|openDMT3 Setup\|" 120 || fail "the installer's window did not open"
+wait_for "$SETUP_LINE" 120 || fail "the installer's window did not open"
 wait_s 2; shot 01-setup
-docker exec -e DISPLAY=:99 "$C" sh -c 'xdotool search --name "openDMT3 Setup" windowfocus --sync key Return'
+setup_keys Return
 wait_s 2; shot 01-installing
 wait_for "\|openDMT3\|" 120 || fail "the launcher did not open after the installer"
-windows | grep -q "|openDMT3 Setup|" && wait_s 3
-windows | grep -q "|openDMT3 Setup|" && fail "the installer's window stayed after the launcher opened"
+setup_shown && wait_s 3
+setup_shown && fail "the installer's window stayed after the launcher opened"
 wait_s 4; shot 02-guide-1
 docker exec "$C" sh -c 'ls /w/drive_c/users/root/AppData/Local/openDMT3/current; find /w/drive_c/users -iname "openDMT3*.lnk"' > "$OUT/installed.txt"
 grep -q "openDMT3.exe" "$OUT/installed.txt" || fail "the launcher is not in %LocalAppData%\\openDMT3\\current"

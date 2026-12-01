@@ -12,7 +12,8 @@
 #
 # BUILD_DIR is the OUT_DIR of packaging/windows/build.sh: its setup/velopack-setup.exe installs the version first,
 # its releases/opendmt3-launcher-<version>-windows-x64-installer.exe is the installer people run. No game folder is
-# needed.
+# needed. OPENDMT3_E2E_NAME names the container (two runs at once each name their own); OPENDMT3_WINE_LANG the
+# Windows' language (installer_window.sh).
 set -u
 BUILD=$(realpath "${1:?usage: repair.sh BUILD_DIR OUT_DIR}")
 OUT=$(realpath -m "${2:?}")
@@ -22,9 +23,11 @@ mkdir -p "$OUT"
 # (opendmt3-launcher-<version>-windows-x64-installer.exe): the newest, when the folder holds builds of several versions.
 SETUP=$(cd "$BUILD/releases" && ls opendmt3-launcher-*-windows-x64-installer.exe 2>/dev/null | sort -V | tail -1)
 [ -n "$SETUP" ] || { echo "FAIL: no opendmt3-launcher-*-windows-x64-installer.exe in $BUILD/releases"; exit 1; }
-C=opendmt3-repair
+# The installer's window in either language, and the Windows a test runs on (installer_window.sh).
+. "$(cd "$(dirname "$0")" && pwd)/installer_window.sh"
+C=${OPENDMT3_E2E_NAME:-opendmt3-repair}
 docker rm -f "$C" >/dev/null 2>&1
-docker run -d --name "$C" --network none -v "$BUILD/setup/velopack-setup.exe:/setup/Setup.exe:ro" \
+docker run -d --name "$C" --network none "${WINE_LANG[@]}" -v "$BUILD/setup/velopack-setup.exe:/setup/Setup.exe:ro" \
   -v "$BUILD/releases:/rel:ro" -v "$OUT:/out" opendmt3-wine:local bash -c '
   Xvfb :99 -screen 0 1600x1000x24 -nolisten tcp >/dev/null 2>&1 &
   export WINEPREFIX=/w DISPLAY=:99 WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all
@@ -46,7 +49,9 @@ end=$((SECONDS + 180)); until [ -f "$OUT/.prefix-ready" ] || [ $SECONDS -gt $end
 echo "== $VERSION installed, its settings made, then a program file lost"
 in_c "wine /setup/Setup.exe --silent > /dev/null 2>&1"
 [ "$(installed)" = "$VERSION" ] || fail "Velopack's setup did not install $VERSION"
-python3 -c 'import json, sys; json.dump({"version": 1, "language": "en", "guide_done": True, "mode": "offline", "unlock": False},
+# The language left to Windows (none picked): the installer then speaks Windows' own, Korean on a Korean Windows
+# (OPENDMT3_WINE_LANG), so that run finds its window under its Korean title.
+python3 -c 'import json, sys; json.dump({"version": 1, "language": None, "guide_done": True, "mode": "offline", "unlock": False},
   open(sys.argv[1], "w"))' "$OUT/launcher.json"
 in_c "mkdir -p $CONF && cp /out/launcher.json $CONF/launcher.json"
 
@@ -76,23 +81,23 @@ grep -qiE "traceback|PYI-[0-9]+:ERROR" "$OUT/no-window.txt" && fail "without ope
 
 echo "== the installer"
 in_c "wine /rel/$SETUP > /out/setup.log 2>&1 &"
-end=$((SECONDS + 120)); until windows | grep -q "|openDMT3 Setup$" || [ $SECONDS -gt $end ]; do wait_s 1; done
-windows | grep -q "|openDMT3 Setup$" || fail "the installer's window did not open"
+end=$((SECONDS + 120)); until setup_shown || [ $SECONDS -gt $end ]; do wait_s 1; done
+setup_shown || fail "the installer's window did not open"
 wait_s 2; shot 01-asks
 in_c "cat /w/drive_c/users/root/AppData/Local/Temp/openDMT3-setup.log" > "$OUT/installer.log"
 grep -q "installed $VERSION, this $VERSION" "$OUT/installer.log" || fail "the installer did not see $VERSION installed"
 # The ring starts on Open: the left arrow takes it to Repair, Enter repairs.
-in_c "xdotool search --name 'openDMT3 Setup' windowfocus --sync key --delay 200 Left"
+setup_keys Left
 wait_s 1; shot 02-repair-ringed
-in_c "xdotool search --name 'openDMT3 Setup' windowfocus --sync key Return"
+setup_keys Return
 wait_s 1; shot 03-repairing
 end=$((SECONDS + 180))
 until in_c "[ -e $APP/current/openDMT3.exe ]" && windows | grep -q "|openDMT3$" || [ $SECONDS -gt $end ]; do wait_s 2; done
 in_c "[ -e $APP/current/openDMT3.exe ]" || fail "Repair did not put the lost program file back"
 windows | grep -q "|openDMT3$" || fail "the launcher did not start after Repair"
 [ "$(installed)" = "$VERSION" ] || fail "the installed version is $(installed), not $VERSION"
-end=$((SECONDS + 30)); while windows | grep -q "|openDMT3 Setup$" && [ $SECONDS -lt $end ]; do wait_s 1; done
-windows | grep -q "|openDMT3 Setup$" && fail "the installer's window stayed after the launcher started"
+end=$((SECONDS + 30)); while setup_shown && [ $SECONDS -lt $end ]; do wait_s 1; done
+setup_shown && fail "the installer's window stayed after the launcher started"
 wait_s 3; shot 04-launcher
 in_c "cat $CONF/launcher.json" > "$OUT/launcher-after.json"
 python3 -c 'import json, sys

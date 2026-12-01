@@ -274,6 +274,15 @@ later never runs here (`tests/test_release_notes.py` checks each).
 | `server` | The server's image built, every part's license text in it (`packaging/docker/check_licences.py`), started, `/health` and the site answering with this version, running as its own user; the Helm chart linted and rendered; `./dmt3 expose` (`tests/e2e/expose/run.sh`) with that image | The same commands |
 | `windows` | On `windows-latest`: the unit tests of `tests/core`, `tests/client` and `tests/server` and of the license and release scripts with Windows' own paths, files and processes (`tests/e2e/windows/unit_tests.py`: every test on Windows itself; under Wine it leaves out what Wine cannot show, and says why), then the launcher built with PyInstaller with `native`'s parts, its licenses gathered, and started with `--version` and `--inspect` on a made-up folder (`tests/e2e/windows/built_launcher.py`) | The same commands with the build machine's Windows Python under Wine (`opendmt3-winbuild:local`, a virtual screen and a UTF-8 locale inside), the pins checked against the job's |
 
+## Wine on a Korean Windows
+
+`OPENDMT3_WINE_LANG=ko_KR.UTF-8` runs the Wine tests that run the launcher's installer (`install_and_play.sh`,
+`play_a_song.sh`, `offline_play.sh`, `ingame.sh`, `remote_play.sh`, `setup_over.sh`, `repair.sh`) on a Windows shown in
+Korean: Wine takes Windows' language and its code page (949) from the container's locale. The installer and the
+launcher then speak Korean, and the tests find the installer's window under either title
+(`tests/e2e/windows/installer_window.sh`). `OPENDMT3_E2E_NAME` names each of those tests' containers, so a run beside
+another (an English one) never takes its container.
+
 ## Wine on the GPU
 
 In `packaging/wine` Mesa's llvmpipe draws every frame on the CPU: the client is a 32-bit program, classic Wine runs it

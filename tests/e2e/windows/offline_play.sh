@@ -29,6 +29,8 @@ NAME=$(basename "$PARENT")
 mkdir -p "$OUT"
 # The renderer: the CPU image by default, the GPU image with OPENDMT3_WINE_GPU=1 (gpu.sh).
 . "$(cd "$(dirname "$0")" && pwd)/gpu.sh"
+# The installer's window in either language, and the Windows a test runs on (installer_window.sh).
+. "$(cd "$(dirname "$0")" && pwd)/installer_window.sh"
 # The container's name: opendmt3-offline as the other tests name theirs, or the one OPENDMT3_E2E_NAME gives.
 C=$(wine_name "${OPENDMT3_E2E_NAME:-opendmt3-offline}")
 docker rm -f "$C" >/dev/null 2>&1
@@ -37,7 +39,8 @@ mounts=(-v "$PARENT:/root/Desktop/$NAME:ro" -v "$REL:/rel:ro" -v "$OUT:/out")
 [ -n "$LINKS" ] && mounts+=(-v "$LINKS:$LINKS:ro")
 [ -n "$DLLS" ] && mounts+=(-v "$(realpath "$DLLS"):/dlls:ro")
 # UTF-8 file names on the Linux side; Windows' own code page stays 1252.
-docker run -d --name "$C" --network none -e LANG=C.UTF-8 -e SETUP="$SETUP" "${WINE_RUN_ARGS[@]}" "${mounts[@]}" \
+docker run -d --name "$C" --network none -e LANG=C.UTF-8 "${WINE_LANG[@]}" -e SETUP="$SETUP" "${WINE_RUN_ARGS[@]}" \
+  "${mounts[@]}" \
   "$(wine_image opendmt3-wine:local)" bash -c '
   # The virtual screen kept off the GPU (gpu.sh; plain Xvfb on the CPU image).
   env -u GALLIUM_DRIVER -u LD_LIBRARY_PATH Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
@@ -89,14 +92,16 @@ SETTINGS=/w/drive_c/users/root/AppData/Roaming/openDMT3/launcher.json
 echo "== installer"
 end=$((SECONDS + 120)); until [ -f "$OUT/.prefix-ready" ] || [ $SECONDS -gt $end ]; do wait_s 1; done
 # The installer's own window asks first; Install has the ring, so Enter installs, as a person pressing it would.
-wait_for "\|openDMT3 Setup\|" 120 || fail "the installer's window did not open"
+wait_for "$SETUP_LINE" 120 || fail "the installer's window did not open"
 # A moment for the window to take keys (a key sent as it appears is lost), as install_and_play.sh waits.
 wait_s 2
-docker exec -e DISPLAY=:99 "$C" sh -c 'xdotool search --name "openDMT3 Setup" windowfocus --sync key Return'
-# Still asking ten seconds later: the key was lost after all, so Enter once more.
+# Its size while it asks, in whatever language it asks in (its words set its height).
+asking=$(setup_size)
+setup_keys Return
+# Still asking ten seconds later (the window there at the size it asked in): the key was lost after all, so Enter
+# once more.
 wait_s 10
-windows | grep "|openDMT3 Setup|" | grep -q "Geometry: 552x279" \
-  && docker exec -e DISPLAY=:99 "$C" sh -c 'xdotool search --name "openDMT3 Setup" windowfocus --sync key Return'
+[ -n "$asking" ] && [ "$(setup_size)" = "$asking" ] && setup_keys Return
 wait_for "\|openDMT3\|" 120 || fail "the launcher did not open after the installer"
 wait_s 6; shot 01-guide-1
 
