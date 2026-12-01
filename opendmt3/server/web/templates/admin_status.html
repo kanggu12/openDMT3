@@ -17,6 +17,38 @@
         {# Every account, as the Players list counts them; the label says how many of them are disabled. #}
         <div class="hf"><span class="value">{{ server.accounts.all }}</span><span class="label">{{ w("status.accounts", n=server.accounts.disabled) if server.accounts.disabled else w("status.accounts.all") }}</span></div>
       </div>
+      {# A new server's first steps, read with its figures: one row a step, its lamp (amber while left, lit when done),
+         its state, and the one key that does it at the right: a page, or a value to copy (where the installer goes, or
+         in a container the command that puts it there; the address a launcher asks for), the value in a chip in the
+         state. The group goes once every step is done, or for good with Hide, the group's own key at its end. Tasks and
+         states, never a how-to. #}
+      {% if first.shown %}
+      <div class="first-steps" id="first-steps">
+        <h4>{{ w("first.title") }}</h4>
+        <div class="rows">
+          {% for step in first.steps %}{% set copy = not step.done and step.key in ("installer", "launcher") %}
+          {% set value = step["values"].address if step.key == "launcher" else (step["values"].command or step["values"].folder) %}
+          {% set copy_words = w("first.launcher.key") if step.key == "launcher" else w("first.installer.key.command") if step["values"].command else w("first.installer.key") %}
+          <div class="row first-step {{ 'done' if step.done else 'left' }}" id="first-{{ step.key }}">
+            <p class="row-label"><span class="dot {{ 'on' if step.done else 'look' }}" aria-hidden="true"></span>{{ w("first." + step.key) }}</p>
+            <div class="row-value">
+              <p class="first-state">{{ step.text }}</p>
+              {% if copy %}
+              {# The value in a read-only box its key copies whole (site.js), as wide as the value, a long one wrapped on a
+                 phone (the box grows to show it all: site.js). #}
+              <textarea id="first-{{ step.key }}-value" class="first-value" rows="1" cols="{{ value|length }}" readonly aria-label="{{ w('first.' + step.key) }}">{{ value }}</textarea>
+              {% if step.key == "installer" %}<p class="row-note">{{ w("first.installer.file", file=step["values"].file) }}</p>{% endif %}
+              {% if step.key == "launcher" and not step["values"].reached %}<p class="row-note">{{ w("admin.invite.local") }}</p>{% endif %}
+              {% endif %}
+            </div>
+            {% if not step.done and step.href %}<a class="btn small" href="{{ step.href }}">{{ w("first." + step.key + ".key") }}</a>
+            {% elif copy %}<button type="button" class="btn small" data-copy="first-{{ step.key }}-value" data-word="{{ copy_words }}" data-done="{{ w('form.copied') }}" data-selected="{{ w('form.selected') }}" hidden>{{ copy_words }}</button>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        <form method="post" action="/admin/status" class="group-key first-hide"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="first_hide"><button class="btn small">{{ w("first.hide") }}</button></form>
+      </div>
+      {% endif %}
       {# What may want a look, each line only when it is so, with where to fix it (amber: the site's colour for "look"):
          the head's own lines, read with its figures. #}
       {% for item in look %}

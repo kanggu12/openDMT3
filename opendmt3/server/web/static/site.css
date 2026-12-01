@@ -1452,6 +1452,37 @@ textarea.token { font: 13px/1.6 ui-monospace, Consolas, monospace; word-break: b
 /* A list's filter at the head of its group, a hairline between it and the list. */
 .log-filter { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--seam); }
 .head .alert { margin: 16px 0 0; }
+/* Admin, Status: a new server's first steps on the head's screen, under its figures after a hairline: the group's name,
+   a row a step (its lamp and name, its state with the value to copy under it where the step is a value, and the one
+   key that does it at the right), then Hide, the group's own key at its end. The lamp amber while the step is left, lit
+   once it is done. */
+.first-steps { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--seam); }
+.first-steps > h4 { margin: 0 0 14px; font: 600 15px/1.4 var(--text-face); color: var(--chalk); }
+.first-steps > .group-key { margin: 16px 0 0; }
+/* A step's three parts on one line, its name, its state and its key's words on one baseline. */
+.first-steps .rows > .row { grid-template-columns: var(--row-label, 176px) minmax(0, 1fr) auto; align-items: baseline;
+                            padding: 12px 0; }
+.first-steps .rows > .row:first-child { padding-top: 0; }
+.first-step .dot { display: inline-block; vertical-align: 2px; margin-right: 10px; background: var(--lamp-amber);
+                   box-shadow: var(--lamp-light); }
+.first-step .dot.on { background: var(--lamp-net); }
+.first-step .first-state { margin: 0; }
+.first-step.done .first-state { color: var(--ash); }
+/* The value to copy (a folder, a command, an address): a small read-only box in the code's letters (nothing to type: a
+   quiet edge, no shade), as wide as the value (its columns), never wider than the row, where a long one wraps and the
+   box grows to show it all (site.js); its key in the keys' column. */
+textarea.first-value { display: block; box-sizing: border-box; width: auto; max-width: 100%; height: var(--ctl-sm);
+               min-height: var(--ctl-sm); margin: 8px 0 0; padding: 8px 10px; overflow: hidden; resize: none;
+               font: 400 13px/1.3 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; color: var(--chalk);
+               background-color: var(--well); border-color: var(--seam); box-shadow: none; }
+/* A finger's field: 16 px letters, as every field has them there (Safari zooms into a smaller one). */
+@media (pointer: coarse) { textarea.first-value { font-size: 16px; } }
+@media (max-width: 760px) {
+  /* On a phone: the name, the state (its value to copy as wide as the row at most), then the key at the row's start,
+     each on its own line. */
+  .first-steps .rows > .row { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+  .first-steps .rows > .row > .btn { justify-self: start; }
+}
 .state-item .state .dot { background: var(--lamp-amber); }
 .state-item .state .dot.on { background: var(--lamp-net); }
 /* Found on the server PC: each path in the well's mono letters, its one line under it (lime with a check when it is

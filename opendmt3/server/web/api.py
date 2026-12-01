@@ -53,6 +53,8 @@ from opendmt3.server.web.common import (LICENCE_FACES, _accounts_call, _allowed,
                                  _upload_song_list, LICENCE_PARTS, _own_licence)
 # The Status page's lines to look at, in the page's words (a line of its own here: the list above is shared work).
 from opendmt3.server.web.common import _address, _digits, _invite, _look_text, _import_outcome, _start_import
+# A new server's first steps on the Status tab, their words and their Hide.
+from opendmt3.server.web.common import _first_steps, _first_step_text, _hide_first_steps
 # The machine, when people play, the requests log, the players' last two weeks, stopping the server and the long jobs,
 # as the admin pages show and do them (insights.py).
 from opendmt3.server.web import insights
@@ -1142,11 +1144,35 @@ def routes(site):
         if refused:
             return refused
         w = _words(request)
-        # Each line with the words the page shows for it, beside its key and values.
+        # Each line with the words the page shows for it, beside its key and values (all of them: the page leaves out
+        # the song list's and the installer's while the first steps say them).
         look = [dict(item, text=_look_text(w, item)) for item in _to_look_at(site, row)]
-        # When people play (the Status tab's grid of hours) and who started the server (its Stop).
-        return JSONResponse(dict(_status(site), look=look, song_list=_song_list_state(site),
-                                 hours=insights.play_hours(site), runner=site.runner.view()))
+        server = _status(site)
+        # When people play (the Status tab's grid of hours), who started the server (its Stop), and a new server's
+        # first steps (the head's group).
+        return JSONResponse(dict(server, look=look, song_list=_song_list_state(site), hours=insights.play_hours(site),
+                                 runner=site.runner.view(), first_steps=_first_steps_for(request, server)))
+
+    def _first_steps_for(request, server=None):
+        """The Status tab's first steps as GET /api/v1/server and their own path give them: {"shown", "hidden",
+        "steps"}, each step's state in the caller's words (?lang=) beside its key and values."""
+        first = _first_steps(site, request, server if server is not None else _status(site))
+        w = _words(request)
+        for step in first["steps"]:
+            step["text"] = _first_step_text(w, step)
+        return first
+
+    def api_first_steps(request):
+        """GET (and HEAD): a new server's first steps, as the Status tab's head shows them. DELETE: an admin hides them
+        for good, written and logged as the page's Hide does it."""
+        # Only DELETE changes them: a HEAD, which Starlette lets through with GET, reads like GET.
+        reading = request.method in READS
+        row, refused = _caller(request, admin=True)
+        if refused:
+            return refused
+        if not reading:
+            _hide_first_steps(site, row["who"])
+        return JSONResponse(_first_steps_for(request))
 
     def api_machine(request):
         """The Status tab's Resources card: the machine now and over the last day, and what takes its disk."""
@@ -1575,6 +1601,7 @@ def routes(site):
         Route("/api/v1/server/song_list", api_song_list, methods=["GET", "POST"]),
         Route("/api/v1/server/invite", api_invite),
         Route("/api/v1/server/folders", api_folders),
+        Route("/api/v1/server/first_steps", api_first_steps, methods=["GET", "DELETE"]),
         Route("/api/v1/notice", api_notice, methods=["GET", "POST", "DELETE"]),
         Route("/api/v1/maintenance", api_maintenance, methods=["GET", "POST", "DELETE"]),
         Route("/api/v1/log", api_log),

@@ -83,9 +83,11 @@ class PathLinesTest(WebBase):
 
     def test_the_status_tabs_installer_line_breaks_its_folder_after_each_separator(self):
         from unittest import mock
-        from opendmt3.server.services import sources
+        from opendmt3.server.services import first_steps, sources
         self.make("BOSS", admin=True)
         self.sign_in(self.client, "BOSS")
+        # The first steps hidden: their installer's row says it while they show (FirstStepsTest), the list after.
+        first_steps.hide(self.site.data_dir, "BOSS")
         # A server run as a program (in a container the line names a command instead): no installer to hand out.
         with mock.patch.object(sources, "in_container", lambda: False):
             page = self.client.get("/admin/status").text
@@ -212,3 +214,160 @@ class EmptyStatesTest(WebBase):
         page = self.client.get("/rankings").text
         self.assertEqual(self.tabs(page, "modes"), [("mode-0 on", "STAR"), ("mode-1", "POP"), ("", "Crews")])
         self.assertIn('<span class="numeral">1</span>', page)
+
+
+@unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
+class FirstStepsTest(WebBase):
+    """A new server's first steps on the Status tab's head: one row a step (the song list, a player, the installer, a
+    launcher), each with its lamp, its state and its one key, done once the server shows it is so; the group goes when
+    every step is done, or for good with Hide (kept beside the database), and the API says the same."""
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from opendmt3.server.services import sources
+        # A server run as a program (in a container the installer's row names a command instead): the test's choice.
+        outside = mock.patch.object(sources, "in_container", lambda: False)
+        outside.start()
+        self.addCleanup(outside.stop)
+        self.boss = self.make("BOSS", admin=True)
+        self.sign_in(self.client, "BOSS")
+
+    def steps(self, page=None):
+        """The first steps' rows on the Status page as {key: (state, the row's HTML)}, or None when the group is gone."""
+        page = page if page is not None else self.client.get("/admin/status").text
+        if 'id="first-steps"' not in page:
+            return None
+        group = page.split('id="first-steps"', 1)[1].split('<p class="alert look', 1)[0]
+        rows = re.findall(r'<div class="row first-step (done|left)[^"]*" id="first-(\w+)">(.*?)</div>\s*(?=<div class="row|'
+                          r'</div>)', group, re.S)
+        return {key: (state, html) for state, key, html in rows}
+
+    def form_token(self):
+        """The Status page's form token, as its Hide sends it."""
+        return self.client.get("/admin/status").text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+
+    def token(self):
+        """An API token of the owner's."""
+        return self.client.post("/api/v1/session", json={"login_id": "BOSS", "password": "pass1234"}).json()["token"]
+
+    def test_a_new_servers_status_head_has_four_steps_left_each_with_its_one_key(self):
+        page = self.client.get("/admin/status").text
+        steps = self.steps(page)
+        self.assertEqual(list(steps), ["songs", "players", "installer", "launcher"])
+        self.assertTrue(all(state == "left" for state, _ in steps.values()))
+        # The song list and a player: a key to the page that does it.
+        self.assertIn('<a class="btn small" href="/admin/song_list">Read the song list</a>', steps["songs"][1])
+        self.assertIn('<a class="btn small" href="/admin/players#make">Add a player</a>', steps["players"][1])
+        # The installer: where it goes, in a chip its key copies, the file's name under it; the launcher: the address
+        # it asks for, the same way. Each key in the keys' column, saying what it copies.
+        self.assertIn('id="first-installer-value" class="first-value" rows="1" cols="%d" readonly aria-label="Installer">%s'
+                      % (len(self.site.downloads), self.site.downloads),
+                      steps["installer"][1])
+        self.assertIn("The launcher&#39;s installer: opendmt3-launcher-&lt;version&gt;-windows-x64-installer.exe",
+                      steps["installer"][1])
+        self.assertIn('data-copy="first-installer-value" data-word="Copy the folder"', steps["installer"][1])
+        self.assertIn('aria-label="Launcher">testserver:80</textarea>', steps["launcher"][1])
+        self.assertIn('data-copy="first-launcher-value" data-word="Copy the address"', steps["launcher"][1])
+        # Hide, the group's own key at its end.
+        self.assertIn('<input type="hidden" name="action" value="first_hide"><button class="btn small">Hide</button>',
+                      page.split('<div class="rows">', 2)[1])
+        # What the steps say is not said again in the list to look at (the backup's line stays).
+        self.assertNotIn("No song list", page)
+        self.assertNotIn("No installer", page)
+        self.assertIn('<p class="alert look">No backup', page)
+        # Korean.
+        self.client.cookies.set("opendmt3_lang", "ko")
+        page = self.client.get("/admin/status").text
+        for words in ("<h4>처음 할 일</h4>", ">곡 목록 읽기</a>", ">플레이어 추가</a>", ">폴더 복사</button>", ">주소 복사</button>",
+                      "아직 이 서버에 접속한 런처가 없습니다."):
+            self.assertIn(words, page)
+
+    def test_in_a_container_the_installers_row_copies_the_command_that_puts_it_there(self):
+        from unittest import mock
+        from opendmt3.server.services import sources
+        with mock.patch.object(sources, "in_container", lambda: True):
+            steps = self.steps()
+        self.assertIn('aria-label="Installer">./dmt3 setup --installer FILE</textarea>', steps["installer"][1])
+        self.assertIn('data-word="Copy the command"', steps["installer"][1])
+        self.assertNotIn(self.site.downloads, steps["installer"][1])
+
+    def test_each_step_is_done_once_the_server_shows_it_and_the_group_goes_when_all_are(self):
+        import json
+        import os
+        from opendmt3.server import db
+        from opendmt3.server.services import activity
+        # A song list read: done, its count said.
+        with open(os.path.join(self.tmp, "catalog.json"), "w", encoding="utf-8") as f:
+            json.dump({"songs": [{"number": 1, "title": "Made-up Song"}]}, f)
+        state, html = self.steps()["songs"]
+        self.assertEqual(state, "done")
+        self.assertIn('<p class="first-state">1 song</p>', html)
+        self.assertNotIn("btn", html)
+        # A player besides the owner.
+        self.make("NOVA")
+        self.assertEqual(self.steps()["players"][0], "done")
+        self.assertIn("2 accounts", self.steps()["players"][1])
+        # The installer in the downloads folder: the Download page hands it out.
+        os.makedirs(self.site.downloads)
+        with open(os.path.join(self.site.downloads, "openDMT3-win-Setup.exe"), "wb") as f:
+            f.write(b"MZ")
+        state, html = self.steps()["installer"]
+        self.assertEqual(state, "done")
+        self.assertNotIn("readonly", html)
+        # A launcher that only asked (its connection test) counts: then every step is done and the group goes.
+        self.site.launchers.heard("198.51.100.9", "0.5.0")
+        self.assertIsNone(self.steps())
+        # Known while the server runs only, a launcher is forgotten at a restart; a cabinet that ever connected is kept.
+        from opendmt3.server.web.launchers import Launchers
+        self.site.launchers = Launchers()
+        self.assertEqual(self.steps()["launcher"][0], "left")
+        connection = db.connect(self.site.db_path)
+        try:
+            activity.Activity(connection).seen("198.51.100.9", "1.0", "198.51.100.9:50000")
+            connection.commit()
+        finally:
+            connection.close()
+        self.assertIsNone(self.steps())
+
+    def test_hide_takes_the_group_away_for_good_and_the_api_says_the_same(self):
+        page = self.client.post("/admin/status", data={"csrf": self.form_token(), "action": "first_hide"})
+        self.assertIn("The first steps are hidden.", page.text)
+        self.assertIsNone(self.steps(page.text))
+        # What is left of them is back in the list to look at.
+        self.assertIn("No song list", page.text)
+        self.assertIn("No installer", page.text)
+        # Kept beside the database, said in the change log once, and the API's twin says so with who hid them.
+        self.client.post("/admin/status", data={"csrf": self.form_token(), "action": "first_hide"})
+        auth = {"Authorization": "Bearer " + self.token()}
+        log = self.client.get("/api/v1/log", headers=auth).json()["changes"]
+        self.assertEqual([c["what"] for c in log].count("hid the first steps"), 1)
+        first = self.client.get("/api/v1/server", headers=auth).json()["first_steps"]
+        self.assertFalse(first["shown"])
+        self.assertEqual(first["hidden"]["by"], "BOSS")
+        self.assertEqual([step["key"] for step in first["steps"]], ["songs", "players", "installer", "launcher"])
+
+    def test_the_apis_twin_gives_the_steps_in_the_callers_words_and_hides_them(self):
+        auth = {"Authorization": "Bearer " + self.token()}
+        first = self.client.get("/api/v1/server/first_steps?lang=ko", headers=auth).json()
+        self.assertTrue(first["shown"])
+        self.assertIsNone(first["hidden"])
+        songs = first["steps"][0]
+        self.assertEqual((songs["key"], songs["done"], songs["href"]), ("songs", False, "/admin/song_list"))
+        self.assertEqual(songs["text"], "아직 읽지 않았습니다. 곡이 번호로 나옵니다.")
+        launcher = first["steps"][3]
+        self.assertEqual(launcher["values"], {"address": "testserver:80", "reached": True})
+        # The same as GET /api/v1/server's, whose list to look at stays whole.
+        server = self.client.get("/api/v1/server?lang=ko", headers=auth).json()
+        self.assertEqual(server["first_steps"], first)
+        self.assertEqual([item["key"] for item in server["look"]], ["backup", "songs", "installer"])
+        # A player's token may not; the owner's DELETE hides them, as the page's Hide does.
+        self.make("NOVA")
+        player = self.client.post("/api/v1/session", json={"login_id": "NOVA", "password": "pass1234"}).json()["token"]
+        self.assertEqual(self.client.delete("/api/v1/server/first_steps",
+                                            headers={"Authorization": "Bearer " + player}).status_code, 403)
+        hidden = self.client.delete("/api/v1/server/first_steps", headers=auth).json()
+        self.assertFalse(hidden["shown"])
+        self.assertEqual(hidden["hidden"]["by"], "BOSS")
+        self.assertIsNone(self.steps())
+

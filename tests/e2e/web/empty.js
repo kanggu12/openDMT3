@@ -160,15 +160,18 @@ const adminPages = ['/admin/players', '/admin/crews', '/admin/cabinets', '/admin
         steps: [...document.querySelectorAll('ol.steps li')].map(li => li.innerText), button: !!document.querySelector('a.btn[href="/download/windows"]')}));
       state(lang, width, 'download without an installer', !download.button && download.alert.length > 0 &&
             download.steps.length === 0 && /:4730$/.test(download.address), download);
-      // The Status page before any reading: the song list said once in the list to look at, three "not yet" in the
-      // table, and no line more.
+      // The Status page before any reading: the first steps' four rows, every one left (the song list and the
+      // installer said there once, not again in the list to look at, where at most the backup's line is), three "not
+      // yet" in the table, and no line more.
       await goAdmin('/admin/status');
-      const status = await page.evaluate(() => ({looks: document.querySelectorAll('p.alert.look:not(.data-missing)').length,
+      const status = await page.evaluate(() => ({steps: document.querySelectorAll('#first-steps .first-step').length,
+        left: document.querySelectorAll('#first-steps .first-step.left').length,
+        looks: [...document.querySelectorAll('p.alert.look:not(.data-missing)')].map(p => p.innerText),
         missing: document.querySelectorAll('.data-missing').length,
         stats: [...document.querySelectorAll('.stats')].map(s => s.children.length)}));
       // Four figures in each of the two rows of four.
-      state(lang, width, 'status of an empty server', status.missing === 0 && status.looks >= 2 &&
-            status.stats.every(n => n === 4), status);
+      state(lang, width, 'status of an empty server', status.missing === 0 && status.steps === 4 && status.left === 4 &&
+            status.looks.length <= 1 && status.stats.every(n => n === 4), status);
     }
   }
   // ---- an account made here: the message to send, and which address to send (this browser reached 127.0.0.1)

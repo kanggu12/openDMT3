@@ -132,8 +132,13 @@ API: `GET /api/v1/cabinets?all=1`, `GET /api/v1/launchers`.
 
 From the top:
 
+- **First steps**, on a new server: a row each for the song list, a player besides yours, the installer the Download
+  page hands out and a launcher on this server, its lamp amber while it is left and lit once the server shows it is
+  done, with the one key that does it (**Read the song list**, **Add a player**; the installer's folder, or in Docker
+  the command, and the address a launcher asks for, to copy). A launcher counts once one signed in or asked (until a
+  restart) or once a cabinet connected (for good). The group goes when every step is done, or for good with **Hide**.
 - **To look at**: each line only while it is so (no backup in a week, no song list, no installer, every other account
-  disabled), with the tab that fixes it.
+  disabled), with the tab that fixes it; the song list and the installer only once the first steps are gone.
 - **Who is here** and **the numbers**: when the server started, cabinets connected and seen, accounts, and the stages,
   players, sessions and time played today, in 7 days and in 30 days; the version, the database's size, the last
   backup, the game's port.
@@ -154,8 +159,9 @@ From the top:
 - **Maintenance**: while it is on, the game server refuses card logins; cabinets online stay connected. Every page of
   the players' site says so, and the admin site's rail shows it in pink.
 
-API: `GET /api/v1/server` (the numbers, `look`, `song_list`, `hours` and `runner`), `GET /api/v1/status/machine` (the
-machine now, the day's points and the disk's parts), `POST` and `DELETE /api/v1/notice` and `/api/v1/maintenance`.
+API: `GET /api/v1/server` (the numbers, `look`, `song_list`, `hours`, `runner` and `first_steps`), `GET /api/v1/status/
+machine` (the machine now, the day's points and the disk's parts), `POST` and `DELETE /api/v1/notice` and
+`/api/v1/maintenance`, `DELETE /api/v1/server/first_steps` (**Hide**).
 
 ## Server
 
@@ -265,7 +271,7 @@ Beside the database, in the data folder:
 | :--- | :--- | :--- |
 | `machine.json` | The machine's last day for **Status**: a point every five minutes | A day's points at most, replaced whole: a few tens of KB |
 | `logs/requests.log`, `.1` to `.3` | The requests log for **Logs**, **Requests** | 2 MB each, 8 MB in all, 14 days at most |
-| `notice.json`, `maintenance.json` | The notice and maintenance | A line each |
+| `notice.json`, `maintenance.json`, `first-steps.json` | The notice, maintenance, and the first steps hidden | A line each |
 | `backups/` | The backups | A week of each kind |
 
 The launcher's **Remove all** takes these too, for its built-in server.

@@ -973,6 +973,8 @@ class RouteDocsTest(ApiBase):
             ("GET", "/api/v1/jobs", "/api/v1/jobs", {}),
             ("GET", "/api/v1/jobs/{id}", "/api/v1/jobs/{made_job}", {}),
             ("GET", "/api/v1/server/folders", "/api/v1/server/folders", {}),
+            ("GET", "/api/v1/server/first_steps", "/api/v1/server/first_steps", {}),
+            ("DELETE", "/api/v1/server/first_steps", "/api/v1/server/first_steps", {}),
             ("POST", "/api/v1/notice", "/api/v1/notice", {"json": {"text": "Hello"}}),
             ("GET", "/api/v1/notice", "/api/v1/notice", {}),
             ("DELETE", "/api/v1/notice", "/api/v1/notice", {}),

@@ -34,6 +34,8 @@ from opendmt3.server.services import activity as act
 from opendmt3.server.services import backups as bak
 from opendmt3.server.services import catalog as cat
 from opendmt3.server.services import cards, downloads, files, maintenance, notice, profile, qr, songlist, sources
+# The owner's word that a new server's first steps should go (the Status tab's Hide).
+from opendmt3.server.services import first_steps
 # An account's experience with the admin's change on top (the ranking by level counts it as each card does).
 from opendmt3.server.services import players
 from opendmt3.server.services import records as rec
@@ -837,6 +839,55 @@ def _to_look_at(site, user, now=None):
         # Other accounts there are, and none of them can sign in or play.
         out.append({"key": "accounts", "values": {}, "href": "/admin/players"})
     return out
+
+
+def _first_steps(site, request, server):
+    """A new server's first steps (the Status tab's head and GET /api/v1/server's first_steps): the song list read, an
+    account besides the owner's, the installer the Download page hands out, and a launcher on this server. Each is done
+    once the server shows it is so; a launcher's is a launcher that signed in or only asked (known while the server
+    runs) or a cabinet that ever connected (kept for good). `server` is _status(site)'s numbers. The group shows until
+    every step is done or the owner hid it (services/first_steps.py): {"shown", "hidden", "steps"}, each step
+    {"key", "done", "values", "href"}, `href` the page that does it, or None where a value is copied instead (the
+    installer's folder, or in a container the command that puts it there; the launcher's address for this server)."""
+    songs = cat.load(site.data_dir)
+    accounts = server["accounts"]["all"]
+    # The installer: where it goes, as the list to look at says it (_look_text): in a container the command instead.
+    where = {"command": "./dmt3 setup --installer FILE"} if sources.in_container() else {"folder": site.downloads}
+    # The players' site's address as the launcher asks for it (the Download page's), and whether other PCs reach it.
+    host, port = _host_port(site, request)
+    heard = len(site.launchers.view()) + site.launchers.anonymous()["count"]
+    steps = [
+        {"key": "songs", "done": bool(songs), "values": {"n": len(songs)}, "href": "/admin/song_list"},
+        {"key": "players", "done": accounts > 1, "values": {"n": accounts}, "href": "/admin/players#make"},
+        {"key": "installer", "done": downloads.installer_path(site.downloads) is not None,
+         "values": dict(where, file=INSTALLER), "href": None},
+        {"key": "launcher", "done": bool(heard or server["cabinets"]),
+         "values": {"address": "%s:%d" % (host, port), "reached": _players_address(site, request)[1]}, "href": None},
+    ]
+    hidden = first_steps.hidden(site.data_dir)
+    return {"shown": hidden is None and not all(step["done"] for step in steps), "hidden": hidden, "steps": steps}
+
+
+def _first_step_text(w, step):
+    """A first step's state in the page's words (the page and its API twin say the same): done, or what is left, the
+    installer's with its file's name and where it goes."""
+    if step["done"]:
+        # One song is said as one (the only count of one a done step can have).
+        one = step["key"] == "songs" and step["values"]["n"] == 1
+        return w("first.songs.done.one" if one else "first.%s.done" % step["key"], **step["values"])
+    if step["key"] == "installer":
+        # Where it goes: a folder of this PC, or in a container the command that puts it there.
+        return w("first.installer.command" if "command" in step["values"] else "first.installer.todo")
+    return w("first.%s.todo" % step["key"])
+
+
+def _hide_first_steps(site, who):
+    """The Status tab's first steps hidden for good (services/first_steps.py), with a line in the change log when they
+    were not hidden yet; returns their state as hidden() gives it."""
+    state, changed = first_steps.hide(site.data_dir, who=who)
+    if changed:
+        _log_change(site, who, "hid the first steps")
+    return state
 
 
 def _look_text(w, item):

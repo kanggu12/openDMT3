@@ -440,7 +440,8 @@ CALLS = [
          answer={"version": "string", "game_port": "integer", "started": "integer|null", "connected": "integer",
                  "accounts": "object", "cabinets": "integer", "today": "object", "week": "object", "month": "object",
                  "database_bytes": "integer", "last_backup": "integer|null", "maintenance": "boolean",
-                 "look": "array", "song_list": "object", "hours": "object", "runner": "object"}),
+                 "look": "array", "song_list": "object", "hours": "object", "runner": "object",
+                 "first_steps": "object"}),
     Call("GET", "/api/v1/server/invite", "admin", ADMIN,
          "The Players tab's invite: the site's address for players, whether another PC reaches it, and its QR code "
          "as an SVG picture.",
@@ -494,6 +495,13 @@ CALLS = [
          "The Song list tab's folder browser: a folder of the server PC and the folders in it.",
          params=(query("path", "string", "The folder (the top, /, when not given)."),),
          answer={"path": "string", "up": "string|null", "folders": "array"}, errors=((400, "refused"),)),
+    Call("GET", "/api/v1/server/first_steps", "admin", ADMIN,
+         "A new server's first steps on the Status page (the song list read, a player, the installer to hand out, a "
+         "launcher on this server), each done or left, and whether they show.",
+         params=(LANG,), answer={"shown": "boolean", "hidden": "object|null", "steps": "array"}),
+    Call("DELETE", "/api/v1/server/first_steps", "admin", ADMIN,
+         "Hide the first steps for good, as the Status page's Hide does.",
+         params=(LANG,), answer={"shown": "boolean", "hidden": "object", "steps": "array"}),
     Call("GET", "/api/v1/notice", "signed in", ADMIN, "The notice at the top of every page, or null.",
          answer={"notice": "object|null"}),
     Call("POST", "/api/v1/notice", "admin", ADMIN, "Set the notice (an empty text clears it).",

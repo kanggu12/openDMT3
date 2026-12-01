@@ -446,8 +446,10 @@ class LookTest(SiteBase):
 
     def test_each_line_shows_only_while_it_is_so(self):
         from unittest import mock
-        from opendmt3.server.services import backups, sources
+        from opendmt3.server.services import backups, first_steps, sources
         self.admin()
+        # The first steps hidden: while they show, their rows say the song list and the installer (test_first_run.py).
+        first_steps.hide(self.site.data_dir, "BOSS")
         # A new server: no backup, no song list, no installer; no other account, so nothing about accounts. Run as a
         # program, not in a container: the installer's line names the folder (in a container, ./dmt3 setup).
         with mock.patch.object(sources, "in_container", lambda: False):
@@ -1715,8 +1717,10 @@ class StatesTest(SiteBase):
 
     def test_the_installers_line_names_the_command_where_the_folder_is_out_of_reach(self):
         from unittest import mock
-        from opendmt3.server.services import sources
+        from opendmt3.server.services import first_steps, sources
         self.admin()
+        # The list to look at says the installer once the first steps are hidden (their row says it before).
+        first_steps.hide(self.site.data_dir, "BOSS")
         with mock.patch.object(sources, "in_container", return_value=True):
             page = self.client.get("/admin/status").text
             twin = self.api("GET", "/api/v1/server").json()["look"]
@@ -1775,6 +1779,7 @@ class StatesTest(SiteBase):
             "cleared the notice": "공지를 내렸습니다",
             "started maintenance": "점검을 시작했습니다",
             "ended maintenance": "점검을 끝냈습니다",
+            "hid the first steps": "처음 할 일을 숨겼습니다",
             "deleted the backup a.sqlite": "백업을 삭제했습니다: a.sqlite",
             "reset the plays of NOVA: 14 gone, backed up as b.sqlite":
                 "NOVA의 플레이 기록을 초기화했습니다. 클리어한 스테이지 14개를 지우고 백업해 두었습니다: b.sqlite",
@@ -1820,7 +1825,7 @@ class StatesTest(SiteBase):
                 if name.endswith(".py"):
                     with open(os.path.join(folder, name), encoding="utf-8") as f:
                         calls += len(re.findall(r"(?<!def )\b_log_change\(|self\._log\(", f.read()))
-        self.assertEqual(calls, 37, "a line was added to (or taken from) the change log: give it its words in "
+        self.assertEqual(calls, 38, "a line was added to (or taken from) the change log: give it its words in "
                                     "strings.py (log.change.*) and its line in this test")
 
     def test_home_puts_the_way_to_play_beside_the_dj(self):
