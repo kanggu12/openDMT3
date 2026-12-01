@@ -614,6 +614,25 @@ rows it found. One with none is refused at the start, with the address the data 
 a server with no players. To go back to the SQLite file, download a backup in **Backups**, start a server on a new data
 folder and restore it there.
 
+## A cache
+
+The services can share a cache: Redis 6.2 or later, or Valkey 7.2 or later, at one address (Cluster and Sentinel are
+out of scope: put a single endpoint, a proxy, in front of them). None is needed: one process reads everything from
+its database, and the database stays the record of everything with a cache too, each write made there first. The
+admin pages' **Server** tab sets one on the Data tile's Details (Cache): what to use, its address and its account,
+then a check that must pass before anything is kept (it answers, signs in, is a release openDMT3 takes, writes, reads
+and deletes its keys, passes events on; a user without the rights gets the ACL command its admin runs). The
+deployment's way: `OPENDMT3_CACHE=redis://HOST:6379/0` (`rediss://` with TLS, its certificate checked against the
+trusted authorities; `?tls=on` encrypts without the check), the password apart in `OPENDMT3_CACHE_PASSWORD` (or
+`OPENDMT3_CACHE_PASSWORD_FILE`), an ACL user in the address. `GET /api/v1/server/cache` says how it answers and `POST
+/api/v1/server/cache/test` checks one ([api.md](api.md)).
+
+A cache that is away, slow or restarted never stops the server: a call waits 0.2 s at most, and a failure leaves the
+cache alone for 5 s, then 30 s while it stays away, every read made from the database meanwhile; the Data tile says
+so in plain words, the log says it once, and `opendmt3_cache_up` and `opendmt3_cache_requests_total` count it. Every
+key is under the database's own prefix (`opendmt3:<number>:`), so two servers can share one cache; a reset or a
+restore deletes that prefix's keys alone, never the cache's others.
+
 ## The services apart
 
 One process runs every part of the server, and stays the simple way. On a database server the parts can also run

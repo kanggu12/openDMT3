@@ -74,6 +74,19 @@
             {% endif %}
           </div>
         </div>
+        {# The cache the services share (none by default): its state, and the key that opens its sheet. #}
+        <div class="row acts">
+          <p class="row-label">{{ w("settings.cache") }}</p>
+          <div class="row-body">
+            <div class="row-value">
+              <p class="fact">{% if p.cache.lamp %}<i class="dot {{ p.cache.lamp }}" aria-hidden="true"></i>{% endif %}<span>{{ p.cache.text }}</span></p>
+              {% for note in p.cache.notes %}<p class="row-note">{{ note }}</p>{% endfor %}
+            </div>
+            {% if p.cache.go and not wizard %}
+            <div class="row-actions"><a class="btn small" href="{{ p.cache.go[1] }}">{{ p.cache.go[0] }}</a></div>
+            {% endif %}
+          </div>
+        </div>
         <div class="row">
           <p class="row-label">{{ w("settings.files") }}</p>
           <div class="row-value"><p class="fact"><span><code class="path">{{ data_dir|path }}</code></span></p><p class="row-note">{{ w("settings.files.what") }}</p></div>

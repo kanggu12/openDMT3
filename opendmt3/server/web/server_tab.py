@@ -246,6 +246,55 @@ def split_services(site, w):
     return out
 
 
+def cache_view(site, w, settings=None):
+    """The Data tile's Cache row, and GET /api/v1/server/cache: none; the address answering (its server and release);
+    away (the words that say the server reads from the database meanwhile); too old; waiting for the next start; and
+    the key that opens its sheet (none when the deployment gives the address)."""
+    from opendmt3.server.services import cache as cache_mod
+    from opendmt3.server.web import wizard
+    settings = settings or settings_of(site)
+    running = getattr(site, "shared_cache", None)
+    out = {"configured": False, "address": None, "up": None, "server": None, "since": None, "error": None,
+           "lamp": None, "text": w("settings.cache.none"), "notes": [], "away": False}
+    try:
+        # What runs: the running server's cache (its own config), else what its settings named at the start.
+        config = running.config if running is not None else cache_mod.config_of(settings)
+        # The next start's (the files as they are now, the environment as it is): a change kept waits for it.
+        coming = cache_mod.config_of(settings_mod.Settings(settings.data, argv=(), environ=settings.environ))
+    except cache_mod.CacheError as e:
+        config = coming = None
+        out.update(lamp="bad", text=str(e))
+    if config is None and coming is not None:
+        out.update(configured=True, address=coming.shown(), lamp="wait",
+                   text=w("settings.next_start", what=coming.shown()))
+    elif config is not None and coming is None:
+        out["notes"].append(w("settings.next_start", what=w("settings.cache.none")))
+    if config is not None:
+        out.update(configured=True, address=config.shown())
+        if coming is not None and coming.shown() != config.shown():
+            out["notes"].append(w("settings.next_start", what=coming.shown()))
+        if running is None:
+            out.update(lamp="wait", text=w("settings.next_start", what=config.shown()))
+        elif running.old:
+            out.update(lamp="bad", up=False, server=running.server, text=w(
+                "settings.cache.old", server=(running.server or "").split(" ")[0], version=(running.server or " ")
+                .split(" ")[-1], needed=running.old))
+        else:
+            state = running.state()
+            out.update(up=state["up"], server=state["server"], since=state["since"], error=state["error"])
+            if state["up"]:
+                out.update(lamp="on", text=w("settings.cache.up", server=state["server"] or "Redis",
+                                             address=config.shown()))
+            else:
+                out.update(lamp="bad", text=w("settings.cache.away"), away=True)
+    fixed = (settings.value("cache.url").fixed_by or settings.value("cache.kind").fixed_by)
+    if fixed:
+        out["notes"].append(w("settings.set_by", by=fixed))
+    out["go"] = None if fixed else (w("settings.cache.change" if config is not None else "settings.cache.set_up"),
+                                    wizard.address("/admin/server", "cache"))
+    return out
+
+
 def layout_view(site, w, database_kind=None):
     """How the server's services run, as the Network tile and GET /api/v1/server/services say it: "one" (one process)
     or "split" (game, site and admin apart), its words, and the way to the other where who runs the server has one:
@@ -548,6 +597,8 @@ def page(site, w, tested=None):
     services = split_services(site, w)
     # The layout (one process or apart) and the way to the other: the Network tile's sentence and its Details' row.
     layout = layout_view(site, w, running.get("kind"))
+    # The cache (none by default): the Data tile's Cache row, and its words while it is away.
+    cached = cache_view(site, w)
     listeners = []
     for key, host_key, port_key in LISTENERS:
         host = values[host_key].get("value") or values["game.host"].get("value")
@@ -612,7 +663,7 @@ def page(site, w, tested=None):
     out = {"database": database, "test": _tested(w, tested) if tested is not None else None,
            "listeners": listeners, "metrics": metrics, "restart": restart, "look": look, "trust": trust_view(site, w),
            # A split's services with their lamps (None in one process), and the layout they run in.
-           "services": services, "layout": layout}
+           "services": services, "layout": layout, "cache": cached}
     out["tiles"] = overview(w, out, running, coming, values)
     return out
 
@@ -645,8 +696,11 @@ def overview(w, p, running, coming, values):
     if not d["locked"]:
         key = (w("tile.data.move") if running["kind"] == "sqlite" else w("tile.data.connect"),
                wizard.address("/admin/server", "database"))
-    tiles.append({"key": "data", "icon": "data", "title": w("tile.data"), "lamp": lamp, "sentence": sentence,
-                  "facts": facts, "go": key, "fixed": d["notes"][0] if d["locked"] and d["notes"] else None})
+    # A cache away: the tile amber, its words under the facts (the server reads from the database meanwhile).
+    away = p["cache"]["away"]
+    tiles.append({"key": "data", "icon": "data", "title": w("tile.data"), "lamp": "wait" if away and lamp == "on"
+                  else lamp, "sentence": sentence, "facts": facts, "go": key,
+                  "fixed": p["cache"]["text"] if away else (d["notes"][0] if d["locked"] and d["notes"] else None)})
     # The network: each listener's port, who reaches the site and the admin pages.
     listeners = {l["key"]: l for l in p["listeners"]}
     shown = [l for l in p["listeners"] if l["lamp"] != "off" or l["key"] != "ops"]

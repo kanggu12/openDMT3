@@ -527,6 +527,24 @@ CALLS = [
                  "database_bytes": "integer", "last_backup": "integer|null", "maintenance": "boolean",
                  "look": "array", "song_list": "object", "hours": "object", "runner": "object",
                  "first_steps": "object"}),
+    Call("GET", "/api/v1/server/cache", "admin", ADMIN,
+         "The cache the services share, as the Server tab's Data tile shows it: whether one is set, its address (no "
+         "password), whether it answers, its server and release, since when, why not, and the tile's words (away: the "
+         "server reads from the database meanwhile).",
+         params=(LANG,),
+         answer={"configured": "boolean", "address": "string|null", "up": "boolean|null", "server": "string|null",
+                 "since": "number|null", "error": "string|null", "text": "string", "away": "boolean"}),
+    Call("POST", "/api/v1/server/cache/test", "admin", ADMIN,
+         "A cache tried as the Server tab's sheet checks it, nothing kept: it answers, signs in, is a release openDMT3 "
+         "takes, writes, reads and deletes its keys, passes events on; each check's row, the first refusal's words "
+         "with its next step (an ACL user without the rights: the command its admin runs).",
+         params=(LANG, body("host", "string", "The cache's server.", required=True),
+                 body("port", "integer", "Its port (6379)."), body("db", "integer", "Its database number (0)."),
+                 body("user", "string", "An ACL user (none: the default user)."),
+                 body("password", "string", "Its password (none: the one kept)."),
+                 body("tls", "string", "off, on or verify.")),
+         answer={"ok": "boolean", "name": "string|null", "version": "string|null", "checks": "array"},
+         errors=((400, "bad_request"), (400, "refused"))),
     Call("GET", "/api/v1/server/services", "admin", ADMIN,
          "How the server's services run, as the Server tab's Network tile shows it: layout one (one process) or split "
          "(game, site and admin apart, each with its lamp), the command to the other layout where who runs the server "

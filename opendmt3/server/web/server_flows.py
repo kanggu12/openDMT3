@@ -956,7 +956,217 @@ TRUST = wizard.Flow("trust", "tile.trust.add", [
 ])
 
 
-FLOWS = {f.name: f for f in (DATABASE, PORTS, METRICS, TRUST)}
+# ------------------------------------------------------------------------------------------- the cache
+
+CACHE_KEYS = ("host", "port", "db", "user", "tls")
+
+
+def _cache_start(ctx):
+    """The sheet's values from the settings kept (once): the kind and the fields, never the password."""
+    if ctx.values.get("started"):
+        return
+    ctx.values["started"] = True
+    values = _values(ctx)
+    ctx.values["kind"] = "redis" if _kept(values, "cache.kind") == "redis" else None
+    for key in CACHE_KEYS:
+        found = _kept(values, "cache." + key)
+        if found not in (None, ""):
+            ctx.values[key] = found
+
+
+def _cache_none(ctx):
+    """The steps after the kind are skipped when no cache is chosen."""
+    return ctx.values.get("kind") == "none"
+
+
+def cache_kind_content(ctx):
+    _cache_start(ctx)
+    on = _kept(_values(ctx), "cache.kind") == "redis"
+    chosen = ctx.values.get("kind") or "redis"
+    return {"field": "kind", "choices": [
+        {"value": "redis", "icon": "server", "title": ctx.w("flow.cache.redis"), "fact": ctx.w("flow.cache.redis.fact"),
+         "needs": ctx.w("flow.cache.redis.needs"), "current": on, "chosen": chosen == "redis", "off": False},
+        {"value": "none", "icon": "data", "title": ctx.w("flow.cache.none"), "fact": ctx.w("flow.cache.none.fact"),
+         "needs": "", "current": not on, "chosen": chosen == "none", "off": False}]}
+
+
+def cache_kind_accept(ctx, form):
+    if form.get("kind") not in ("redis", "none"):
+        return {"base": ctx.w("flow.cache.choose")}
+    ctx.values["kind"] = form.get("kind")
+    return {}
+
+
+def cache_where_content(ctx):
+    _cache_start(ctx)
+    v, values = ctx.values, _values(ctx)
+    kept = values["cache.password"].get("set") or (values["cache.password"].get("next_start") or {}).get("set")
+    tls = [{"value": c, "words": ctx.w("settings.tls_short." + c)} for c in ("off", "on", "verify")]
+    fields = [
+        [_field(ctx, "cache.host", value=v.get("host"), placeholder="cache.example.lan",
+                words=ctx.w("settings.field.database_host")),
+         _field(ctx, "cache.port", "int", "port", value=v.get("port") or 6379,
+                words=ctx.w("settings.field.database_port"))],
+        [_field(ctx, "cache.user", value=v.get("user"), words=ctx.w("settings.field.database_user")),
+         _field(ctx, "cache.password", "secret", words=ctx.w("settings.field.database_password"),
+                hint=ctx.w("settings.password.set") if (v.get("password") or kept) else None)]]
+    advanced = [_field(ctx, "cache.tls", "choice", value=v.get("tls") or "off", choices=tls,
+                       words=ctx.w("settings.field.database_tls")),
+                _field(ctx, "cache.db", "int", "port", value=v.get("db") or 0, words=ctx.w("flow.cache.db"))]
+    return {"groups": fields, "advanced": advanced, "advanced_open": any(f["error"] for f in advanced),
+            "advanced_said": ctx.w("flow.db.advanced", tls=ctx.w("settings.tls." + (v.get("tls") or "off")))}
+
+
+def cache_where_accept(ctx, form):
+    errors = {}
+    for key in CACHE_KEYS + ("password",):
+        name = "cache." + key
+        if name not in form:
+            continue
+        value = form.get(name) or ""
+        if key == "password":
+            # A password typed is kept for the check and the change; an empty field keeps the one kept before.
+            if value:
+                ctx.values["password"] = value
+            continue
+        try:
+            ctx.values[key] = _read(ctx, name, value.strip()) if value.strip() != "" else None
+        except settings_mod.SettingsError as e:
+            errors[name] = str(e)
+    if not errors and not ctx.values.get("host"):
+        errors["cache.host"] = ctx.w("flow.field.needed")
+    ctx.draft.results.pop("cache_check", None)
+    return errors
+
+
+def _cache_config(ctx):
+    """The cache the sheet names: its fields, the password typed or the one kept, TLS's authorities the trusted ones."""
+    from opendmt3.server import trust
+    from opendmt3.server.services import cache
+    settings = _settings(ctx)
+    v = ctx.values
+    password = v.get("password") or settings.get("cache.password")
+    return cache.Config(v.get("host"), v.get("port") or 6379, v.get("db") or 0, v.get("user"), password,
+                        v.get("tls") or "off", trust.bundle(ctx.site.data_dir, settings))
+
+
+def cache_check_rows(w, found):
+    """The checks' rows ({key, name, state, words}) of cache.check's answer: each passed, the first refused with its
+    words, the rest not tried (quiet). Shared with the API's answer."""
+    from opendmt3.server.services import cache
+    done = {row["key"]: row for row in found["rows"]}
+    rows, failed = [], False
+    for key in cache.CHECKS:
+        row = done.get(key)
+        if row is None or failed:
+            rows.append({"key": key, "name": w("cache.check." + key), "state": "quiet",
+                         "words": w("cache.check.not_tried")})
+            continue
+        if row["ok"]:
+            words = w("cache.check.ok.version", server="Valkey" if found.get("name") == "valkey" else "Redis",
+                      version=found.get("version") or "") if key == "version" else w("cache.check.ok")
+            rows.append({"key": key, "name": w("cache.check." + key), "state": "on", "words": words})
+            continue
+        failed = True
+        rows.append({"key": key, "name": w("cache.check." + key), "state": "bad",
+                     "words": w("cache.refusal." + (row["code"] or "other"), **dict({"why": ""}, **row["values"])),
+                     "command": row.get("command")})
+    return rows
+
+
+def _cache_checked(ctx, again=False):
+    """cache.check's answer for the sheet's values (kept for the page drawn again; made again on Check again)."""
+    from opendmt3.server.services import cache, state
+    found = ctx.draft.results.get("cache_check")
+    if found is None or again:
+        connection = ctx.site.connect()
+        try:
+            prefix = "opendmt3:%d:" % state.identity(connection)
+        finally:
+            connection.close()
+        try:
+            found = cache.check(_cache_config(ctx), prefix)
+        except cache.CacheError as e:
+            found = {"rows": [{"key": "reach", "ok": False, "code": "other", "values": {"why": str(e)},
+                               "command": None}], "name": None, "version": None}
+        ctx.draft.results["cache_check"] = found
+    return found
+
+
+def cache_check_content(ctx):
+    found = _cache_checked(ctx)
+    rows = cache_check_rows(ctx.w, found)
+    command = next((r["command"] for r in rows if r.get("command")), None)
+    return {"checks": rows, "passed": all(r["state"] == "on" for r in rows), "ask_authority": any(
+        r["state"] == "bad" and r["key"] == "reach" and "Trust" in r["words"] for r in rows), "code": command,
+            "code_words": ctx.w("cache.command") if command else None, "code_wrap": bool(command),
+            "code_rows": -(-len(command) // CODE_ROW) if command else None, "ask_client": None, "replace": None,
+            "again": ctx.w("flow.check.again")}
+
+
+def cache_check_waiting(ctx):
+    found = ctx.draft.results.get("cache_check")
+    return not (found and all(row["ok"] for row in found["rows"]) and len(found["rows"]) == len(CACHE_CHECKS()))
+
+
+def CACHE_CHECKS():
+    from opendmt3.server.services import cache
+    return cache.CHECKS
+
+
+def cache_check_accept(ctx, form):
+    if form.get("go") == "again":
+        _cache_checked(ctx, again=True)
+        return {"base": ""} if cache_check_waiting(ctx) else {}
+    if cache_check_waiting(ctx):
+        return {"base": ""}
+    return {}
+
+
+def _cache_changes(ctx):
+    """The settings the sheet keeps: the kind, and with a cache its fields and a password typed."""
+    if _cache_none(ctx):
+        return {"cache.kind": "none"}
+    changes = {"cache.kind": "redis"}
+    for key in CACHE_KEYS:
+        changes["cache." + key] = ctx.values.get(key)
+    if ctx.values.get("password"):
+        changes["cache.password"] = ctx.values["password"]
+    return changes
+
+
+def cache_review_content(ctx):
+    if _cache_none(ctx):
+        return _at_start(ctx, [ctx.w("flow.cache.will_none")])
+    return _at_start(ctx, [ctx.w("flow.cache.will", address=_cache_config(ctx).shown())])
+
+
+def cache_review_accept(ctx, form):
+    errors = _keep(ctx, _cache_changes(ctx), "cache")
+    if not errors:
+        ctx.draft.results["kept"] = True
+    return errors
+
+
+def cache_done_content(ctx):
+    return {"fact": ctx.w("flow.cache.done" if ctx.draft.results.get("kept") else "flow.nothing"),
+            "restart": _restart(ctx) and bool(ctx.draft.results.get("kept"))}
+
+
+CACHE = wizard.Flow("cache", "flow.cache.title", [
+    wizard.Step("kind", "flow.cache.step.kind", "flow.cache.q.kind", "choose", content=cache_kind_content,
+                accept=cache_kind_accept),
+    wizard.Step("where", "flow.cache.step.where", "flow.cache.q.where", "fields", content=cache_where_content,
+                accept=cache_where_accept, skip=_cache_none),
+    wizard.Step("check", "flow.cache.step.check", "flow.cache.q.check", "checks", content=cache_check_content,
+                accept=cache_check_accept, waiting=cache_check_waiting, skip=_cache_none),
+    wizard.Step("review", "flow.step.review", "flow.q.review", "review", content=cache_review_content,
+                accept=cache_review_accept, main=lambda ctx: ctx.w("flow.cache.keep")),
+    wizard.Step("done", "flow.step.done", "flow.q.done", "done", content=cache_done_content),
+])
+
+
+FLOWS = {f.name: f for f in (DATABASE, PORTS, METRICS, TRUST, CACHE)}
 
 
 def slow(flow, step):

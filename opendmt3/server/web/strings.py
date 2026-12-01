@@ -1563,6 +1563,85 @@ TEXT = {
     "settings.where": ("Where the data lives", "데이터가 있는 곳"),
     "settings.serves": ("What it serves", "서버가 여는 곳"),
     "settings.database": ("Database", "데이터베이스"),
+    # The cache (services/cache.py): the Data tile's row, its sheet (server_flows CACHE), its checks and refusals.
+    "settings.cache": ("Cache", "캐시"),
+    "settings.cache.none": ("None: every read from the database", "없음: 모두 데이터베이스에서 읽습니다"),
+    "settings.cache.up": ("{server} at {address}, answering", "{server}, {address}, 답하는 중"),
+    "settings.cache.away": ("The cache does not answer, so the server reads straight from the database. It runs on "
+                            "as before, and uses the cache again once it answers.",
+                            "캐시 서버가 답하지 않아 데이터베이스에서 바로 읽고 있습니다. 서버는 그대로 돌고, 캐시가 "
+                            "다시 답하면 저절로 씁니다."),
+    "settings.cache.old": ("{server} {version} is older than openDMT3 takes ({needed}): the server runs without it.",
+                           "{server} {version}은 openDMT3가 받는 것보다 오래되었습니다({needed} 필요). 서버는 캐시 "
+                           "없이 돕니다."),
+    "settings.cache.set_up": ("Set up a cache", "캐시 설정"),
+    "settings.cache.change": ("Change the cache", "캐시 바꾸기"),
+    "flow.cache.title": ("Cache", "캐시"),
+    "flow.cache.step.kind": ("Cache", "캐시"),
+    "flow.cache.q.kind": ("Use a cache?", "캐시를 쓸까요?"),
+    "flow.cache.redis": ("Redis or Valkey", "Redis 또는 Valkey"),
+    "flow.cache.redis.fact": ("The services share lists, limits and events through it; the database stays the record.",
+                              "서비스들이 목록, 제한, 알림을 함께 씁니다. 기록은 그대로 데이터베이스에 남습니다."),
+    "flow.cache.redis.needs": ("Redis 6.2 or later, or Valkey 7.2 or later, at one address",
+                               "Redis 6.2 이상 또는 Valkey 7.2 이상, 주소 하나"),
+    "flow.cache.none": ("None", "쓰지 않음"),
+    "flow.cache.none.fact": ("Every read from the database, as one process needs.",
+                             "모두 데이터베이스에서 읽습니다. 한 프로세스에는 이것으로 충분합니다."),
+    "flow.cache.choose": ("Choose one.", "하나를 고르세요."),
+    "flow.cache.step.where": ("Address", "주소"),
+    "flow.cache.db": ("Database number", "데이터베이스 번호"),
+    "flow.cache.q.where": ("Where is the cache, and how does this server sign in?", "캐시는 어디에 있고, 어떻게 "
+                                                                                 "로그인하나요?"),
+    "flow.cache.step.check": ("Check", "확인"),
+    "flow.cache.q.check": ("Checking the cache", "캐시 확인"),
+    "flow.cache.will": ("From the next start the services use {address}.", "다음 시작부터 서비스들이 {address}을(를) "
+                                                                         "씁니다."),
+    "flow.cache.will_none": ("From the next start every read goes to the database.", "다음 시작부터 모두 데이터베이스에서 "
+                                                                                    "읽습니다."),
+    "flow.cache.keep": ("Keep it", "저장"),
+    "flow.cache.done": ("Kept for the next start.", "다음 시작부터 적용되도록 저장했습니다."),
+    "cache.check.reach": ("Answers at its address", "주소에서 답함"),
+    "cache.check.sign_in": ("Signs in", "로그인"),
+    "cache.check.version": ("Its release", "버전"),
+    "cache.check.keys": ("Writes, reads and deletes its keys", "키 쓰기, 읽기, 지우기"),
+    "cache.check.events": ("Passes events on", "알림 전달"),
+    "cache.check.ok.version": ("{server} {version}", "{server} {version}"),
+    "cache.check.ok": ("Done", "됨"),
+    "cache.check.not_tried": ("Not tried yet", "아직 확인하지 않음"),
+    "cache.refusal.name": ("No server of that name was found. Check the name, or give its address.",
+                           "그 이름의 서버를 찾지 못했습니다. 이름을 확인하거나 주소를 넣으세요."),
+    "cache.refusal.refused": ("The server turned the connection away: nothing listens on that port. Check the port "
+                              "and that the cache runs.",
+                              "서버가 연결을 받지 않았습니다. 그 포트에서 듣는 것이 없습니다. 포트와 캐시가 도는지 "
+                              "확인하세요."),
+    "cache.refusal.timeout": ("The server did not answer in time. Check the address, and that this server reaches it "
+                              "(a firewall).",
+                              "서버가 제때 답하지 않았습니다. 주소와, 이 서버에서 닿는지(방화벽) 확인하세요."),
+    "cache.refusal.tls_untrusted": ("Its certificate is signed by an authority this server does not trust. Add the "
+                                    "authority on the Trust tile, then check again.",
+                                    "인증서를 서명한 기관을 이 서버가 믿지 않습니다. 신뢰 타일에서 기관을 추가하고 다시 "
+                                    "확인하세요."),
+    "cache.refusal.tls_name": ("Its certificate is for another name. Connect by the name the certificate gives.",
+                               "인증서가 다른 이름의 것입니다. 인증서에 있는 이름으로 접속하세요."),
+    "cache.refusal.tls_mismatch": ("One side speaks TLS and the other does not. Set TLS as the cache has it.",
+                                   "한쪽만 TLS를 씁니다. 캐시에 맞게 TLS를 고르세요."),
+    "cache.refusal.password_needed": ("It asks for a password. Give the cache's password, and its user for an ACL "
+                                      "user.",
+                                      "비밀번호를 요구합니다. 캐시의 비밀번호를 넣고, ACL 사용자면 사용자도 넣으세요."),
+    "cache.refusal.wrong_password": ("The user or the password is wrong, or the user is off. Check both.",
+                                     "사용자나 비밀번호가 틀렸거나 사용자가 꺼져 있습니다. 둘 다 확인하세요."),
+    "cache.refusal.rights": ("This user may not do what openDMT3 needs with its keys. The cache's admin runs the "
+                             "command below, then check again.",
+                             "이 사용자에게 필요한 권한이 없습니다. 캐시 관리자가 아래 명령을 실행한 뒤 다시 "
+                             "확인하세요."),
+    "cache.refusal.too_old": ("{server} {version} is older than openDMT3 takes: {needed} is needed.",
+                              "{server} {version}은 openDMT3가 받는 것보다 오래되었습니다. {needed}이 필요합니다."),
+    "cache.refusal.other": ("It refused: {why}", "거절했습니다: {why}"),
+    "cache.refusal.no_library": ("This openDMT3 has no driver for a cache (redis-py): install the release's own, or "
+                                 "use the server's package or image, which carry it.",
+                                 "이 openDMT3에는 캐시용 드라이버(redis-py)가 없습니다. 릴리스의 드라이버를 설치하거나, "
+                                 "드라이버가 들어 있는 서버 패키지나 이미지를 쓰세요."),
+    "cache.command": ("As the cache's admin", "캐시 관리자가 실행할 명령"),
     "settings.files": ("Files", "파일"),
     "settings.files.what": ("The song list and its pictures, the players' pictures, the backups and the logs",
                             "곡 목록과 그림, 플레이어 사진, 백업, 로그"),
@@ -1799,6 +1878,7 @@ TEXT = {
     "flow.field.number": ("A whole number.", "정수만 받습니다."),
     "flow.field.pem": ("A PEM text (-----BEGIN CERTIFICATE-----).", "PEM 텍스트만 받습니다(-----BEGIN CERTIFICATE-----)."),
     "flow.field.choice": ("One of the choices.", "고를 수 있는 값만 받습니다."),
+    "flow.field.needed": ("Needed.", "필요합니다."),
     # Every flow's last two steps.
     "flow.step.review": ("What changes", "바뀌는 것"),
     "flow.q.review": ("This is what changes", "이렇게 바뀝니다"),

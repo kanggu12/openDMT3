@@ -46,6 +46,8 @@ from opendmt3.server.server import DEFAULT_PORT, GameServer
 from opendmt3.core import errors, language
 from opendmt3.server.services import accounts, activity, backups, catalog, notify, presence, records, songlist
 from opendmt3.server.services import sources, spool
+# The cache the services share (DESIGN 10), when the settings name one.
+from opendmt3.server.services import cache as shared_cache
 
 WEB_PORT = 4730
 # The admin pages' own port: the players' site's next.
@@ -347,6 +349,11 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         # close; the handler goes with the run.
         off_terminate()
         return
+    # The cache the services share (services/cache.py), none by default: its first ask (its release) made off the
+    # start's path, so a cache away never holds a start up.
+    shared = shared_cache.start(settings, lambda: database.connect("site")) if settings is not None else None
+    if shared is not None:
+        asyncio.get_running_loop().run_in_executor(None, shared.hello)
     connection = database.connect("game")
     switch.record(data, opened)
     game, held, tasks = None, None, []
@@ -390,6 +397,8 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
                     settings=settings, database=database)
         # The operations listener, for the Server tab's lamps and its metrics' last read (None: none this run).
         site.ops = operations
+        # The cache, for the Server tab's Data tile (None without one).
+        site.shared_cache = shared
         if role != "all":
             # One service of a split: the game read from its rows, the launchers and the change count shared.
             site.split(role)
@@ -510,6 +519,8 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         connection.close()
         if held is not None:
             held.close()
+        if shared is not None:
+            shared.close()
         # The pools' connections (none for SQLite's file).
         database.close()
 

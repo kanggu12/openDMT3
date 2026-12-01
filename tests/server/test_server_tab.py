@@ -9,6 +9,8 @@ import shutil
 import tempfile
 import unittest
 
+from opendmt3.server import settings as settings_mod
+
 from opendmt3.server import settings as st
 from opendmt3.server.db import config as dbconfig
 from opendmt3.server.web import server_tab, strings
@@ -517,6 +519,46 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn('<textarea id="sheet-code" class="code wrap" readonly rows="2" spellcheck="false">'
                       "CREATE DATABASE opendmt3 OWNER opendmt3 ...;</textarea>", check)
         self.assertIn('<button class="btn primary" name="go" value="again">Check again</button>', check)
+
+    def test_a_cache_is_set_up_from_its_sheet_and_its_row_says_how_it_answers(self):
+        # CACHE-08: the Data tile's Cache row (none; kept for the next start; answering with its server; away with
+        # the words that the server reads from the database, the tile amber), its sheet (kind, address and account,
+        # the checks, kept for the next start) and GET /api/v1/server/cache saying the same.
+        from unittest import mock
+        from opendmt3.server.services import cache
+        from tests.server.test_cache import FakeClient
+        page = self.page("/admin/server?more=data")
+        self.assertIn("None: every read from the database", page)
+        self.assertIn('href="/admin/server?flow=cache#sheet">Set up a cache</a>', page)
+        passed = {"rows": [{"key": k, "ok": True, "code": None, "values": {}, "command": None} for k in cache.CHECKS],
+                  "name": "redis", "version": "7.4.2", "ms": 1}
+        with mock.patch.object(cache, "check", return_value=passed):
+            pages = self.flow("cache", {"kind": "redis"}, {"cache.host": "cache.example.lan", "cache.password": "pw"},
+                              {}, {})
+        self.assertEqual([self.at(page) for page in pages], ["kind", "where", "check", "review", "done"])
+        self.assertIn("Redis 7.4.2", pages[2])
+        self.assertIn("From the next start the services use redis://cache.example.lan:6379/0 (password set).",
+                      pages[3])
+        self.assertIn("Kept for the next start.", pages[-1])
+        settings = settings_mod.Settings(self.site.data_dir, argv=(), environ={})
+        self.assertEqual((settings.get("cache.kind"), settings.get("cache.host"), settings.get("cache.password")),
+                         ("redis", "cache.example.lan", "pw"))
+        self.assertIn("At the next start: redis://cache.example.lan:6379/0 (password set)",
+                      self.page("/admin/server?more=data"))
+        # Running: answering, then away (the tile amber, its words), back again.
+        client = FakeClient()
+        running = cache.Cache(cache.Config("cache.example.lan", password="pw"), "opendmt3:1:", client=client)
+        running.server = "Redis 7.4.2"
+        self.site.shared_cache = running
+        self.assertIn("Redis 7.4.2 at redis://cache.example.lan:6379/0 (password set), answering",
+                      self.page("/admin/server?more=data"))
+        client.down = True
+        running.get("x")
+        page = self.page("/admin/server")
+        self.assertIn('<h3 id="tile-data"><i class="dot wait" aria-hidden="true"></i>', page)
+        self.assertIn("The cache does not answer, so the server reads straight from the database.", page)
+        answer = self.call("GET", "/api/v1/server/cache", self.token("BOSS")).json()
+        self.assertEqual((answer["configured"], answer["up"], answer["away"]), (True, False, True))
 
     def test_the_network_tile_says_the_layout_and_the_command_to_the_other(self):
         # SPLIT-23: one process or apart in the tile's sentence and its Details' Layout row; under Docker Compose the

@@ -101,8 +101,11 @@ def config_of(settings):
 
 def client_for(config, wait=WAIT):
     """redis-py's client for `config`, each call waiting `wait` seconds at most, bytes in and out (a key's value is
-    the caller's JSON)."""
-    import redis
+    the caller's JSON). CacheError when this openDMT3 has no driver (redis-py), as a database server's says it."""
+    try:
+        import redis
+    except ImportError as e:
+        raise CacheError("this openDMT3 has no driver for a cache (redis-py: %s)" % e, "no_library") from None
     options = dict(host=config.host, port=config.port, db=config.db, username=config.user, password=config.password,
                    socket_timeout=wait, socket_connect_timeout=wait, health_check_interval=0)
     if config.tls != "off":
@@ -231,6 +234,27 @@ class Cache:
         return {"address": self.config.shown(), "up": self.up and self.error is None, "since": self.since,
                 "error": self.error, "server": self.server}
 
+    def hello(self):
+        """The server and release that answer (INFO), kept for the page; one older than openDMT3 takes is never used
+        (said once, every call then None as while away). True when it answered."""
+        info = self.call("info", lambda c: c.info("server"))
+        if info is None:
+            return False
+        name, version = version_of(info)
+        self.server = "%s %s" % ("Valkey" if name == "valkey" else "Redis", ".".join(str(n) for n in version))
+        needed = too_old(name, version)
+        if needed:
+            log.warning("the cache at %s is %s, older than openDMT3 takes (%s): the server runs without it",
+                        self.config.shown(), self.server, needed)
+            self.old = needed
+            # Never asked again: its calls answered None as while it is away, for good.
+            self._away_until = float("inf")
+            UP.set(0)
+        return True
+
+    # The release needed when the one that answered is too old (hello), else None.
+    old = None
+
     def close(self):
         if self._client is not None:
             try:
@@ -291,8 +315,12 @@ def check(config, prefix, client=None, wait=3.0):
     order, {"key", "ok", "code", "values", "command"}, the first that fails ending them (the rest not tried);
     `version` (name, release) and `ms` beside them."""
     import secrets
-    client = client or client_for(config, wait=wait)
     rows, found = [], {"name": None, "version": None, "ms": None}
+    try:
+        client = client or client_for(config, wait=wait)
+    except CacheError as e:
+        rows.append({"key": "reach", "ok": False, "code": e.code, "values": {"why": str(e)}, "command": None})
+        return {"rows": rows, **found}
     started = time.monotonic()
 
     def failed(key, error=None, code=None, values=None, command=None):
@@ -360,3 +388,23 @@ def check(config, prefix, client=None, wait=3.0):
             client.close()
         except Exception:  # noqa: BLE001 - nothing left to close
             pass
+
+
+def start(settings, connect):
+    """The running server's Cache from its settings, or None without one (or with an address that names none: said
+    once in the log, the server runs without it). Its prefix is the database's number (state.identity, read on a
+    connection `connect` gives); nothing is asked of the cache here, so it never holds a start up."""
+    from opendmt3.server.services import state
+    try:
+        config = config_of(settings)
+    except CacheError as e:
+        log.warning("the cache's settings name no cache (%s): the server runs without one", e)
+        return None
+    if config is None:
+        return None
+    connection = connect()
+    try:
+        prefix = "opendmt3:%d:" % state.identity(connection)
+    finally:
+        connection.close()
+    return Cache(config, prefix)

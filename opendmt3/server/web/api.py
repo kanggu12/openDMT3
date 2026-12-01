@@ -1286,6 +1286,51 @@ def routes(site):
             _hide_first_steps(site, row["who"])
         return JSONResponse(_first_steps_for(request))
 
+    async def api_cache(request):
+        """GET (and HEAD): the cache as the Server tab's Data tile shows it (server_tab.cache_view): none, its address
+        (no password) answering with its server and release, away, too old, or waiting for the next start."""
+        return await threaded(_cache_view, request)
+
+    def _cache_view(request):
+        row, refused = _caller(request, admin=True)
+        if refused:
+            return refused
+        found = server_tab.cache_view(site, _words(request))
+        return JSONResponse({key: found[key] for key in ("configured", "address", "up", "server", "since", "error",
+                                                          "text", "away")})
+
+    async def api_cache_test(request):
+        """POST {"host", "port", "db", "user", "password", "tls"}: the cache's checks as the sheet makes them
+        (server_flows.cache_check_rows), nothing kept: {"ok", "name", "version", "checks"}."""
+        body = await _json_object(request)
+        return await threaded(_cache_test, request, body)
+
+    def _cache_test(request, body):
+        row, refused = _caller(request, admin=True)
+        if refused:
+            return refused
+        if not isinstance(body, dict):
+            return _error(400, "bad_request", "send JSON: {\"host\": ..., \"port\": ..., \"password\": ...}")
+        from opendmt3.server import trust
+        from opendmt3.server.services import cache as cache_mod, state
+        from opendmt3.server.web import server_flows
+        settings = server_tab.settings_of(site)
+        try:
+            config = cache_mod.Config(body.get("host"), body.get("port") or 6379, body.get("db") or 0,
+                                      body.get("user"), body.get("password") or settings.get("cache.password"),
+                                      body.get("tls") or "off", trust.bundle(site.data_dir, settings))
+        except (cache_mod.CacheError, TypeError, ValueError) as e:
+            return _error(400, "refused", str(e))
+        connection = site.connect()
+        try:
+            prefix = "opendmt3:%d:" % state.identity(connection)
+        finally:
+            connection.close()
+        found = cache_mod.check(config, prefix)
+        checks = server_flows.cache_check_rows(_words(request), found)
+        return JSONResponse({"ok": all(c["state"] == "on" for c in checks), "name": found.get("name"),
+                             "version": found.get("version"), "checks": checks})
+
     async def api_services(request):
         """GET (and HEAD): how the server's services run, as the Server tab's Network tile shows it: the layout (one
         process, or game, site and admin apart), the command to the other where who runs the server takes one, and
@@ -1878,6 +1923,8 @@ def routes(site):
         Route("/api/v1/jobs", api_jobs),
         Route("/api/v1/jobs/{id}", api_job),
         Route("/api/v1/server/song_list", api_song_list, methods=["GET", "POST"]),
+        Route("/api/v1/server/cache", api_cache),
+        Route("/api/v1/server/cache/test", api_cache_test, methods=["POST"]),
         Route("/api/v1/server/services", api_services),
         Route("/api/v1/server/settings", api_settings, methods=["GET", "PATCH"]),
         Route("/api/v1/server/settings/test", api_settings_test, methods=["POST"]),
