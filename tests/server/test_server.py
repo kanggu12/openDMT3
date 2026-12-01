@@ -485,6 +485,28 @@ class CardLoginTest(LoopTest):
         self.assertEqual(plays[0]["counts"], "0,43,20,0,0,1,0")
         self.assertEqual(len(bytes(plays[0]["record"])), 47)
 
+    async def test_card_logins_and_stages_are_counted_for_the_metrics(self):
+        # OPS-10: by result, by mode and by why, from the process's own counts (the scrape renders them).
+        from opendmt3.server import server as game
+
+        def counts():
+            return (game.LOGINS.value(result="unknown"), game.LOGINS.value(result="ok"), game.PLAYS.value(mode="STAR"),
+                    game.NOT_KEPT.value(reason="pattern"), game.LOGIN_SECONDS.count())
+        before = counts()
+        await self.card("1" * 20)
+        self.assertEqual((await self.client.read(9))[8], messages.AUTH_FAILED)
+        await self.card(self.row["card"])
+        await self.login_answer()
+        # A stage kept, and one of a pattern the game does not have.
+        self.client.write(self.results([(56, 1, 4530), (12, 9, 99000)]))
+        await self.client.writer.drain()
+        # The server keeps them without answering: asked until both are counted (5 s at most on a busy machine).
+        for _ in range(250):
+            if counts()[2] > before[2] and counts()[3] > before[3]:
+                break
+            await asyncio.sleep(0.02)
+        self.assertEqual(tuple(a - b for a, b in zip(counts(), before)), (1, 1, 1, 1, 2))
+
     async def test_a_guests_results_are_not_kept(self):
         self.client.write(self.results([(56, 1, 4530)]))
         await self.client.writer.drain()

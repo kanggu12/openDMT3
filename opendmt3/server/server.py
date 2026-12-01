@@ -31,7 +31,7 @@ import sqlite3
 import threading
 import time
 
-from opendmt3.server import connection, crypto, db, messages
+from opendmt3.server import connection, crypto, db, messages, metrics
 # A failed write's end (the local name `db` is a connection inside GameServer.write).
 from opendmt3.server.db import errors as db_errors
 from opendmt3.server.services import accounts as accounts_service
@@ -66,6 +66,12 @@ WRITE_PATIENCE = 600.0
 SPOOL_PATIENCE = 10.0
 SPOOL_RETRY_SECONDS = 5.0
 SPOOLED = "spooled"
+# The game's counts on the operations port's /metrics (DESIGN 9), each label's values a closed list: card logins by
+# their result, the stages kept by the game's mode and those not kept by why, and how long a card login took to answer.
+LOGINS = metrics.REGISTRY.counter("opendmt3_card_logins_total", "Card logins by their result.", ("result",))
+PLAYS = metrics.REGISTRY.counter("opendmt3_plays_recorded_total", "Stages kept, by the game's mode.", ("mode",))
+NOT_KEPT = metrics.REGISTRY.counter("opendmt3_plays_refused_total", "Stages not kept, by why.", ("reason",))
+LOGIN_SECONDS = metrics.REGISTRY.histogram("opendmt3_login_seconds", "How long a card login took to answer.")
 # A pause between two tries, so a held database is not asked again at once.
 WRITE_RETRY_PAUSE = 0.2
 # The longest paused() waits for the game server's threads to be free (a write waiting for a database another program
@@ -519,6 +525,8 @@ class GameServer:
                             mark=key, patience=SPOOL_PATIENCE)
         if result is not db_errors.DONE:
             row, outcome = result
+            # The spool's stages counted once written, as those written at once are (stage_results).
+            counted(body["mode"], row, outcome, len(records))
             kept = sum(1 for _, why, _ in outcome or () if why is None)
             log.info("%s %s: %d of %d stages kept from the spool (sent at %s)", body["address"], body["player"], kept,
                      len(records), time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)))
@@ -851,11 +859,13 @@ async def card_auth(server, conn, msg):
     What the answer needs is looked up off the loop (GameServer.login): the account, its records and its DJ card on a
     reading thread beside the database's writer, the first places from memory and the new session on the writer; the
     loop only sends what came back, so a login never holds up another cabinet."""
+    started = time.monotonic()
     if server.data is not None and maintenance.read(server.data) is not None:
         # The game shows a failed membership authentication and goes back to its card screen; the link stays online,
         # and a player who logged in before goes on playing. Told once a minute per address, as other refusals are.
         server.refusals.note(conn.sender, "a card login during maintenance", conn.address)
         conn.send(messages.auth_in_ack(messages.AUTH_FAILED))
+        LOGINS.inc(result="maintenance")
         return
     card = messages.card_number(msg)
     row, answer = await server.login(card, conn.host, conn.session)
@@ -870,6 +880,10 @@ async def card_auth(server, conn, msg):
         # A card number logs in by itself, so the log shows only its last four digits; once a minute per address.
         server.refusals.note(conn.sender, what, "%s, card ...%s" % (conn.address, card[-4:]))
         conn.send(messages.auth_in_ack(messages.AUTH_FAILED))
+        # By what it was: a card nobody has, a card its player moved off, a disabled account's.
+        LOGINS.inc(result="disabled" if row is not None else ("retired" if what.startswith("a retired") else
+                                                                "unknown"))
+        LOGIN_SECONDS.observe(time.monotonic() - started)
         return
     # The link's state first, then the answer: what the game reads next (its results) finds the player logged in.
     conn.player = row["login_id"]
@@ -890,7 +904,26 @@ async def card_auth(server, conn, msg):
     await conn.send_all(list(answer["records"]) + [messages.user_info(row["id"], row["dj_name"], **answer["card"]),
                                                     messages.auth_in_ack(messages.AUTH_OK)])
     await conn.send_all(answer["firsts"] or ())
+    LOGINS.inc(result="ok")
+    # From the card to the last of the first places sent: what the player waits through.
+    LOGIN_SECONDS.observe(time.monotonic() - started)
     log.info("%s logged in: %s (%s)", conn.address, row["login_id"], row["dj_name"])
+
+
+def counted(mode, row, outcome, stages):
+    """A 0x6E's stages on the metrics once their write is done: each kept by its mode, each not kept by why (a guest's
+    and a disabled account's all of them)."""
+    if outcome is None:
+        NOT_KEPT.inc(stages, reason="guest" if row is None else "disabled")
+        return
+    for _, why, _ in outcome:
+        if why is None:
+            PLAYS.inc(mode=messages.MODE_NAMES.get(mode, "other"))
+        else:
+            # _why_not_kept's words and STAGES_PER_LOGIN's, by their first word: mode, pattern, song, more.
+            first = why.split(" ", 1)[0]
+            NOT_KEPT.inc(reason={"more": "limit"}.get(first, first if first in ("mode", "pattern", "song") else
+                                                       "other"))
 
 
 def _why_not_kept(mode, record, songs):
@@ -981,6 +1014,7 @@ async def stage_results(server, conn, msg):
         log.info("%s %s: %d stages kept in the spool until the database answers", conn.address, conn.player,
                  len(records))
         return
+    counted(mode, row, outcome, len(records))
     if outcome is None:
         _not_kept(conn, "%d stages of %s" % (len(records), "a guest" if row is None else "a disabled account"))
         return

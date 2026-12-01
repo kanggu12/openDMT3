@@ -689,7 +689,9 @@ The operations port answers three addresses, with no sign-in for the first two:
 | `/metrics` | With `--metrics` (`OPENDMT3_METRICS=1`, or **Turn on** in the admin's **Server** tab, from the next start): the server's metrics in Prometheus's text format. With `OPENDMT3_METRICS_TOKEN` set, only with `Authorization: Bearer <token>`. Without `--metrics`: `404` |
 
 The metrics are named `opendmt3_...`, in seconds and bytes: the build (`opendmt3_build_info`, with the version and the
-database's kind), the game's links and the addresses they come from now, the game's database work waiting, the
+database's kind), the game's links and the addresses they come from now, the game's database work waiting, card
+logins by their result (`ok`, `unknown`, `retired`, `disabled`, `maintenance`) and how long they took, the stages
+kept by the game's mode and those not kept by why, the results waiting in the spool and those written from it, the
 site's requests by route, method and status class with their times, and the process's CPU, memory and start time.
 A route is its template (`/dj/{player:int}`), never a player's number or an address.
 
