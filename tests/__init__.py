@@ -15,3 +15,9 @@ os.environ["OPENDMT3_TESTING"] = "1"
 _CONFIG = tempfile.mkdtemp(prefix="opendmt3-tests-config-")
 os.environ["OPENDMT3_CONFIG_DIR"] = _CONFIG
 atexit.register(shutil.rmtree, _CONFIG, True)
+# The words a person meets first outside the launcher and the site follow the system's language (core/language.py):
+# English for every test, whatever this PC's locale (a test of the Korean says so itself; on Windows the display
+# language decides, English on the test runners).
+for _name in ("LANGUAGE", "LC_ALL", "LC_MESSAGES"):
+    os.environ.pop(_name, None)
+os.environ["LANG"] = "C.UTF-8"

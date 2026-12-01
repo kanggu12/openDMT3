@@ -10,6 +10,9 @@ import os
 import sys
 
 from opendmt3.core import game as g
+# The user's first display language as Windows names it: one reading of it for the launcher and the server's
+# first words (core/language.py).
+from opendmt3.core.language import windows_display_language as _windows_display_language
 # The one way the launcher's settings files are written: whole, on the disk before they take the old one's place.
 from opendmt3.core import saving
 from opendmt3.client import sound_file
@@ -60,24 +63,6 @@ def system_language():
         return "en"
     # "ko-KR", "ko": the language is the part before the first hyphen.
     return "ko" if tag.split("-")[0].lower() == "ko" else "en"
-
-
-def _windows_display_language():
-    """The first of the user's display languages as Windows names it ("ko-KR"), or "ko"/"en" from the older call."""
-    import ctypes
-    from ctypes import wintypes
-    kernel = ctypes.windll.kernel32
-    mui_language_name = 0x8
-    count, size = wintypes.ULONG(0), wintypes.ULONG(0)
-    # Asked twice: first for the size of the list, then for the list itself (names, each ended by a NUL).
-    if kernel.GetUserPreferredUILanguages(mui_language_name, ctypes.byref(count), None, ctypes.byref(size)) and size.value:
-        names = ctypes.create_unicode_buffer(size.value)
-        if kernel.GetUserPreferredUILanguages(mui_language_name, ctypes.byref(count), names, ctypes.byref(size)) \
-                and count.value and names.value:
-            # The buffer's value stops at the first NUL: the first language alone.
-            return names.value
-    # Older Windows: the display language as a number, whose low 10 bits name the language (0x12 is Korean).
-    return "ko" if kernel.GetUserDefaultUILanguage() & 0x3FF == 0x12 else "en"
 
 
 class StateError(Exception):

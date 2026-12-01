@@ -30,6 +30,8 @@ import sys
 
 from opendmt3 import __version__
 from opendmt3.server import banner, db
+# The lines a person meets first in the language the system is shown in (Korean, else English).
+from opendmt3.server.terminal_words import tr
 from opendmt3.server.server import DEFAULT_PORT, GameServer
 from opendmt3.core import errors
 from opendmt3.server.services import accounts, activity, backups, catalog, notify, records, songlist, sources
@@ -259,7 +261,7 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None):
             if first and not sources.in_container():
                 # The first-run page answers a visit from this PC itself (in a container no visit is one): the admin
                 # site's when the server has one, else the site's.
-                said.insert(0, "First start: open %s on this PC to make the owner's account."
+                said.insert(0, tr("First start: open %s on this PC to make the owner's account.")
                             % (admin or "http://%s:%d/" % (shown, args.web_port)))
             banner.show(__version__, banner_rows(args, game.port), said)
         announcing = asyncio.ensure_future(announce())
@@ -395,8 +397,9 @@ def main(argv=None):
             connection.close()
         # The password said only when it was made here: one typed or given is the person's own, never written back to
         # a terminal's scrollback or a script's log.
-        print("made %s, DJ name %s%s%s" % (row["login_id"], row["dj_name"], ", admin pages" if args.admin else "",
-                                           "" if args.password else ", password " + password))
+        print(tr("made %s, DJ name %s%s%s") % (row["login_id"], row["dj_name"],
+                                               tr(", admin pages") if args.admin else "",
+                                               "" if args.password else tr(", password %s") % password))
     database = os.path.join(data, "openDMT3.sqlite")
     if args.backup or args.backups or args.restore:
         # The same as the admin page's Backups (and the API's /api/v1/backups); each ends the run.

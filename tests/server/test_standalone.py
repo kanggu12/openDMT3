@@ -737,6 +737,80 @@ class FirstWordsTest(unittest.TestCase):
             self.assertEqual(standalone.typed(), "'%s'" % own)
 
 
+class KoreanFirstWordsTest(unittest.TestCase):
+    """The server's first-run lines on a system shown in Korean (core/language.py made to say so, as on any system the
+    tests run on): setup's questions and refusals, the account made, status, the banner's names in a straight box; and
+    every English the server asks for (tr) has its Korean, with its values in the same order."""
+
+    def setUp(self):
+        from opendmt3.core import language
+        self.base = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.base)
+        self.data = os.path.join(self.base, "data")
+        os.makedirs(self.data)
+        korean = mock.patch.object(language, "terminal", lambda environ=None, platform=None: "ko")
+        korean.start()
+        self.addCleanup(korean.stop)
+        # Neither the install's command nor a package's: the command by its name.
+        cleared = mock.patch.dict(os.environ)
+        cleared.start()
+        self.addCleanup(cleared.stop)
+        for name in (standalone.COMMAND_ENV, standalone.PACKAGE_ENV):
+            os.environ.pop(name, None)
+
+    def test_setup_asks_for_the_owners_account_and_says_what_it_did_in_korean(self):
+        # A password too short, then one typed twice.
+        secrets = iter(["abc", "pass1234", "pass1234"])
+        with mock.patch.object(standalone, "at_terminal", return_value=True), \
+                mock.patch("builtins.input", return_value="nova") as asked, \
+                mock.patch.object(standalone.getpass, "getpass", side_effect=lambda prompt="": next(secrets)) as typed:
+            code, said = quiet("--data", self.data, "setup")
+        self.assertEqual(code, 0, said)
+        self.assertIn("운영자 계정을 만듭니다. 관리 페이지를 쓸 수 있습니다(Enter를 누르면 대괄호 안의 값을 씁니다):", said)
+        self.assertEqual(asked.call_args[0][0], "  ID [BOSS]: ")
+        self.assertEqual(typed.call_args_list[0][0][0], "  비밀번호(영문자와 숫자 6~16자, 비워 두면 만들어 줍니다): ")
+        self.assertEqual(typed.call_args_list[2][0][0], "  비밀번호 한 번 더: ")
+        # The rule's refusal as the site says it.
+        self.assertIn("  비밀번호는 영문자와 숫자로 6~16자입니다.\n", said)
+        self.assertIn("NOVA 계정을 만들었습니다: DJ 이름 NOVA, 관리 페이지\n", said)
+        self.assertIn("곡 목록: opendmt3-server catalog PATH로 클라이언트 데이터(폴더나 압축 파일)에서 읽습니다.", said)
+        self.assertNotIn("password", said)
+
+    def test_status_of_a_stopped_server_and_a_made_password_in_korean(self):
+        code, said = quiet("--data", self.data, "status")
+        self.assertEqual(code, 3)
+        self.assertIn("서버가 실행 중이 아닙니다(데이터: %s). 시작: opendmt3-server start" % self.data, said)
+        code, said = quiet("--data", self.data, "add-player", "HANA")
+        self.assertRegex(said, r"HANA 계정을 만들었습니다: DJ 이름 HANA, 비밀번호 [0-9a-f]{8}\n")
+
+    def test_the_banners_korean_names_keep_its_box_straight(self):
+        from opendmt3.server import banner
+        rows = banner.rows("http://192.168.0.5:4730/", "http://127.0.0.1:4730/", 4725, admin="http://127.0.0.1:4731/")
+        self.assertEqual([label for label, _ in rows], ["플레이어", "이 PC", "관리", "게임"])
+        box = [line for line in banner.text("0.0.0", rows).splitlines() if line.startswith(("  +", "  |"))]
+        # Each line of the box as wide on the screen (a Hangul letter takes two columns): its edge in one column.
+        self.assertEqual(len({banner.columns(line) for line in box}), 1)
+
+    def test_every_english_the_server_asks_for_has_its_korean(self):
+        import ast
+        import re
+        from opendmt3.server import terminal_words
+        asked = []
+        for name in ("standalone.py", "__main__.py", "banner.py"):
+            with open(os.path.join(os.path.dirname(standalone.__file__), name), encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            # Each tr("...") of the file: its English as the code writes it (pieces side by side joined).
+            asked += [node.args[0].value for node in ast.walk(tree) if isinstance(node, ast.Call)
+                      and getattr(node.func, "id", None) == "tr" and node.args and isinstance(node.args[0], ast.Constant)]
+        self.assertGreater(len(asked), 40)
+        for english in asked:
+            self.assertIn(english, terminal_words.KO)
+            # The same values in the same order: a format filled by the code's own values.
+            self.assertEqual(re.findall(r"%[sd]", english), re.findall(r"%[sd]", terminal_words.KO[english]), english)
+        # No Korean for an English nothing asks for any more (a line changed in the code and not in the table).
+        self.assertEqual(sorted(set(terminal_words.KO) - set(asked)), [])
+
+
 class FreePortTest(unittest.TestCase):
     """The tests' ports (tests/ports.py): a process never hands one port out twice."""
 

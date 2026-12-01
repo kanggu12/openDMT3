@@ -34,24 +34,115 @@ FILES=${OPENDMT3_SERVER_FILES:-https://github.com/$REPO/releases/download/v$VERS
 say() { printf '%s\n' "$*"; }
 die() { printf 'opendmt3-server install: %s\n' "$*" >&2; exit 1; }
 
+# Whether the system is shown in Korean, as programs read it: LANGUAGE's first language, else LC_ALL, LC_MESSAGES, then
+# LANG; the first one set decides (the server reads it the same way: opendmt3/core/language.py).
+korean() {
+  for value in "${LANGUAGE:-}" "${LC_ALL:-}" "${LC_MESSAGES:-}" "${LANG:-}"; do
+    [ -n "$value" ] || continue
+    case ${value%%:*} in ko | ko_* | ko-* | ko.*) return 0 ;; esac
+    return 1
+  done
+  return 1
+}
+
+# A line of this install in the system's language (KO set by main: Korean, else English), in the site's own terms: its
+# key, then the values its words take, in order (printf's %s).
+t() {
+  key=$1
+  shift
+  if [ -n "${KO:-}" ]; then
+    case $key in
+      no_system) f='%s용 패키지가 없습니다. Windows에서는 릴리스의 %s 파일을 쓰세요' ;;
+      no_processor) f='%s용 패키지가 없습니다. 이 머신에서는 Python이 있는 저장소 사본에서 서버를 실행합니다(docs/server.md, With Python)' ;;
+      no_glibc) f='패키지에는 GNU C 라이브러리(glibc)가 필요한데 이 Linux에는 없습니다. '\
+'여기서는 Docker 이미지로 실행합니다(docs/server.md, With Docker)' ;;
+      no_download) f='내려받지 못했습니다: %s' ;;
+      no_file) f='없는 파일: %s (%s 안)' ;;
+      removed) f='openDMT3 서버를 지웠습니다. 데이터는 %s 폴더에 남아 있습니다(그 폴더를 지우면 데이터도 지워집니다).' ;;
+      need_curl) f='curl이 필요합니다. 설치한 뒤 다시 실행하세요' ;;
+      need_tar) f='tar가 필요합니다. 설치한 뒤 다시 실행하세요' ;;
+      into) f='openDMT3 서버 %s(%s) 설치 위치: %s' ;;
+      no_sum) f='릴리스의 SHA-256 목록에 없는 파일: %s' ;;
+      not_release) f='릴리스의 파일이 아닙니다(SHA-256이 다릅니다): %s. 다시 실행하세요' ;;
+      unchanged) f='바뀐 것은 없습니다' ;;
+      unchanged_running) f='바뀐 것은 없습니다. 서버는 그대로 실행 중입니다' ;;
+      not_unpacked) f='풀 수 없습니다: %s. %s' ;;
+      no_program) f='%s 안에 %s 파일이 없습니다. %s' ;;
+      not_starting) f='패키지가 이 머신에서 시작되지 않습니다(%s). %s' ;;
+      said_nothing) f='아무 말도 하지 않음' ;;
+      not_stopped) f='실행 중인 서버가 멈추지 않았습니다(%s). %s' ;;
+      not_in_place) f='새 버전을 %s에 넣지 못해 이전 버전으로 되돌렸습니다%s' ;;
+      runs_again) f='. 이전 버전이 다시 실행 중입니다' ;;
+      no_account) f='(계정을 만들지 않았습니다. 만들기: %s setup --admin BOSS)' ;;
+      not_started) f='서버를 설치했지만 시작하지 못했습니다. 원인을 고친 뒤 %s start로 시작하세요.' ;;
+      not_on_path) f='(%s 폴더가 PATH에 없습니다. PATH에 넣거나 전체 경로로 입력하세요)' ;;
+      next) f='다음 할 일:' ;;
+      next_start) f='  %s start                       서버를 백그라운드에서 시작' ;;
+      next_catalog) f='  %s catalog PATH                클라이언트 데이터(폴더나 압축 파일)에서 곡 목록 읽기' ;;
+      next_firewall) f='  %s firewall                    포트를 여는 명령 보기' ;;
+      next_help) f='  %s --help                      모든 명령' ;;
+      next_admin) f='  %s setup --admin-host 0.0.0.0  네트워크의 다른 PC에서도 관리 페이지 열기' ;;
+      not_root) f='서버를 실행할 사용자로 실행하세요. root로는 실행하지 않습니다' ;;
+      usage) f='사용법: sh %s [--uninstall]' ;;
+    esac
+  else
+    case $key in
+      no_system) f="no package for %s: on Windows, the release's %s" ;;
+      no_processor) f="no package for %s: the server runs from a copy of the repository with Python there "\
+"(docs/server.md, With Python)" ;;
+      no_glibc) f="the package needs the GNU C library (glibc), which this Linux does not have: the Docker image runs "\
+"here (docs/server.md, With Docker)" ;;
+      no_download) f="could not download %s" ;;
+      no_file) f="no %s in %s" ;;
+      removed) f="The openDMT3 server is removed. Its data stays in %s (delete that folder to remove it too)." ;;
+      need_curl) f="curl is needed: install it, then run this again" ;;
+      need_tar) f="tar is needed: install it, then run this again" ;;
+      into) f="openDMT3 server %s for %s into %s" ;;
+      no_sum) f="the release's SHA-256 sums name no %s" ;;
+      not_release) f="%s is not the release's (its SHA-256 differs): run this again" ;;
+      unchanged) f="nothing was changed" ;;
+      unchanged_running) f="nothing was changed: the server runs as it was" ;;
+      not_unpacked) f="%s could not be unpacked; %s" ;;
+      no_program) f="%s holds no %s; %s" ;;
+      not_starting) f="the package does not start on this machine (%s); %s" ;;
+      said_nothing) f="it said nothing" ;;
+      not_stopped) f="the running server did not stop (%s); %s" ;;
+      not_in_place) f="the new version could not be put in place in %s; the old one is back%s" ;;
+      runs_again) f=" and runs again" ;;
+      no_account) f="(no account made: %s setup --admin BOSS makes it)" ;;
+      not_started) f="The server is installed, not started: %s start starts it once that is fixed." ;;
+      not_on_path) f="(%s is not on PATH: add it, or type the whole path)" ;;
+      next) f="Next:" ;;
+      next_start) f="  %s start                       the server, in the background" ;;
+      next_catalog) f="  %s catalog PATH                the song list from your client data (a folder or an archive)" ;;
+      next_firewall) f="  %s firewall                    the commands that open its ports" ;;
+      next_help) f="  %s --help                      every command" ;;
+      next_admin) f="  %s setup --admin-host 0.0.0.0  the admin pages for the other PCs of the network too" ;;
+      not_root) f="run this as the user who runs the server, not as root" ;;
+      usage) f="usage: sh %s [--uninstall]" ;;
+    esac
+  fi
+  # The format is this script's own (no value of anyone else's goes into it); the values come after it.
+  # shellcheck disable=SC2059
+  printf "$f" "$@"
+}
+
 # This machine as the release's files name it: linux or macos, then x64 (what uname calls x86_64) or arm64 (Linux's
 # aarch64 too). Anything else has no package.
 target() {
   case "$(uname -s)" in
     Linux) system=linux ;;
     Darwin) system=macos ;;
-    *) die "no package for $(uname -s): on Windows, the release's opendmt3-server-$VERSION-windows-installer.ps1" ;;
+    *) die "$(t no_system "$(uname -s)" "opendmt3-server-$VERSION-windows-installer.ps1")" ;;
   esac
   case "$(uname -m)" in
     x86_64 | amd64) processor=x64 ;;
     aarch64 | arm64) processor=arm64 ;;
-    *) die "no package for $(uname -m): the server runs from a copy of the repository with Python there" \
-         "(docs/server.md, With Python)" ;;
+    *) die "$(t no_processor "$(uname -m)")" ;;
   esac
   if [ "$system" = linux ] && ! getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
     # musl (Alpine) and the like: the package's Python is built for the GNU C library.
-    die "the package needs the GNU C library (glibc), which this Linux does not have: the Docker image runs here" \
-        "(docs/server.md, With Docker)"
+    die "$(t no_glibc)"
   fi
   printf '%s-%s\n' "$system" "$processor"
 }
@@ -62,8 +153,8 @@ target() {
 fetch() {
   case $FILES in
     http*) curl --proto =https --proto-redir =https --tlsv1.2 -fsSL --connect-timeout 30 --retry 2 -o "$2" "$FILES/$1" \
-             || die "could not download $FILES/$1" ;;
-    *) cp "$FILES/$1" "$2" || die "no $1 in $FILES" ;;
+             || die "$(t no_download "$FILES/$1")" ;;
+    *) cp "$FILES/$1" "$2" || die "$(t no_file "$1" "$FILES")" ;;
   esac
 }
 
@@ -107,28 +198,28 @@ uninstall() {
   name=
   tidy
   rm -f "$BIN/opendmt3-server" "$BIN/opendmt3-server.old"
-  say "The openDMT3 server is removed. Its data stays in $DIR/data (delete that folder to remove it too)."
+  say "$(t removed "$DIR/data")"
 }
 
 install() {
   # curl for the release's files (a folder of them needs none).
   command -v curl >/dev/null 2>&1 || [ "${FILES#http}" = "$FILES" ] \
-    || die "curl is needed: install it, then run this again"
-  command -v tar >/dev/null 2>&1 || die "tar is needed: install it, then run this again"
+    || die "$(t need_curl)"
+  command -v tar >/dev/null 2>&1 || die "$(t need_tar)"
   key=$(target)
   system=${key%-*}
   name="opendmt3-server-$VERSION-$key"
   archive="$name.tar.gz"
   work=$(mktemp -d "${TMPDIR:-/tmp}/opendmt3-server.XXXXXX")
   trap 'rm -rf "$work"' EXIT
-  say "openDMT3 server $VERSION for $key into $DIR"
+  say "$(t into "$VERSION" "$key" "$DIR")"
   fetch "$archive" "$work/$archive"
   fetch "opendmt3-$VERSION-sha256sums.txt" "$work/sha256sums.txt"
   # The package as the release made it, or nothing at all.
   want=$(grep "  $archive\$" "$work/sha256sums.txt" | cut -d' ' -f1)
-  [ -n "$want" ] || die "the release's SHA-256 sums name no $archive"
+  [ -n "$want" ] || die "$(t no_sum "$archive")"
   [ "$(sha256 "$work/$archive")" = "$want" ] \
-    || die "$archive is not the release's (its SHA-256 differs): run this again"
+    || die "$(t not_release "$archive")"
   mkdir -p "$DIR" "$BIN"
   # A first install: no command of any release's here yet (an older release's own counts as one), so the end sets the
   # server up and starts it. An install again, or an update, leaves a stopped server stopped.
@@ -143,28 +234,28 @@ install() {
     "$BIN/opendmt3-server" status >/dev/null 2>&1 || code=$?
     case $code in 0 | 1) was_running=yes ;; esac
   fi
-  unchanged="nothing was changed"
-  [ -z "$was_running" ] || unchanged="nothing was changed: the server runs as it was"
+  unchanged=$(t unchanged)
+  [ -z "$was_running" ] || unchanged=$(t unchanged_running)
   # This version's package unpacked beside the installed ones (on the same disk, so putting it in place is a rename),
   # then started once: a package this machine cannot run stops here.
   rm -rf "$DIR/.incoming" && mkdir -p "$DIR/.incoming"
   tar -xzf "$work/$archive" -C "$DIR/.incoming" \
-    || { rm -rf "$DIR/.incoming"; die "$archive could not be unpacked; $unchanged"; }
+    || { rm -rf "$DIR/.incoming"; die "$(t not_unpacked "$archive" "$unchanged")"; }
   new="$DIR/.incoming/$name"
   [ -x "$new/opendmt3-server" ] \
-    || { rm -rf "$DIR/.incoming"; die "$archive holds no $name/opendmt3-server; $unchanged"; }
+    || { rm -rf "$DIR/.incoming"; die "$(t no_program "$archive" "$name/opendmt3-server" "$unchanged")"; }
   # It must answer with its own version: anything else (a loader's error, nothing at all) is a package this machine
   # does not run.
   started=$("$new/opendmt3-server" --version 2>&1) || true
   if [ "$started" != "openDMT3 server $VERSION" ]; then
     rm -rf "$DIR/.incoming"
-    die "the package does not start on this machine (${started:-it said nothing}); $unchanged"
+    die "$(t not_starting "${started:-$(t said_nothing)}" "$unchanged")"
   fi
   # Now the running server stops, by its own command, and starts again at the end on the new version; one that does
   # not stop is left as it is, with nothing changed.
   if [ -n "$was_running" ] && ! "$BIN/opendmt3-server" stop; then
     rm -rf "$DIR/.incoming"
-    die "the running server did not stop ($BIN/opendmt3-server stop); $unchanged"
+    die "$(t not_stopped "$BIN/opendmt3-server stop" "$unchanged")"
   fi
   # The same version installed before (an install run again) is set aside, and the command kept, until the new ones
   # are in place: put back if that fails, and the old server started again.
@@ -177,7 +268,9 @@ install() {
     [ ! -d "$DIR/.replaced/$name" ] || mv "$DIR/.replaced/$name" "$DIR/$name"
     [ ! -f "$BIN/opendmt3-server.old" ] || mv "$BIN/opendmt3-server.old" "$BIN/opendmt3-server"
     [ -z "$was_running" ] || "$BIN/opendmt3-server" start
-    die "the new version could not be put in place in $DIR; the old one is back${was_running:+ and runs again}"
+    again=
+    [ -z "$was_running" ] || again=$(t runs_again)
+    die "$(t not_in_place "$DIR" "$again")"
   fi
   rm -f "$BIN/opendmt3-server.old"
   tidy
@@ -197,7 +290,7 @@ install() {
     # (a script, a CI job), setup makes no account and says the one command that makes it. Data kept from an earlier
     # install that has accounts is asked nothing.
     if [ -t 1 ] && (exec </dev/tty) 2>/dev/null; then
-      "$BIN/opendmt3-server" setup </dev/tty || say "(no account made: $cmd setup --admin BOSS makes it)"
+      "$BIN/opendmt3-server" setup </dev/tty || say "$(t no_account "$cmd")"
     else
       "$BIN/opendmt3-server" setup </dev/null || true
     fi
@@ -206,33 +299,37 @@ install() {
     if "$BIN/opendmt3-server" start; then
       started=yes
     else
-      say "The server is installed, not started: $cmd start starts it once that is fixed."
+      say "$(t not_started "$cmd")"
     fi
   fi
   say ""
-  [ "$cmd" = opendmt3-server ] || say "($BIN is not on PATH: add it, or type the whole path)"
-  say "Next:"
+  [ "$cmd" = opendmt3-server ] || say "$(t not_on_path "$BIN")"
+  say "$(t next)"
   # A server this install did not start (one stopped before an update, or a start that failed).
-  [ -n "$started" ] || say "  $cmd start                       the server, in the background"
+  [ -n "$started" ] || say "$(t next_start "$cmd")"
   # The song list by the one command every guide names for it, as setup's own line does.
-  say "  $cmd catalog PATH                the song list from your client data (a folder or an archive)"
-  say "  $cmd firewall                    the commands that open its ports"
-  say "  $cmd --help                      every command"
-  say "  $cmd setup --admin-host 0.0.0.0  the admin pages for the other PCs of the network too"
+  say "$(t next_catalog "$cmd")"
+  say "$(t next_firewall "$cmd")"
+  say "$(t next_help "$cmd")"
+  say "$(t next_admin "$cmd")"
   if [ -n "$started" ]; then
     # Last, the site's and the admin pages' addresses in the server's own words (its ports and reach as kept).
-    "$BIN/opendmt3-server" status 2>/dev/null | sed -n -e '/^Players: /p' -e '/^The admin pages: /p'
+    "$BIN/opendmt3-server" status 2>/dev/null \
+      | sed -n -e '/^Players: /p' -e '/^The admin pages: /p' -e '/^플레이어 사이트: /p' -e '/^관리 페이지: /p'
   fi
 }
 
 main() {
+  # The language this install speaks in: the system's (Korean, else English).
+  KO=
+  if korean; then KO=yes; fi
   DIR=${OPENDMT3_SERVER_DIR:-$HOME/.local/share/opendmt3-server}
   BIN=${OPENDMT3_SERVER_BIN:-$HOME/.local/bin}
-  [ "$(id -u)" -ne 0 ] || [ -n "${OPENDMT3_SERVER_AS_ROOT:-}" ] || die "run this as the user who runs the server, not as root"
+  [ "$(id -u)" -ne 0 ] || [ -n "${OPENDMT3_SERVER_AS_ROOT:-}" ] || die "$(t not_root)"
   case "${1:-}" in
     --uninstall) uninstall ;;
     "") install ;;
-    *) die "usage: sh $0 [--uninstall]" ;;
+    *) die "$(t usage "$0")" ;;
   esac
 }
 

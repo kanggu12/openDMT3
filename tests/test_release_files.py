@@ -415,6 +415,90 @@ class BundleTest(unittest.TestCase):
         self.assertEqual((lines[0], lines[-1]), ("& {", "}"))
 
 
+# The Windows one-line install's Korean, by its words' keys, as it reads (install.ps1 carries each as base64).
+PS1_KOREAN = {
+    'added': '{0} 폴더를 PATH에 넣었습니다. 이 창과 새 창에서 opendmt3-server를 이름만으로 실행합니다',
+    'removed': 'openDMT3 서버를 지웠습니다. 데이터는 {0} 폴더에 남아 있습니다(그 폴더를 지우면 데이터도 지워집니다).',
+    'not_release_copy': '릴리스에 든 사본을 실행하세요(버전이 적혀 있습니다)',
+    'no_package': '{0}용 패키지가 없습니다',
+    'into': 'openDMT3 서버 {0}(Windows) 설치 위치: {1}',
+    'no_download': '내려받지 못했습니다: {0}',
+    'no_file': '없는 파일: {0} ({1} 안)',
+    'no_sum': '릴리스의 SHA-256 목록에 없는 파일: {0}',
+    'not_release': '릴리스의 파일이 아닙니다(SHA-256이 다릅니다): {0}. 다시 실행하세요',
+    'unchanged_running': '바뀐 것은 없습니다. 서버는 그대로 실행 중입니다',
+    'unchanged': '바뀐 것은 없습니다',
+    'not_unpacked': '풀 수 없습니다: {0} ({1}). {2}',
+    'no_program': '{0} 안에 {1} 파일이 없습니다. {2}',
+    'not_starting': '패키지가 이 PC에서 시작되지 않습니다({0}). {1}',
+    'not_in_place': '새 버전을 {0}에 넣지 못해 이전 버전으로 되돌렸습니다({1})',
+    'not_started': '서버를 설치했지만 시작하지 못했습니다. 원인을 고친 뒤 opendmt3-server start로 시작하세요.',
+    'next': '다음 할 일:',
+    'next_start': '  opendmt3-server start                서버를 백그라운드에서 시작',
+    'next_admin': '  opendmt3-server setup --admin BOSS   운영자 계정을 여기서 만들기(비밀번호는 화면에 나옵니다)',
+    'next_catalog': '  opendmt3-server catalog PATH         클라이언트 데이터(폴더나 압축 파일)에서 곡 목록 읽기',
+    'next_firewall': '  opendmt3-server firewall             포트 열기(Windows가 관리자 허락을 묻습니다)',
+    'next_help': '  opendmt3-server --help               모든 명령',
+    'program': '프로그램: {0}',
+    'players': '플레이어 사이트',
+    'admin_pages': '관리 페이지',
+}
+
+
+class WindowsInstallerWordsTest(unittest.TestCase):
+    """install.ps1's words in the language Windows is shown in: the script ASCII alone (Windows PowerShell 5.1 reads
+    what irm downloads as Latin-1), every key it says in its table, and each Korean the table carries the one above,
+    with the same values in the same places."""
+
+    def words(self):
+        """The script's table: {key: (English, Korean)}, each piece of a line joined as PowerShell joins them."""
+        import base64
+        script = Path(ROOT, "packaging", "server", "install.ps1").read_text(encoding="utf-8")
+        body = script.split("  $words = @{\n", 1)[1].split("\n  }\n", 1)[0]
+        out = {}
+        # Each entry: key = @(the English, the base64), each side a quoted piece or pieces joined with +.
+        for key, entry in re.findall(r"^    (\w+) = @\((.*?)\)\s*(?=^    \w+ = @|\Z)", body, re.S | re.M):
+            sides, depth, quoted, piece = [[]], 0, False, ""
+            i = 0
+            while i < len(entry):
+                c = entry[i]
+                if quoted:
+                    if c == "'" and entry[i + 1:i + 2] == "'":
+                        # Two quotes in a quoted piece are one.
+                        piece += "'"
+                        i += 1
+                    elif c == "'":
+                        quoted = False
+                        sides[-1].append(piece)
+                    else:
+                        piece += c
+                elif c == "'":
+                    quoted, piece = True, ""
+                elif c == "(":
+                    depth += 1
+                elif c == ")":
+                    depth -= 1
+                elif c == "," and depth == 0:
+                    # The comma between the two sides (one inside parentheses would be inside a side).
+                    sides.append([])
+                i += 1
+            self.assertEqual(len(sides), 2, key)
+            out[key] = ("".join(sides[0]), base64.b64decode("".join(sides[1])).decode("utf-8"))
+        return script, out
+
+    def test_the_script_is_ascii_and_every_line_has_both_languages_with_the_same_values(self):
+        script, words = self.words()
+        self.assertTrue(script.isascii())
+        self.assertEqual(sorted(words), sorted(PS1_KOREAN))
+        for key, (english, korean) in words.items():
+            self.assertEqual(korean, PS1_KOREAN[key], key)
+            self.assertEqual(sorted(re.findall(r"\{\d\}", english)), sorted(re.findall(r"\{\d\}", korean)), key)
+        # Every key the script says (T key, Ko key, in its code, not its comments) is in the table, and each in it is said.
+        code = "\n".join(line.split("#", 1)[0] for line in script.splitlines())
+        said = set(re.findall(r"(?<![\w.$])(?:T|Ko) (\w+)\b", code)) | set(re.findall(r"\$words\['(\w+)'\]", code))
+        self.assertEqual(said, set(words))
+
+
 # The machine as the one-line install names its package (install.sh's target()), or None where it has none.
 SYSTEM = {"Linux": "linux", "Darwin": "macos"}.get(__import__("platform").system())
 PROCESSOR = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(
@@ -459,15 +543,19 @@ class OneLineInstallTest(unittest.TestCase):
         installer.write_text(script.replace("@VERSION@", V), encoding="utf-8")
         return installer
 
-    def install(self, on_path):
-        """The installer run as the one line runs it, ~/.local/bin on PATH or not: (its words, the command's path)."""
+    def install(self, on_path, locale="C.UTF-8"):
+        """The installer run as the one line runs it, ~/.local/bin on PATH or not, in a terminal of this locale (English
+        unless it is Korean): (its words, the command's path)."""
         import subprocess
         installer = self.release()
         home = self.tmp / "home"
         command = home / ".local" / "bin" / "opendmt3-server"
-        env = {k: v for k, v in os.environ.items() if not k.startswith("OPENDMT3_")}
+        # The test's own locale alone, whatever the machine running it has (the language is read from these).
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("OPENDMT3_") and k not in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG")}
         env.update(HOME=str(home), OPENDMT3_SERVER_FILES=str(installer.parent), OPENDMT3_SERVER_AS_ROOT="1",
-                   PATH=(str(command.parent) + os.pathsep if on_path else "") + os.environ.get("PATH", ""))
+                   PATH=(str(command.parent) + os.pathsep if on_path else "") + os.environ.get("PATH", ""),
+                   LANG=locale)
         done = subprocess.run(["sh", str(installer)], env=env, stdin=subprocess.DEVNULL, capture_output=True,
                               text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -481,6 +569,17 @@ class OneLineInstallTest(unittest.TestCase):
         # The song list by the one command the guides and setup's own line name.
         self.assertIn("  %s catalog PATH  " % command, said)
         self.assertNotIn("setup --game", said)
+
+    def test_a_korean_system_is_told_in_korean_the_commands_as_they_can_be_typed(self):
+        said, command = self.install(on_path=False, locale="ko_KR.UTF-8")
+        # Its own lines in Korean, the site's terms (the server's own lines follow the same locale: its tests).
+        self.assertIn("openDMT3 서버 %s(%s-%s) 설치 위치: " % (V, SYSTEM, PROCESSOR), said)
+        self.assertIn("(%s 폴더가 PATH에 없습니다. PATH에 넣거나 전체 경로로 입력하세요)" % os.path.dirname(command), said)
+        self.assertIn("다음 할 일:\n", said)
+        self.assertIn("  %s catalog PATH                클라이언트 데이터(폴더나 압축 파일)에서 곡 목록 읽기\n" % command, said)
+        # Nothing of the English lines left.
+        self.assertNotIn("Next:", said)
+        self.assertNotIn("is not on PATH", said)
 
     def test_its_folder_on_path_every_command_it_names_is_its_name(self):
         said, command = self.install(on_path=True)

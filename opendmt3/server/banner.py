@@ -8,6 +8,7 @@ NO_COLOR is set (https://no-color.org); a file, a pipe and a container's log get
 
 import os
 import sys
+import unicodedata
 
 # The logo in ASCII letters (figlet's small font), indented by two like the rest.
 LOGO = ["                    ___  __  __ _____ ____",
@@ -53,21 +54,30 @@ def coloured(stream=None):
     return windows_colour(stream)
 
 
+def columns(words):
+    """How many columns a terminal gives `words`: two for each wide letter (Hangul, as the Korean labels have), one for
+    any other, so the box's edge stands in one column whatever the labels' language."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in words)
+
+
 def text(version, rows, notes=(), colour=False):
     """The banner: the logo with the version under it, then the rows ((label, value), ...) in a box, then each note.
-    Plain ASCII with colour codes only when colour is True."""
+    Plain ASCII in English (Korean labels and notes on a system shown in Korean), colour codes only when colour is
+    True."""
     def paint(code, words):
         return code + words + RESET if colour else words
 
     lines = [paint(CYAN, "  " + line) for line in LOGO]
     lines.append("  " + paint(DIM, "server") + " " + version)
     if rows:
-        width = max(len(label) for label, _ in rows)
-        inner = max(width + 3 + len(value) for label, value in rows) + 2
+        width = max(columns(label) for label, _ in rows)
+        inner = max(width + 3 + columns(value) for label, value in rows) + 2
         lines.append("  +" + "-" * inner + "+")
         for label, value in rows:
-            gap = inner - 2 - width - 3 - len(value)
-            lines.append("  | " + paint(DIM, label.ljust(width)) + "   " + paint(GREEN, value) + " " * gap + " |")
+            gap = inner - 2 - width - 3 - columns(value)
+            # The label filled out to the widest one's columns (ljust counts letters, not columns).
+            label = label + " " * (width - columns(label))
+            lines.append("  | " + paint(DIM, label) + "   " + paint(GREEN, value) + " " * gap + " |")
         lines.append("  +" + "-" * inner + "+")
     lines += ["  " + paint(AMBER, note) for note in notes]
     return "\n".join(lines)
@@ -76,7 +86,8 @@ def text(version, rows, notes=(), colour=False):
 def show(version, rows, notes=(), stream=None):
     """Print the banner on stream (standard output), coloured when it is seen as colour."""
     stream = stream or sys.stdout
-    # Only ASCII is printed: a console's code page, a pipe's encoding, any of them takes it.
+    # ASCII in English, which a console's code page, a pipe's encoding, any of them takes; Korean only where the system
+    # is shown in Korean, whose consoles draw it.
     stream.write(text(version, rows, notes, coloured(stream)) + "\n")
     stream.flush()
 
@@ -84,5 +95,7 @@ def show(version, rows, notes=(), stream=None):
 def rows(players, here, game_port, admin=None):
     """The box's rows: the players' address (when one is known), this PC's (when it opens there: None when it does
     not), the admin pages' own (when the server has them on a port of their own), and the game's port."""
-    return ([("Players", players)] if players else []) + ([("This PC", here)] if here else []) + (
-        [("Admin", admin)] if admin else []) + [("Game", "TCP %d" % game_port)]
+    # The names in the language the system is shown in (Korean, else English).
+    from opendmt3.server.terminal_words import tr
+    return ([(tr("Players"), players)] if players else []) + ([(tr("This PC"), here)] if here else []) + (
+        [(tr("Admin"), admin)] if admin else []) + [(tr("Game"), "TCP %d" % game_port)]

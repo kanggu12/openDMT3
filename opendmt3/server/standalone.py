@@ -41,6 +41,8 @@ import urllib.request
 from opendmt3 import __version__
 from opendmt3.server import __main__ as server_cli
 from opendmt3.server import edge
+# The first-run lines in the language the system is shown in (Korean, else English).
+from opendmt3.server.terminal_words import tr
 from opendmt3.server.services import qr
 
 # The command's name, as people type it (the Windows package's program, the Linux and macOS packages' program, the
@@ -483,16 +485,16 @@ def admin_line(data):
     --admin-public), on the network too (setup --admin-host 0.0.0.0), or on this PC alone."""
     kept = settings(data)
     if not kept["admin_port"]:
-        return "The admin pages: off (%s setup --admin-port %d turns them on)." % (typed(), ADMIN_PORT)
+        return tr("The admin pages: off (%s setup --admin-port %d turns them on).") % (typed(), ADMIN_PORT)
     if behind_caddy(kept):
-        return "The admin pages: https://%s:%d/ (through Caddy)." % (kept["edge"]["name"], kept["admin_port"])
+        return tr("The admin pages: https://%s:%d/ (through Caddy).") % (kept["edge"]["name"], kept["admin_port"])
     here = admin_here(data)
     if not admin_opened(kept):
-        return "The admin pages: %s (this PC only)." % here
+        return tr("The admin pages: %s (this PC only).") % here
     addresses = lan_addresses()
     if not addresses:
-        return "The admin pages: %s (other PCs too, at this PC's address on the network)." % here
-    return "The admin pages: http://%s:%d/ (on this PC also %s)." % (addresses[0], kept["admin_port"], here)
+        return tr("The admin pages: %s (other PCs too, at this PC's address on the network).") % here
+    return tr("The admin pages: http://%s:%d/ (on this PC also %s).") % (addresses[0], kept["admin_port"], here)
 
 
 def cmd_run(args):
@@ -501,22 +503,22 @@ def cmd_run(args):
     os.makedirs(data, exist_ok=True)
     other = running(data)
     if other and other.get("pid") != os.getpid():
-        raise Refused("the server already runs on this data folder (process %s): %s stop stops it"
+        raise Refused(tr("the server already runs on this data folder (process %s): %s stop stops it")
                       % (other["pid"], typed()))
     kept = settings(data)
     ports = run_ports(data)
     if len(set(ports)) != len(ports):
         # Two of its own parts on one port (a site's port kept from before the admin pages had theirs, or an admin port
         # from the environment that is the site's): one of them could not listen.
-        raise Refused("each part needs a port of its own: %s (%s setup --game-port/--web-port/--admin-port moves one)"
-                      % (", ".join(str(port) for port in ports), typed()))
+        raise Refused(tr("each part needs a port of its own: %s (%s setup --game-port/--web-port/--admin-port moves "
+                         "one)") % (", ".join(str(port) for port in ports), typed()))
     # The admin listener's port as the run will have it (behind Caddy the next one; the environment's when this
     # folder keeps none): a port another program holds would stop the server just after its start.
     admin = server_args_namespace(data).admin_port
     for port in [kept["game_port"], kept["web_port"]] + ([admin] if admin else []):
         if not port_free(port):
-            raise Refused("port %d is taken by another program: stop it, or choose other ports with %s setup "
-                          "--game-port/--web-port/--admin-port" % (port, typed()))
+            raise Refused(tr("port %d is taken by another program: stop it, or choose other ports with %s setup "
+                             "--game-port/--web-port/--admin-port") % (port, typed()))
     log_to(data, console=not args.background)
     brought = hand_out_bundled(data)
     if brought:
@@ -551,7 +553,8 @@ def cmd_run(args):
     async def serve(first):
         # The banner (server/banner.py) comes from the server once its site answers, with how this run stops.
         notes = [] if args.background else [
-            "It runs while this window is open. To stop it: close the window, press Ctrl+C, or run %s stop." % typed()]
+            tr("It runs while this window is open. To stop it: close the window, press Ctrl+C, or run %s stop.")
+            % typed()]
         # Its record marked ready once every listener listens: start and restart say it runs only then.
         task = asyncio.ensure_future(server_cli.serve(server_args_namespace(data), data, until=until_asked,
                                                       notes=notes, runner=run_by, ready=lambda: mark_ready(data)))
@@ -660,7 +663,7 @@ def cmd_start(args):
     os.makedirs(os.path.join(data, LOGS), exist_ok=True)
     record = running(data)
     if record:
-        say("The server already runs (process %s)." % record["pid"])
+        say(tr("The server already runs (process %s).") % record["pid"])
         return 0
     # What the server prints outside its log (a crash before it could log one), kept beside it; each start begins it
     # again, so it never grows past one run.
@@ -681,7 +684,7 @@ def cmd_start(args):
         # ends the run just after the site answers, and the start then says so instead.
         if health(port, timeout=0.5) and listening(data):
             show_banner(data)
-            say("It runs in the background (process %d): %s stop stops it, %s logs shows its log."
+            say(tr("It runs in the background (process %d): %s stop stops it, %s logs shows its log.")
                 % (process.pid, typed(), typed()))
             if getattr(args, "browser", False) and first_account_needed(data):
                 # Asked for (the Windows one-line install's first start), and no account yet: the admin pages'
@@ -700,7 +703,7 @@ def cmd_start(args):
     with open(os.path.join(data, LOGS, "output.txt"), encoding="utf-8", errors="replace") as f:
         printed = f.read().strip()
     why = why_not_started(data, printed, waited)
-    say("The server did not start: %s" % why)
+    say(tr("The server did not start: %s") % why)
     if printed and printed != "%s: %s" % (PROG, why):
         # What the server printed, for the rest of the story (its last lines), unless its one refusal said it all.
         say(printed[-2000:])
@@ -724,19 +727,20 @@ def why_not_started(data, printed, waited):
         run = server_args_namespace(data)
         # Each part's address and port as this run had them: the one that failed is the one on that address and
         # port (two parts on one port, the second is the one that could not), else the one on that port.
-        parts = [("the game server", run.host, run.port), ("the site", server_cli.web_host(run), run.web_port),
-                 ("the admin pages", run.admin_host, run.admin_port)]
+        parts = [(tr("the game server"), run.host, run.port), (tr("the site"), server_cli.web_host(run), run.web_port),
+                 (tr("the admin pages"), run.admin_host, run.admin_port)]
         part = next((name for name, at, on in parts if (at, on) == (host, port)),
-                    next((name for name, _, on in parts if on == port), "a part of it"))
-        return "%s could not listen on %s:%d (%s): stop the program that holds the port, or choose other ports " \
-               "with %s setup --game-port/--web-port/--admin-port" % (part, host or "this PC", port, reason, typed())
+                    next((name for name, _, on in parts if on == port), tr("a part of it")))
+        return tr("%s could not listen on %s:%d (%s): stop the program that holds the port, or choose other ports "
+                  "with %s setup --game-port/--web-port/--admin-port") % (part, host or tr("this PC"), port, reason,
+                                                                         typed())
     refused = REFUSED.search(printed or "")
     if refused:
         # The run refused before it listened (two parts on one port, a port another program holds): its own words.
         return refused.group(1).strip()
     if waited:
-        return "it did not answer within %d seconds, and its process was ended" % START_SECONDS
-    return "its process ended"
+        return tr("it did not answer within %d seconds, and its process was ended") % START_SECONDS
+    return tr("its process ended")
 
 
 def end_tree(process, wait=5.0):
@@ -872,14 +876,14 @@ def cmd_status(args):
     data = os.path.abspath(args.data)
     record = running(data)
     if not record:
-        say("The server is not running (data in %s). %s start starts it." % (data, typed()))
+        say(tr("The server is not running (data in %s). %s start starts it.") % (data, typed()))
         return 3
     answer = health(int(record["web_port"]))
-    say("The server runs (process %s%s), version %s." % (record["pid"], ", in the background" if record.get(
+    say(tr("The server runs (process %s%s), version %s.") % (record["pid"], tr(", in the background") if record.get(
         "background") else "", (answer or {}).get("version", "?")))
-    say("Health: %s" % ("ok" if answer and answer.get("ok") else "the site does not answer"))
-    say("Players: %s" % players_address(data))
-    say("On this PC: http://127.0.0.1:%s/" % record["web_port"])
+    say(tr("Health: %s") % (tr("ok") if answer and answer.get("ok") else tr("the site does not answer")))
+    say(tr("Players: %s") % players_address(data))
+    say(tr("On this PC: http://127.0.0.1:%s/") % record["web_port"])
     say(admin_line(data))
     return 0 if answer and answer.get("ok") else 1
 
@@ -969,7 +973,7 @@ def cmd_setup(args):
     if not args.admin and first_account_needed(data) and at_terminal():
         # No account yet, and a person at this terminal: the owner's account made here, so a PC with no screen of its
         # own needs no browser (the admin pages' first-run page answers this PC alone).
-        say("The owner's account, with the admin pages (Enter takes what is in brackets):")
+        say(tr("The owner's account, with the admin pages (Enter takes what is in brackets):"))
         try:
             args.admin, args.password = ask_owner()
         except EOFError:
@@ -978,19 +982,19 @@ def cmd_setup(args):
             say("")
     if args.admin:
         if not first_account_needed(data):
-            say("accounts are there already: no first account is made (%s add-player makes one)" % typed())
+            say(tr("accounts are there already: no first account is made (%s add-player makes one)") % typed())
         else:
             argv = ["--data", data, "--add-player", args.admin, "--admin"]
             code = server_cli.main(argv + (["--password", args.password] if args.password else []))
             if code:
                 return code
     if not (args.game or settings(data)["game"]):
-        say("The song list: %s catalog PATH reads it from your client data (a folder or an archive), or the admin "
-            "pages' Song list." % typed())
+        say(tr("The song list: %s catalog PATH reads it from your client data (a folder or an archive), or the admin "
+               "pages' Song list.") % typed())
     if first_account_needed(data):
-        say("The owner's account: %s setup --admin ID makes it here (its password printed), or start the server and "
-            "open the admin pages, %s, on this PC." % (typed(), admin_here(data) or "http://127.0.0.1:%d/" % settings(
-                data)["web_port"]))
+        say(tr("The owner's account: %s setup --admin ID makes it here (its password printed), or start the server "
+               "and open the admin pages, %s, on this PC.") % (typed(), admin_here(data) or "http://127.0.0.1:%d/"
+                                                                % settings(data)["web_port"]))
     return 0
 
 
@@ -999,24 +1003,31 @@ def ask_owner():
     words and asked again, the password typed twice to catch a slip (empty: one is made and printed)."""
     from opendmt3.server.services import accounts
     while True:
-        login_id = (input("  ID [%s]: " % OWNER).strip() or OWNER).upper()
+        login_id = (input(tr("  ID [%s]: ") % OWNER).strip() or OWNER).upper()
         try:
             accounts.check_id(login_id)
             break
         except accounts.AccountError as e:
-            say("  %s" % e)
+            say("  %s" % refusal(e))
     while True:
-        password = getpass.getpass("  password (6 to 16 letters or digits; empty: one is made): ").strip()
+        password = getpass.getpass(tr("  password (6 to 16 letters or digits; empty: one is made): ")).strip()
         if not password:
             return login_id, None
         try:
             accounts.check_password(password)
         except accounts.AccountError as e:
-            say("  %s" % e)
+            say("  %s" % refusal(e))
             continue
-        if getpass.getpass("  the same password again: ").strip() == password:
+        if getpass.getpass(tr("  the same password again: ")).strip() == password:
             return login_id, password
-        say("  the two passwords differ")
+        say(tr("  the two passwords differ"))
+
+
+def refusal(error):
+    """What the server's rules say of a refused ID or password, in the terminal's language: the English as the server
+    writes it, the Korean as the site says it (core/errors.py)."""
+    from opendmt3.core import errors, language
+    return errors.say(error, "ko") if language.terminal() == "ko" else str(error)
 
 
 def at_terminal():
