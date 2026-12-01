@@ -964,7 +964,9 @@ def open_view(site, w, user, name, key, draft_id, errors=None):
         return None
     draft = site.drafts.get(draft_id, user["id"], flow.name) if draft_id else None
     if draft is None:
-        draft = site.drafts.start(flow.name, user["id"])
+        # A new draft starts at the first step, whatever step the address names (another admin's draft, or one left
+        # too long, is never taken up at its later steps with nothing typed).
+        draft, key = site.drafts.start(flow.name, user["id"]), None
     ctx = wizard.Context(site, w, draft, user, errors)
     return wizard.view(flow, ctx, key, BASE)
 

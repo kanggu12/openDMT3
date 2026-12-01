@@ -501,6 +501,18 @@ class ServerTabPageTest(PageHelpers, ApiBase):
                       "opendmt3 OWNER opendmt3 ...;</textarea>", check)
         self.assertIn('<button class="btn primary" name="go" value="next" disabled>', check)
 
+    def test_a_new_draft_opens_at_the_first_step_whatever_step_the_address_names(self):
+        # SET-34: an address kept from before (its draft left too long, another admin's) or one naming a step alone.
+        for address, first in (("/admin/server?flow=database&step=check&draft=gone", "kind"),
+                               ("/admin/server?flow=database&step=review", "kind"),
+                               ("/admin/server?flow=ports&step=review&draft=gone", "ports"),
+                               ("/admin/server?flow=metrics&step=review", "turn"),
+                               ("/admin/server?flow=trust&step=review&draft=gone", "file")):
+            page = self.page(address)
+            self.assertEqual(self.at(page), first, address)
+            # Nothing typed in a new draft: no step marked done before it.
+            self.assertNotIn('<li class="done">', page, address)
+
     def test_no_step_shows_more_than_ten_fields_and_no_secret_is_written_back(self):
         # SET-26: every step of each flow, its folded parts all open: ten fields at most; a secret typed (the database's
         # password, a client key, a token of one's own) in no page after it.
