@@ -83,6 +83,35 @@ class FakeClient:
     def close(self):
         pass
 
+    # What a check asks besides (cache.check): its answer, its release, events. `refuse` names the first call refused
+    # (a NOPERM), `release` the INFO it gives.
+    refuse, release = None, {"redis_version": "7.4.2"}
+
+    def ping(self):
+        self._check()
+        if self.refuse == "ping":
+            raise Exception("WRONGPASS invalid username-password pair or user is disabled.")
+        return True
+
+    def info(self, section=None):
+        self._check()
+        return dict(self.release)
+
+    def pubsub(self, ignore_subscribe_messages=False):
+        client = self
+
+        class Listening:
+            def subscribe(self, channel):
+                if client.refuse == "subscribe":
+                    raise Exception("NOPERM this user has no permissions to access the channel")
+
+            def get_message(self, timeout=None):
+                return {"type": "subscribe"}
+
+            def close(self):
+                pass
+        return Listening()
+
 
 class AddressTest(unittest.TestCase):
 
@@ -173,6 +202,41 @@ class CallsTest(unittest.TestCase):
         self.cache.set("lists:home", b"[1]", 300)
         self.assertEqual(self.cache.delete_all(), 2)
         self.assertEqual(list(self.client.data), ["opendmt3:77:lists:home"])
+
+
+class CheckTest(unittest.TestCase):
+
+    def test_each_check_in_its_order_the_first_refusal_ending_them_with_its_next_step(self):
+        # CACHE-07: every check passed; a wrong password; none given; a release too old; a user without the rights
+        # (the ACL command to paste, no password in it); events refused; a name, a refused port (their codes).
+        def run(client, password=None, user=None):
+            return cache.check(cache.Config("cache.example", password=password, user=user), "opendmt3:42:",
+                               client=client)
+        found = run(FakeClient())
+        self.assertEqual([(r["key"], r["ok"]) for r in found["rows"]],
+                         [(key, True) for key in cache.CHECKS])
+        self.assertEqual((found["name"], found["version"]), ("redis", "7.4.2"))
+        refused = FakeClient()
+        refused.refuse = "ping"
+        rows = run(refused, password="wrong")["rows"]
+        self.assertEqual([(r["key"], r["ok"], r["code"]) for r in rows],
+                         [("reach", True, None), ("sign_in", False, "wrong_password")])
+        self.assertEqual(run(refused)["rows"][-1]["code"], "password_needed")
+        old = FakeClient()
+        old.release = {"redis_version": "6.0.20"}
+        row = run(old)["rows"][-1]
+        self.assertEqual((row["key"], row["code"], row["values"]["needed"]), ("version", "too_old", "Redis 6.2 or later"))
+        limited = FakeClient()
+        limited.refuse = "subscribe"
+        row = run(limited, user="dj", password="secret")["rows"][-1]
+        self.assertEqual((row["key"], row["code"]), ("events", "rights"))
+        self.assertEqual(row["command"], "ACL SETUSER dj on >PASSWORD ~opendmt3:* &opendmt3:* " + " ".join(cache.RIGHTS))
+        self.assertNotIn("secret", row["command"])
+        # What a failed connection says, by its error.
+        import socket
+        self.assertEqual(cache._why(socket.gaierror(-2, "Name or service not known"))[0], "name")
+        self.assertEqual(cache._why(ConnectionRefusedError(111, "Connection refused"))[0], "refused")
+        self.assertEqual(cache._why(Exception("NOPERM this user has no permissions"))[0], "rights")
 
 
 class IdentityTest(unittest.TestCase):

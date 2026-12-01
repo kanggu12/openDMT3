@@ -104,8 +104,7 @@ def client_for(config, wait=WAIT):
     the caller's JSON)."""
     import redis
     options = dict(host=config.host, port=config.port, db=config.db, username=config.user, password=config.password,
-                   socket_timeout=wait, socket_connect_timeout=wait, retry_on_timeout=False,
-                   health_check_interval=0, client_name="opendmt3")
+                   socket_timeout=wait, socket_connect_timeout=wait, health_check_interval=0)
     if config.tls != "off":
         options.update(ssl=True, ssl_cert_reqs="required" if config.tls == "verify" else "none",
                        ssl_check_hostname=config.tls == "verify", ssl_ca_data=config.cadata,
@@ -238,3 +237,126 @@ class Cache:
                 self._client.close()
             except Exception:  # noqa: BLE001 - a client already gone has nothing to close
                 pass
+
+
+# What a check asks of the cache, in its order (the Server tab's sheet shows a row each): it answers at its address
+# (and with TLS as set), signs in, is a release openDMT3 takes, lets this user write, read and delete its keys under the
+# prefix, and pass events on (publish and subscribe on the prefix's channels).
+CHECKS = ("reach", "sign_in", "version", "keys", "events")
+# The ACL rule a user needs (the commands this module sends, its keys and channels alone), for the refusal's command.
+RIGHTS = ("+ping", "+info", "+get", "+set", "+incr", "+multi", "+exec", "+scan", "+unlink", "+publish", "+subscribe",
+          "+unsubscribe")
+
+
+def acl_command(user, prefix="opendmt3:"):
+    """The command the cache's admin runs to give `user` what openDMT3 needs: its keys and channels under the prefix,
+    those commands alone (the password a placeholder, never the one typed)."""
+    return "ACL SETUSER %s on >PASSWORD ~%s* &%s* %s" % (user or "opendmt3", prefix, prefix, " ".join(RIGHTS))
+
+
+def _why(error):
+    """(code, values) of a failed call, for the page's words: a name not found, refused, too slow, TLS (not signed by a
+    trusted authority, another name, one side without it), a sign-in (wrong, needed), rights missing, else other."""
+    import socket
+    text = str(error)
+    chain, seen = [], error
+    while seen is not None and len(chain) < 6:
+        chain.append(seen)
+        seen = seen.__cause__ or seen.__context__
+    kinds = " ".join(type(e).__name__ for e in chain)
+    if any(isinstance(e, ssl.SSLCertVerificationError) for e in chain):
+        return ("tls_name" if "match" in text.lower() or "hostname" in text.lower() else "tls_untrusted"), {}
+    if any(isinstance(e, ssl.SSLError) for e in chain) or "WRONG_VERSION_NUMBER" in text or "wrong version" in text:
+        return "tls_mismatch", {}
+    if any(isinstance(e, socket.gaierror) for e in chain) or "Name or service not known" in text or \
+            "nodename nor servname" in text or "Temporary failure in name resolution" in text:
+        return "name", {}
+    if "WRONGPASS" in text or "invalid username-password" in text or "AuthenticationError" in kinds or \
+            "NOAUTH" in text or "Authentication required" in text:
+        # Refused at the sign-in: check() tells a wrong password from none given.
+        return "sign_in", {}
+    if "NOPERM" in text or "no permissions" in text:
+        return "rights", {}
+    if "Timeout" in kinds or "timed out" in text.lower():
+        return "timeout", {}
+    if "refused" in text.lower() or "ConnectionRefused" in kinds:
+        return "refused", {}
+    if "Connection closed" in text or "reset by peer" in text or "EOF" in text:
+        return "tls_mismatch", {}
+    return "other", {"why": text}
+
+
+def check(config, prefix, client=None, wait=3.0):
+    """The cache tried with `config` as the Server tab's sheet checks it, nothing kept: a row a check in CHECKS'
+    order, {"key", "ok", "code", "values", "command"}, the first that fails ending them (the rest not tried);
+    `version` (name, release) and `ms` beside them."""
+    import secrets
+    client = client or client_for(config, wait=wait)
+    rows, found = [], {"name": None, "version": None, "ms": None}
+    started = time.monotonic()
+
+    def failed(key, error=None, code=None, values=None, command=None):
+        if error is not None:
+            code, values = _why(error)
+        if code == "rights":
+            command = acl_command(config.user, prefix.split(":", 1)[0] + ":")
+        rows.append({"key": key, "ok": False, "code": code, "values": dict(values or {}), "command": command})
+        return {"rows": rows, **found}
+    try:
+        try:
+            client.ping()
+        except Exception as e:  # noqa: BLE001 - the first answer's failure says which of reach and sign-in failed
+            code, values = _why(e)
+            if code == "sign_in":
+                code = "wrong_password" if config.password else "password_needed"
+            if code in ("wrong_password", "password_needed", "rights"):
+                rows.append({"key": "reach", "ok": True, "code": None, "values": {}, "command": None})
+                return failed("sign_in", code=code, values=values,
+                              command=acl_command(config.user, prefix.split(":", 1)[0] + ":") if code == "rights"
+                              else None)
+            return failed("reach", code=code, values=values)
+        found["ms"] = int((time.monotonic() - started) * 1000)
+        rows.append({"key": "reach", "ok": True, "code": None, "values": {}, "command": None})
+        rows.append({"key": "sign_in", "ok": True, "code": None, "values": {}, "command": None})
+        try:
+            name, version = version_of(client.info("server"))
+        except Exception as e:  # noqa: BLE001 - INFO refused (a user without +info) or the server gone
+            return failed("version", e)
+        found["name"], found["version"] = name, ".".join(str(n) for n in version)
+        needed = too_old(name, version)
+        if needed:
+            return failed("version", code="too_old", values={"server": "Valkey" if name == "valkey" else "Redis",
+                                                            "version": found["version"], "needed": needed})
+        rows.append({"key": "version", "ok": True, "code": None, "values": {}, "command": None})
+        key = prefix + "check:" + secrets.token_hex(6)
+        try:
+            # Written with its window, counted, read back, found by the prefix's scan, deleted.
+            pipe = client.pipeline(transaction=True)
+            pipe.set(key, 0, ex=60, nx=True)
+            pipe.incr(key)
+            if pipe.execute()[1] != 1 or int(client.get(key) or 0) != 1:
+                return failed("keys", code="other", values={"why": "a key written was not read back"})
+            list(client.scan_iter(match=prefix + "check:*", count=100))
+            client.unlink(key)
+        except Exception as e:  # noqa: BLE001 - a right missing (NOPERM) or the server gone
+            return failed("keys", e)
+        rows.append({"key": "keys", "ok": True, "code": None, "values": {}, "command": None})
+        try:
+            listening = client.pubsub(ignore_subscribe_messages=False)
+            try:
+                listening.subscribe(prefix + "check")
+                answer = listening.get_message(timeout=wait)
+                if not answer or answer.get("type") not in ("subscribe", b"subscribe"):
+                    return failed("events", code="other", values={"why": "no answer to a subscription"})
+                client.publish(prefix + "check", b"check")
+            finally:
+                listening.close()
+        except Exception as e:  # noqa: BLE001 - a right missing (NOPERM) or the server gone
+            return failed("events", e)
+        rows.append({"key": "events", "ok": True, "code": None, "values": {}, "command": None})
+        return {"rows": rows, **found}
+    finally:
+        try:
+            client.close()
+        except Exception:  # noqa: BLE001 - nothing left to close
+            pass
