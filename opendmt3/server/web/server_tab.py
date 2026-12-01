@@ -224,6 +224,66 @@ def command_lines(command):
 REFUSALS = ("too_old", "encoding", "no_innodb")
 
 
+def copy_command(runner_kind, data, url):
+    """The command that tries the copy to `url` and allows the next start's switch to replace what it holds, as who
+    runs the server takes it (runner.KINDS): the compose's ./dmt3, the PC package's own, else the server's own command
+    line where it runs (a container's or a cluster's shell, a service's PC)."""
+    if runner_kind == "docker":
+        return "./dmt3 copy-database %s --replace" % url
+    if runner_kind == "standalone":
+        return "opendmt3-server copy-database %s --replace" % url
+    return "python -m opendmt3.server --data %s --copy-database %s --replace" % (os.path.abspath(data), url)
+
+
+def switch_failed_words(w, missed, locked, data, runner_kind=None):
+    """The last start's switch that failed (switch.failed) in the reader's words, by its refusal's code (the log keeps
+    the English): (the sentence, a command to run or None). A target that holds openDMT3's data says its one step:
+    Replace in the database's flow, or, where the environment names the database (no flow), the command that allows
+    it (copy_command, by who runs the server); a refusal of the layer's own its line as a Test says it; anything else
+    where the log says why."""
+    from opendmt3.server.db import servers
+    code, values = missed.get("code"), dict(missed.get("values") or {})
+    names = {"user": missed.get("user") or "", "name": missed.get("name") or ""}
+    command, why = None, None
+    try:
+        if code == "holds_data" and locked:
+            # The environment names the database: the command allows the replace, the next start makes it.
+            why = w("settings.switch_failed.holds_data.command", rows="{:,}".format(values.get("rows", 0)))
+            command = copy_command(runner_kind, data, missed.get("url") or "")
+        elif code == "holds_data":
+            why = w("settings.switch_failed.holds_data", rows="{:,}".format(values.get("rows", 0)),
+                    flow=w("tile.data.move"))
+        elif code == "gone":
+            why = w("settings.switch_failed.gone")
+        elif code in servers.FIRST_START or code in REFUSALS:
+            # A first start's refusal (its command in its line) or a dialect's, as the Test says it.
+            shown = dict(names, **values)
+            if "right" in shown:
+                shown["right"] = w("db.right." + shown["right"])
+            why = w("db.refusal." + code, **shown)
+        elif SIGN_IN_PROBLEMS.get(code) in ("password", "not_allowed", "no_database"):
+            # A sign-in the server refused by its own code: its line names the account or the database.
+            why = w("db." + SIGN_IN_PROBLEMS[code], **names)
+    except (KeyError, IndexError, ValueError):
+        # A record whose values do not fill its line (written by another version): the log's words instead.
+        why, command = None, None
+    if why is None:
+        # No code (an older record, or a failure of no refusal's): the log has its words.
+        why = w("settings.switch_failed.log")
+    return w("settings.switch_failed.page", to=_switch_target(missed), why=why), command
+
+
+def _switch_target(missed):
+    """The failed switch's database as the flow's steps name it ("PostgreSQL db:5432/opendmt3": words that break at a
+    space on a phone, not inside an address); a record of an older version (no url) its address, without the log's
+    English note on the password."""
+    try:
+        config = dbconfig.parse(missed.get("url") or "")
+        return "%s %s:%s/%s" % (dbconfig.NAMES.get(config.kind, config.kind), config.host, config.port, config.name)
+    except dbconfig.ConfigError:
+        return missed.get("to", "").replace(" (password set)", "").replace(" (no password)", "")
+
+
 # The refusals a database server says by its own code as it signs in that the page words for itself (strings: db.*):
 # PostgreSQL's SQLSTATE (28P01 a password that fails, also for a user it does not have; 28000 no entry of its access
 # rules for this address; 3D000 no such database; 42501 no CONNECT right on it), MySQL's and MariaDB's error numbers
@@ -427,8 +487,9 @@ def page(site, w, tested=None):
         # The last start's final copy that failed (switch.py): why, while the switch still waits.
         missed = switch.failed(site.data_dir)
         if missed:
-            look.append({"tone": "bad", "text": w("settings.switch_failed", to=missed.get("to", ""),
-                                                  why=missed.get("why", ""))})
+            runner = getattr(site, "runner", None)
+            text, command = switch_failed_words(w, missed, locked, site.data_dir, getattr(runner, "kind", None))
+            look.append({"tone": "bad", "text": text, "code": command})
     server_next = (coming or running).get("kind", "sqlite") != "sqlite"
     database = {"kind": kind, "rest": rest, "notes": notes, "locked": locked, "answers": _answers(site, running),
                 "last_backup": _last_backup(site),

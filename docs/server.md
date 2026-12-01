@@ -569,7 +569,9 @@ in the Backups list), every row put into the server database and counted on both
 see that it works and what it holds; what will happen; **Move at the next start**. Then restart the server. The start that switches makes the copy for good before it serves anything, so a play made after
 the try is copied too; then it runs on the server database, and the SQLite file stays as it was. When that copy
 fails (the server database does not answer, or holds openDMT3's data and **Replace what it holds at the switch** was
-not ticked), the server starts on the SQLite file and the **Server** tab says why; the next start tries again.
+not ticked), the server starts on the SQLite file and the **Server** tab says why in the page's language, with the
+one step: tick the replace in the flow, or, where the environment names the database, run the command it shows
+(`./dmt3 copy-database URL --replace` and the like) and restart; the next start tries again.
 `POST /api/v1/server/settings/copy` is the try's twin ([api.md](api.md)), and on the command line
 `--copy-database URL [--replace]` (the same try, its counts printed); `--database-state` says where the server serves
 from, what the next start opens and why the last one did not switch.

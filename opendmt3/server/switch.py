@@ -19,6 +19,7 @@ import time
 
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.db import config as dbconfig
+from opendmt3.server.db import errors as db_errors
 
 # The files in the data folder: the database the last run served from, why the last switch failed, and the target
 # a Replace was ticked for.
@@ -79,13 +80,25 @@ def _address(config):
     return config.path if config.kind == "sqlite" else config.shown()
 
 
+def _url(config):
+    """The address as a command takes it: without shown()'s note on the password (the command reads the password from
+    the environment, as the server does)."""
+    shown = _address(config)
+    for note in (" (password set)", " (no password)"):
+        if shown.endswith(note):
+            return shown[:-len(note)]
+    return shown
+
+
 def record(data, config):
     """This run serves from `config`: the next start compares its settings with it."""
     _write(data, IN_USE, {"kind": config.kind, "address": _address(config)})
 
 
 def failed(data):
-    """Why the last start did not switch, {"to", "why", "at"}, or None."""
+    """Why the last start did not switch, {"to", "why", "at", "url", "user", "name"}, with a refusal's "code" and
+    "values" (the layer's: a target that holds data, a first start's, a dialect's; "gone" for no answer), or None.
+    `why` is the log's English; a record of an older version has no code."""
     return _read(data, FAILED)
 
 
@@ -124,7 +137,17 @@ def at_start(data, settings, copy=None):
         result = copy(backups.path_of(data, name), wanted, replace=_replace_allowed(data, wanted))
     except Exception as e:  # noqa: BLE001 - any failure leaves the start on the file it served from
         why = str(e) or type(e).__name__
-        _write(data, FAILED, {"to": _address(wanted), "why": why, "at": int(time.time())})
+        # The log's English, and a refusal's own code and values (the layer's: a target that holds data, a first
+        # start's, a dialect's) for the Server tab to say it in the reader's words.
+        failure = {"to": _address(wanted), "why": why, "at": int(time.time()),
+                   # The address as a command takes it, its account and its database, for the page's words.
+                   "url": _url(wanted), "user": wanted.user or "", "name": wanted.name or ""}
+        if isinstance(e, db_errors.Gone):
+            # The server did not answer (lost, refused, starting): said as such, whatever the driver's code.
+            failure.update(code="gone", values={})
+        elif isinstance(e, db_errors.Error) and e.code:
+            failure.update(code=e.code, values=e.values)
+        _write(data, FAILED, failure)
         log.warning("the database was not switched to %s: %s; the server runs on %s", _address(wanted), why,
                     old.path)
         return old, "Not switched to %s: %s. Running on %s." % (_address(wanted), why, old.path)

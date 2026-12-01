@@ -1303,6 +1303,23 @@ TEXT = {
     "settings.tested.other": ("The test stopped: {reason}", "시험이 멈췄습니다: {reason}"),
     "settings.kept": ("Kept for the next start.", "다음 시작에 쓰도록 했습니다."),
     "settings.switch_failed": ("The last start did not switch to {to}: {why}", "지난 시작에서 전환하지 못했습니다: {to}, {why}"),
+    # The same on the Server tab, its reason by its code in the reader's words (server_tab.switch_failed_words), each
+    # with its one step; the log keeps the English.
+    "settings.switch_failed.page": ("The last start did not move the data to {to} and runs on this PC's file: {why}",
+                                    "지난 시작에서 데이터를 {to}에 옮기지 못해 이 PC의 파일로 돌고 있습니다. {why}"),
+    "settings.switch_failed.holds_data": ("that database holds openDMT3's data already ({rows} rows); to put this "
+                                          "PC's data in its place, choose to replace it in {flow}",
+                                          "그곳에 openDMT3 데이터가 이미 {rows}행 있습니다. 이 PC의 데이터로 바꾸려면 "
+                                          "{flow}에서 바꾸기를 고르세요."),
+    "settings.switch_failed.holds_data.command": ("that database holds openDMT3's data already ({rows} rows); to put "
+                                                  "this PC's data in its place, run the command below once where the "
+                                                  "server runs, then restart it",
+                                                  "그곳에 openDMT3 데이터가 이미 {rows}행 있습니다. 이 PC의 데이터로 "
+                                                  "바꾸려면 서버가 도는 곳에서 아래 명령을 한 번 실행하고 서버를 다시 "
+                                                  "켜세요."),
+    "settings.switch_failed.gone": ("the server did not answer; check that it runs and its address",
+                                    "그 서버가 답하지 않았습니다. 서버가 켜져 있는지와 주소를 확인하세요."),
+    "settings.switch_failed.log": ("the log says why", "까닭은 로그에 있습니다."),
     "settings.copy.done": ("The copy works: all {rows:,} rows went in, then were rolled back. The next start copies "
                            "them for good, then runs on that database.",
                            "복사가 됩니다: {rows:,}행이 모두 들어가는 것을 확인하고 되돌렸습니다. 다음 시작에 실제로 "

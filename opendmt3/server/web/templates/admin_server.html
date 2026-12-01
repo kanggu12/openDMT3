@@ -21,7 +21,9 @@
       {% if p.restart %}
       <p class="alert look settings-look"><span>{{ p.restart }}</span>{% if runner.can("restart") %}<button class="btn small" form="server-restart"{% if runner.asked %} disabled{% endif %}>{{ w("server.restart") }}</button>{% elif runner.commands.get("restart") %}<code>{{ runner.commands["restart"] }}</code>{% endif %}</p>
       {% endif %}
-      {% for item in p.look %}<p class="alert {{ item.tone }}">{{ item.text }}</p>{% endfor %}
+      {# A line whose step is a command (a failed switch's): its words, then the command on a line of its own, each of
+         its options whole where the line breaks (--replace never split at a phone's edge; the copy is the same). #}
+      {% for item in p.look %}<p class="alert {{ item.tone }}{{ ' has-code' if item.code }}">{% if item.code %}<span>{{ item.text }}</span><code>{% for part in item.code.split(" ") %}{% if part.startswith("-") %}<span class="option">{{ part }}</span>{% else %}{{ part }}{% endif %}{{ " " if not loop.last }}{% endfor %}</code>{% else %}{{ item.text }}{% endif %}</p>{% endfor %}
     </div>
   </div>
   {# The settings (server_tab.page, DESIGN 8) as four areas, a tile each (server_tab.overview): its drawn icon, its

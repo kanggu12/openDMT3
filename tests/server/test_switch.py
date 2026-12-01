@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from opendmt3.server import db, settings as st, switch
-from opendmt3.server.db import config as dbconfig, copy as dbcopy
+from opendmt3.server.db import config as dbconfig, copy as dbcopy, errors as db_errors
 from opendmt3.server.services import backups
 from tests.server.test_copy import seed
 
@@ -84,6 +84,10 @@ class SwitchTest(unittest.TestCase):
         missed = switch.failed(self.data)
         self.assertEqual(missed["to"], self.target.path)
         self.assertIn("holds openDMT3's data already", missed["why"])
+        # Its code and the rows there kept for the Server tab's words, and the address as a command takes it.
+        there = dbcopy.holds(self.target)["rows"]
+        self.assertEqual((missed["code"], missed["values"]), ("holds_data", {"rows": there}))
+        self.assertEqual(missed["url"], self.target.path)
         self.assertEqual(switch.in_use(self.data)["address"], self.file)
         # Replace ticked for this target (the page's dry run with Replace): the next start switches, the play in.
         switch.allow_replace(self.data, self.target)
@@ -99,6 +103,22 @@ class SwitchTest(unittest.TestCase):
         opened, said = switch.at_start(self.data, self.settings, copy=broken)
         self.assertEqual(opened.path, self.file)
         self.assertIn("disk I/O error", switch.failed(self.data)["why"])
+        # A failure of no refusal's has no code: the page says the log has why.
+        self.assertNotIn("code", switch.failed(self.data))
+
+    def test_a_target_that_does_not_answer_or_refuses_keeps_its_code_for_the_page(self):
+        # SWITCH-12
+        def gone(backup, config, replace=False):
+            raise db_errors.Gone("connection refused (made up)", code="08001", dialect="postgresql")
+        switch.at_start(self.data, self.settings, copy=gone)
+        self.assertEqual((switch.failed(self.data)["code"], switch.failed(self.data)["values"]), ("gone", {}))
+
+        def refused(backup, config, replace=False):
+            raise db_errors.Refused("the database n does not exist (made up)", code="not_made", dialect="postgresql",
+                                    values={"name": "n", "user": "u", "command": "CREATE DATABASE n;"})
+        switch.at_start(self.data, self.settings, copy=refused)
+        missed = switch.failed(self.data)
+        self.assertEqual((missed["code"], missed["values"]["command"]), ("not_made", "CREATE DATABASE n;"))
 
     def test_a_switch_from_a_server_database_is_refused(self):
         # SWITCH-04

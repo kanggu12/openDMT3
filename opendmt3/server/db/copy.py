@@ -190,8 +190,10 @@ def copy(backup_path, config, replace=False, made_by="copy", batch=BATCH, dry_ru
         try:
             held = {t.name: _count(target, t.name) for t in tables}
             if any(held.values()) and not replace:
+                # Its code and count kept for the pages (the start's failed switch says it in the reader's words).
                 raise CopyError("the target holds openDMT3's data already (%d rows): copy with replace to put this "
-                                "data in its place" % sum(held.values()), held=held)
+                                "data in its place" % sum(held.values()), held=held, code="holds_data",
+                                values={"rows": sum(held.values())})
             done = 0
             progress.step("rows", 0, total)
             out = []

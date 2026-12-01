@@ -637,12 +637,44 @@ class CopySheetTest(PageHelpers, ApiBase):
         # SET-16
         from opendmt3.server import switch
         self.keep_a_server()
-        switch._write(self.tmp, switch.FAILED, {"to": "postgresql://opendmt3@127.0.0.1:9/opendmt3",
-                                                "why": "the target holds openDMT3's data already (12 rows)", "at": 1})
+        url = "postgresql://opendmt3@127.0.0.1:9/opendmt3"
+        english = "the target holds openDMT3's data already (12 rows): copy with replace to put this data in its place"
+        switch._write(self.tmp, switch.FAILED, {"to": url + " (password set)", "why": english, "at": 1, "url": url,
+                                                "user": "opendmt3", "name": "opendmt3", "code": "holds_data",
+                                                "values": {"rows": 12}})
         page = self.client.get("/admin/server").text
-        self.assertIn("The last start did not switch to postgresql://opendmt3@127.0.0.1:9/opendmt3: the target holds "
-                      "openDMT3&#39;s data already (12 rows)", page)
+        # Why in the reader's words, and its one step: the database's flow, which the settings file lets change it.
+        # The database as the flow's steps name it (not its address, which breaks inside itself on a phone).
+        self.assertIn("The last start did not move the data to PostgreSQL 127.0.0.1:9/opendmt3 and runs on this "
+                      "PC&#39;s file: that database holds openDMT3&#39;s data already (12 rows); to put this PC&#39;s "
+                      "data in its place, choose to replace it in Move the database</p>", page)
         self.assertIn("<strong>SQLite</strong>", page)
+        # In Korean every word of it Korean: the log's English, and its note on the password, never on the page.
+        self.client.get("/lang/ko")
+        page = self.client.get("/admin/server").text
+        self.assertIn("지난 시작에서 데이터를 PostgreSQL 127.0.0.1:9/opendmt3에 옮기지 못해 이 PC의 파일로 돌고 "
+                      "있습니다. 그곳에 openDMT3 데이터가 이미 12행 있습니다. 이 PC의 데이터로 바꾸려면 데이터베이스 "
+                      "옮기기에서 바꾸기를 고르세요.</p>", page)
+        self.assertNotIn("copy with replace", page)
+        self.assertNotIn("(password set)", page)
+        # Where the environment names the database (no flow to tick it in), the run on the file it served from (as
+        # the start leaves it when its switch failed): the command that allows it, by itself.
+        from opendmt3.server.db import config as dbconfig
+        self.site.settings = st.Settings(self.tmp, argv=(), environ={"OPENDMT3_DATABASE": url,
+                                                                     "OPENDMT3_DB_PASSWORD": "made-up"})
+        self.site.settings.opened = dbconfig.Config("sqlite", path=switch.sqlite_file(self.tmp))
+        page = self.client.get("/admin/server").text
+        self.assertIn("이 PC의 데이터로 바꾸려면 서버가 도는 곳에서 아래 명령을 한 번 실행하고 서버를 다시 켜세요.</span>"
+                      '<code>python <span class="option">-m</span> opendmt3.server <span class="option">--data</span> %s '
+                      '<span class="option">--copy-database</span> %s <span class="option">--replace</span></code></p>'
+                      % (os.path.abspath(self.tmp), url), page)
+        self.assertIn('<p class="alert bad has-code">', page)
+        # A record of an older version (no code, the log's English alone): where the log says why, not its English.
+        switch._write(self.tmp, switch.FAILED, {"to": url + " (password set)", "why": english, "at": 1})
+        page = self.client.get("/admin/server").text
+        self.assertIn("지난 시작에서 데이터를 %s에 옮기지 못해 이 PC의 파일로 돌고 있습니다. 까닭은 로그에 있습니다.</p>"
+                      % url, page)
+        self.assertNotIn("the target holds", page)
 
 
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
@@ -1010,6 +1042,61 @@ class HeadingSizesTest(unittest.TestCase):
         self.assertEqual(rule_of(rules, "body.lang-ko .tile-head h3"), rule_of(rules, ".tile-head h3"))
         self.assertGreaterEqual(size(rule_of(rules, "body.lang-ko .tile-head h3")),
                                 size(rule_of(rules, ".tile-sentence")))
+
+
+class SwitchFailedWordsTest(unittest.TestCase):
+    """SET-39: the last start's failed switch in the reader's words by its refusal's code (a target that holds data,
+    no answer, a first start's refusal, a dialect's, a sign-in's), never the log's English nor its note on the
+    password; a target that holds data with its one step (the flow's tick, or the command by who runs the server);
+    a record with no code, or values that do not fill its line, where the log says why."""
+
+    BASE = {"to": "postgresql://dj@db:5432/odt3 (password set)", "url": "postgresql://dj@db:5432/odt3", "user": "dj",
+            "name": "odt3", "why": "made-up English of the log", "at": 1}
+    CODES = {"holds_data": {"rows": 1234}, "gone": {},
+             "not_made": {"name": "odt3", "user": "dj", "command": "CREATE DATABASE odt3;"},
+             "no_tables": {"name": "odt3", "user": "dj", "right": "public_create",
+                           "command": "GRANT CREATE ON SCHEMA public TO dj;"},
+             "too_old": {"kind": "PostgreSQL", "version": "12.22", "oldest": "13"}, "28P01": {}}
+
+    def test_each_code_in_the_readers_words_with_its_one_step(self):
+        for lang in ("en", "ko"):
+            w = strings.words(lang)
+            for code, values in self.CODES.items():
+                text, command = server_tab.switch_failed_words(w, dict(self.BASE, code=code, values=values), False,
+                                                               "data")
+                # The address as written, never the log's English or its note on the password; no command.
+                self.assertIn("PostgreSQL db:5432/odt3", text, (lang, code))
+                self.assertNotIn("made-up English", text, (lang, code))
+                self.assertNotIn("(password set)", text, (lang, code))
+                self.assertIsNone(command, (lang, code))
+                if lang == "ko":
+                    # Korean words throughout: no English sentence's words (a command's are in capitals).
+                    self.assertIsNone(re.search(r"\b(the|and|to|of|may|not|it|holds)\b", text), (code, text))
+        w = strings.words("en")
+        self.assertIn("1,234 rows); to put this PC's data in its place, choose to replace it in Move the database",
+                      server_tab.switch_failed_words(w, dict(self.BASE, code="holds_data", values={"rows": 1234}),
+                                                     False, "data")[0])
+
+    def test_a_target_that_holds_data_where_the_environment_names_it_gives_the_command_by_who_runs_the_server(self):
+        w = strings.words("en")
+        held = dict(self.BASE, code="holds_data", values={"rows": 3})
+        url = self.BASE["url"]
+        for kind, command in (("docker", "./dmt3 copy-database %s --replace" % url),
+                              ("standalone", "opendmt3-server copy-database %s --replace" % url),
+                              ("python", "python -m opendmt3.server --data %s --copy-database %s --replace"
+                               % (os.path.abspath("data"), url)),
+                              (None, "python -m opendmt3.server --data %s --copy-database %s --replace"
+                               % (os.path.abspath("data"), url))):
+            text, given = server_tab.switch_failed_words(w, held, True, "data", kind)
+            self.assertEqual(given, command, kind)
+            self.assertTrue(text.endswith("run the command below once where the server runs, then restart it"), text)
+
+    def test_a_record_with_no_code_or_values_that_do_not_fill_its_line_says_where_the_log_is(self):
+        for missed in (dict(self.BASE), dict(self.BASE, code="too_old", values={}),
+                       dict(self.BASE, code="made-up", values={})):
+            text, command = server_tab.switch_failed_words(strings.words("en"), missed, False, "data")
+            self.assertEqual((text, command), ("The last start did not move the data to PostgreSQL db:5432/odt3 "
+                                               "and runs on this PC's file: the log says why", None))
 
 
 if __name__ == "__main__":

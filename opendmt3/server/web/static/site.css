@@ -1666,6 +1666,13 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
    start: its words, then its key at the line's end. */
 .alert.settings-look > span { flex: 1 1 auto; }
 .alert.settings-look > .btn, .alert.settings-look > code { flex: none; align-self: center; }
+/* The head's line of a step to run (a failed switch's command): its words, then the command on a line of its own
+   under them from the words' edge (the lamp's width and gap in), a long one wrapping there, never in a narrow column at
+   the line's end. */
+.alert.has-code { flex-wrap: wrap; row-gap: 8px; }
+.alert.has-code > span { flex: 1 1 0; min-width: 0; }
+.alert.has-code > code { flex: 1 1 100%; margin-left: 21px; overflow-wrap: anywhere; }
+.alert.has-code > code > .option { white-space: nowrap; }
 /* A row with its keys (name, facts, keys): the facts and the keys share the value's column (.row-body), the keys at
    the facts' right, their words on the first line's baseline, while the sentence keeps 16rem; else under the facts
    at the column's start (a half of a pair has no room for a sentence and three keys side by side). A lone line's
