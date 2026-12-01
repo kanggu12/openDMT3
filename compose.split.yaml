@@ -1,0 +1,58 @@
+# The openDMT3 server as three services apart (DESIGN 11, docs/server.md "The services apart"), each a container of
+# its own from the same image, on one database server they all reach: game (the cabinets' port), site (the players'
+# pages, the API, downloads and updates) and admin (the admin pages, the jobs, the daily backup). One process
+# (compose.yaml) stays the simple way; the split is for a server whose site and game should not share a process.
+#
+# The database: a server you run already (DATABASE_URL and DB_PASSWORD in .env), or one beside these, with its own
+# volume and a check each service waits for:
+#   docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml up -d
+#   docker compose -f compose.split.yaml -f packaging/docker/mariadb.yaml up -d
+# A data folder that served from its SQLite file moves its data into the database server first, with one start of the
+# one process (compose.yaml) given the database server; the split then starts on it (a split moves no data).
+# The first (owner's) account, made once on any service:
+#   docker compose -f compose.split.yaml run --rm admin --add-player BOSS --admin
+# .env as compose.yaml reads it (GAME_PORT, WEB_PORT, ADMIN_PORT, ADMIN_BIND, SITE_ADDRESS, OPENDMT3_IMAGE), and
+# DATABASE_URL (postgresql://USER@HOST/NAME, mysql://..., mariadb://...) with DB_PASSWORD.
+name: opendmt3
+x-service: &service
+  image: ${OPENDMT3_IMAGE:-ghcr.io/kanggu12/opendmt3-server:0.4.2}
+  restart: unless-stopped
+  volumes:
+    # One data folder for the three: the song list, the pictures, the backups, the signing secret.
+    - data:/data
+x-environment: &environment
+  OPENDMT3_RUNNER: docker
+  # The database server the services share (an overlay's below names its own); none: each refuses in one line.
+  OPENDMT3_DATABASE: ${DATABASE_URL:-}
+  OPENDMT3_DB_PASSWORD: ${DB_PASSWORD:-}
+  OPENDMT3_GAME_PORT: ${GAME_PORT:-4725}
+  OPENDMT3_WEB_PORT: ${WEB_PORT:-4730}
+  OPENDMT3_ADMIN_PORT: ${ADMIN_PORT:-4731}
+  OPENDMT3_ADMIN_HOST: "0.0.0.0"
+  OPENDMT3_ADMIN_HOST_BIND: ${ADMIN_BIND:-127.0.0.1}
+  OPENDMT3_ADMIN_HOST_PORT: ${ADMIN_PORT:-4731}
+  OPENDMT3_SITE_ADDRESS: ${SITE_ADDRESS:-}
+services:
+  game:
+    <<: *service
+    ports:
+      - "${GAME_PORT:-4725}:${GAME_PORT:-4725}"
+    environment:
+      <<: *environment
+      OPENDMT3_ROLE: game
+  site:
+    <<: *service
+    ports:
+      - "${WEB_PORT:-4730}:${WEB_PORT:-4730}"
+    environment:
+      <<: *environment
+      OPENDMT3_ROLE: site
+  admin:
+    <<: *service
+    ports:
+      - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-4731}:${ADMIN_PORT:-4731}"
+    environment:
+      <<: *environment
+      OPENDMT3_ROLE: admin
+volumes:
+  data:

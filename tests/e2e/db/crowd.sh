@@ -6,7 +6,8 @@
 # OUT/crowd-<backend>.txt, and the summary of all of them to OUT/crowd.txt.
 #
 #   tests/e2e/db/crowd.sh OUT [MINUTES] [BACKEND...]      (default: 10 minutes; sqlite postgresql mysql mariadb)
-#   a BACKEND may name its image: mariadb=mariadb:10.6 (default postgres:17, mysql:8.4, mariadb:11.8)
+#   a BACKEND may name its image: mariadb=mariadb:10.6 (default postgres:17, mysql:8.4, mariadb:11.8), and a server
+#   BACKEND ending +split runs the server as its three services apart (postgresql+split: cabinets.py --split)
 set -u
 OUT=$(realpath -m "${1:?usage: crowd.sh OUT [MINUTES] [BACKEND...]}")
 MINUTES=${2:-10}
@@ -37,11 +38,14 @@ docker exec "$NAME-load" pip install -q --no-cache-dir --root-user-action=ignore
 status=0
 : > "$OUT/crowd.txt"
 for spec in $BACKENDS; do
-  # The backend, and the image it names after = (or its own default); the run's files named after both.
+  # The backend, and the image it names after = (or its own default); the run's files named after both. +split: the
+  # server's three services apart on it.
+  split=""
+  case $spec in *+split*) split=--split; spec=${spec//+split/}; esac
   backend=${spec%%=*}
   given=""
   [ "$spec" != "$backend" ] && given=${spec#*=}
-  label=${spec//[:=\/]/-}
+  label=${spec//[:=\/]/-}${split:+-split}
   address=""
   docker rm -f -v "$NAME-db" >/dev/null 2>&1
   case $backend in
@@ -86,7 +90,7 @@ while True:
   fi
   echo "== $spec: $MINUTES minutes" | tee -a "$OUT/crowd.txt"
   timeout $(( MINUTES * 60 + 1200 )) docker exec "$NAME-load" python tests/e2e/load/cabinets.py --cabinets 64 \
-    --minutes "$MINUTES" --sample 60 --plays 300000 --site 20 ${address:+--database "$address"} \
+    --minutes "$MINUTES" --sample 60 --plays 300000 --site 20 ${address:+--database "$address"} $split \
     --keep-log "/out/server-$label.log" \
     > "$OUT/crowd-$label.txt" 2>&1 || status=1
   # The run's own summary: its last lines (the counts, the site's, the program's, its problems, PASS or FAIL).

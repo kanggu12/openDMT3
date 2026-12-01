@@ -531,6 +531,9 @@ def main():
     parser.add_argument("--no-hog", dest="hog", action="store_false", help="without the greedy program")
     parser.add_argument("--no-bad", dest="bad", action="store_false", help="without the bad cabinet")
     parser.add_argument("--keep-log", default=None, help="a file to keep the server's log in once the run ends")
+    parser.add_argument("--split", action="store_true",
+                        help="the server as its three services apart (--role game, site and admin, DESIGN 11) on the "
+                             "--database named: the history moved there first by one start of the one process")
     parser.add_argument("--database", default=None,
                         help="a server database's address for the server (postgresql://, mysql://, mariadb://): the "
                              "history is made in SQLite as always and the server's start copies it there")
@@ -545,10 +548,29 @@ def main():
         # The C library's memory in two pools for all the server's threads, as the server's image sets it
         # (packaging/docker/Dockerfile): its memory is measured as it runs there.
         # On a server database when one is named (its start's final copy moves the history there first).
-        server = subprocess.Popen([sys.executable, "-m", "opendmt3.server", "--data", data, "--host", "127.0.0.1",
-                                   "--port", str(port), "--web-port", str(web), "--admin-port", str(admin)]
-                                  + (["--database", args.database] if args.database else []),
-                                  stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, MALLOC_ARENA_MAX="2"))
+        command = [sys.executable, "-m", "opendmt3.server", "--data", data, "--host", "127.0.0.1", "--port",
+                   str(port), "--web-port", str(web), "--admin-port", str(admin)] + (
+                       ["--database", args.database] if args.database else [])
+        env = dict(os.environ, MALLOC_ARENA_MAX="2")
+        server = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=env)
+        # The split: the one process's start moved the history into the database server (its final copy); once it
+        # listens it stops, and the three services start at once on it, each its own operations port (on one PC).
+        services = []
+        if args.split:
+            if not args.database:
+                raise SystemExit("--split needs --database (a split runs on a database server)")
+            for _ in range(6000):
+                if all(listening(p) for p in (port, web, admin)) or server.poll() is not None:
+                    break
+                time.sleep(0.1)
+            server.send_signal(signal.SIGTERM)
+            server.wait(120)
+            started = time.monotonic()
+            for role in ("game", "site", "admin"):
+                services.append(subprocess.Popen(command + ["--role", role, "--ops-port", str(free_port())],
+                                                 stdout=log, stderr=subprocess.STDOUT, env=env))
+            # The game's process is the one the run measures (its memory, whether it ended).
+            server = services[0]
         helpers = []
         try:
             # Up to 30 s, or 10 minutes on a server database: its start copies the history there first.
@@ -564,6 +586,9 @@ def main():
                         raise SystemExit("the server ended at its start (exit %d):\n%s" % (server.returncode,
                                                                                          said.read()[-2000:]))
                 time.sleep(0.1)
+            if services:
+                print("the split's three services listening %.1f s after their start" % (time.monotonic() - started),
+                      flush=True)
             url = "http://127.0.0.1:%d" % web
             seconds = args.minutes * 60
             if args.site:
@@ -582,8 +607,10 @@ def main():
             for process in helpers:
                 if process.poll() is None:
                     process.kill()
-            server.send_signal(signal.SIGTERM)
-            server.wait(20)
+            for process in services or [server]:
+                process.send_signal(signal.SIGTERM)
+            for process in services or [server]:
+                process.wait(20)
             log.close()
         problems = list(stats["failures"])
         if extra is False:

@@ -1,0 +1,39 @@
+# A PostgreSQL beside the split's services (compose.split.yaml), its data in a volume of its own, each service started
+# once it answers:
+#   docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml up -d
+# .env: DB_PASSWORD, the database's password (one of your own making); the services' address is this one's.
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: opendmt3
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is the database's password, one of your own making}
+      POSTGRES_DB: opendmt3
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opendmt3 -d opendmt3"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+  game:
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      OPENDMT3_DATABASE: postgresql://opendmt3@db:5432/opendmt3
+  site:
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      OPENDMT3_DATABASE: postgresql://opendmt3@db:5432/opendmt3
+  admin:
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      OPENDMT3_DATABASE: postgresql://opendmt3@db:5432/opendmt3
+volumes:
+  database:

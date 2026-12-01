@@ -62,5 +62,7 @@ VOLUME /data
 # 4725: the game connects here. 4730: the site and the launcher's API.
 EXPOSE 4725 4730
 # The site's port: OPENDMT3_WEB_PORT when compose.yaml gives another one (./dmt3 ports), else 4730.
-HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % (os.environ.get('OPENDMT3_WEB_PORT') or 4730), timeout=4)"
+# Alive: the operations port's /health/live, which every service of a split answers (the game's has no site), else
+# the site's /health (a run with no operations port): opendmt3/server/alive.py.
+HEALTHCHECK --interval=30s --timeout=5s CMD ["python", "-m", "opendmt3.server.alive"]
 ENTRYPOINT ["python", "-m", "opendmt3.server", "--data", "/data", "--host", "0.0.0.0"]

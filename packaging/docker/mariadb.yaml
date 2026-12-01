@@ -1,0 +1,40 @@
+# A MariaDB beside the split's services (compose.split.yaml), its data in a volume of its own, each service started once
+# it answers:
+#   docker compose -f compose.split.yaml -f packaging/docker/mariadb.yaml up -d
+# .env: DB_PASSWORD, the database's password (one of your own making), and DB_ROOT_PASSWORD, its root's.
+services:
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    environment:
+      MARIADB_USER: opendmt3
+      MARIADB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is the database's password, one of your own making}
+      MARIADB_DATABASE: opendmt3
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD is the database root's password}
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+  game:
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      OPENDMT3_DATABASE: mariadb://opendmt3@db:3306/opendmt3
+  site:
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      OPENDMT3_DATABASE: mariadb://opendmt3@db:3306/opendmt3
+  admin:
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      OPENDMT3_DATABASE: mariadb://opendmt3@db:3306/opendmt3
+volumes:
+  database:
