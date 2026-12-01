@@ -1517,6 +1517,14 @@ def database_words(env=None):
     return "the data folder's own (SQLite, or the one the Server tab chose)"
 
 
+def die_wrapped(text, code=1):
+    """die(), its words wrapped in a terminal's 80 columns under its name (a long address and the next step stay
+    whole words, never cut by the terminal's own wrapping)."""
+    print(textwrap.fill("dmt3: " + text, 80, subsequent_indent="      ", break_on_hyphens=False,
+                        break_long_words=False), file=sys.stderr)
+    raise SystemExit(code)
+
+
 def cmd_layout(args):
     """./dmt3 layout [one|split]: how the server's services run (one process, or game, site and admin apart, each a
     container of its own on one database server), and the move between the two, a step at a time; a step that fails
@@ -1578,7 +1586,7 @@ def layout_split(database):
                                                      DB_ROOT_PASSWORD_ENV)})
         if was_running:
             run(compose("up", "-d", "--no-build", "--pull", "never", SERVICE), capture=True)
-        die("step %d did not finish: %s. The server runs as before, one process%s." % (
+        die_wrapped("step %d did not finish: %s. The server runs as before, one process%s." % (
             step, why.rstrip(". "), "" if was_running else " (stopped, as it was)"))
 
     # 1. The database server.
@@ -1661,10 +1669,10 @@ def layout_one(failed=False):
     if code != 0 or not wait_healthy([SERVICE], 180):
         for line in [line for line in out.strip().splitlines() if line.strip()][-6:]:
             say("    | %s" % line)
-        die("the one process did not come up: ./dmt3 logs says why, ./dmt3 doctor checks the rest")
+        die_wrapped("the one process did not come up: ./dmt3 logs says why, ./dmt3 doctor checks the rest")
     if failed:
-        die("the services did not come up apart: the server runs as one process again, on the database server "
-            "(./dmt3 logs says why they did not)")
+        die_wrapped("the services did not come up apart: the server runs as one process again, on the database "
+                    "server (./dmt3 logs says why they did not)")
     say("2/2 Ready: one process, healthy")
     where = site_lines()
     if where:

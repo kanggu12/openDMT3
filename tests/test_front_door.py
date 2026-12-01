@@ -1642,8 +1642,10 @@ class LayoutTest(RecordedDocker):
         ran = [" ".join(cmd) for cmd in self.ran]
         self.assertTrue(any("rm --stop --force db" in c for c in ran))
         self.assertTrue(ran[-1].endswith("up -d --no-build --pull never server"))
-        self.assertEqual(err.getvalue(), "dmt3: step 2 did not finish: not moved to postgresql://opendmt3@db:5432/"
-                                         "opendmt3: that database holds data. The server runs as before, one process.\n")
+        # Wrapped in a terminal's 80 columns under its name.
+        self.assertEqual(err.getvalue(), "dmt3: step 2 did not finish: not moved to\n"
+                                         "      postgresql://opendmt3@db:5432/opendmt3: that database holds data. The\n"
+                                         "      server runs as before, one process.\n")
 
     def test_layout_alone_says_how_they_run_and_the_way_to_the_other(self):
         self.healthy("server")
