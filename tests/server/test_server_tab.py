@@ -598,6 +598,14 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertNotIn("made-up-pw", page)
         answer = self.call("GET", "/api/v1/server/cache", token).json()
         self.assertEqual(answer["command"], "./dmt3 cache off")
+        # In Korean the row says its password note in Korean too (before, "(password set)" in English amid it); the
+        # API's address keeps the log's English.
+        self.client.cookies.set("opendmt3_lang", "ko")
+        korean = self.page("/admin/server?more=data")
+        self.client.cookies.set("opendmt3_lang", "en")
+        self.assertIn("Valkey 8.1.12, redis://cache:6379/0 (비밀번호 설정됨), 답하는 중", korean)
+        self.assertNotIn("(password set)", korean)
+        self.assertEqual(answer["address"], "redis://cache:6379/0 (password set)")
         # Another deployment's cache (not the one beside the server), and a cluster: no command.
         self.site.settings = settings_mod.Settings(self.site.data_dir, argv=(), environ={
             "OPENDMT3_CACHE": "redis://cache.example.lan:6379/0"})

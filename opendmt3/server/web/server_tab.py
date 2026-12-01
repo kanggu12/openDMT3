@@ -264,17 +264,21 @@ def cache_view(site, w, settings=None):
     except cache_mod.CacheError as e:
         config = coming = None
         out.update(lamp="bad", text=str(e))
+    def said(found):
+        # The address in the page's words: its note that a password is set in the page's language (the API's address
+        # keeps the log's English).
+        return found.shown(note=False) + (w("settings.cache.password_set") if found.password else "")
     if config is None and coming is not None:
         out.update(configured=True, address=coming.shown(), lamp="wait",
-                   text=w("settings.next_start", what=coming.shown()))
+                   text=w("settings.next_start", what=said(coming)))
     elif config is not None and coming is None:
         out["notes"].append(w("settings.next_start", what=w("settings.cache.none")))
     if config is not None:
         out.update(configured=True, address=config.shown())
         if coming is not None and coming.shown() != config.shown():
-            out["notes"].append(w("settings.next_start", what=coming.shown()))
+            out["notes"].append(w("settings.next_start", what=said(coming)))
         if running is None:
-            out.update(lamp="wait", text=w("settings.next_start", what=config.shown()))
+            out.update(lamp="wait", text=w("settings.next_start", what=said(config)))
         elif running.old:
             out.update(lamp="bad", up=False, server=running.server, text=w(
                 "settings.cache.old", server=(running.server or "").split(" ")[0], version=(running.server or " ")
@@ -287,7 +291,7 @@ def cache_view(site, w, settings=None):
             out.update(up=state["up"], server=state["server"], since=state["since"], error=state["error"])
             if state["up"]:
                 out.update(lamp="on", text=w("settings.cache.up", server=state["server"] or "Redis",
-                                             address=config.shown()))
+                                             address=said(config)))
             else:
                 out.update(lamp="bad", text=w("settings.cache.away"), away=True)
     fixed = (settings.value("cache.url").fixed_by or settings.value("cache.kind").fixed_by)

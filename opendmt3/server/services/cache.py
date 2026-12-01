@@ -55,13 +55,14 @@ class Config:
         self.host, self.port, self.db = host, int(port), int(db)
         self.user, self.password, self.tls, self.cadata = user or None, password, tls, cadata
 
-    def shown(self):
-        """The address as the page, the log and the API show it: never the password, a note that there is one."""
+    def shown(self, note=True):
+        """The address as the log and the API show it: never the password, a note that there is one (note=False: the
+        address alone, for a page that says the note in its own language)."""
         scheme = "rediss" if self.tls != "off" else "redis"
         who = "%s@" % urllib.parse.quote(self.user, safe="") if self.user else ""
         host = "[%s]" % self.host if ":" in self.host else self.host
         return "%s://%s%s:%d/%d%s" % (scheme, who, host, self.port, self.db,
-                                     " (password set)" if self.password else "")
+                                     " (password set)" if self.password and note else "")
 
 
 def parse(url, password=None, cadata=None):
