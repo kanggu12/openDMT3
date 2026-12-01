@@ -434,7 +434,16 @@ class Cases:
                         self.assertEqual(connection.execute("SELECT 1").fetchone()[0], 1)
                 finally:
                     database.close()
-        has_tls = self.kind != "postgresql"
+        # Whether the server has TLS as installed: MySQL 8 always (its own certificates); MariaDB from 11.4, before
+        # that as its admin sets it up (have_ssl); the PostgreSQL image here none.
+        has_tls = self.kind == "mysql"
+        if self.kind == "mariadb":
+            plain = servers.Database(self._with(tls="off"), db.dialect_for(self.kind))
+            try:
+                with plain.connect() as connection:
+                    has_tls = connection.execute("SELECT @@have_ssl").fetchone()[0] == "YES"
+            finally:
+                plain.close()
         database = servers.Database(self._with(tls="on"), db.dialect_for(self.kind))
         try:
             if has_tls:

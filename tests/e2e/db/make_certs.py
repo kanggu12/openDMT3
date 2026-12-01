@@ -29,12 +29,13 @@ client = fx.signed(where, ca, common="odt3cert", client=True, name="client")
 os.chmod(client.key_file, 0o600)
 os.chmod(ca.cert_file, 0o644)
 # PostgreSQL: the user odt3cert signs in with its certificate alone (its common name is its name), everyone else with
-# a password, over TLS or not.
+# a password, over TLS or not: md5, which signs in with SCRAM where the password is kept as SCRAM (14 and later) and
+# with MD5 where it is kept so (13, the oldest taken).
 with open(os.path.join(where, "pg_hba.conf"), "w", encoding="ascii") as f:
     f.write("local all all trust\n"
             "hostssl all odt3cert all cert\n"
-            "hostssl all all all scram-sha-256\n"
-            "host all all all scram-sha-256\n")
+            "hostssl all all all md5\n"
+            "host all all all md5\n")
 os.chmod(os.path.join(where, "pg_hba.conf"), 0o644)
 os.chown(os.path.join(where, "pg_hba.conf"), SERVER_UID, SERVER_UID)
 print("made", ", ".join(hosts))
