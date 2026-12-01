@@ -104,7 +104,8 @@ class Lists:
             newest = ("SELECT MAX(id) FROM plays", ())
         row = connection.execute(*newest).fetchone()
         # The play's number (None before any play), and the count of changes beside the plays.
-        return (row[0] if row is not None else None), records.changes()
+        # The count of changes on this connection: the process's own, or a split service's shared one.
+        return (row[0] if row is not None else None), records.changes(connection)
 
     def get(self, connection, key, make, newest=None, now=False):
         """The list `key` (a tuple: its name and arguments) of the database on `connection`, as make() makes it from

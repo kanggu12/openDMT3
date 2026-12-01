@@ -115,7 +115,7 @@ class CopyError(errors.Refused):
 # put back by a restore would go back to a value the services' lists were already kept under; the launchers heard
 # are what this run heard, as the list a single process keeps in memory starts again at a restart), and no row of it
 # makes a database one that holds openDMT3's data.
-LIVE_TABLES = ("server_state", "launchers_seen")
+LIVE_TABLES = ("server_state", "launchers_seen", "service_presence")
 # The live tables whose rows name the data's (a launcher heard names its account): emptied with the data a copy
 # replaces, as none may name an account the copy takes away or numbers again (and PostgreSQL truncates no table
 # another refers to). The rows of state name none: they stay.

@@ -8,7 +8,28 @@ read in memory (Local); a site or an admin service of the split reads the game s
 roles' own reader, beside this one), and the pages stay as they are.
 """
 
+import asyncio
 import contextlib
+import json
+import logging
+import os
+import socket
+import threading
+import time
+
+from opendmt3.server import db
+
+# How often each service of a split writes its row of presence, how long a row counts as here, and how long a row
+# not written is kept at all (a service that stopped without taking it away: killed, its host gone).
+EVERY = 10
+FRESH = 30
+FORGOTTEN = 300
+# A reader asks the database at most once in this many seconds (the rail on every admin page reads it).
+READ_SECONDS = 2.0
+# The newest messages the game service puts in its row (the log page's list; a row stays small).
+MESSAGES = 100
+
+log = logging.getLogger("opendmt3.server")
 
 
 def of(site):
@@ -66,3 +87,166 @@ class Local:
         """The game server's reads and writes held for a `with` block (GameServer.paused: a restore or a reset rewrites
         the database under it), or nothing held without a game server."""
         return self._game.paused() if self._game is not None else contextlib.nullcontext()
+
+
+def instance_name():
+    """This process's own name among a service's (its host's name, a container's or a pod's, and its number)."""
+    return "%s:%d" % (socket.gethostname()[:100], os.getpid())
+
+
+def facts_of(role, game=None, launchers=None):
+    """What the others show of this service now, as its row keeps it: the game's links and the newest messages it kept
+    (with how many it keeps), the site's count of launchers heard unsigned."""
+    facts = {}
+    if game is not None:
+        facts["links"] = list(game.live())
+        kept = list(game.received())
+        facts["messages"] = [dict(m, at=float(m["at"])) for m in kept[-MESSAGES:]]
+        facts["kept"] = len(game.messages)
+    if launchers is not None:
+        facts["anonymous"] = launchers.anonymous()
+    return facts
+
+
+def write(connection, service, instance, started, listening, facts, now=None):
+    """This service's row of presence as it is now (made at its first write), and the rows of any service not written
+    for FORGOTTEN gone, in one short write."""
+    at = int(now if now is not None else time.time())
+    text = json.dumps(facts, ensure_ascii=False, sort_keys=True)
+
+    def work():
+        updated = connection.execute(
+            "UPDATE service_presence SET at = ?, listening = ?, facts = ? WHERE service = ? AND instance = ?",
+            (at, int(bool(listening)), text, service, instance))
+        if updated.rowcount == 0:
+            connection.execute(db.dialect_of(connection).insert_new(
+                "INSERT INTO service_presence (service, instance, started, at, listening, facts)"
+                " VALUES (?, ?, ?, ?, ?, ?)", "service"),
+                (service, instance, int(started), at, int(bool(listening)), text))
+        connection.execute("DELETE FROM service_presence WHERE at < ?", (at - FORGOTTEN,))
+    db.write(connection, work)
+
+
+def leave(connection, service, instance):
+    """This service's row taken away (it stops)."""
+    db.write(connection, lambda: connection.execute(
+        "DELETE FROM service_presence WHERE service = ? AND instance = ?", (service, instance)))
+
+
+async def keep(database, role, collect, listening, stop, clock=time.time):
+    """A split service's presence while it runs: its row written now and every EVERY seconds (collect(): its facts,
+    listening(): whether its listener listens), on a worker thread with a connection of its own, until `stop` (an
+    asyncio.Event) is set; then its row taken away. A write that fails is said once and tried at the next."""
+    instance, started, said = instance_name(), clock(), False
+    loop = asyncio.get_running_loop()
+
+    def once():
+        connection = database.connect("site")
+        try:
+            write(connection, role, instance, started, listening(), collect(), now=clock())
+        finally:
+            connection.close()
+    while True:
+        try:
+            await loop.run_in_executor(None, once)
+            said = False
+        except Exception as e:  # noqa: BLE001 (the database away: the service runs on, its row ages)
+            if not said:
+                log.warning("the %s service's presence was not written (%s): tried again every %d s", role, e, EVERY)
+                said = True
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=EVERY)
+            break
+        except asyncio.TimeoutError:
+            continue
+
+    def gone():
+        connection = database.connect("site")
+        try:
+            leave(connection, role, instance)
+        finally:
+            connection.close()
+    try:
+        await loop.run_in_executor(None, gone)
+    except Exception:  # noqa: BLE001 (its row ages out on its own)
+        pass
+
+
+class Rows:
+    """The game server as the site and admin services of a split read it: the game service's rows of presence (fresh
+    within FRESH seconds), read at most once a READ_SECONDS. A restore or a reset is held off the game by the database's
+    own locks (one transaction), so there is nothing of this process to hold. connect(): a connection, closed after."""
+
+    def __init__(self, connect, clock=time.time):
+        self._connect = connect
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._read = (None, [])
+
+    def rows(self):
+        """Every service's fresh row: {"service", "instance", "started", "at", "listening", "facts"}, newest first."""
+        now = self._clock()
+        with self._lock:
+            at, kept = self._read
+            if at is not None and now - at < READ_SECONDS:
+                return kept
+        connection = self._connect()
+        try:
+            found = connection.execute(
+                "SELECT service, instance, started, at, listening, facts FROM service_presence WHERE at >= ?"
+                " ORDER BY at DESC", (int(now - FRESH),)).fetchall()
+        finally:
+            connection.close()
+        kept = [{"service": r[0], "instance": r[1], "started": int(r[2]), "at": int(r[3]), "listening": bool(r[4]),
+                 "facts": json.loads(r[5]) if r[5] else {}} for r in found]
+        with self._lock:
+            self._read = (now, kept)
+        return kept
+
+    def _game(self):
+        return [row for row in self.rows() if row["service"] == "game"]
+
+    @property
+    def present(self):
+        """Whether a game service is here (a fresh row)."""
+        return bool(self._game())
+
+    def links(self):
+        """Every link of every game service now."""
+        return [dict(link) for row in self._game() for link in row["facts"].get("links", [])]
+
+    def online(self):
+        """How many links have said who they are."""
+        return sum(1 for link in self.links() if link.get("online"))
+
+    def started(self):
+        """When the game service started (the earliest of its processes'), or None without one."""
+        game = self._game()
+        return min(row["started"] for row in game) if game else None
+
+    def received(self):
+        """The newest messages each game service kept, oldest first."""
+        return sorted((dict(m) for row in self._game() for m in row["facts"].get("messages", [])),
+                      key=lambda m: m.get("at", 0))
+
+    def message_count(self):
+        """How many messages the game services keep."""
+        return sum(int(row["facts"].get("kept", 0)) for row in self._game())
+
+    def listening(self):
+        """Whether a game service listens now (none here: it does not)."""
+        return any(row["listening"] for row in self._game())
+
+    def held(self):
+        """Nothing of this process to hold: a restore's transaction holds the game service off by the database's
+        locks."""
+        return contextlib.nullcontext()
+
+    def anonymous(self):
+        """The launchers heard unsigned by every site service: {"count", "now"} summed."""
+        out = {"count": 0, "now": 0}
+        for row in self.rows():
+            heard = row["facts"].get("anonymous") or {}
+            out["count"] += int(heard.get("count", 0))
+            out["now"] += int(heard.get("now", 0))
+        return out

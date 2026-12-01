@@ -74,8 +74,24 @@ def changed(connection=None):
         state.bump(connection, state.CHANGES)
 
 
-def changes():
-    """How many changes changed() has counted in this process."""
+# Whether this process is one service of a split (share()): its lists and logins then follow the database's shared
+# count, which every service's changes move (services/state.py), not this process's alone.
+_shared = [False]
+
+
+def share(on=True):
+    """This process runs one service of a split (--role): changes(connection) reads the database's shared count."""
+    _shared[0] = bool(on)
+
+
+def changes(connection=None):
+    """How many changes changed() has counted in this process; in a split's service (share()), the database's shared
+    count, read on `connection` (every service's changes move it), when one is given."""
+    if _shared[0] and connection is not None and db.dialect_of(connection) is not db.SQLITE:
+        # A server database's row (SQLite, which a split never runs on, has none: its process's count). Imported here:
+        # services/state.py reads the layer this module does.
+        from opendmt3.server.services import state
+        return state.read(connection, state.CHANGES)
     with _changes_lock:
         return _changes[0]
 # Plays of the same player on the same chart before the play `p` (the id breaks a tie in time), as `e`: what the

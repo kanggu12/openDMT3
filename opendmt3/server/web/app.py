@@ -57,6 +57,7 @@ from opendmt3.server.services import machine
 from opendmt3.server.services import maintenance
 from opendmt3.server.services import notice
 from opendmt3.server.services import presence as presence_mod
+from opendmt3.server.services import records as rec
 from opendmt3.server.services import requestlog
 # A directory person's wrong passwords, kept for every door of the site (Site.guesses).
 from opendmt3.server.services import signin as signin_mod
@@ -212,6 +213,10 @@ class Site:
         self.jobs = jobs_mod.Jobs()
         # The launchers that ask this server's API, as it hears them (launchers.py): the admin's Cabinets page.
         self.launchers = launchers_mod.Launchers()
+        # The game service's rows of presence in a split (split()); None: this process's game server, in memory.
+        self._presence = None
+        # The services this process runs (split(): "site" or "admin"; "all" in one process).
+        self.role = "all"
         # The site's requests log (services/requestlog.py), shared by every Site of this data folder.
         self.requests = requestlog.for_dir(data_dir)
         # The machine's last day (services/machine.py), its thread started with the first request (Work): a Site made
@@ -310,9 +315,26 @@ class Site:
 
     @property
     def presence(self):
-        """The game server as the pages read it (services/presence.py): this process's, in memory, made of
-        game_server as it is now (a test may set it after the Site is made)."""
+        """The game server as the pages read it (services/presence.py): the game service's rows of presence in a split
+        (split()), else this process's, in memory, made of game_server as it is now (a test may set it after the Site
+        is made)."""
+        if self._presence is not None:
+            return self._presence
         return presence_mod.Local(self.game_server)
+
+    def split(self, role):
+        """This Site runs one service of a split (--role site or admin, DESIGN 11): the game server read from the game
+        service's rows of presence, the launchers heard kept in the database (their unsigned count, on the admin
+        service, from the site services' rows), and the lists and the logins following the database's shared count of
+        changes."""
+        self.role = role
+
+        def connect():
+            # A connection of its own, closed (given back to its pool) after each read or write.
+            return self.database.connect("site")
+        self._presence = presence_mod.Rows(connect)
+        self.launchers = launchers_mod.Rows(connect, unsigned=self._presence.anonymous if role == "admin" else None)
+        rec.share()
 
     def _cabinets_online(self):
         """How many cabinets are connected now (the machine's points count them)."""

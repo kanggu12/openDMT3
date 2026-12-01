@@ -617,6 +617,60 @@ STEPS = [
             "CREATE INDEX launchers_seen_by_time ON launchers_seen (last_seen)",
         ],
     },
+    # 17: each service's presence (services/presence.py), where the others of a split read it: a row a service and
+    # process (its role, its own name), when it started and last wrote, whether its listener listens, and what the
+    # others show of it (the game's links and the messages it kept, the site's count of launchers heard unsigned) as
+    # JSON; rows not written for long found by their time. The servers' statements are what baseline.ddl() writes.
+    {
+        "sqlite": [
+            """CREATE TABLE service_presence (
+               service TEXT NOT NULL,
+               instance TEXT NOT NULL,
+               started INTEGER NOT NULL,
+               at INTEGER NOT NULL,
+               listening INTEGER NOT NULL DEFAULT 0,
+               facts TEXT,
+               PRIMARY KEY (service, instance)
+           )""",
+            "CREATE INDEX service_presence_by_time ON service_presence (at)",
+        ],
+        "postgresql": [
+            """CREATE TABLE service_presence (
+    service TEXT COLLATE "C" NOT NULL,
+    instance TEXT COLLATE "C" NOT NULL,
+    started BIGINT NOT NULL,
+    at BIGINT NOT NULL,
+    listening BIGINT NOT NULL DEFAULT 0,
+    facts TEXT COLLATE "C",
+    PRIMARY KEY (service, instance)
+)""",
+            "CREATE INDEX service_presence_by_time ON service_presence (at)",
+        ],
+        "mysql": [
+            """CREATE TABLE service_presence (
+    service VARCHAR(16) NOT NULL,
+    instance VARCHAR(128) NOT NULL,
+    started BIGINT NOT NULL,
+    at BIGINT NOT NULL,
+    listening BIGINT NOT NULL DEFAULT 0,
+    facts TEXT,
+    PRIMARY KEY (service, instance)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+            "CREATE INDEX service_presence_by_time ON service_presence (at)",
+        ],
+        "mariadb": [
+            """CREATE TABLE service_presence (
+    service VARCHAR(16) NOT NULL,
+    instance VARCHAR(128) NOT NULL,
+    started BIGINT NOT NULL,
+    at BIGINT NOT NULL,
+    listening BIGINT NOT NULL DEFAULT 0,
+    facts TEXT,
+    PRIMARY KEY (service, instance)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin""",
+            "CREATE INDEX service_presence_by_time ON service_presence (at)",
+        ],
+    },
 ]
 VERSION = len(STEPS)
 # How long a statement waits for another connection's write to end before it gives up with "database is locked", in

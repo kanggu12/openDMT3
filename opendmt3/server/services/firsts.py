@@ -54,10 +54,10 @@ class FirstPlaces:
             # data_version changes when another connection commits; total_changes counts this connection's own rows.
             return db.execute("PRAGMA data_version").fetchone()[0], db.total_changes
         # A server database has no data_version. The writes that move a first place from outside the game server (a
-        # player disabled, enabled, renamed or deleted, plays reset, a restore) count records.changed() in this one
-        # process (0.6.0: the services share it; the split's own signal comes with it); the game server's own are its
-        # connection's rows, counted by the layer as SQLite counts them.
-        return changes(), db.total_changes
+        # player disabled, enabled, renamed or deleted, plays reset, a restore) count records.changed(): in this
+        # process, or in a split the database's shared count, which the admin and site services' changes move too;
+        # the game server's own are its connection's rows, counted by the layer as SQLite counts them.
+        return changes(db), db.total_changes
 
     def places(self):
         """Every chart's first place (Place tuples) by mode, song and pattern, as records.first_places gives them now:

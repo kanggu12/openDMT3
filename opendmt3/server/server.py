@@ -433,7 +433,7 @@ class GameServer:
         card that does not log in."""
         # The count of changes to players and plays first (a reset, a restore, a player renamed or disabled): the
         # writer finds it moved when one came between these reads and its own look (login_writes).
-        changes = records_service.changes()
+        changes = records_service.changes(records.db if records is not None else None)
         row = accounts.by_card(card) if accounts is not None else None
         if row is None or row["disabled"]:
             return row, None
@@ -448,7 +448,8 @@ class GameServer:
         players or plays changed since the reads (`changes`: a reset or a restore held the writer between them): the
         caller logs in again on this thread alone (card_login), so no answer mixes before and after."""
         row = self.accounts.by_card(card)
-        if row is None or row["disabled"] or row["id"] != read["id"] or records_service.changes() != changes:
+        if row is None or row["disabled"] or row["id"] != read["id"] or records_service.changes(
+                self.records.db if self.records is not None else None) != changes:
             return None
         answer = {"firsts": self.first_places(self.songs()), "session": None}
         if self.activity is not None:

@@ -44,7 +44,8 @@ from opendmt3.server.db import errors as db_errors
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.server import DEFAULT_PORT, GameServer
 from opendmt3.core import errors, language
-from opendmt3.server.services import accounts, activity, backups, catalog, notify, records, songlist, sources, spool
+from opendmt3.server.services import accounts, activity, backups, catalog, notify, presence, records, songlist
+from opendmt3.server.services import sources, spool
 
 WEB_PORT = 4730
 # The admin pages' own port: the players' site's next.
@@ -362,6 +363,9 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         # alone in a split (it owns the backups).
         tasks.append(asyncio.ensure_future(backups.keep_daily(database, data)))
     operations, measure = await start_ops(args, data, game, settings, database, role=role)
+    # A split's service keeps its row of presence while it runs (services/presence.py): what the others show of it.
+    leaving = asyncio.Event()
+    site = None
     web = None
     # The admin site's own server beside the site's (None without one), each a task of its own.
     servers = []
@@ -384,6 +388,9 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
                     settings=settings, database=database)
         # The operations listener, for the Server tab's lamps and its metrics' last read (None: none this run).
         site.ops = operations
+        if role != "all":
+            # One service of a split: the game read from its rows, the launchers and the change count shared.
+            site.split(role)
         # An address to open on this PC: a server on every address (0.0.0.0, ::) is on the loopback one too,
         # the name the owner's first-run page asks for (web.common._local).
         shown = {"0.0.0.0": "127.0.0.1", "::": "[::1]"}.get(web_host(args), web_host(args))
@@ -431,6 +438,16 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
     elif ready is not None:
         # No site: the game server's listener, started above, is the run's only one.
         ready()
+    if role != "all":
+        # Its row of presence: the game's links and messages, the site's unsigned launchers, whether it listens.
+        if runs_game:
+            facts, listens = (lambda: presence.facts_of(role, game=game)), game.listening
+        elif runs_site:
+            facts, listens = (lambda: presence.facts_of(role, launchers=site.launchers)), (lambda: bool(web.started))
+        else:
+            facts = lambda: presence.facts_of(role)  # noqa: E731 (the admin service shows nothing of its own)
+            listens = (lambda: any(server.started for server, _ in servers))
+        tasks.append(asyncio.ensure_future(presence.keep(database, role, facts, listens, leaving)))
     try:
         # The system's stop (taken at the start, above) is the admin page's clean stop: the sites' answers finished,
         # the game's links and the database closed. Without it the site's library stopped the site alone.
@@ -468,6 +485,11 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         # The loop's handler goes with the run (none to take where the loop took none): SIGTERM ends the process as
         # the system's default does again, before a restart in this process puts its own.
         off_terminate()
+        # Its row of presence taken away when the keeper still runs (a stop the until path asked for), and the
+        # process's own count of changes again for a start after this one in the same process (a restart, a test).
+        leaving.set()
+        if role != "all":
+            records.share(False)
         if announcing is not None and not announcing.done():
             # Stopped before the site came up: nothing to say.
             announcing.cancel()

@@ -112,9 +112,12 @@ class Rows(Launchers):
     them. The calls without a sign-in are counted in this process, as Launchers counts them. connect(): a connection
     to the database, closed after each use (the request's own on the site: db.Lent)."""
 
-    def __init__(self, connect, clock=time.time):
+    def __init__(self, connect, clock=time.time, unsigned=None):
         super().__init__(clock)
         self._connect = connect
+        # The admin service's count of unsigned calls: the site services', from their rows of presence (it hears
+        # none itself); None: this process's own.
+        self._unsigned = unsigned
         # (sender, account id) -> when its row was last written, and the calls heard since.
         self._written, self._pending = {}, {}
 
@@ -154,6 +157,11 @@ class Rows(Launchers):
                 "INSERT INTO launchers_seen (sender, account_id, address, version, first_seen, last_seen, calls)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)", "sender"), (sender, account_id, address, version, now, now, calls))
         connection.execute("DELETE FROM launchers_seen WHERE last_seen < ?", (now - KEPT,))
+
+    def anonymous(self):
+        """The calls that named a launcher without a sign-in, as Launchers counts them: this process's, or the site
+        services' (unsigned) on the admin service of a split."""
+        return self._unsigned() if self._unsigned is not None else super().anonymous()
 
     def view(self):
         """Every launcher that signed in and was heard within KEPT, MOST at most, the one heard last first: the same

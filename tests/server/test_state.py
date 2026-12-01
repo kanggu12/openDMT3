@@ -59,6 +59,10 @@ class SQLiteStateTest(StateBase, unittest.TestCase):
         rec.changed(self._connection)
         self.assertEqual(rec.changes(), before + 1)
         self.assertEqual(state.read(self._connection, state.CHANGES), 0)
+        # SPLIT-08: shared or not, SQLite's is the process's count (it has no row to read).
+        rec.share()
+        self.addCleanup(rec.share, False)
+        self.assertEqual(rec.changes(self._connection), before + 1)
 
 
 def _server_case(kind):
@@ -97,6 +101,19 @@ def _server_case(kind):
                     rec.changed(self._connection)
                     raise RuntimeError("the change failed (made up)")
             self.assertEqual(state.read(self._connection, state.CHANGES), 1)
+
+        def test_a_split_service_reads_the_count_every_service_moves(self):
+            # SPLIT-08: a change another service made (its own connection, its own process) moves the count this one
+            # keeps its lists and logins by.
+            rec.share()
+            self.addCleanup(rec.share, False)
+            before = rec.changes(self._connection)
+            other = self.database.connect("site")
+            try:
+                rec.changed(other)
+            finally:
+                other.release()
+            self.assertEqual(rec.changes(self._connection), before + 1)
 
     ServerStateTest.__name__ = ServerStateTest.__qualname__ = "%sStateTest" % {
         "postgresql": "PostgreSQL", "mysql": "MySQL", "mariadb": "MariaDB"}[kind]

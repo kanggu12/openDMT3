@@ -45,6 +45,8 @@ LENGTHS = {
     ("server_state", "name"): 64,
     # The launchers heard (web/launchers.py): a PC's sender as the limits count it (an IPv4 address, an IPv6 /64).
     ("launchers_seen", "sender"): 64,
+    # Each service's presence (services/presence.py): its role's name, its process's own name (a host's and a number).
+    ("service_presence", "service"): 16, ("service_presence", "instance"): 128,
     # Signing in through providers (services/providers.py: a provider's key is 32 characters at most; an OpenID Connect
     # subject 255, a directory's name and a session id within it; the codes' and invitations' ids are short hex).
     ("sign_in_identities", "provider_key"): 64, ("sign_in_identities", "subject"): 255,

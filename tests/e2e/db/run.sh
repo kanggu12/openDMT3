@@ -88,7 +88,8 @@ docker exec \
   "$NAME-tests" python -m unittest tests.server.test_db_servers tests.server.test_db_layer tests.server.test_settings \
   tests.server.test_db tests.server.test_copy tests.server.test_server_tab tests.server.test_switch \
   tests.server.test_services_servers tests.server.test_signin_schema tests.server.test_signin_servers \
-  tests.server.test_state tests.server.test_launchers_seen tests.server.test_first_account tests.server.test_status_servers
+  tests.server.test_state tests.server.test_launchers_seen tests.server.test_presence_rows \
+  tests.server.test_first_account tests.server.test_status_servers
 status=$?
 [ $status -eq 0 ] && echo "PASS: the database layer on $POSTGRES, $MYSQL and $MARIADB" || echo "FAIL: see above"
 
