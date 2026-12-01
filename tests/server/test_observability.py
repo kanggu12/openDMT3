@@ -615,11 +615,20 @@ class RunnerKindsTest(unittest.TestCase):
         self.assertNotIn("./dmt3", " ".join(v for v in plain.commands.values() if v))
 
 
+def listening(port):
+    """Whether something answers on 127.0.0.1:`port` now."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        # Half a second: a listener on this PC answers at once, a free port refuses at once.
+        probe.settimeout(0.5)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class StopTheRealServerTest(unittest.TestCase):
     """The server's own command (python -m opendmt3.server), asked from its admin pages' API: it runs itself again in
     the same process, and it stops, keeps a last copy of its database beside its data folder and deletes the folder
-    (a folder of the test's own)."""
+    (a folder of the test's own). Asked by the system (SIGTERM), it stops as its admin page's stop does."""
 
     def test_the_command_restarts_and_removes_its_data_when_its_admin_asks(self):
         import httpx
@@ -690,6 +699,55 @@ class StopTheRealServerTest(unittest.TestCase):
             self.assertEqual(connection.execute("SELECT login_id FROM accounts").fetchall(), [("BOSS",)])
         finally:
             connection.close()
+
+    @unittest.skipIf(os.name == "nt", "Windows sends no SIGTERM: its package stops the server its own way")
+    def test_the_systems_stop_is_the_clean_stop(self):
+        # SITE-301: SIGTERM (docker stop, Kubernetes ending a pod, a service manager) ends the server as the admin
+        # page's stop does: the site's answers finished, the game's links and the database closed, its exit 0, said
+        # once in its log. Before, a container's first process ignored it and was killed 10 s (Docker) or 30 s
+        # (Kubernetes) later, nothing closed; elsewhere it died at once, exit -15.
+        import signal
+        # In a container (no stop of the admin page's there: the system's is the run's only end) and on a PC of its
+        # own (the admin page's stop beside the system's); the second only outside a container, as it says it is.
+        places = [("in a container", "1")] + ([] if os.path.exists("/.dockerenv") else [("on a PC", None)])
+        for place, flag in places:
+            with self.subTest(place):
+                # A data folder of the test's own for each run.
+                data = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, data, True)
+                env = dict(os.environ, PYTHONPATH=ROOT)
+                # The container's mark as the image sets it, or none at all.
+                env.pop("OPENDMT3_IN_CONTAINER", None)
+                if flag:
+                    env["OPENDMT3_IN_CONTAINER"] = flag
+                web = free_port()
+                # No admin site and no operations port: the site's listener is the one the test waits for, and no
+                # port of another test's run is asked for.
+                server = subprocess.Popen([sys.executable, "-m", "opendmt3.server", "--data", data, "--port",
+                                           str(free_port()), "--web-port", str(web), "--admin-port", "0",
+                                           "--ops-port", "0"], env=env, stdout=subprocess.PIPE,
+                                          stderr=subprocess.STDOUT)
+                try:
+                    # Up to 60 s for the site to listen (a busy runner): the handler is in place before it binds.
+                    for _ in range(1200):
+                        if listening(web) or server.poll() is not None:
+                            break
+                        time.sleep(0.05)
+                    if not listening(web):
+                        # Ended, or not listening after a minute: what it said is why.
+                        server.kill()
+                        self.fail("the site never listened: %s" % server.communicate()[0].decode("utf-8", "replace"))
+                    server.send_signal(signal.SIGTERM)
+                    out = server.communicate(timeout=60)[0]
+                finally:
+                    if server.poll() is None:
+                        # Still running past the minute: ended, so the test's run never keeps it.
+                        server.kill()
+                        server.communicate()
+                said = out.decode("utf-8", "replace")
+                self.assertEqual(server.returncode, 0, said)
+                self.assertEqual(said.count("stopping: asked by the system (SIGTERM)"), 1, said)
+                self.assertNotIn("Traceback", said)
 
 
 if __name__ == "__main__":

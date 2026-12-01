@@ -216,6 +216,26 @@ def banner_rows(args, game_port):
     return banner.rows(args.site_address, here, game_port, admin=admin)
 
 
+def on_terminate(callback):
+    """`callback` run on the running loop when the system asks the process to end (SIGTERM); True when it will be,
+    False where the loop takes no signal handler (Windows' loops; a loop outside the main thread)."""
+    import signal
+    try:
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, callback)
+        return True
+    except (NotImplementedError, RuntimeError, ValueError):
+        return False
+
+
+def off_terminate():
+    """on_terminate's handler taken away: SIGTERM ends the process again as the system's default does."""
+    import signal
+    try:
+        asyncio.get_running_loop().remove_signal_handler(signal.SIGTERM)
+    except (NotImplementedError, RuntimeError, ValueError):
+        pass
+
+
 # How long a start waits for a database server that does not answer yet (one started beside it, a container still
 # making its files or a name its network does not know yet), asked again every DATABASE_RETRY seconds and said once.
 DATABASE_START_WAIT = 90.0
@@ -334,22 +354,46 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         # No site: the game server's listener, started above, is the run's only one.
         ready()
     try:
-        if until is None:
+        # The system's stop (SIGTERM: docker stop, Kubernetes ending a pod, a service manager) is the admin page's
+        # clean stop: the sites' answers finished, the game's links and the database closed. Without a handler of its
+        # own the site's library stopped the site alone, and a container's first process ignored the signal after it:
+        # killed 10 s (Docker) or 30 s (Kubernetes) later, nothing closed. Put in before the sites start listening.
+        terminated = asyncio.Event()
+        handled = on_terminate(terminated.set)
+        # What stops the run: the admin page's stop (until), and the system's where the loop takes its signal.
+        asked = ([asyncio.ensure_future(until())] if until is not None else []) + (
+            [asyncio.ensure_future(terminated.wait())] if handled else [])
+        if not asked:
+            # Nothing but Ctrl+C stops it (a container's run on a loop without signals): its tasks' end is the run's.
             await asyncio.gather(*tasks)
         else:
-            stopper = asyncio.ensure_future(until())
-            await asyncio.wait(tasks + [stopper], return_when=asyncio.FIRST_COMPLETED)
+            pending = set(tasks)
+            while True:
+                done, pending = await asyncio.wait(pending | set(asked), return_when=asyncio.FIRST_COMPLETED)
+                pending -= set(asked)
+                if until is not None or any(a in done for a in asked) or not pending:
+                    break
+                # In a container only the system stops the run: a task ended by its error (a listener that could not
+                # start) ends the run with it, as before; one that just ended leaves the others running.
+                for task in done:
+                    if not task.cancelled() and task.exception() is not None:
+                        raise task.exception()
+            if terminated.is_set():
+                logging.getLogger("opendmt3.server").info("stopping: asked by the system (SIGTERM)")
             if servers:
                 # The sites' own way to stop (the players' and the admin's): each answers what it has started, then
                 # its task ends.
                 for server, _ in servers:
                     server.should_exit = True
                 await asyncio.wait([task for _, task in servers], timeout=10)
-            for task in tasks + [stopper]:
+            for task in tasks + asked:
                 task.cancel()
             # Each cancelled task is let finish its cancellation before the database closes under it.
-            await asyncio.gather(*tasks, stopper, return_exceptions=True)
+            await asyncio.gather(*tasks, *asked, return_exceptions=True)
     finally:
+        # The loop's handler goes with the run (none to take where the loop took none): SIGTERM ends the process as
+        # the system's default does again, before a restart in this process puts its own.
+        off_terminate()
         if announcing is not None and not announcing.done():
             # Stopped before the site came up: nothing to say.
             announcing.cancel()
