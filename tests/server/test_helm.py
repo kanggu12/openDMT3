@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 
 from opendmt3 import __version__
@@ -14,6 +15,8 @@ from opendmt3 import __version__
 # The repository's top folder (this file is in tests/server/).
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CHART = os.path.join(ROOT, "deploy", "helm", "opendmt3")
+# The kind test's own script (it installs the chart on a cluster of its own).
+KIND_UP = os.path.join(ROOT, "deploy", "kind", "up.sh")
 HELM = shutil.which("helm")
 # Every optional part on: the first account from the chart's Secret, an Ingress with HTTPS, a NodePort, a proxy.
 EVERYTHING = ["admin.enabled=true", "admin.password=abc12345", "ingress.enabled=true", "ingress.host=dmt.example.org",
@@ -167,6 +170,35 @@ class ChartTest(unittest.TestCase):
         self.assertIn('port-forward svc/{{ include "opendmt3.fullname" . }}-admin 4731:{{ .Values.admin.service.port }}',
                       notes)
         self.assertIn("http://127.0.0.1:4731/", notes)
+
+
+@unittest.skipIf(sys.platform == "win32", "deploy/kind/up.sh runs on Linux and macOS")
+class KindRunnerTest(unittest.TestCase):
+    """deploy/kind/up.sh's names: the cluster's and the image's both the run's own (OPENDMT3_E2E_NAME), so two runs at
+    once on one PC never build over each other's image or load the other's onto their node; the chart is installed
+    with that image's tag."""
+
+    def names(self, run_name=None):
+        """The cluster and the image up.sh would use, as bash reads its own lines with OPENDMT3_E2E_NAME so."""
+        with open(KIND_UP, encoding="utf-8") as f:
+            lines = [line for line in f.read().split("\n") if re.match(r"^(CLUSTER|CTX|NS|IMAGE)=", line)]
+        env = {k: v for k, v in os.environ.items() if k != "OPENDMT3_E2E_NAME"}
+        if run_name:
+            env["OPENDMT3_E2E_NAME"] = run_name
+        done = subprocess.run(["bash", "-c", "\n".join(lines) + '\necho "$CLUSTER $IMAGE"'], capture_output=True,
+                              text=True, env=env, timeout=30)
+        return done.stdout.split()
+
+    def test_a_runs_image_is_its_own_and_the_chart_is_given_its_tag(self):
+        # REPO-106
+        # Without a name, the names the guide gives; with one, the image's tag is the run's as its cluster is.
+        self.assertEqual(self.names(), ["odt3-srv-kind", "opendmt3-server:kind"])
+        self.assertEqual(self.names("odt3-paths"), ["odt3-paths-kind", "opendmt3-server:odt3-paths-kind"])
+        # The chart is told the tag (its values say kind).
+        with open(KIND_UP, encoding="utf-8") as f:
+            script = f.read()
+        install = script[script.index("upgrade --install"):]
+        self.assertIn('--set image.tag="${IMAGE#*:}"', install[:install.index("--wait")])
 
 
 if __name__ == "__main__":

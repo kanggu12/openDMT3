@@ -14,7 +14,9 @@ cd "$(dirname "$0")/../.."
 CLUSTER=${OPENDMT3_E2E_NAME:-odt3-srv}-kind
 CTX=kind-$CLUSTER
 NS=opendmt3
-IMAGE=opendmt3-server:kind
+# The image's tag is the run's own too (OPENDMT3_E2E_NAME's -kind; kind alone without it): two runs at once never build
+# over each other's image or load the other's onto their node. The chart is told it (--set image.tag below).
+IMAGE=opendmt3-server:${OPENDMT3_E2E_NAME:+$OPENDMT3_E2E_NAME-}kind
 DOWN=no
 [ "${1:-}" = "--down" ] && DOWN=yes
 failed=0
@@ -59,7 +61,7 @@ echo "== the chart"
 quiet() { "$@" > "$LOG" 2>&1 || { cat "$LOG"; return 1; }; }
 check "the chart installs and the server becomes ready" \
   quiet helm --kube-context "$CTX" upgrade --install dmt3 deploy/helm/opendmt3 -n "$NS" --create-namespace \
-    -f deploy/kind/values.yaml --wait --timeout 5m
+    -f deploy/kind/values.yaml --set image.tag="${IMAGE#*:}" --wait --timeout 5m
 
 echo "== from this PC"
 site=http://127.0.0.1:14730
