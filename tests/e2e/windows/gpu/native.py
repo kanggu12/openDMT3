@@ -298,8 +298,9 @@ def main():
                 say("native: song states at %d Hz" % int(r) in logr,
                     "rate: the song states at %d Hz in the run at %g" % (int(r), given))
             else:
-                # A display under 62 (59.94's mode is 59): every state at 60, the display's rate said.
-                say("native: every state at 60 (the display at %.2f Hz)" % r in logr,
+                # A display under 62 (59.94's mode is 59): every state at 60, the display's rate said (then the step
+                # that gives more, where Windows' screen could).
+                say("native: every state at 60 (the display at %.2f Hz" % r in logr,
                     "rate: every state at 60 with the display at %.2f Hz in the run at %g" % (r, given))
     if then is not None:
         say("display: the game's screen now at %.2f Hz" % then in logr,

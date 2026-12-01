@@ -945,14 +945,38 @@ int native_rate(int refresh_hz, int own_clock, int motion);
  * refreshes each frame is shown over: 2 or more), else none. A CRT beam or black frames chosen on a screen that cannot
  * show them (144 Hz, VSync off, Windows' dynamic 60) leave the songs to the native rate, not at 60 for nothing. */
 int native_motion(int motion, int subframes);
+/* The game's screen's rates as Windows gives them (hooks.c screens_said; 0: not known): the rate programs are given
+ * now, the highest of its modes at its size, the rate on its cable (whole hertz). */
+typedef struct {
+    int now, highest, signal;
+} ScreenRates;
+/* Why the native rate's line says what it says (native_line's answer), by the names the launcher's note gives them
+ * (NATIVE_WHY_NAMES, native.c's openDMT3-songs.txt): the songs at the screen's rate; every state at 60 for the
+ * client's own steps, the CRT beam or black frames, the display's rate, no rate known, the measuring switch, another
+ * build of the game, a turn not written. */
+enum {
+    NATIVE_WHY_SCREEN,
+    NATIVE_WHY_PACING,
+    NATIVE_WHY_MOTION,
+    NATIVE_WHY_DISPLAY,
+    NATIVE_WHY_UNKNOWN,
+    NATIVE_WHY_MEASURING,
+    NATIVE_WHY_BUILD,
+    NATIVE_WHY_TURNS,
+    NATIVE_WHYS
+};
+extern const char *const NATIVE_WHY_NAMES[NATIVE_WHYS];
 /* The native rate's one line in the log (native.c native_attach), into `out` (`n` bytes, cut to fit): the song states
  * at `rate` Hz (the rate they run at), the display's exact rate beside it where that is not its whole hertz (119.88 for
  * a mode of 119); or, with `rate` 0, every state at 60 and the first reason of these: the client's own steps
  * (`own_clock` 0), the CRT beam or black frames, the display's rate as read (`refresh_exact`, else its mode's whole
  * `refresh_hz`) where it is none of native_rate's, no rate read at all, the measuring switch (`off`), or why the game's
- * code was not turned (`not_turned`: another build's place found otherwise, a turn not written). */
-void native_line(char *out, size_t n, int rate, int refresh_hz, double refresh_exact, int own_clock, int motion,
-                 int off, const char *not_turned);
+ * code was not turned (`not_turned` and its `turned_why`, NATIVE_WHY_BUILD or _TURNS). Where the songs run at the
+ * screen's rate or the display's rate keeps them at 60, the one step in Windows' display settings that gives them more
+ * by the screen's rates (`screen`, NULL for none; refresh_advice: a faster mode at its size, or the rate Windows'
+ * dynamic refresh rate keeps from programs). Returns the reason, a NATIVE_WHY_*. */
+int native_line(char *out, size_t n, int rate, int refresh_hz, double refresh_exact, int own_clock, int motion,
+                int off, const char *not_turned, int turned_why, const ScreenRates *screen);
 /* The 60 Hz ticks of a song state's frames, by the times the frames are shown (their ticks on the frame clock), so
  * its frame-counted parts step 60 a second in time at any rate, and on time again after a frame that came late: the
  * stretch's tick m is due m/60 s after its first (taken by the state's first frame, the one at 60 that began it); a

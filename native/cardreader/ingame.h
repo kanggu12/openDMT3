@@ -217,15 +217,16 @@ void score_watch(ScoreWatch watch);
  * the judge's two calls turned when they are where they were measured; each press's judgement into the log. */
 void press_attach(void);
 /* The native rate (native.c): the song states at the display's refresh. native_attach, once the display's rate (its
- * mode's whole hertz, VSync on or off; 0 without openDMT3's clock; and as exactly as its signal gives it, for the line)
- * and the clock are known (again after a reset, or when the game's screen's rate changes): the rate (logic.c
- * native_rate) and, the first time one is asked for, the turns of the game's code (only as measured: else every state
- * at 60), one line either way; native_on, whether the song states run at a rate; native_frame, at each present before
- * the frame clock's wait: the rate the next frame runs at by the state the game is in (a song state's R, any other 60;
- * 0 when off); native_next, after the wait, with the next frame's time on the frame clock (its tick, frames of
- * `period`, the counter's frequency): its 60 Hz ticks for the visual players and the HUD's step; native_summary, with
- * the counter's lines, the players' runs into the log over a stretch any was kept. */
-void native_attach(int refresh_hz, double refresh_exact, int own_clock, int motion);
+ * mode's whole hertz, VSync on or off; 0 without openDMT3's clock; and as exactly as its signal gives it, for the
+ * line), the clock, the motion clarity running and the screen's rates as Windows gives them (for the line's step) are
+ * known (again after a reset, or when the game's screen's rate changes): the rate (logic.c native_rate) and, the first
+ * time one is asked for, the turns of the game's code (only as measured: else every state at 60), one line either way,
+ * the launcher's note too (openDMT3-songs.txt); native_on, whether the song states run at a rate; native_frame, at each
+ * present before the frame clock's wait: the rate the next frame runs at by the state the game is in (a song state's R,
+ * any other 60; 0 when off); native_next, after the wait, with the next frame's time on the frame clock (its tick,
+ * frames of `period`, the counter's frequency): its 60 Hz ticks for the visual players and the HUD's step;
+ * native_summary, with the counter's lines, the players' runs into the log over a stretch any was kept. */
+void native_attach(int refresh_hz, double refresh_exact, int own_clock, int motion, const ScreenRates *screen);
 int native_on(void);
 int native_frame(void);
 void native_next(int64_t due, int64_t period, int64_t frequency);

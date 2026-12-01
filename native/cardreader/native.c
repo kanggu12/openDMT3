@@ -76,6 +76,7 @@ static const BYTE FIXED_BYTES[12] = {0xe8, 0xdd, 0x04, 0x00, 0x00, 0x0f, 0xb6, 0
  * line (logic.c native_line). */
 static int g_rate, g_turned, g_checked, g_off;
 static const char *g_not_turned = "";
+static int g_not_turned_why = NATIVE_WHY_BUILD;
 /* The state the last present saw (its class table), whether it is a song state, and whether a song stretch began with
  * the frame now due (its ticks then count from that frame's time). */
 static uint32_t g_state;
@@ -197,6 +198,7 @@ static int turn_all(void)
         static char why[128];
         snprintf(why, sizeof why, "another build of the game: %s is not where it was measured, nothing turned", left);
         g_not_turned = why;
+        g_not_turned_why = NATIVE_WHY_BUILD;
         return 0;
     }
     vp_gather_start(&g_gather);
@@ -207,6 +209,7 @@ static int turn_all(void)
     if (!write_at(VP_SLOT, &ours, 4) || !write_at(HUD_DIV_AT + 2, &div_at, 4) || !write_at(FIXED_JE, &jmp, 1)) {
         /* Said in the one line (the places held the build's bytes, but one could not be written). */
         g_not_turned = "a turn could not be written";
+        g_not_turned_why = NATIVE_WHY_TURNS;
         return 0;
     }
     ingame_log("native: turned the visual players' update (table 0x%08lx), the song HUD's phase step (0x%08lx) and "
@@ -216,11 +219,26 @@ static int turn_all(void)
     return 1;
 }
 
-void native_attach(int refresh_hz, double refresh_exact, int own_clock, int motion)
+/* The launcher's note of the songs' rate (openDMT3-songs.txt beside this DLL, read and removed when the game ends):
+ * the rate the songs ran at last, why (NATIVE_WHY_NAMES) and the line said, written again whenever the line changes,
+ * so the note holds how the game left it. */
+static void note_songs(int hz, int why, const char *line)
+{
+    WCHAR path[MAX_PATH * 4];
+    if (!ingame_beside(L"openDMT3-songs.txt", path, MAX_PATH * 4))
+        return;
+    FILE *f = _wfopen(path, L"w");
+    if (!f)
+        return;
+    fprintf(f, "%d %s %s\n", hz, NATIVE_WHY_NAMES[why], line);
+    fclose(f);
+}
+
+void native_attach(int refresh_hz, double refresh_exact, int own_clock, int motion, const ScreenRates *screen)
 {
     /* The last line said: a line is said again only when what it says changes (a new rate, a new exact rate at the
      * same whole hertz, or a new reason for 60: a display at 60 that turns to 144 on another build says so). */
-    static char said[256];
+    static char said[320];
     int rate = native_rate(refresh_hz, own_clock, motion);
     if (rate && !g_checked) {
         /* The turns once a process, the first time a rate is asked for; a build not measured is never turned. */
@@ -236,10 +254,13 @@ void native_attach(int refresh_hz, double refresh_exact, int own_clock, int moti
     /* One line: the song states' rate, or every state at 60 and why; the first time, and whenever it says otherwise
      * (a reset at the same mode says nothing new). */
     char line[sizeof said];
-    native_line(line, sizeof line, g_rate, refresh_hz, refresh_exact, own_clock, motion, g_off, g_not_turned);
+    int why = native_line(line, sizeof line, g_rate, refresh_hz, refresh_exact, own_clock, motion, g_off,
+                          g_not_turned, g_not_turned_why, screen);
     if (strcmp(line, said)) {
         ingame_log("native: %s", line);
         snprintf(said, sizeof said, "%s", line);
+        /* The launcher's note says it too (its Screen page names a build the layer left at 60). */
+        note_songs(g_rate ? g_rate : GAME_FPS, why, line);
     }
     if (!g_rate) {
         /* Back to the game's own steps everywhere (a turned HUD and players then act as at 60). */

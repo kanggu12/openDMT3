@@ -1088,6 +1088,12 @@ found otherwise; the smooth line then runs where the display allows):
 - **The state timer's wait**: with the client's setting fixed_frame on, each state's timer waits until 16 ms have passed
   since the last frame, a second cap at 60 a second; its jump around that wait is always taken.
 
+Where a faster mode at the screen's size, or the rate Windows' dynamic refresh rate keeps from programs, would give the
+songs more, the line names that one step in Windows' display settings after the fact (`logic.c` `native_line`, by the
+screen's rates `screens_said` read, followed at a new mode), and the line goes to the launcher too, as
+`openDMT3-songs.txt` beside the DLL (the rate, the reason by `logic.c` `NATIVE_WHY_NAMES`, the line; written again
+whenever the line changes).
+
 The music lock keeps frame k of a song at k/R s of its music: its step is milliseconds of a 60 a second frame turned to
 ticks by the frame's period, so its 1 ms and 4 ms limits are 60/R ms a frame at R (the same a second), and its readings
 are smoothed by the share that weighs them as a tenth a 60th of a second does (`logic.c` `music_lock_step_at`). The

@@ -2481,39 +2481,72 @@ int native_motion(int motion, int subframes)
     return subframes >= 2 ? motion : MOTION_OFF;
 }
 
-void native_line(char *out, size_t n, int rate, int refresh_hz, double refresh_exact, int own_clock, int motion,
-                 int off, const char *not_turned)
+const char *const NATIVE_WHY_NAMES[NATIVE_WHYS] = {"screen",  "pacing",    "motion", "display",
+                                                  "unknown", "measuring", "build",  "turns"};
+
+/* The one step in Windows' display settings that gives the songs more (refresh_advice), with "; " before it, into
+ * `out`; "" when there is none. */
+static void screen_step(char *out, size_t n, const ScreenRates *s)
 {
+    int advice = s ? refresh_advice(s->now, s->highest, s->signal) : REFRESH_AS_IS;
+    if (advice == REFRESH_DYNAMIC)
+        snprintf(out, n, "; Windows' dynamic refresh rate gives programs %d Hz while the monitor runs at %d Hz: choose "
+                 "%d Hz in place of Dynamic in Windows' display settings", s->now, s->signal, s->signal);
+    else if (advice == REFRESH_SET_LOWER)
+        snprintf(out, n, "; the screen is set to %d Hz, up to %d Hz at its size: choose %d Hz in Windows' display "
+                 "settings", s->now, s->highest, s->highest);
+    else if (n)
+        out[0] = 0;
+}
+
+int native_line(char *out, size_t n, int rate, int refresh_hz, double refresh_exact, int own_clock, int motion,
+                int off, const char *not_turned, int turned_why, const ScreenRates *screen)
+{
+    char step[200];
     if (!out || !n)
-        return;
+        return NATIVE_WHY_SCREEN;
     if (rate) {
-        /* The exact rate said only where it is not the whole hertz (a hundredth apart or more: 164.8 for 164). */
+        /* The exact rate said only where it is not the whole hertz (a hundredth apart or more: 164.8 for 164); then
+         * the step that gives the songs more where the screen could. */
         double apart = refresh_exact - (double)refresh_hz;
+        screen_step(step, sizeof step, screen);
         if (refresh_exact > 0.0 && (apart >= 0.005 || apart <= -0.005))
-            snprintf(out, n, "song states at %d Hz (%.2f exactly), a frame each refresh; every other state at 60", rate,
-                     refresh_exact);
+            snprintf(out, n, "song states at %d Hz (%.2f exactly), a frame each refresh; every other state at 60%s",
+                     rate, refresh_exact, step);
         else
-            snprintf(out, n, "song states at %d Hz, a frame each refresh; every other state at 60", rate);
-        return;
+            snprintf(out, n, "song states at %d Hz, a frame each refresh; every other state at 60%s", rate, step);
+        return NATIVE_WHY_SCREEN;
     }
     /* The rate the display would give the songs, for the reasons that come after the player's own choices. */
     int asked = native_rate(refresh_hz, own_clock, motion);
-    if (!own_clock)
+    if (!own_clock) {
         snprintf(out, n, "every state at 60 (the client's own steps)");
-    else if (motion == MOTION_CRT || motion == MOTION_BFI)
+        return NATIVE_WHY_PACING;
+    }
+    if (motion == MOTION_CRT || motion == MOTION_BFI) {
         snprintf(out, n, "every state at 60 (the CRT beam or black frames)");
-    else if (!asked && refresh_hz > 0)
-        /* The display's rate as it was read: 59.94 says why better than its mode's 59. */
-        snprintf(out, n, "every state at 60 (the display at %.2f Hz)",
-                 refresh_exact > 0.0 ? refresh_exact : (double)refresh_hz);
-    else if (!asked)
+        return NATIVE_WHY_MOTION;
+    }
+    if (!asked && refresh_hz > 0) {
+        /* The display's rate as it was read (59.94 says why better than its mode's 59), and the step that gives more
+         * where the screen could. */
+        screen_step(step, sizeof step, screen);
+        snprintf(out, n, "every state at 60 (the display at %.2f Hz%s)",
+                 refresh_exact > 0.0 ? refresh_exact : (double)refresh_hz, step);
+        return NATIVE_WHY_DISPLAY;
+    }
+    if (!asked) {
         snprintf(out, n, "every state at 60 (the display's rate not known)");
-    else if (off)
+        return NATIVE_WHY_UNKNOWN;
+    }
+    if (off) {
         snprintf(out, n, "every state at 60 (OPENDMT3_NATIVE=off, measuring)");
-    else
-        /* The turns not made: native.c says why (another build's place, a turn not written). */
-        snprintf(out, n, "every state at 60 (%s)", not_turned && *not_turned ? not_turned
-                 : "the game's code is not as measured");
+        return NATIVE_WHY_MEASURING;
+    }
+    /* The turns not made: native.c says why (another build's place, a turn not written). */
+    snprintf(out, n, "every state at 60 (%s)", not_turned && *not_turned ? not_turned
+             : "the game's code is not as measured");
+    return turned_why == NATIVE_WHY_TURNS ? NATIVE_WHY_TURNS : NATIVE_WHY_BUILD;
 }
 
 void tick_clock_start(TickClock *c, int64_t at)

@@ -308,58 +308,95 @@ static void test_native_rate(void)
               native_rate(120, 1, native_motion(MOTION_CRT, 2)) == 0,
           "native: motion clarity that cannot run leaves the songs at the refresh");
     /* The one line: the song states' rate, the exact one beside it only where it is not the whole hertz. */
-    char line[256];
-    native_line(line, sizeof line, 119, 119, 119.88, 1, MOTION_OFF, 0, "");
-    int on = !strcmp(line, "song states at 119 Hz (119.88 exactly), a frame each refresh; every other state at 60");
-    native_line(line, sizeof line, 180, 180, 180.0, 1, MOTION_OFF, 0, "");
+    char line[320];
+    ScreenRates as_is = {240, 240, 240};
+    int said_why = native_line(line, sizeof line, 119, 119, 119.88, 1, MOTION_OFF, 0, "", 0, NULL);
+    int on = !strcmp(line, "song states at 119 Hz (119.88 exactly), a frame each refresh; every other state at 60") &&
+             said_why == NATIVE_WHY_SCREEN;
+    native_line(line, sizeof line, 180, 180, 180.0, 1, MOTION_OFF, 0, "", 0, NULL);
     on &= !strcmp(line, "song states at 180 Hz, a frame each refresh; every other state at 60");
-    native_line(line, sizeof line, 164, 164, 164.8, 1, MOTION_OFF, 0, "");
+    native_line(line, sizeof line, 164, 164, 164.8, 1, MOTION_OFF, 0, "", 0, NULL);
     on &= !strcmp(line, "song states at 164 Hz (164.80 exactly), a frame each refresh; every other state at 60");
-    /* A mode of 240 with no signal read (its exact rate its whole hertz, or none given): the whole hertz alone. */
-    native_line(line, sizeof line, 240, 240, 240.0, 1, MOTION_OFF, 0, "");
+    /* A mode of 240 with no signal read (its exact rate its whole hertz, or none given): the whole hertz alone; a
+     * screen at its highest rate adds nothing. */
+    native_line(line, sizeof line, 240, 240, 240.0, 1, MOTION_OFF, 0, "", 0, &as_is);
     on &= !strcmp(line, "song states at 240 Hz, a frame each refresh; every other state at 60");
-    native_line(line, sizeof line, 240, 240, 0.0, 1, MOTION_OFF, 0, "");
+    native_line(line, sizeof line, 240, 240, 0.0, 1, MOTION_OFF, 0, "", 0, NULL);
     on &= !strcmp(line, "song states at 240 Hz, a frame each refresh; every other state at 60");
     check(on, "native: the line says the song states' rate, the exact one where it is not whole");
-    /* Every state at 60: the first reason, in the order the choices and the display give it. */
+    /* Every state at 60: the first reason, in the order the choices and the display give it, and its name for the
+     * launcher's note. */
     const char *other = "another build of the game: the game's manager is not where it was measured, nothing turned";
     struct {
         int hz;
         double exact;
         int own, motion, off;
-        const char *not_turned, *said;
+        const char *not_turned;
+        int turned_why;
+        const char *said;
+        int why;
     } why[] = {
-        {144, 143.98, 0, MOTION_OFF, 0, "", "every state at 60 (the client's own steps)"},
-        {0, 0.0, 0, MOTION_CRT, 0, "", "every state at 60 (the client's own steps)"},
-        {144, 144.0, 1, MOTION_CRT, 0, "", "every state at 60 (the CRT beam or black frames)"},
-        {240, 239.76, 1, MOTION_BFI, 0, other, "every state at 60 (the CRT beam or black frames)"},
-        {59, 59.94, 1, MOTION_OFF, 0, "", "every state at 60 (the display at 59.94 Hz)"},
-        {60, 60.0, 1, MOTION_OFF, 0, "", "every state at 60 (the display at 60.00 Hz)"},
-        {61, 0.0, 1, MOTION_OFF, 0, "", "every state at 60 (the display at 61.00 Hz)"},
-        {NATIVE_HIGHEST + 1, 0.0, 1, MOTION_OFF, 0, "", "every state at 60 (the display at 1001.00 Hz)"},
-        {0, 0.0, 1, MOTION_OFF, 0, "", "every state at 60 (the display's rate not known)"},
-        {144, 144.0, 1, MOTION_OFF, 1, "", "every state at 60 (OPENDMT3_NATIVE=off, measuring)"},
-        {144, 143.98, 1, MOTION_OFF, 0, other,
+        {144, 143.98, 0, MOTION_OFF, 0, "", 0, "every state at 60 (the client's own steps)", NATIVE_WHY_PACING},
+        {0, 0.0, 0, MOTION_CRT, 0, "", 0, "every state at 60 (the client's own steps)", NATIVE_WHY_PACING},
+        {144, 144.0, 1, MOTION_CRT, 0, "", 0, "every state at 60 (the CRT beam or black frames)", NATIVE_WHY_MOTION},
+        {240, 239.76, 1, MOTION_BFI, 0, other, NATIVE_WHY_BUILD, "every state at 60 (the CRT beam or black frames)",
+         NATIVE_WHY_MOTION},
+        {59, 59.94, 1, MOTION_OFF, 0, "", 0, "every state at 60 (the display at 59.94 Hz)", NATIVE_WHY_DISPLAY},
+        {60, 60.0, 1, MOTION_OFF, 0, "", 0, "every state at 60 (the display at 60.00 Hz)", NATIVE_WHY_DISPLAY},
+        {61, 0.0, 1, MOTION_OFF, 0, "", 0, "every state at 60 (the display at 61.00 Hz)", NATIVE_WHY_DISPLAY},
+        {NATIVE_HIGHEST + 1, 0.0, 1, MOTION_OFF, 0, "", 0, "every state at 60 (the display at 1001.00 Hz)",
+         NATIVE_WHY_DISPLAY},
+        {0, 0.0, 1, MOTION_OFF, 0, "", 0, "every state at 60 (the display's rate not known)", NATIVE_WHY_UNKNOWN},
+        {144, 144.0, 1, MOTION_OFF, 1, "", 0, "every state at 60 (OPENDMT3_NATIVE=off, measuring)",
+         NATIVE_WHY_MEASURING},
+        {144, 143.98, 1, MOTION_OFF, 0, other, NATIVE_WHY_BUILD,
          "every state at 60 (another build of the game: the game's manager is not where it was measured, nothing "
-         "turned)"},
-        {120, 120.0, 1, MOTION_OFF, 0, "a turn could not be written", "every state at 60 (a turn could not be written)"},
-        {120, 120.0, 1, MOTION_OFF, 0, "", "every state at 60 (the game's code is not as measured)"},
-        {120, 120.0, 1, MOTION_OFF, 0, NULL, "every state at 60 (the game's code is not as measured)"},
+         "turned)", NATIVE_WHY_BUILD},
+        {120, 120.0, 1, MOTION_OFF, 0, "a turn could not be written", NATIVE_WHY_TURNS,
+         "every state at 60 (a turn could not be written)", NATIVE_WHY_TURNS},
+        {120, 120.0, 1, MOTION_OFF, 0, "", 0, "every state at 60 (the game's code is not as measured)",
+         NATIVE_WHY_BUILD},
+        {120, 120.0, 1, MOTION_OFF, 0, NULL, 0, "every state at 60 (the game's code is not as measured)",
+         NATIVE_WHY_BUILD},
     };
     int all_why = 1;
     for (size_t i = 0; i < sizeof why / sizeof why[0]; i++) {
-        native_line(line, sizeof line, 0, why[i].hz, why[i].exact, why[i].own, why[i].motion, why[i].off,
-                    why[i].not_turned);
-        if (strcmp(line, why[i].said)) {
-            printf("  native line %d: \"%s\"\n", (int)i, line);
+        int got = native_line(line, sizeof line, 0, why[i].hz, why[i].exact, why[i].own, why[i].motion, why[i].off,
+                              why[i].not_turned, why[i].turned_why, NULL);
+        if (strcmp(line, why[i].said) || got != why[i].why) {
+            printf("  native line %d: \"%s\" (%s)\n", (int)i, line, NATIVE_WHY_NAMES[got]);
             all_why = 0;
         }
     }
     check(all_why, "native: the line says why every state stays at 60, the first reason");
+    /* The one step that gives the songs more, after the fact: a screen set below its highest at its size, at 60 and at
+     * 120; Windows' dynamic refresh rate giving programs 60 on a 240 Hz monitor; nothing where the screen is at its
+     * highest (or its rates are not known); never for a reason of the player's own. */
+    ScreenRates lower60 = {60, 144, 60}, lower120 = {120, 240, 120}, dynamic = {60, 240, 240}, unknown = {0, 0, 0};
+    native_line(line, sizeof line, 0, 60, 60.0, 1, MOTION_OFF, 0, "", 0, &lower60);
+    int step = !strcmp(line, "every state at 60 (the display at 60.00 Hz; the screen is set to 60 Hz, up to 144 Hz at "
+                             "its size: choose 144 Hz in Windows' display settings)");
+    native_line(line, sizeof line, 120, 120, 120.0, 1, MOTION_OFF, 0, "", 0, &lower120);
+    step &= !strcmp(line, "song states at 120 Hz, a frame each refresh; every other state at 60; the screen is set to "
+                          "120 Hz, up to 240 Hz at its size: choose 240 Hz in Windows' display settings");
+    native_line(line, sizeof line, 0, 60, 60.0, 1, MOTION_OFF, 0, "", 0, &dynamic);
+    step &= !strcmp(line, "every state at 60 (the display at 60.00 Hz; Windows' dynamic refresh rate gives programs 60 "
+                          "Hz while the monitor runs at 240 Hz: choose 240 Hz in place of Dynamic in Windows' display "
+                          "settings)");
+    native_line(line, sizeof line, 0, 60, 60.0, 1, MOTION_OFF, 0, "", 0, &unknown);
+    step &= !strcmp(line, "every state at 60 (the display at 60.00 Hz)");
+    native_line(line, sizeof line, 0, 60, 60.0, 1, MOTION_CRT, 0, "", 0, &dynamic);
+    step &= !strcmp(line, "every state at 60 (the CRT beam or black frames)");
+    check(step, "native: the line names the one step in Windows' settings that gives the songs more");
+    check(!strcmp(NATIVE_WHY_NAMES[NATIVE_WHY_SCREEN], "screen") &&
+              !strcmp(NATIVE_WHY_NAMES[NATIVE_WHY_BUILD], "build") &&
+              !strcmp(NATIVE_WHY_NAMES[NATIVE_WHY_PACING], "pacing") &&
+              !strcmp(NATIVE_WHY_NAMES[NATIVE_WHY_MOTION], "motion"),
+          "native: the reasons by the names the launcher reads");
     /* A room too small: cut, and ended. */
     char small[12];
     memset(small, 'x', sizeof small);
-    native_line(small, sizeof small, 0, 59, 59.94, 1, MOTION_OFF, 0, "");
+    native_line(small, sizeof small, 0, 59, 59.94, 1, MOTION_OFF, 0, "", 0, NULL);
     check(!strcmp(small, "every state"), "native: the line cut to its room");
     /* The 60 Hz ticks by the frames' times (the frame clock's ticks, as the pacer gives them on a 10 MHz counter): on
      * time, 60 a second at every rate, never two in a frame, each tick in the frame nearest it. */

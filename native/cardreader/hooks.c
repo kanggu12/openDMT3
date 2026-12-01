@@ -777,6 +777,16 @@ static int motion_running(void)
     return native_motion(g_settings.motion, strobe_subframes());
 }
 
+/* The game's screen's rates as Windows gives them, for the native rate's line (its step in Windows' settings). */
+static const ScreenRates *screen_now(void)
+{
+    static ScreenRates now;
+    now.now = g_screen_current;
+    now.highest = g_screen_highest;
+    now.signal = g_screen_signal;
+    return &now;
+}
+
 /* The smooth line, on its own where the native rate does not run the songs at the display's refresh (native.c) and the
  * display has refreshes between the game's 60 frames to draw the line at (above 61 Hz, VSync on and openDMT3's clock:
  * its ticks kept to the refresh), with motion clarity off. */
@@ -836,8 +846,12 @@ static void follow_display(void)
         /* A new whole rate: its exact one from the cable (read only then: the display configuration's calls are not
          * free). */
         double signal;
-        screen_signal_hz(mi.szDevice, &signal);
+        int whole = screen_signal_hz(mi.szDevice, &signal);
         exact = display_rate_exact(hz, signal);
+        /* The screen's rates the native rate's line reads (its step in Windows' settings): the new mode's. */
+        g_screen_current = hz;
+        if (whole > 0)
+            g_screen_signal = whole;
     }
     if (hz == g_mode_hz && exact - g_mode_exact < 0.005 && g_mode_exact - exact < 0.005)
         return;
@@ -856,7 +870,7 @@ static void follow_display(void)
             strobe_refresh(hz, g_vsync);
         }
     }
-    native_attach(g_mode_hz, g_mode_exact, g_own_clock, motion_running());
+    native_attach(g_mode_hz, g_mode_exact, g_own_clock, motion_running(), screen_now());
 }
 
 /* The native rate's switch (native.c), before this frame's wait: the rate the next frame runs at by the state the game
@@ -2380,7 +2394,7 @@ static HRESULT STDMETHODCALLTYPE our_reset(IDirect3DDevice9 *dev, D3DPRESENT_PAR
     /* The display's mode may have changed with it (the display lock's refresh, and the native rate with it). */
     if (SUCCEEDED(hr)) {
         take_refresh(dev);
-        native_attach(g_mode_hz, g_mode_exact, g_own_clock, motion_running());
+        native_attach(g_mode_hz, g_mode_exact, g_own_clock, motion_running(), screen_now());
     }
     return hr;
 }
@@ -2447,7 +2461,7 @@ static HRESULT STDMETHODCALLTYPE our_create_device(IDirect3D9 *d3d, UINT adapter
         take_parameters(pp);
     take_refresh(*out);
     /* The native rate at the display's refresh (native.c). */
-    native_attach(g_mode_hz, g_mode_exact, g_own_clock, motion_running());
+    native_attach(g_mode_hz, g_mode_exact, g_own_clock, motion_running(), screen_now());
     guard_start(&g_guard);
     /* Present (17) and Reset (16) in IDirect3DDevice9's table. */
     hook_method(*out, 17, (void *)our_present, (void **)&real_present, "Present");
