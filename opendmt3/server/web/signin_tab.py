@@ -198,11 +198,14 @@ def _failed(error):
 def _decision(site, configured, person):
     """What signing in would make of a directory person here, made nowhere: the ID and DJ name a first sign-in would
     get, whether they may sign in and are an admin, their groups, and the account they are linked to."""
+    from opendmt3.server.services import accounts as acc
     who = signin.who_from_directory(configured, person)
     connection = site.connect()
     try:
         linked = ids.Identities(connection).find(configured.key, who.subject)
-        accounts = site.accounts()
+        # The accounts read on this same connection: site.accounts() outside a request (the sign-in command's
+        # test-person and find) opened another that nothing closed.
+        accounts = acc.Accounts(connection)
         made = ids.made_id(lambda candidate: accounts.by_login(candidate) is not None, who.id_source or who.name)
         account = connection.execute("SELECT login_id FROM accounts WHERE id = ?",
                                      (linked.account_id,)).fetchone() if linked else None
@@ -330,7 +333,14 @@ def link_directory(site, row, key, name, password):
 def link_subject(site, login_id, key, subject, who):
     """An admin links a directory person to an account by their stable ID (from find()), once the directory says
     they are there. NotFound, Refused (an OpenID Connect provider, or nobody of that ID), Linked."""
-    row = site.accounts().by_login((login_id or "").strip().upper())
+    from opendmt3.server.services import accounts as acc
+    # Read on a connection closed at once (site.accounts() alone left it open outside a request: the sign-in command's
+    # link).
+    connection = site.connect()
+    try:
+        row = acc.Accounts(connection).by_login((login_id or "").strip().upper())
+    finally:
+        connection.close()
     if row is None:
         raise NotFound("no player %s on this server" % login_id)
     configured = _configured(site, key)

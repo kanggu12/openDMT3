@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from unittest import mock
@@ -16,10 +17,19 @@ from tests.server import tls_fixtures as fx
 from tests.server.test_web import WEB
 
 try:
-    from tests.server.test_signin import FakeDirectory, configured
+    from tests.server.test_signin import FakeDirectory, FakeStanding, configured
     LIBS = True
 except ImportError:
     LIBS = False
+
+
+def still_open(connection):
+    """Whether a sqlite3 connection is still open: a closed one refuses every use."""
+    try:
+        connection.total_changes
+    except sqlite3.ProgrammingError:
+        return False
+    return True
 
 
 @unittest.skipUnless(WEB, "needs the web libraries (the command uses the site's model)")
@@ -29,12 +39,22 @@ class SignInCommandTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
 
     def run_command(self, *argv, stdin=""):
-        """The command's exit status, what it printed and what it said was refused."""
+        """The command's exit status, what it printed and what it said was refused; every database connection it
+        opened closed by then, whatever it did (SIGN-75): one left to the collector keeps the database's file open
+        until the collector runs, and Windows refuses to remove the data folder meanwhile (WinError 32)."""
         from opendmt3.server import __main__ as server_main
+        from opendmt3.server import db
+        # Every connection the command opens on the database (SQLite's connect, the one way to the file), kept here.
+        opened, real = [], db.connect
+
+        def connect(path, factory=None):
+            opened.append(real(path, factory=factory))
+            return opened[-1]
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
-                mock.patch("sys.stdin", io.StringIO(stdin)):
+                mock.patch("sys.stdin", io.StringIO(stdin)), mock.patch.object(db, "connect", connect):
             code = server_main.main(["sign-in", "--data", self.tmp] + list(argv))
+        self.assertEqual(sum(still_open(c) for c in opened), 0, "left open by: sign-in %s" % " ".join(argv))
         return code, out.getvalue(), err.getvalue()
 
     def test_providers_kept_shown_and_exported_without_a_secrets_value(self):
@@ -186,6 +206,28 @@ class SignInCommandTest(unittest.TestCase):
             self.assertIn("would be ALICE", out)
             code, out, _ = self.run_command("test-person", "corp-ad", "alice", stdin="Wrong-1\n")
             self.assertEqual((code, out.strip()), (1, "alice: wrong (52e wrong password)"))
+
+    @unittest.skipUnless(LIBS, "needs ldap3, PyJWT and cryptography")
+    def test_a_directory_person_linked_by_their_stable_id(self):
+        # SIGN-75: the link's own reading of the account closes its connection too (run_command checks it).
+        from opendmt3.server import db
+        from opendmt3.server.services import accounts
+        connection = db.connect(os.path.join(self.tmp, "openDMT3.sqlite"))
+        try:
+            accounts.Accounts(connection).create("NOVA", "pass1234", "DJ NOVA")
+        finally:
+            connection.close()
+        # The directory says the person of that stable ID is there.
+        fake = FakeStanding()
+        fake.states["a1" * 16] = ("ok", False, "CN=Alice,CN=Users,DC=odt3,DC=test", "alice")
+        with mock.patch("opendmt3.server.web.outside.configured", lambda site: [configured("corp-ad", "ldap", fake)]):
+            code, out, err = self.run_command("link", "NOVA", "corp-ad", "a1" * 16)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(out.splitlines()[0], "NOVA: password set, home provider none")
+            self.assertIn("corp-ad", out.splitlines()[1])
+            # Nobody of that ID there: refused in words, still nothing left open.
+            code, _, err = self.run_command("link", "NOVA", "corp-ad", "b2" * 16)
+            self.assertEqual((code, err.strip()), (2, "refused: Corp-Ad has nobody of that ID"))
 
 
 if __name__ == "__main__":

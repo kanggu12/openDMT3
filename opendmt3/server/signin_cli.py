@@ -252,28 +252,34 @@ def run(args, database=None):
         _say(args, {"revoked": args.id}, [tr("revoked %s") % args.id])
     else:
         login_id = args.login_id.upper()
+        # The command's own connection (outside a request nothing lends one), closed however the command ends: one
+        # left to the collector holds the database's file open until the collector runs (from Python 3.11 its
+        # statement cache holds it), and Windows refuses to remove or replace an open file meanwhile.
         store = site.accounts()
-        row = store.by_login(login_id)
-        if row is None:
-            raise signin_tab.NotFound(tr("no player %s on this server") % login_id)
-        if c == "link":
-            signin_tab.link_subject(site, login_id, args.key, args.subject, "command line")
-        elif c == "unlink":
-            signin_tab.unlink(site, row["id"], args.way, "command line")
-        elif c == "let-in":
-            if not store.let_in(login_id, who="command line"):
-                raise ValueError(tr("%s is not waiting to be let in") % login_id)
-        elif c in ("home", "admin-from"):
-            key = None if args.key.lower() == "none" else args.key
-            if key is not None and key not in signin_tab.provider_keys(site):
-                raise signin_tab.NotFound(tr("there is no provider %s") % key)
-            (store.set_home_provider if c == "home" else store.set_admin_from)(login_id, key, who="command line")
-        ways = signin_tab.ways_in(site, store.by_login(login_id), admin=True)
-        lines = [tr("%s: password %s, home provider %s") % (login_id, tr("set") if ways["password"] else tr("none"),
-                                                            ways["home_provider"] or tr("none"))]
-        lines += ["  %d  %-12s %-24s %s" % (i["id"], i["provider"], i["name"] or i["subject"], i["standing"])
-                  for i in ways["identities"]]
-        _say(args, ways, lines)
+        try:
+            row = store.by_login(login_id)
+            if row is None:
+                raise signin_tab.NotFound(tr("no player %s on this server") % login_id)
+            if c == "link":
+                signin_tab.link_subject(site, login_id, args.key, args.subject, "command line")
+            elif c == "unlink":
+                signin_tab.unlink(site, row["id"], args.way, "command line")
+            elif c == "let-in":
+                if not store.let_in(login_id, who="command line"):
+                    raise ValueError(tr("%s is not waiting to be let in") % login_id)
+            elif c in ("home", "admin-from"):
+                key = None if args.key.lower() == "none" else args.key
+                if key is not None and key not in signin_tab.provider_keys(site):
+                    raise signin_tab.NotFound(tr("there is no provider %s") % key)
+                (store.set_home_provider if c == "home" else store.set_admin_from)(login_id, key, who="command line")
+            ways = signin_tab.ways_in(site, store.by_login(login_id), admin=True)
+            lines = [tr("%s: password %s, home provider %s") % (login_id, tr("set") if ways["password"] else tr("none"),
+                                                                ways["home_provider"] or tr("none"))]
+            lines += ["  %d  %-12s %-24s %s" % (i["id"], i["provider"], i["name"] or i["subject"], i["standing"])
+                      for i in ways["identities"]]
+            _say(args, ways, lines)
+        finally:
+            store.db.close()
     return 0
 
 
