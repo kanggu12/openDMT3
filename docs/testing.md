@@ -234,6 +234,13 @@ while after each. All 54 checks passed:
 | The admin service stopped | 0.59 s, exit 0; every cabinet online and the site answering throughout |
 | All of it | 291 results sent by the cabinets, none lost; no traceback in any service's log |
 
+Real runs of `./dmt3 cache` in a copy of the tree (one process and apart, a cache on that does not pass, off and on
+again apart, `layout split` and `one` with it; the site's lists in the cache once a signed-in player asked its pages:
+none with one process, 7 apart) and of the chart's own Valkey on kind (each service's metrics and the Server tab's cache
+answering, the password in no pod's spec and kept by an upgrade, the cache restarted while the site kept answering)
+passed every check. The database run (`tests/e2e/db/run.sh`) has every list the players' pages make held by the cache
+and read by another process of the site on PostgreSQL, MySQL and MariaDB.
+
 The crowd on the services apart on PostgreSQL 17 (`crowd.sh OUT 10 postgresql+split postgresql+split+cache`), one
 after the other on a PC with other work (loads 3 to 5): both passed, every cabinet online, every stage kept, card
 logins 6 ms at the median and 11 ms for 95 % in both. The pages' medians were the same within 5 ms; their 95th
