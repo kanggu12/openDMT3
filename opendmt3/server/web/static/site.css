@@ -1395,6 +1395,8 @@ textarea.message { font-size: 14px; }
 .past-top li.me a { color: var(--blue-hi); }
 .past-top .score { font: 800 14px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--ash); }
 .past-place { font: 800 15px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--ash); }
+/* A list with nobody in it yet (CREW's Top crews on a new server): its places drawn, each empty, quiet. */
+.past-top.empty .empty-name, .past-top.empty .score { color: var(--faint); }
 .past-place.place-1 { color: var(--gold); }
 .past-place:is(.place-2, .place-3) { color: var(--silver); }
 

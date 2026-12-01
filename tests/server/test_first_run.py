@@ -147,7 +147,9 @@ class EmptyStatesTest(WebBase):
         # Two cards side by side, as with crews: making one, and the top crews saying their state.
         self.assertEqual(re.findall(r'<div class="card ([^"]+)"', grid), ["make-crew", "k-list top-crews-none"])
         self.assertIn("<h3>Top crews</h3>", grid)
-        self.assertIn('<p class="muted">No crew yet: the first one made heads this list.</p>', grid)
+        # Its list drawn with its three places empty, never a card holding one line, and its state under it.
+        self.assertEqual(re.findall(r'<span class="past-place place-(\d)">', grid), ["1", "2", "3"])
+        self.assertIn('<p class="muted small cut">No crew yet: the first one made heads this list.</p>', grid)
         # No way to a ranking that has nothing in it yet.
         self.assertNotIn("/rankings/crews", grid)
         self.client.cookies.set("opendmt3_lang", "ko")

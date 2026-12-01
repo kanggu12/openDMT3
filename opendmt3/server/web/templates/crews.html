@@ -51,10 +51,14 @@
     <p class="cut"><a href="/rankings/crews">{{ w("home.top.all") }}</a></p>
   </div>
   {% else %}
-  {# No crew on the server yet: the same card, its state in one line (the whole ranking has nothing to show). #}
+  {# No crew on the server yet: the same card, its list drawn with its three places empty (an empty state drawn, never
+     a card holding one line), and under it that the first crew made heads it. #}
   <div class="card k-list top-crews-none">
     <h3>{{ w("crews.top") }}</h3>
-    <p class="muted">{{ w("crews.top.none") }}</p>
+    <ol class="past-top top-crews empty" aria-hidden="true">
+      {% for place in (1, 2, 3) %}<li><span class="past-place place-{{ place }}">{{ place }}</span><span class="empty-name">-</span><span class="score">-</span></li>{% endfor %}
+    </ol>
+    <p class="muted small cut">{{ w("crews.top.none") }}</p>
   </div>
   {% endif %}
 </section>
