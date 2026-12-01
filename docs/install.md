@@ -211,13 +211,14 @@ A setting takes effect at the next PLAY.
 
 ## Frame pacing, the picture, the FPS counter and the sound device
 
-The game runs its logic once a frame and holds 60 frames a second itself, so a song's notes move with its frames and
-its music with the sound card's clock. On a display faster than 60 Hz, with **Locked to the music** or **Even** (VSync
-on or off), a song (and the tutorial and the attract loop's demo) runs a frame each refresh of the display: the notes,
-the judgement line and the judging move at its rate (120, 144, 240 Hz) and a touch is read that often, while the
-game's animations keep their own pace; the menus, the song select and the results stay at 60. Where a song cannot
-run so (a client other than the one openDMT3 was measured on), its judgement line still moves at the display's
-refresh between the game's frames (VSync on). **Frame pacing** (**Screen**) chooses whose clock makes the frames:
+The game runs its logic once a frame and holds 60 frames a second itself, so a song's notes move with its frames and its
+music with the sound card's clock. On a display faster than 60 Hz, with **Locked to the music** or **Even** (VSync on or
+off), a song (and the tutorial and the attract loop's demo) runs a frame each refresh of the display: the notes, the
+judgement line and the judging move at its rate (120, 144, 180, 240 Hz, or the display's exact rate such as 119.88) and
+a touch is read that often, while the game's animations keep their own pace; the menus, the song select and the results
+stay at 60. Where a song cannot run so (a client other than the one openDMT3 was measured on), its judgement line still
+moves at the display's refresh between the game's frames (VSync on). **Frame pacing** (**Screen**) chooses whose clock
+makes the frames:
 
 | Choice | What it does |
 | :--- | :--- |

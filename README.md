@@ -98,6 +98,8 @@ own server for the PCs on one network.
   the patterns the cabinet hid.
 - **Logs in by card without a reader**: openDMT3's own card reader library hands the game the player you picked.
 - **Records, rankings and the DJ card** on the launcher and on the site, and each player's best in the song select.
+- **Crews**, as the Platinum Crew service had them: players make and lead them, invite DJs and earn crew points
+  with their sessions, with a ranking of their own.
 - **A site for the players** with songs, rankings, DJ pages, the launcher's installer and admin pages, and an API for
   all of it, in English and Korean.
 - **Plays with others**: on someone's server, on one PC opened to its network, or without internet.
@@ -115,7 +117,10 @@ equalizer), minimise, window and an X that asks first. During a song an open pan
 ### Frames on time, and on the music
 
 The game runs its logic once a frame, so openDMT3 holds the frames to 60.0 a second and, during a song, to the song's
-music. Each frame starts just in time, so a touch reaches the screen sooner (1.7 ms under Wine,
+music. On a display faster than 60 Hz a song runs a frame each refresh (120, 144, 180 or 240 Hz, or the display's exact
+rate), its notes, judgement line and judging at that rate, and ends, judges and scores as it does at 60 ([on a faster
+display](docs/install.md#frame-pacing-the-picture-the-fps-counter-and-the-sound-device)). Each frame starts just in
+time, so a touch reaches the screen sooner (1.7 ms under Wine,
 [measured](docs/testing.md#a-song-each-frame-started-just-in-time-before-and-after)), and on a 60 Hz display a song
 catches up after a stall.
 
@@ -142,7 +147,7 @@ One process answers the cabinets, the site and the API at once, and none of them
   </picture>
 </p>
 
-**Not yet:** the rank and max combo of each stage, and missions and crews. Every finger on a touch screen plays, but
+**Not yet:** the rank and max combo of each stage, and missions. Every finger on a touch screen plays, but
 no real touch screen has tried it yet. Motion clarity and the flip model are experiments, off by default.
 
 ## How it works
