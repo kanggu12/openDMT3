@@ -1348,8 +1348,10 @@ class Screen:
         return None
 
     def go(self, at):
-        """To another page, its first box in focus."""
-        self.at, self.focus = at, 0
+        """To another page, its first box in focus, and nothing said of the last one: what was wrong on a page is its
+        own (Enter pressed while the setup ran left "still running" on the Done page once the setup went on to it by
+        itself)."""
+        self.at, self.focus, self.error = at, 0, ""
 
 
 def can_draw():

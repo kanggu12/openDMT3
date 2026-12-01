@@ -757,6 +757,23 @@ class ScreenKeysTest(unittest.TestCase):
         s.at = [p.name for p in s.ordered].index("Done")
         self.assertEqual(s.act("enter"), "quit")
 
+    def test_the_setup_done_by_itself_leaves_no_word_of_it_running(self):
+        # REPO-109
+        s, window = self.screen()
+        s.at = [p.name for p in s.ordered].index("Setup")
+        s.a.progress = {"image": ("run", "")}
+        # Enter while it runs: said once, on the setup's own page.
+        s.act("enter")
+        self.assertEqual(s.error, "The setup is still running.")
+        # It goes through, and the screen goes on to Done by itself, as its loop does.
+        s.a.progress, s.a.done = {key: ("ok", "") for key, _ in wizard.STEPS}, True
+        s.go(wizard.step(s.at, s.ordered, s.a))
+        self.assertEqual((s.page.name, s.error), ("Done", ""))
+        window.addstr.reset_mock()
+        s.draw()
+        drawn = " ".join(str(call.args[2]) for call in window.addstr.call_args_list)
+        self.assertNotIn("still running", drawn)
+
 
 if __name__ == "__main__":
     unittest.main()
