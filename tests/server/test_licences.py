@@ -30,6 +30,8 @@ TARGETS = ({"python_version": (3, 12), "python_full_version": (3, 12, 0), "sys_p
 SAID = {"BSD-3-Clause": "BSD 3-Clause", "BSD License": "BSD", "MIT": "MIT", "MIT License": "MIT",
         "Apache-2.0": "Apache License 2.0", "PSF-2.0": "PSF", "MIT-CMU": "MIT-CMU", "MIT-0": "MIT-0",
         "Apache-2.0 OR BSD-3-Clause": "Apache License 2.0 or BSD 3-Clause", "BSD 3-Clause License": "BSD 3-Clause",
+        # scramp 1.4.17's, the pinned one (the last that installs on Python 3.10): MIT-0 by its long name.
+        "MIT No Attribution": "MIT-0",
         # python-dateutil's: its code under both (its LICENSE says which part is whose).
         "Dual License": "Apache License 2.0 and BSD 3-Clause"}
 
