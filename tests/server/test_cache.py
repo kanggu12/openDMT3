@@ -268,6 +268,74 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(cache._why(ConnectionRefusedError(111, "Connection refused"))[0], "refused")
         self.assertEqual(cache._why(Exception("NOPERM this user has no permissions"))[0], "rights")
 
+    def test_the_servers_own_check_says_each_check_in_a_line(self):
+        # CACHE-16: --cache-check, the check ./dmt3 cache on runs before it keeps a cache: the address given, its
+        # password the deployment's; each check a line in the sheet's English words; a refusal with its words, its
+        # ACL command and the rest not tried, exit 1; no cache named, or an address that names none, exit 2.
+        import contextlib
+        import io
+        from opendmt3.server import __main__ as server_cli
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        settings = settings_mod.Settings(data, argv=(), environ={"OPENDMT3_CACHE_PASSWORD": "made-up-pw"})
+        asked = []
+
+        def run(url, client, run_settings=settings):
+            out, err = io.StringIO(), io.StringIO()
+
+            def check(config, prefix):
+                # The check itself on the stand-in client: what it was given kept for the test.
+                asked.append((config.host, config.password, prefix))
+                return cache.check(config, prefix, client=client)
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = server_cli.cache_check_command(run_settings, url, check=check)
+            return code, out.getvalue(), err.getvalue()
+        code, out, err = run("redis://cache:6379/0", FakeClient())
+        self.assertEqual(code, 0)
+        self.assertEqual(asked[-1], ("cache", "made-up-pw", "opendmt3:check:"))
+        self.assertEqual(out.splitlines(), ["Checking the cache at redis://cache:6379/0 (password set)",
+                                            "  ok    Answers at its address", "  ok    Signs in",
+                                            "  ok    Its release: Redis 7.4.2",
+                                            "  ok    Writes, reads and deletes its keys", "  ok    Passes events on",
+                                            "The cache passed every check."])
+        self.assertNotIn("made-up-pw", out + err)
+        limited = FakeClient()
+        limited.refuse = "subscribe"
+        code, out, err = run("redis://dj@cache:6379/0", limited)
+        self.assertEqual(code, 1)
+        lines = out.splitlines()
+        self.assertTrue(lines[-2].startswith("  FAIL  Passes events on: This user may not do what openDMT3 needs"))
+        self.assertEqual(lines[-1], "        As the cache's admin: ACL SETUSER dj on >PASSWORD resetchannels "
+                                    "~opendmt3:* &opendmt3:* " + " ".join(cache.RIGHTS))
+        self.assertTrue(err.startswith("refused: Passes events on: This user may not do"))
+        refused = FakeClient()
+        refused.refuse = "ping"
+        code, out, _ = run("redis://cache:6379/0", refused)
+        self.assertEqual(code, 1)
+        self.assertEqual(out.splitlines()[-3:], ["  --    Its release: not tried yet",
+                                                 "  --    Writes, reads and deletes its keys: not tried yet",
+                                                 "  --    Passes events on: not tried yet"])
+        # No cache named (no address, none in the settings), and an address that names none: 2, nothing asked.
+        before = len(asked)
+        code, _, err = run("", FakeClient(), settings_mod.Settings(data, argv=(), environ={}))
+        self.assertEqual((code, err), (2, "refused: no cache is set (OPENDMT3_CACHE, or the admin's Server tab "
+                                          "names one)\n"))
+        code, _, err = run("http://cache:6379/0", FakeClient())
+        self.assertEqual(code, 2)
+        self.assertIn("redis:// or rediss://", err)
+        self.assertEqual(len(asked), before)
+        # The settings' own cache when no address is given (the running server's, in its container).
+        code, out, _ = run("", FakeClient(), settings_mod.Settings(data, argv=(), environ={
+            "OPENDMT3_CACHE": "redis://cache:6379/0", "OPENDMT3_CACHE_PASSWORD": "made-up-pw"}))
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines()[0], "Checking the cache at redis://cache:6379/0 (password set)")
+        # The flag: with an address, or alone for the settings' own.
+        parser = server_cli.parser()
+        self.assertEqual(parser.parse_args(["--cache-check", "redis://cache:6379/0"]).cache_check,
+                         "redis://cache:6379/0")
+        self.assertEqual(parser.parse_args(["--cache-check"]).cache_check, "")
+        self.assertIsNone(parser.parse_args([]).cache_check)
+
 
 class SharedListsTest(unittest.TestCase):
 

@@ -573,6 +573,62 @@ def count_command(data, settings):
     return 0
 
 
+# The prefix a check's key is written under: openDMT3's own (an ACL user's rights cover it), no database's.
+CHECK_PREFIX = "opendmt3:check:"
+
+
+def cache_check_command(settings, url, check=None):
+    """--cache-check [URL]: the cache at URL (its password the settings' secret, OPENDMT3_CACHE_PASSWORD), or the one
+    the settings name, checked as the Server tab's sheet checks one (services/cache.check), a line a check in the
+    sheet's English words: each passed, the first refused with its words and its one next step (an ACL user's command
+    to give it the rights under it), the rest not tried. 0 when every check passed, 1 at a refusal (said again in one
+    line on stderr, after "refused:"), 2 when no cache is named or its address names none. check: the tests'."""
+    from opendmt3.server import trust
+    from opendmt3.server.services import cache
+    from opendmt3.server.web import strings
+    w = strings.words("en")
+    check = check or cache.check
+    try:
+        if url:
+            # An address given: its password the deployment's secret, its TLS checked against the trusted authorities.
+            config = cache.parse(url, password=settings.get("cache.password"),
+                                 cadata=trust.bundle(settings.data, settings))
+        else:
+            config = cache.config_of(settings)
+    except (cache.CacheError, trust.TrustError) as e:
+        print("refused: %s" % e, file=sys.stderr)
+        return 2
+    if config is None:
+        print("refused: no cache is set (OPENDMT3_CACHE, or the admin's Server tab names one)", file=sys.stderr)
+        return 2
+    print("Checking the cache at %s" % config.shown())
+    found = check(config, CHECK_PREFIX)
+    done = {row["key"]: row for row in found["rows"]}
+    refused = None
+    for key in cache.CHECKS:
+        name, row = w("cache.check." + key), done.get(key)
+        if refused is not None or row is None:
+            # After a refusal the rest wait for it, as the sheet shows them.
+            print("  --    %s: %s" % (name, w("cache.check.not_tried").lower()))
+        elif row["ok"]:
+            # Passed: its name, the release that answered with it.
+            print("  ok    %s%s" % (name, ": " + w("cache.check.ok.version", server="Valkey" if found.get("name") ==
+                                                   "valkey" else "Redis", version=found.get("version") or "")
+                                    if key == "version" else ""))
+        else:
+            refused = "%s: %s" % (name, w("cache.refusal." + (row["code"] or "other"),
+                                          **dict({"why": ""}, **row["values"])))
+            print("  FAIL  %s" % refused)
+            if row.get("command"):
+                # The ACL command whole on its own line, to be copied as it is.
+                print("        %s: %s" % (w("cache.command"), row["command"]))
+    if refused is not None:
+        print("refused: %s" % refused, file=sys.stderr)
+        return 1
+    print("The cache passed every check.")
+    return 0
+
+
 def switch_command(data, settings, wait=None, clock=None, sleep=None):
     """--switch-only: the switch the next start makes (switch.at_start: a backup of the SQLite file, its rows copied
     into the database server the settings name and counted on both sides), made now and said; nothing served. A
@@ -1052,6 +1108,10 @@ def parser():
     p.add_argument("--switch-only", action="store_true",
                    help="make the switch the next start would make (the data folder's SQLite file copied into the "
                         "database server the settings name, waited for while it starts), say it, then exit")
+    p.add_argument("--cache-check", nargs="?", const="", metavar="URL",
+                   help="check the cache at URL (redis:// or rediss://, its password in OPENDMT3_CACHE_PASSWORD), or "
+                        "the one the settings name, as the admin's Server tab checks one, a line a check, then exit "
+                        "(0: every check passed)")
     return p
 
 
@@ -1101,7 +1161,7 @@ def main(argv=None):
     # read only): said in one line with the one next step before anything is made in it, unless the run only reads
     # (a song list saved elsewhere, the backups or the authorities listed, the database's state).
     reads_only = args.save or args.backups or args.database_state or args.count_accounts or (
-        args.trust and not (args.trust_add or args.trust_remove))
+        args.cache_check is not None) or (args.trust and not (args.trust_add or args.trust_remove))
     problem = None if reads_only else unwritable(data)
     if problem:
         print(tr("refused: %s") % problem, file=sys.stderr)
@@ -1119,6 +1179,8 @@ def main(argv=None):
         p.error("--if-no-accounts goes with --add-player ID")
     if args.count_accounts:
         return count_command(data, run_settings)
+    if args.cache_check is not None:
+        return cache_check_command(run_settings, args.cache_check)
     if args.switch_only:
         return switch_command(data, run_settings)
     if args.add_player:
