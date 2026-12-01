@@ -281,9 +281,24 @@ def alive(pid):
     except ProcessLookupError:
         return False
     except PermissionError:
-        # Another user's process is there all the same.
-        return True
-    return True
+        # Another user's process is there all the same, unless it has ended.
+        return not ended(pid)
+    # A process that ended stays in the system's table until its parent reaps it, and signal 0 still finds it: a
+    # server a start left in the background belongs to the system's first process then, which in a container that
+    # only sleeps (or keeps a terminal) never reaps. Ended all the same: a stop waited its whole time for it.
+    return not ended(pid)
+
+
+def ended(pid):
+    """True when a process the system still lists has ended and waits only to be reaped (a zombie: Linux's state Z,
+    or X as it goes). False where the system does not say (no /proc: macOS, Windows), as before."""
+    try:
+        with open("/proc/%d/stat" % pid, encoding="ascii", errors="replace") as f:
+            stat = f.read()
+    except OSError:
+        return False
+    # The state is the field after the program's name, which is in parentheses and may hold either itself.
+    return stat[stat.rfind(")") + 2:][:1] in ("Z", "X")
 
 
 def running(data):

@@ -843,6 +843,40 @@ class FreePortTest(unittest.TestCase):
         self.assertNotEqual(first, second)
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "the system's table of processes read in /proc")
+class EndedProcessTest(unittest.TestCase):
+    """A server that ended and is never reaped (its parent never does: a container's first process that only sleeps
+    adopts a server started in the background) counts as ended: a stop says it stopped at once, never after its whole
+    wait with the process "ended" from outside."""
+
+    def test_a_process_ended_and_never_reaped_counts_as_ended(self):
+        import subprocess
+        import time
+        # A parent that makes a child, lets it end and never reaps it, as such a container's first process does.
+        parent = subprocess.Popen([sys.executable, "-c", "import os, sys\n"
+                                   "pid = os.fork()\n"
+                                   "if pid == 0:\n"
+                                   "    os._exit(0)\n"
+                                   "print(pid, flush=True)\n"
+                                   "sys.stdin.read()\n"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        # Run last to first: its input closed (it ends), then it is reaped, then its output closed.
+        self.addCleanup(parent.stdout.close)
+        self.addCleanup(parent.wait)
+        self.addCleanup(parent.stdin.close)
+        child = int(parent.stdout.readline())
+        # Until the system lists it as ended: it ends at once, and the time only bounds a stuck system.
+        deadline = time.monotonic() + 30
+        while not standalone.ended(child) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(standalone.ended(child))
+        # Signal 0 still finds it, and it is not this process's to reap: ended all the same.
+        os.kill(child, 0)
+        self.assertFalse(standalone.alive(child))
+        # Its parent runs: alive, as before.
+        self.assertFalse(standalone.ended(parent.pid))
+        self.assertTrue(standalone.alive(parent.pid))
+
+
 # What the server's own process needs to run its site (no test client: httpx is the tests' alone, and Windows' build
 # Python under Wine has the site's libraries without it, where a start's way of ending its server is Windows' own).
 SITE = all(__import__("importlib").util.find_spec(m) for m in ("uvicorn", "starlette", "jinja2", "multipart"))
