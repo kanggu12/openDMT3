@@ -180,3 +180,54 @@ class Card(tk.Frame):
             made.append(note)
         # Every part but the buttons picks the folder.
         self.clickable = [body, inside] + made
+
+
+class EmptySlot(tk.Frame):
+    """Where DISC CHECK's cards stand when the search found nothing: a card's place sunken into the page, as the
+    member's card has its place when no card goes in (art.member_slot). An amber lamp and the state where a card has
+    its chip and its path (something still to do: no client data yet), the places looked in, small and quiet, where a
+    card says what it holds, and the three jackets' places at its right, grey and empty (art.empty_disc), where a ready
+    folder's card shows three of its own."""
+
+    def __init__(self, parent, app, state, looked):
+        self.app, self.ui = app, app.ui
+        ui, px = self.ui, self.ui.px
+        # The well's edge: its shade round it (a pixel), its light caught along its foot (a line over the shade there),
+        # as the status panel's sunken screen has them (widgets.Card's well).
+        super().__init__(parent, bg=theme.WELL_SHADE, padx=1, pady=1)
+        face = theme.WELL
+        body = tk.Frame(self, bg=face)
+        body.pack(fill="x")
+        tk.Frame(self, bg=theme.WELL_LIGHT, height=1).place(x=0, rely=1.0, y=-1, relwidth=1.0, height=1)
+        # The room a found card keeps inside its edge (cards.Card._plate), so the slot is that card's place exactly.
+        inside = tk.Frame(body, bg=face, padx=px(16), pady=px(12))
+        inside.pack(fill="x")
+        # At the right, the three jackets' places, as large as a ready folder's jackets and as far apart.
+        right = tk.Frame(inside, bg=face)
+        right.pack(side="right", anchor="center")
+        size = px(34)
+        picture = art.empty_disc(size, ui.scale)
+        self.discs = []
+        for _ in range(3):
+            image = ImageTk.PhotoImage(picture, master=self)
+            disc = tk.Label(right, image=image, bg=face, bd=0)
+            # Kept on the label: Tk shows a picture only while Python holds it; the picture rides along for a dialog's
+            # view of the window behind it (snapshot.py).
+            disc.image, disc.opendmt3_picture = image, picture
+            disc.pack(side="left", padx=(px(4), 0))
+            self.discs.append(disc)
+        text = tk.Frame(inside, bg=face)
+        # The words keep clear of the discs, as a card's keep clear of its jackets.
+        text.pack(side="left", fill="x", expand=True, padx=(0, px(10)))
+        # The state's line: the lamp of something still to do, then the words, in the path's bold.
+        top = tk.Frame(text, bg=face)
+        top.pack(fill="x")
+        lamp = widgets.Lamp(top, ui, theme.AMBER, True, bg=face)
+        lamp.pack(side="left", anchor="n", pady=(lamp.drop, 0))
+        self.state = widgets.label(top, ui, state, font=ui.fonts.body_bold, fg=theme.TEXT, bg=face, wrap_margin=0,
+                                   beside=[lamp])
+        self.state.pack(side="left", fill="x", padx=(px(8), 0))
+        # The places looked in, small and quiet, as far in as the state's words (past the lamp).
+        indent = lamp.opendmt3_picture.width + px(8)
+        self.looked = widgets.label(text, ui, looked, font=ui.fonts.small, fg=theme.MUTED, bg=face, wrap_margin=0)
+        self.looked.pack(fill="x", padx=(indent, 0), pady=(px(4), 0))

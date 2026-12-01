@@ -107,6 +107,24 @@ def places():
     return out
 
 
+def looked_in():
+    """The places the search looks in, as a person names them: ("desktop", path), ("downloads", path), ("documents",
+    path) for the folders Windows names (on Linux, the same three under home), and ("drive", "C:\\") for the top of
+    each drive; only those there, in the search's order (places)."""
+    named = {}
+    if sys.platform == "win32":
+        for kind, guid in (("desktop", DESKTOP), ("downloads", DOWNLOADS), ("documents", DOCUMENTS)):
+            path = known_folder(guid)
+            if path:
+                named[os.path.normcase(os.path.abspath(path))] = kind
+    else:
+        home = os.path.expanduser("~")
+        for kind, name in (("desktop", "Desktop"), ("downloads", "Downloads"), ("documents", "Documents")):
+            named[os.path.normcase(os.path.abspath(os.path.join(home, name)))] = kind
+    # A place that is none of the three is a drive's top (named by its path).
+    return [(named.get(os.path.normcase(os.path.abspath(path)), "drive"), path) for path in places()]
+
+
 def archive_name(name):
     """True when a file name is an archive's (whole, or a split one's first part) with one of the game's words."""
     # Names are matched without letter case, as Windows matches them.

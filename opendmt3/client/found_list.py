@@ -53,6 +53,7 @@ class FoundList:
         self.drawn = {}                # the cards in the box by path: ((the Found, in use, its jackets), the card)
         self.top = None                # the line above the cards: (what it says, its frame)
         self.none = None               # the words that say nothing was found, while they show
+        self.looked = None             # where the search looked (find.looked_in), taken on its worker; None before
         self.keys = None               # Choose a folder... and Choose an archive... under the list (build)
 
     # ------------------------------------------------------------------------------------------- drawing
@@ -105,9 +106,14 @@ class FoundList:
             # The step or page with the list was left meanwhile.
             return
         ui, px, w = self.app.ui, self.app.ui.px, self.app.words
+        # Nothing found once the search is over.
+        nothing = not self.items and not self.searching
+        # On the page's own field (DISC CHECK) the empty list is drawn in the list's place (_empty_state), under the
+        # list's name as a list with cards is; inside a card (the Game page's) it is a line alone.
+        drawn_empty = nothing and box["bg"] == theme.BG
         # Above the cards: where the search looks while it runs (with Stop), then the list's name; drawn again only
         # when it is to say something else.
-        says = "searching" if self.searching else "found" if self.items else None
+        says = "searching" if self.searching else "found" if self.items or drawn_empty else None
         if self.top is None or self.top[0] != says or not self.top[1].winfo_exists():
             if self.top is not None:
                 self.top[1].destroy()
@@ -121,21 +127,12 @@ class FoundList:
             elif says == "found":
                 widgets.section(top, ui, w("guide.2.found"), bg=box["bg"]).pack(side="left")
             self.top = (says, top)
-        # Nothing found once the search is over: said, with where to choose one (the buttons under the list).
-        nothing = not self.items and not self.searching
+        # Nothing found once the search is over: said, with where to choose one.
         if nothing and (self.none is None or not self.none.winfo_exists()):
-            # On a card of its own on the page's field (words never lie on the field outside a card); inside a card
-            # already (the GAME page's), on that card.
-            if box["bg"] == theme.BG:
-                self.none = widgets.Card(box, ui, kind="info")
-                widgets.label(self.none.body, ui, w("guide.2.none"), fg=theme.MUTED, wrap_margin=0).pack(fill="x")
-                # The two ways to choose one on the same card, in place of the ones under the list: one card says it
-                # and holds what to do (the final review's A-07: the keys stood alone on the page under it).
-                keys = tk.Frame(self.none.body, bg=self.none.body.cget("bg"))
-                keys.pack(fill="x", pady=(ui.px(12), 0))
-                widgets.Button(keys, ui, w("guide.2.choose"), self.choose_folder).pack(side="left")
-                widgets.Button(keys, ui, w("intake.choose_archive"), self.choose_archive).pack(side="left",
-                                                                                             padx=(ui.px(8), 0))
+            if drawn_empty:
+                # The list's place drawn empty, the two ways to choose one under it, in place of the keys under the
+                # list (the final review's A-07: keys never stand alone on the page).
+                self.none = self._empty_state(box)
                 if self.keys is not None and self.keys.winfo_exists():
                     self.keys.pack_forget()
             else:
@@ -188,11 +185,59 @@ class FoundList:
             widget.pack_forget()
         self.top[1].pack(fill="x", pady=(0, px(12)))
         if self.none is not None:
-            # A card keeps the gap the cards under it keep; the words alone stand right over them.
-            self.none.pack(fill="x", pady=(0, px(10) if isinstance(self.none, widgets.Card) else 0))
+            # The empty list and its two ways, or the words alone: nothing under them.
+            self.none.pack(fill="x")
         for card in order:
             card.pack(fill="x", pady=(0, px(10)))
         self.on_update()
+
+    def _empty_state(self, box):
+        """DISC CHECK when the search found nothing, drawn in the list's own place, as composed as the list with its
+        cards: the cards' place sunken and empty, with the places looked in (cards.EmptySlot), and under it the two
+        ways to choose client data by hand, side by side and of one height, each a tile with its drawing, its name,
+        what it takes and its key. No words on how to: the state and what to do."""
+        ui, px, w = self.app.ui, self.app.ui.px, self.app.words
+        whole = tk.Frame(box, bg=box["bg"])
+        # The places by the names a person knows them by, a drive's top by its path, as the search took them (none
+        # said before a search: the list is empty only once one ended).
+        names = [path if kind == "drive" else w("guide.2.place." + kind) for kind, path in self.looked or ()]
+        cards.EmptySlot(whole, self.app, w("guide.2.none"),
+                        w("guide.2.looked", places="  ·  ".join(names))).pack(fill="x")
+        ways = tk.Frame(whole, bg=box["bg"])
+        # As far under the slot as one card is under another on the list (paint), a step more than none.
+        ways.pack(fill="x", pady=(px(12), 0))
+        for column in (0, 1):
+            # Two columns of one width; the row as tall as the taller tile, which each tile fills.
+            ways.columnconfigure(column, weight=1, uniform="ways")
+        ways.rowconfigure(0, weight=1)
+        for column, (kind, key, command) in enumerate((("folder", "guide.2.choose", self.choose_folder),
+                                                       ("archive", "intake.choose_archive", self.choose_archive))):
+            tile = widgets.Card(ways, ui, kind="settings")
+            # Half the gap between them each side of the middle: one step of the scale between the two tiles.
+            tile.grid(row=0, column=column, sticky="nsew", padx=(0, px(6)) if column == 0 else (px(6), 0))
+            self._way(tile, kind, key, command)
+        return whole
+
+    def _way(self, tile, kind, key, command):
+        """One way to choose client data by hand, on its tile: its drawing, its name, what it takes, and its key at
+        the tile's foot (both keys on one line, whichever tile's words wrap further)."""
+        ui, px, w = self.app.ui, self.app.ui.px, self.app.words
+        face = tile.face
+        # Packed first and from the foot: the words take the room above it.
+        widgets.Button(tile.body, ui, w(key), command).pack(side="bottom", anchor="w", pady=(px(16), 0))
+        # Its drawing on top, large enough to tell the two ways apart at a glance.
+        picture = art.choice_icon(kind, ui.scale, size=44)
+        image = ImageTk.PhotoImage(picture, master=tile.body)
+        icon = tk.Label(tile.body, image=image, bg=face, bd=0)
+        # Kept on the label: Tk shows a picture only while Python holds it; the picture rides along for a dialog's view
+        # of the window behind it (snapshot.py).
+        icon.image, icon.opendmt3_picture = image, picture
+        icon.pack(side="top", anchor="w")
+        # Its name in the body's bold, what it takes under it, small and quiet.
+        widgets.label(tile.body, ui, w("guide.2." + kind), font=ui.fonts.body_bold, fg=theme.TEXT, bg=face,
+                      wrap_margin=0).pack(side="top", fill="x", pady=(px(12), 0))
+        widgets.label(tile.body, ui, w("guide.2.%s.takes" % kind), font=ui.fonts.small, fg=theme.MUTED, bg=face,
+                      wrap_margin=0).pack(side="top", fill="x", pady=(px(4), 0))
 
     def _make_thumbs(self, found):
         """A ready folder's three jackets, made once into the card's size."""
@@ -217,6 +262,10 @@ class FoundList:
         def work():
             seen = []
             try:
+                # Where it looks, as the empty list names it: taken here on the worker, as the places are looked at (a
+                # drive that does not answer holds a look for seconds, which the window never waits on).
+                looked = find.looked_in()
+                self.app.post(lambda: setattr(self, "looked", looked))
                 # Every place looked through first (seconds), each path shown as it turns up.
                 for path in find.paths(cancel=cancel):
                     seen.append(path)

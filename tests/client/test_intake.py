@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -434,6 +435,25 @@ class FindTest(unittest.TestCase):
         # A game folder's own pack folder holds nothing else to find.
         open(os.path.join(inside, "pack", "technika-in-pack.7z"), "wb").close()
         self.assertEqual(list(find.paths([self.tmp])), [inside])
+
+    def test_the_places_looked_in_are_named_as_a_person_knows_them(self):
+        # DISC CHECK's empty slot says where the search looked: the three folders by their names, a drive's top by its
+        # path, only those there, in the search's order.
+        desktop, downloads, documents = (os.path.join(self.tmp, n) for n in ("Desktop", "Downloads", "Documents"))
+        os.makedirs(desktop)
+        os.makedirs(downloads)
+        if sys.platform == "win32":
+            # Windows names its folders by their ids (they follow OneDrive and folders moved elsewhere).
+            ids = {find.DESKTOP: desktop, find.DOWNLOADS: downloads, find.DOCUMENTS: documents}
+            drive = os.path.join(self.tmp, "drive") + os.sep
+            os.makedirs(drive)
+            with mock.patch.object(find, "known_folder", lambda guid: ids.get(guid)), \
+                    mock.patch.object(find, "drives", lambda: [drive]):
+                self.assertEqual(find.looked_in(), [("desktop", desktop), ("downloads", downloads), ("drive", drive)])
+        else:
+            # Elsewhere (development), the same three under home.
+            with mock.patch.dict(os.environ, {"HOME": self.tmp}):
+                self.assertEqual(find.looked_in(), [("desktop", desktop), ("downloads", downloads)])
 
     def test_a_stop_ends_the_search_at_once(self):
         for i in range(20):

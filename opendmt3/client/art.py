@@ -681,6 +681,76 @@ def field_mark(kind, size, colour, scale=1.0):
     return img.resize((px, px), Image.LANCZOS)
 
 
+@_kept(8)
+def empty_disc(size, scale=1.0):
+    """A jacket's place on DISC CHECK's empty slot (cards.EmptySlot), `size` pixels across as the jackets a ready
+    folder's card shows: the disc's round sunken into the slot as the member's card has its place sunken (member_slot):
+    a well's dark, a pixel of seam round it, the shade along its top inside and the light caught at its foot, and the
+    disc's hole as a ring in its middle. Grey and empty, so the slot reads as a card's place with nothing in it.
+    Returns an RGBA picture."""
+    w = size * SS
+    img = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    # One screen pixel at any scale, as the seams are.
+    line = max(1, int(round(scale))) * SS
+    draw.ellipse([0, 0, w - 1, w - 1], fill=_rgb(theme.WELL), outline=_rgb(theme.SEAM), width=line)
+    # Sunken: the shade along its upper inside (an arc round the top), the light caught along its lower inside.
+    inset = 2 * line
+    ring = [inset, inset, w - 1 - inset, w - 1 - inset]
+    draw.arc(ring, 200, 340, fill=_rgb(theme.WELL_SHADE), width=line)
+    draw.arc(ring, 20, 160, fill=_rgb(theme.WELL_LIGHT), width=line)
+    # The hole in the middle, as a disc has it: a ring of the seam's grey.
+    middle, hole = (w - 1) / 2.0, w * 0.14
+    draw.ellipse([middle - hole, middle - hole, middle + hole, middle + hole], outline=_rgb(theme.LINE), width=line)
+    return img.resize((size, size), Image.LANCZOS)
+
+
+@_kept(8)
+def choice_icon(kind, scale=1.0, colour=theme.BLUE_HI, size=32):
+    """A way to choose client data by hand, on DISC CHECK's tiles: a folder ("folder"), its front leaning as the
+    launcher's plates lean, or an archive ("archive"), a box held shut by a zip down its middle with a second box
+    behind it (the parts of a split one). Drawn as field_mark draws its marks, in lines of 1.8 logical pixels in
+    `colour`, `size` logical pixels square. Returns an RGBA picture."""
+    k = SS * 2
+    px = int(round(size * scale))
+    w = px * k
+    img = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    line = max(k, int(round(1.8 * scale * k)))
+    ink = _rgb(colour) + (255,)
+    # Its front's face: the colour well under its light, so the drawing reads as an object, not a frame.
+    face = _rgb(colour) + (46,)
+    u = w / 16.0
+    if kind == "folder":
+        # The back with its tab, then the front leaning over it, filled, its outline over the back's foot.
+        draw.line([(1.6 * u, 13.4 * u), (1.6 * u, 3.4 * u), (6.0 * u, 3.4 * u), (7.4 * u, 5.0 * u),
+                   (13.6 * u, 5.0 * u), (13.6 * u, 7.0 * u)], fill=ink, width=line, joint="curve")
+        front = [(3.8 * u, 7.0 * u), (15.0 * u, 7.0 * u), (12.8 * u, 13.4 * u), (1.6 * u, 13.4 * u)]
+        draw.polygon(front, fill=face)
+        draw.line(front + [front[0]], fill=ink, width=line, joint="curve")
+    elif kind == "archive":
+        # The box behind: its top and right edge alone, a little up and to the right (the other parts).
+        draw.line([(4.6 * u, 1.8 * u), (15.0 * u, 1.8 * u), (14.2 * u, 10.6 * u)], fill=ink, width=line,
+                  joint="curve")
+        # The box in front, leaning, filled.
+        box = [(3.2 * u, 4.4 * u), (13.4 * u, 4.4 * u), (12.4 * u, 14.4 * u), (2.2 * u, 14.4 * u)]
+        draw.polygon(box, fill=face)
+        draw.line(box + [box[0]], fill=ink, width=line, joint="curve")
+        # The zip down its middle, leaning with it: its teeth, thinner than the outline, either side in turn from the
+        # top, then its pull, filled.
+        top, foot = (8.3 * u, 4.4 * u), (7.3 * u, 14.4 * u)
+        teeth = max(SS, int(round(line * 0.7)))
+        for i in range(5):
+            t = 0.1 + i * 0.11
+            x, y = top[0] + (foot[0] - top[0]) * t, top[1] + (foot[1] - top[1]) * t
+            side = 1 if i % 2 == 0 else -1
+            draw.line([(x, y), (x + side * 1.4 * u, y)], fill=ink, width=teeth)
+        pull = top[0] + (foot[0] - top[0]) * 0.8, top[1] + (foot[1] - top[1]) * 0.8
+        draw.rounded_rectangle([pull[0] - 1.0 * u, pull[1] - 0.9 * u, pull[0] + 1.0 * u, pull[1] + 1.1 * u],
+                               radius=0.4 * u, fill=ink)
+    return img.resize((px, px), Image.LANCZOS)
+
+
 # A card's and a section's name, in pixels at 100 %: the body's size (10 points, 13.33 px), the size the plate's room
 # is made for; its words are set at theme.name_points() (as large as the body by its capitals), on a plate tall enough
 # to hold their capitals with air above and below.

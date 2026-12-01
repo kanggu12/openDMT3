@@ -822,8 +822,19 @@ TEXT = {
     # The cards under it say which form each is in (a folder, an archive): the line says what to look for.
     "guide.2.found": ("Found on this PC", "이 PC에서 찾은 것"),
     "guide.2.stop": ("Stop looking", "그만 찾기"),
-    "guide.2.none": ("No client data in the usual places. Choose its folder or archive below.",
-                     "흔히 두는 곳에 클라이언트 데이터가 없습니다. 아래에서 그 폴더나 압축 파일을 고르세요."),
+    # Nothing found: the state where a card has its path (an amber lamp before it), the places looked in where a card
+    # says what it holds; on the Game page's list, the line alone.
+    "guide.2.none": ("Not found in the usual places on this PC", "이 PC의 흔히 두는 곳에서 찾지 못했습니다"),
+    "guide.2.looked": ("Looked in {places}", "찾아본 곳: {places}"),
+    "guide.2.place.desktop": ("Desktop", "바탕 화면"),
+    "guide.2.place.downloads": ("Downloads", "다운로드"),
+    "guide.2.place.documents": ("Documents", "문서"),
+    # The two ways to choose it by hand under the empty slot, side by side: what each takes, then its key.
+    "guide.2.folder": ("Folder", "폴더"),
+    "guide.2.folder.takes": ("Client data in a folder, or a copy of a cabinet's drives",
+                             "폴더 안의 클라이언트 데이터나 기체 드라이브 사본"),
+    "guide.2.archive": ("Archive", "압축 파일"),
+    "guide.2.archive.takes": (".zip · .7z · .rar, split archives too", ".zip · .7z · .rar, 나뉜 압축도"),
     "guide.2.choose": ("Choose a folder...", "폴더 고르기..."),
     # ------------------------------------------------------------------- what a path is (client/intake.py)
     # A card's state, on its chip: in the game's capitals in English (the card writes them so).

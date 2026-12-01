@@ -3247,6 +3247,29 @@ def main():
                     problems.append("%s_guide2-none: with nothing found the step %s so and Next is %s" % (
                         tag, "says" if app.words("guide.2.none") in labels(app) else "does not say",
                         "lit" if guide.next_button.enabled else "off"))
+                # Drawn, not said: the list's place under its name, sunken and empty with the places looked in, and
+                # the two ways to choose one under it, side by side, one height, each with its key.
+                from opendmt3.client import cards as card_module, i18n as words_module
+                shown = [x for x in widgets_of(app.root) if x.winfo_ismapped()]
+                slots = [x for x in shown if isinstance(x, card_module.EmptySlot)]
+                name = words_module.english_of(app.words("guide.2.found")).upper()
+                if len(slots) != 1 or name not in [getattr(x, "words", None) for x in shown]:
+                    problems.append("%s_guide2-none: the list's place is not drawn empty under its name" % tag)
+
+                def card_of(widget):
+                    """The card a widget is on (None: on none)."""
+                    while widget is not None and not isinstance(widget, widgets.Card):
+                        widget = widget.master
+                    return widget
+                ways = [button(app, app.words(k)) for k in ("guide.2.choose", "intake.choose_archive")
+                        if app.words(k) in labels(app)]
+                tiles = [card_of(x) for x in ways]
+                if (len(ways) != 2 or None in tiles or tiles[0] is tiles[1]
+                        or abs(tiles[0].winfo_rooty() - tiles[1].winfo_rooty()) > 1
+                        or abs(tiles[0].winfo_height() - tiles[1].winfo_height()) > 1
+                        or abs(ways[0].winfo_rooty() - ways[1].winfo_rooty()) > 1):
+                    problems.append("%s_guide2-none: the two ways to choose one are not side by side, one height, "
+                                    "their keys on one line" % tag)
             finally:
                 find.paths = paths
                 guide.found.stop()
