@@ -1645,8 +1645,10 @@ class FrontDoor:
         self.surveyed = {}
 
     def docker_checks(self):
-        # The volume line is the doctor's; the wizard needs only what stops a setup.
-        return [c for c in doctor_checks() if c[1] is not None]
+        # The volume line is the doctor's; the wizard needs only what stops a setup. Nor the image not here yet: the
+        # setup gets it itself (its first step), and the doctor's red line with its fix, ./dmt3 up, told a person
+        # setting up a new server to leave the setup for another command.
+        return [c for c in doctor_checks() if c[1] is not None and not (c[0] == "image" and not c[1])]
 
     def addresses(self):
         return lan_addresses()

@@ -917,6 +917,26 @@ class WizardImageStepTest(RecordedDocker):
         self.assertEqual(os.environ[dmt3.IMAGE_ENV], "registry.example.org/opendmt3-server:own")
 
 
+class WizardDockerPageTest(unittest.TestCase):
+    """The wizard's Docker page shows what stops a setup: an image not here yet is not that (the setup gets it), and
+    the doctor's line for it, red with its fix ./dmt3 up, is left out of it; an image that is here is said so."""
+
+    def checks(self, image_here):
+        """FrontDoor.docker_checks() with the doctor's lines of a new PC: Docker ready, the image here or not."""
+        image = (("image", True, "the server image X is here", None) if image_here else
+                 ("image", False, "the server image X is not here yet", "./dmt3 up (it gets the image first)"))
+        doctor = [("docker", True, "docker is installed", None), ("compose", True, "docker compose is installed", None),
+                  image, ("port", True, "port 4725 is free", None),
+                  ("volume", None, "the data folder is looked at once the image is built", None)]
+        with mock.patch.object(dmt3, "doctor_checks", return_value=doctor):
+            return dmt3.FrontDoor().docker_checks()
+
+    def test_an_image_not_here_yet_is_no_failure_on_the_setups_own_page(self):
+        # REPO-108
+        self.assertEqual([c[0] for c in self.checks(image_here=False)], ["docker", "compose", "port"])
+        self.assertEqual([c[0] for c in self.checks(image_here=True)], ["docker", "compose", "image", "port"])
+
+
 class OperationsReviewTest(RecordedDocker):
     """What the operations review of 0.4.0 found in ./dmt3, each kept from coming back: the setup's image, the players'
     address on a new port, the last backup's rights, Caddy's volumes on removal, the address after expose --off, the
