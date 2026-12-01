@@ -103,6 +103,9 @@ own server for the PCs on one network.
 - **A site for the players** with songs, rankings, DJ pages, the launcher's installer and admin pages, and an API for
   all of it, in English and Korean.
 - **Plays with others**: on someone's server, on one PC opened to its network, or without internet.
+- **Keeps its data where you choose**: in a file on the server's PC by default, or on a PostgreSQL, MySQL or MariaDB
+  server, moved there a step at a time from the admin pages; with health and metrics for monitoring
+  ([a database server](docs/server.md#a-database-server)).
 - **Signs people in through the accounts they have**: an OpenID Connect provider (Keycloak, Entra ID) or a directory
   (Active Directory, OpenLDAP) beside the server's own passwords, on the site, the admin pages and the launcher
   ([signing in through other services](docs/server.md#signing-in-through-other-services)).

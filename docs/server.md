@@ -595,7 +595,7 @@ server makes what it needs:
   MySQL's and MariaDB's `CREATE` on that name): in UTF-8, the account its owner. When the account may not, the start
   stops with one line that says what is missing and the one command the server's admin runs to make it; start the
   server again after it.
-- Its tables, beside any another program keeps in the same database. An account that may not make tables, or may not
+- Its tables, beside those another program keeps in the same database. An account that may not make tables, or may not
   connect to the database, is said the same way: the right it needs and the command that gives it.
 - A database in another encoding than UTF-8 (PostgreSQL's `LATIN1`) is left as it is: the line says how to make one in
   UTF-8 to name instead. MySQL's and MariaDB's own defaults (latin1, a language's collation) do not matter: the

@@ -16,10 +16,10 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
   the copy, every row counted on both sides, then rolled back; what will happen. The start that switches makes the
   copy for good before it serves anything. `--copy-database` and `--database-state`, and the API, do the same
   ([server.md](docs/server.md#a-database-server)).
-- On a database server the first start makes what it needs: the database when the account may (in UTF-8, the account
-  its owner) and its tables beside any another program keeps there; else one line says what is missing and the one
-  command that does it. A start waits up to 90 seconds for a database server that does not answer yet. A first start cut short finishes at the next. Every release taken is tried from a clean server
-  case by case ([testing.md](docs/testing.md)).
+- On a database server the first start makes what it needs: the database when the account may (in UTF-8, the account its
+  owner) and its tables beside those another program keeps there; else one line says what is missing and the one command
+  that does it. A start waits up to 90 seconds for a database server that does not answer yet. A first start cut short
+  finishes at the next. Every release taken is tried from a clean server case by case ([testing.md](docs/testing.md)).
 - The results a cabinet sends while the database server does not answer are kept on the server's PC and written once
   it answers again, each once.
 - The **Server** tab as four tiles, **Data**, **Network**, **Monitoring** and **Trust**: each a sentence of what is in
