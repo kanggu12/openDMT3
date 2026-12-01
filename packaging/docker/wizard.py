@@ -1096,9 +1096,14 @@ class Screen:
     def page(self):
         return self.ordered[self.at]
 
-    def put(self, y, x, text, attr=0):
-        """Text at a place, cut at the window's edge, never past its last cell (curses refuses that one)."""
+    def put(self, y, x, text, attr=0, foot=False):
+        """Text at a place, cut at the window's edge, never past its last cell (curses refuses that one). A page's own
+        lines stop above its foot (the line for what was wrong, the rule and the keys: foot=True draws those): a page
+        longer than a small window (80 x 24) is cut there, never drawn under the keys, which then read as one with
+        what was left of it ("Enter  closene lists the other commands.")."""
         rows, cols = self.scr.getmaxyx()
+        if not foot and y >= rows - 3:
+            return
         if 0 <= y < rows and x < cols:
             try:
                 # Cut by the columns it takes (Hangul two each), never past the window's edge.
@@ -1131,8 +1136,13 @@ class Screen:
         self.put(0, 1, tr("openDMT3 server setup"), curses.A_BOLD)
         self.put(0, cols - 16, tr("step %2d of %2d") % (self.at + 1, len(self.ordered)))
         x = 1
+        # Every page's name when they fit across; else the others by their numbers, this one by its name, so the page
+        # one is on stays in sight (at 80 columns the names ran past the edge, the last pages' with them).
+        names = [tr(p.name) for p in self.ordered]
+        if sum(words.columns(name) + 3 for name in names) > cols - 1:
+            names = [name if i == self.at else str(i + 1) for i, name in enumerate(names)]
         for i, p in enumerate(self.ordered):
-            name = "[%s]" % tr(p.name) if i == self.at else " %s " % tr(p.name)
+            name = "[%s]" % names[i] if i == self.at else " %s " % names[i]
             self.put(1, x, name, curses.A_REVERSE if i == self.at else (curses.A_DIM if i > self.at else 0))
             x += words.columns(name) + 1
         self.put(2, 0, "-" * (cols - 1), curses.A_DIM)
@@ -1177,7 +1187,7 @@ class Screen:
             for text, tone in preview:
                 y = self.lines(y, 3, marker(tone), text, self.tones.get(tone, 0))
         if self.error:
-            self.put(rows - 3, 1, "!!  " + self.error, self.tones["bad"])
+            self.put(rows - 3, 1, "!!  " + self.error, self.tones["bad"], foot=True)
         # The keys, at the bottom.
         if isinstance(page, Done):
             enter = tr("Enter  close")
@@ -1190,8 +1200,8 @@ class Screen:
         keys = (tr("Esc  back   ") if page.can_back(a) and self.at else "") + enter
         if page.keys:
             keys = tr(page.keys) + "   " + keys
-        self.put(rows - 2, 0, "-" * (cols - 1), curses.A_DIM)
-        self.put(rows - 1, 1, keys, curses.A_DIM)
+        self.put(rows - 2, 0, "-" * (cols - 1), curses.A_DIM, foot=True)
+        self.put(rows - 1, 1, keys, curses.A_DIM, foot=True)
         if cursor:
             try:
                 curses.curs_set(1)

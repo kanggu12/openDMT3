@@ -746,6 +746,37 @@ class ScreenKeysTest(unittest.TestCase):
         s.a.failed, s.a.done = None, True
         self.assertEqual(bottom(), "Enter  close")
 
+    def test_in_an_80_by_24_terminal_the_page_one_is_on_shows_and_nothing_runs_under_the_keys(self):
+        # REPO-110
+        window = mock.Mock()
+        # A terminal's own first size.
+        window.getmaxyx.return_value = (24, 80)
+        fake = mock.Mock(A_BOLD=1, A_DIM=2, A_NORMAL=0, A_REVERSE=4, A_UNDERLINE=8, KEY_UP=259, KEY_DOWN=258,
+                         KEY_BTAB=353, KEY_BACKSPACE=263, KEY_ENTER=343, KEY_RESIZE=410, error=Exception)
+        with mock.patch.dict("sys.modules", {"curses": fake}):
+            s = wizard.Screen(window, FakeEnv(), wizard.Answers())
+
+        def drawn():
+            """What the page draws: (row, column, text) each."""
+            window.addstr.reset_mock()
+            s.draw()
+            return [(call.args[0], call.args[1], call.args[2]) for call in window.addstr.call_args_list]
+
+        # A page late in the steps: its name whole in the bar (the names of all eleven are wider than 80 columns),
+        # the others by their numbers, nothing past the window's edge.
+        s.at = [p.name for p in s.ordered].index("Confirm")
+        bar = [(x, text) for y, x, text in drawn() if y == 1]
+        self.assertIn("[Confirm]", [text for _, text in bar])
+        self.assertIn(" 1 ", [text for _, text in bar])
+        self.assertTrue(all(x + wizard.words.columns(text) <= 80 for x, text in bar), bar)
+        # The Done page, longer than 24 rows hold: cut above its foot, none of its own lines on the foot's rows (what
+        # was wrong, the rule, the keys), so the keys read as themselves.
+        s.a.done, s.a.made_password = True, "made1234"
+        s.at = [p.name for p in s.ordered].index("Done")
+        foot = [(y, text) for y, _, text in drawn() if y >= 21]
+        self.assertEqual([y for y, _ in foot], [22, 23])
+        self.assertEqual(foot[-1][1], "Enter  close")
+
     def test_the_progress_and_done_pages_have_no_back(self):
         s, _ = self.screen()
         s.at = [p.name for p in s.ordered].index("Setup")
