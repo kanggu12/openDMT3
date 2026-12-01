@@ -326,7 +326,9 @@ spec:
             secretName: {{ include "opendmt3.signInSecret" $ }}
             defaultMode: 0440
             items:
-              {{- range (splitList "\n" (trim .)) }}
+              {{- /* One name a line of the helper's: its carriage returns dropped first (a checkout with Windows line
+                     endings has the helper's lines end in CR LF, which left a CR in every name but the last). */}}
+              {{- range (splitList "\n" (trim (replace "\r" "" .))) }}
               - key: {{ . | quote }}
                 path: {{ . | quote }}
               {{- end }}

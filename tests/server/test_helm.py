@@ -327,6 +327,33 @@ class ChartTest(unittest.TestCase):
         self.assertNotIn("OPENDMT3_SIGNIN", render())
         self.assertNotIn("sign-in", render())
 
+    def test_a_checkout_with_windows_line_endings_renders_the_same_names(self):
+        # SIGN-72: git on Windows checks text files out with CR LF line endings (core.autocrlf, as Git for Windows and
+        # GitHub's Windows runner have it). The chart rendered from such a copy names the providers' secret files as
+        # from the repository's own: a CR left in a name is a key the Secret does not have, and the pod never starts.
+        made = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, made)
+        chart = os.path.join(made, "opendmt3")
+        shutil.copytree(CHART, chart)
+        for here, _, names in os.walk(chart):
+            for name in names:
+                path = os.path.join(here, name)
+                with open(path, "rb") as f:
+                    raw = f.read()
+                with open(path, "wb") as f:
+                    # Every line ended CR LF, whichever endings this checkout has (a Windows one has CR LF already).
+                    f.write(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+        values = os.path.join(made, "values.yaml")
+        with open(values, "w", encoding="utf-8") as f:
+            f.write(SIGN_IN_VALUES)
+        text = helm("template", "dmt3", chart, "-f", values)
+        deployment = next(d for d in text.split("\n---") if "kind: Deployment" in d)
+        # Both names whole in the Secret's items, the first as the last.
+        self.assertIn('- key: "corp-ad.bind_password"\n                path: "corp-ad.bind_password"', deployment)
+        self.assertIn('- key: "campus.client_secret"\n                path: "campus.client_secret"', deployment)
+        # A CR inside a quoted value is written \r: none anywhere in what the chart makes.
+        self.assertNotIn("\\r", text)
+
 
 @unittest.skipIf(sys.platform == "win32", "deploy/kind/up.sh runs on Linux and macOS")
 class KindRunnerTest(unittest.TestCase):
