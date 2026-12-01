@@ -177,17 +177,21 @@ class Lists:
             entry.ready.set()
             return value
 
-    # The cache the services share (services/cache.py), set by the server's start when it has one: a list made by one
-    # service in a state is read by the others in that state instead of made again (each 80 to 400 ms of the
-    # database's time on a long history).
+    # The cache the services share (services/cache.py), set by the server's start when it has one: a list made in a
+    # state is read in that state by another process of the site, or by the site started again, instead of made
+    # again (each 80 to 400 ms of the database's time on a long history).
     shared = None
 
     def _made_or_shared(self, full, make):
-        """make()'s list, or the one another service made in the same state, read from the shared cache under its key
+        """make()'s list, or the one another process made in the same state, read from the shared cache under its key
         and state: made here when the cache has none (or is away), then put there for the others, for as long as a
-        list is kept. A list the cache cannot hold exactly is made here alone."""
+        list is kept. A list the cache cannot hold exactly is made here alone. Only a split's services share (their
+        state's count of changes is the database's, which never goes back): one process keeps its lists itself."""
         shared = self.shared
-        if shared is None:
+        if shared is None or not records.sharing():
+            # One process's count of changes is its own and starts again at 0 with it: a list kept under it would be
+            # read by its next start in the same count, made before changes it does not show (a player renamed,
+            # disabled or deleted). And it has no one to share with.
             return make()
         import hashlib
         from opendmt3.server.services import cache as shared_cache

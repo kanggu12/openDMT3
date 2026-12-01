@@ -6,8 +6,11 @@ None meanwhile without asking it, said once in the log and on the Server tab's D
 
 One address only (Redis 6.2 or later, Valkey 7.2 or later): Cluster and Sentinel are out of scope, a single endpoint (a
 proxy) in front of them serves. Every key is under the database's own prefix (`opendmt3:<identity>:`, state.identity),
-so two servers sharing one cache never meet, and a reset or a restore deletes that prefix's keys alone (SCAN and
-UNLINK, never FLUSHDB). The driver is redis-py, pure Python, which speaks to Valkey alike."""
+so two servers sharing one cache never meet, and goes after its time: a split's site lists (web/cache.py), the one use
+today, each under the database's state it was made in, which a change, a reset and a restore move on, so none needs
+deleting. incr, publish and delete_all (SCAN and UNLINK, never FLUSHDB) are the calls the uses to come take (the
+sign-in pages' counts, the events, a clean-up), checked by the sheet's rights already. The driver is redis-py, pure
+Python, which speaks to Valkey alike."""
 
 import json
 import logging
@@ -224,8 +227,9 @@ class Cache:
         return self.call("publish", lambda c: c.publish(self.key(channel), message))
 
     def delete_all(self):
-        """Every key under this server's prefix deleted (a reset, a restore): SCAN and UNLINK, never FLUSHDB, so
-        another server's keys in the same cache stay. The number deleted, or None while away."""
+        """Every key under this server's prefix deleted: SCAN and UNLINK, never FLUSHDB, so another server's keys in
+        the same cache stay (for the uses to come: the lists' keys need none, see above). The number deleted, or None
+        while away."""
         def deleting(c):
             gone, batch = 0, []
             for key in c.scan_iter(match=self.prefix + "*", count=500):

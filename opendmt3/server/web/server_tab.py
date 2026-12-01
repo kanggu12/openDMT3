@@ -296,6 +296,10 @@ def cache_view(site, w, settings=None):
                                              address=said(config)))
             else:
                 out.update(lamp="bad", text=w("settings.cache.away"), away=True)
+    if getattr(site, "role", "all") == "all":
+        # One process puts nothing in a cache (web/cache.py: its lists are its own): said, so that a cache set here
+        # is not taken for a faster site, and the way it pays is named.
+        out["notes"].append(w("settings.cache.one_process"))
     fixed = (settings.value("cache.url").fixed_by or settings.value("cache.kind").fixed_by)
     out["go"] = None if fixed else (w("settings.cache.change" if config is not None else "settings.cache.set_up"),
                                     wizard.address("/admin/server", "cache"))

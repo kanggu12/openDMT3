@@ -403,7 +403,8 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         site.ops = operations
         # The cache, for the Server tab's Data tile (None without one).
         site.shared_cache = shared
-        # The site's lists shared through it: one service's list read by the others in the same state.
+        # The site's lists shared through it, in a split (web/cache.py: one process keeps its own): a list made in a
+        # state read in that state by another process of the site, or by the site started again.
         site.lists.shared = shared
         if role != "all":
             # One service of a split: the game read from its rows, the launchers and the change count shared.

@@ -19,7 +19,7 @@ import time
 sys.path.insert(0, os.getcwd())
 
 from opendmt3.server import db  # noqa: E402
-from opendmt3.server.services import cache  # noqa: E402
+from opendmt3.server.services import cache, records  # noqa: E402
 from opendmt3.server.web import cache as lists  # noqa: E402
 
 
@@ -52,10 +52,12 @@ def main():
             "incr": [running.incr("door:192.0.2.7", 60) for _ in range(2)] == [1, 2],
             "publish": running.publish("events", b"changed") is not None,
         }
-        # Two services' lists on this cache: the second reads the first's.
+        # Two services of a split's lists on this cache (records.share: only a split's share them): the second
+        # reads the first's.
         made = []
         data = tempfile.mkdtemp()
         connection = db.connect(os.path.join(data, "openDMT3.sqlite"))
+        records.share(True)
         try:
             first, second = lists.Lists(), lists.Lists()
             first.shared = second.shared = running
@@ -64,6 +66,7 @@ def main():
             calls["lists"] = second.get(connection, ("rankings", 0), lambda: made.append(1) or value) == value \
                 and len(made) == 1
         finally:
+            records.share(False)
             connection.close()
         calls["delete"] = (running.delete_all() or 0) >= 3
         out.update(server_seen=running.server, calls=calls, ok=all(calls.values()))

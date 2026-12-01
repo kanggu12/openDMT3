@@ -1580,6 +1580,9 @@ TEXT = {
     "settings.cache.set_up": ("Set up a cache", "캐시 설정"),
     "settings.cache.password_set": (" (password set)", " (비밀번호 설정됨)"),
     "settings.cache.unnamed": ("The cache", "캐시"),
+    "settings.cache.one_process": ("One process keeps its lists (rankings, songs) itself. A cache is shared by the "
+                                   "services run apart.",
+                                   "한 프로세스는 순위·곡 목록을 스스로 둡니다. 캐시는 서비스를 따로 돌릴 때 함께 씁니다."),
     "settings.cache.beside_on": ("Or a Valkey beside the server, its password made and kept in .env, on the server PC:",
                                  "또는 서버 옆에 Valkey를 두려면 서버 PC에서(비밀번호는 만들어 .env에 둡니다):"),
     "settings.cache.beside_off": ("A Valkey beside the server, from ./dmt3 cache on. To take it away, on the server "

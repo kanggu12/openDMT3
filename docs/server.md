@@ -651,14 +651,16 @@ A cache that is away, slow or restarted never stops the server: a call waits 0.2
 cache alone for 5 s, then 30 s while it stays away, every read made from the database meanwhile; the Data tile says
 so in plain words, the log says it once, and `opendmt3_cache_up` and `opendmt3_cache_requests_total` count it (each
 process asks it every 15 s besides, so each says how it is now). Every key is under the database's own prefix
-(`opendmt3:<number>:`), so two servers can share one cache; a reset or a restore deletes that prefix's keys alone,
-never the cache's others.
+(`opendmt3:<number>:`), so two servers can share one cache, and goes after 300 s at most.
 
-What the services share through it today: the site's lists made from everyone's plays (the rankings, the songs and
-their boards, Home's), each made by one service in a state of the database and read by the others in that same state
-instead of made again (a list is 80 to 400 ms of the database's time on a long history), kept 300 s. The events that
-tell a split's services to read a change at once, the counts of the sign-in pages' limits and the presence of several
-processes of one service come with several processes of a service.
+What the services apart share through it today: the site's lists made from everyone's plays (the rankings, the songs
+and their boards, Home's), each kept 300 s under the state of the database it was made in (its newest play and its
+count of changes, which every change, a reset and a restore move on), so a site service started again reads those
+made in the state it finds instead of making them again (a list is 80 to 400 ms of the database's time on a long
+history). One process puts none there: it keeps its lists itself, and its count of changes is its own, from 0 at each
+start, so a list kept under it could come back after changes it does not show; the Server tab and `./dmt3 cache` say
+so. The events that tell a split's services to read a change at once and the counts of the sign-in pages' limits
+come with several processes of a service, which would also make each list once for all of them.
 
 ## The services apart
 

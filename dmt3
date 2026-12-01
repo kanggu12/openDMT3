@@ -58,6 +58,8 @@ SPLIT_SERVICES = ("game", "site", "admin")
 # network, and its lines in .env (CACHE_BESIDE: it is there; CACHE_URL and CACHE_PASSWORD: what the server is told).
 VALKEY_FILE = os.path.join(ROOT, "packaging", "docker", "valkey.yaml")
 CACHE_SERVICE, CACHE_URL_BESIDE = "cache", "redis://cache:6379/0"
+# What a cache does for one process: nothing of its lists goes there (web/cache.py), the services apart share them.
+ONE_PROCESS_CACHE = "One process keeps its own lists: a cache serves the services run apart."
 CACHE_BESIDE_ENV, CACHE_URL_ENV, CACHE_PASSWORD_ENV = "CACHE_BESIDE", "CACHE_URL", "CACHE_PASSWORD"
 # Where each release's server image is published (for amd64 and arm64, by .github/workflows/release.yml): the one a
 # clone uses unless --build is asked for, at the version the clone carries.
@@ -1749,6 +1751,10 @@ def cache_now():
     if beside:
         state, health = compose_states().get(CACHE_SERVICE, ("not made", ""))
         say("  %-7s %s%s" % (CACHE_SERVICE, state or "not made", " (%s)" % health if health else ""))
+    if not split():
+        # One process puts nothing in a cache (its lists are its own): said, so that one is not taken for a faster
+        # site, with what it is for (the Server tab's Cache row says the same).
+        say(ONE_PROCESS_CACHE)
     if is_running():
         # The running server's own check of the cache it is set to (the .env's, or one its Server tab names).
         code, out = run(in_server(["--cache-check"], True), capture=True)
@@ -1828,6 +1834,9 @@ def cache_on():
     os.chmod(ENV_FILE, 0o600)
     if not was_running:
         say("3/3 Server: stopped, as it was; its next start takes the cache (./dmt3 up)")
+        if not split():
+            # What it does for one process, as at the end of the steps below.
+            say(ONE_PROCESS_CACHE)
         say("Off again: ./dmt3 cache off")
         return 0
     say("3/3 Server: told of it, %s started again" % ("game, site and admin" if split() else "the one process"))
@@ -1840,7 +1849,12 @@ def cache_on():
         why = [line for line in check_lines(out) if line.startswith("refused:")]
         undo(3, why[-1][len("refused:"):].strip() if why else "the running server's check did not pass",
              "" if why else out)
-    say("Ready: the server's services share it (%d s)" % (time.monotonic() - started))
+    if split():
+        say("Ready: the server's services share it (%d s)" % (time.monotonic() - started))
+    else:
+        # One process: set, checked and kept, but none of its lists go there (as ./dmt3 cache says).
+        say("Ready: the server has it (%d s)" % (time.monotonic() - started))
+        say(ONE_PROCESS_CACHE)
     say("Off again: ./dmt3 cache off")
     return 0
 

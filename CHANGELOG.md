@@ -87,19 +87,19 @@ directories, on the sites, the admin pages and the launcher.
   on the same database, `./dmt3 layout` says how it runs, and every `./dmt3` command follows the layout. The admin's
   Server tab says the layout on its Network tile and gives the command to the other under its Details (`GET
   /api/v1/server/services`).
-- A cache the server's services share: Redis 6.2 or later, or Valkey 7.2 or later, at one address; none by default.
-  The admin's **Server** tab sets one from the Data tile's Details a step at a time (what to use, its address and its
-  account, then a check that must pass: it answers, signs in, is a release openDMT3 takes, writes, reads and deletes
-  its keys, passes events on; a user without the rights gets the ACL command its admin runs) and says whether it
-  answers; `OPENDMT3_CACHE` is the deployment's way, `GET /api/v1/server/cache` and `POST /api/v1/server/cache/test`
-  the API's. Apart, the services share the lists made from everyone's plays through it instead of each making them
-  again. A cache that is away, slow or restarted never stops the server: every read is made from the database
-  meanwhile, the tile says so, and `opendmt3_cache_up` with the dashboard's cache panels shows it. The image and the
-  packages carry its driver (redis-py 8.1.0). With Docker Compose, `./dmt3 cache on` puts a Valkey beside the server
-  with either layout (its password made and kept in `.env`, the server's own checks passed before it is kept; a step
-  that does not pass leaves the server as it was), `./dmt3 cache` says how it answers, `./dmt3 cache off` takes it
-  away, and the Server tab gives the command; on Kubernetes the chart runs a Valkey of its own beside the server
-  (`cache.valkey.enabled`) or names yours ([A cache](docs/server.md#a-cache)).
+- A cache the server's services share: Redis 6.2 or later, or Valkey 7.2 or later, at one address; none by default. The
+  admin's **Server** tab sets one from the Data tile's Details a step at a time (what to use, its address and its
+  account, then a check that must pass: it answers, signs in, is a release openDMT3 takes, writes, reads and deletes its
+  keys, passes events on; a user without the rights gets the ACL command its admin runs) and says whether it answers;
+  `OPENDMT3_CACHE` is the deployment's way, `GET /api/v1/server/cache` and `POST /api/v1/server/cache/test` the API's.
+  Apart, the site's lists made from everyone's plays go through it, so a site started again reads them instead of making
+  them again (one process keeps its own, and says so). A cache that is away, slow or restarted never stops the server:
+  every read is made from the database meanwhile, the tile says so, and `opendmt3_cache_up` with the dashboard's cache
+  panels shows it. The image and the packages carry its driver (redis-py 8.1.0). With Docker Compose, `./dmt3 cache on`
+  puts a Valkey beside the server with either layout (its password made and kept in `.env`, the server's own checks
+  passed before it is kept; a step that does not pass leaves the server as it was), `./dmt3 cache` says how it answers,
+  `./dmt3 cache off` takes it away, and the Server tab gives the command; on Kubernetes the chart runs a Valkey of its
+  own beside the server (`cache.valkey.enabled`) or names yours ([A cache](docs/server.md#a-cache)).
 
 ### Changed
 

@@ -374,9 +374,12 @@ class SharedListsTest(unittest.TestCase):
 
     def test_a_list_made_by_one_service_is_read_by_another_exactly_and_made_again_while_the_cache_is_away(self):
         # CACHE-09: two services' lists on one cache: the second reads the first's (make not called), the same value
-        # (tuples, numbers as keys, frozen); the cache away: each makes its own, nothing fails.
-        from opendmt3.server.services import files
+        # (tuples, numbers as keys, frozen); the cache away: each makes its own, nothing fails. A split's services
+        # (records.share), as only they share.
+        from opendmt3.server.services import files, records
         from opendmt3.server.web import cache as lists
+        records.share(True)
+        self.addCleanup(records.share, False)
         data = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, data, True)
         connection = db.connect(os.path.join(data, "openDMT3.sqlite"))
@@ -408,6 +411,34 @@ class SharedListsTest(unittest.TestCase):
         # What the cache cannot give back exactly is made and kept here alone.
         self.assertRaises(TypeError, cache.encode, {"when": object()})
         self.assertEqual(cache.decode(cache.encode(value)), value)
+
+
+    def test_one_process_keeps_its_lists_itself_and_a_start_never_reads_the_last_ones(self):
+        # CACHE-22: one process (no split: records not shared) counts its changes itself, from 0 at each start. Its
+        # lists go nowhere but its own memory, so its next start never reads one kept under the same count but made
+        # before changes it does not show. Before, a player renamed, then the server started again within the 300 s:
+        # the rankings came back from the cache with the old name.
+        from opendmt3.server.services import records
+        from opendmt3.server.web import cache as lists
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        connection = db.connect(os.path.join(data, "openDMT3.sqlite"))
+        self.addCleanup(connection.close)
+        client = FakeClient()
+        shared = cache.Cache(cache.Config("cache.example"), "opendmt3:42:", client=client)
+        before = records.changes()
+        # The count put back as it was whatever happens below (other tests' lists follow it).
+        self.addCleanup(lambda: records._changes.__setitem__(0, max(records._changes[0], before + 1)))
+        first = lists.Lists()
+        first.shared = shared
+        self.assertEqual(first.get(connection, ("rankings", 0), lambda: ["NOVA"]), ["NOVA"])
+        # Renamed (the count moves on), then the process started again: its count from where the first list's was.
+        records.changed()
+        records._changes[0] = before
+        again = lists.Lists()
+        again.shared = shared
+        self.assertEqual(again.get(connection, ("rankings", 0), lambda: ["NOVA-X"]), ["NOVA-X"])
+        self.assertEqual([k for k in client.data if ":lists:" in k], [], "one process put its lists in the cache")
 
 
 class IdentityTest(unittest.TestCase):

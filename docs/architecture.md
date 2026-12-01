@@ -1543,22 +1543,24 @@ chart's `layout: split` makes a Deployment a service on one claim.
 
 ## The cache
 
-`server/services/cache.py` is the cache the services share, optional: a Redis (6.2 or later) or Valkey (7.2 or later)
-at one address, through redis-py (`client_for`). The database stays the record of everything; a write goes there
-first, and every read the cache cannot answer is made from the database. So a cache that is away, slow or restarted
-never stops the server: each call waits 0.2 s at most (the driver's own retries off: they made a call while away take
-4 s), and a failure marks it away for 5 s, then 30 s while it stays away, every call answered `None` without asking
-it meanwhile (`opendmt3_cache_requests_total{result="skipped"}`), said once in the log and on the Data tile. Each
-process also pings it every 15 s on a worker thread (`keep`), so its lamp and `opendmt3_cache_up` say how the cache is
-now even where no page asks it (a game service's never do). It signs in with RESP2's `AUTH` and sends no `CLIENT
-SETINFO`, so a narrow ACL user needs only the commands the module sends (`RIGHTS`, and the `ACL SETUSER` line
-`acl_command()` gives its admin).
+`server/services/cache.py` is the cache the services share, optional: a Redis (6.2 or later) or Valkey (7.2 or later) at
+one address, through redis-py (`client_for`). The database stays the record of everything; a write goes there first, and
+every read the cache cannot answer is made from the database. So a cache that is away, slow or restarted never stops the
+server: each call waits 0.2 s at most (the driver's own retries off: they made a call while away take 4 s), and a
+failure marks it away for 5 s, then 30 s while it stays away, every call answered `None` without asking it meanwhile
+(`opendmt3_cache_requests_total{result="skipped"}`), said once in the log and on the Data tile. Each process also asks
+it every 15 s on a worker thread (`keep`: its release until it has answered that once, so a cache not up at the server's
+start is still named and its release checked; then a ping), so its lamp and `opendmt3_cache_up` say how the cache is now
+even where no page asks it (a game service's never do). It signs in with RESP2's `AUTH` and sends no `CLIENT SETINFO`,
+so a narrow ACL user needs only the commands the module sends (`RIGHTS`, and the `ACL SETUSER` line `acl_command()`
+gives its admin).
 
 Every key is under `opendmt3:<identity>:`, the identity a random number the database keeps in `server_state` at its
-first ask (`state.identity`), so two servers can share one cache, and a reset or a restore deletes that prefix's keys
-alone (`SCAN` and `UNLINK`, never `FLUSHDB`). `check()` is the Server tab's sheet's: the cache reached, signed in to,
-a release openDMT3 takes, a key written, read and deleted under the prefix, an event passed on; the first that fails
-stops the rest, with its refusal's code, its words and its next step.
+first ask (`state.identity`), so two servers can share one cache, and goes after its time (a list's 300 s): none needs
+deleting after a reset or a restore, which move on the state each list is kept under (below). `delete_all` (`SCAN` and
+`UNLINK`, never `FLUSHDB`), `incr` and `publish` are the calls the uses to come take. `check()` is the Server tab's
+sheet's: the cache reached, signed in to, a release openDMT3 takes, a key written, read and deleted under the prefix, an
+event passed on; the first that fails stops the rest, with its refusal's code, its words and its next step.
 
 `--cache-check [URL]` is the same check from the server's command line, a line a check in the sheet's words: `./dmt3
 cache on` runs it from a container of the server's image beside a Valkey it starts (`packaging/docker/valkey.yaml`,
@@ -1566,10 +1568,13 @@ its password made and handed over by name, never on a command line) before `.env
 running server once its services start with it; a check that does not pass takes the Valkey away and leaves `.env` and
 the server as they were.
 
-What goes through it: the site's lists made from everyone's plays (`web/cache.py`, `Lists.shared`), each under a
-hash of its whole key with the database's state in it (the newest play and the count of changes), so a list one
-service made in a state is read by the others in that same state instead of made again, kept 300 s, its values in
-JSON with tuples and number keys tagged (`encode`, `decode`). The events that tell the services to read a change at
+What goes through it: a split's site lists made from everyone's plays (`web/cache.py`, `Lists.shared`), each under
+a hash of its whole key with the database's state in it (the newest play and the database's count of changes, which
+never goes back: a restore keeps its row and moves it on), so a list made in a state is read in that same state by
+another process of the site, or by the site started again, instead of made again, kept 300 s, its values in JSON with
+tuples and number keys tagged (`encode`, `decode`). One process shares none (`records.sharing()`): its count of
+changes is its own and starts again at 0 with it, so its next start would read, in the same count, a list made before
+changes it does not show (a player renamed, disabled, deleted). The events that tell the services to read a change at
 once, the presence of several processes of one service and the sign-in pages' counts across them come with several
 processes of a service; with one process of each, the rows above serve.
 

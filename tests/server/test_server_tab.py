@@ -560,6 +560,34 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         answer = self.call("GET", "/api/v1/server/cache", self.token("BOSS")).json()
         self.assertEqual((answer["configured"], answer["up"], answer["away"]), (True, False, True))
 
+    def test_one_process_says_what_a_cache_is_for_and_a_splits_services_never(self):
+        # CACHE-23: one process puts none of its lists in a cache (CACHE-22): its Cache row says so, with what a cache
+        # is for, with no cache and with one answering, in either language, and GET /api/v1/server/cache gives it
+        # among the row's notes; a split's service never says it.
+        from opendmt3.server.services import cache, records
+        from tests.server.test_cache import FakeClient
+        words = "One process keeps its lists (rankings, songs) itself. A cache is shared by the services run apart."
+        token = self.token("BOSS")
+        self.assertIn(words, self.page("/admin/server?more=data"))
+        self.site.settings = settings_mod.Settings(self.site.data_dir, argv=(), environ={
+            "OPENDMT3_CACHE": "redis://cache.example.lan:6379/0"})
+        running = cache.Cache(cache.parse("redis://cache.example.lan:6379/0"), "opendmt3:1:", client=FakeClient())
+        running.server = "Valkey 8.1.12"
+        self.site.shared_cache = running
+        page = self.page("/admin/server?more=data")
+        self.assertIn("Valkey 8.1.12 at redis://cache.example.lan:6379/0, answering", page)
+        self.assertIn(words, page)
+        self.assertIn(words, self.call("GET", "/api/v1/server/cache", token).json()["notes"])
+        self.client.cookies.set("opendmt3_lang", "ko")
+        korean = self.page("/admin/server?more=data")
+        self.client.cookies.set("opendmt3_lang", "en")
+        self.assertIn("한 프로세스는 순위·곡 목록을 스스로 둡니다. 캐시는 서비스를 따로 돌릴 때 함께 씁니다.", korean)
+        # The admin service of a split: its services share the lists, nothing to say.
+        self.site.split("admin")
+        self.addCleanup(records.share, False)
+        self.assertNotIn(words, self.page("/admin/server?more=data"))
+        self.assertNotIn(words, self.call("GET", "/api/v1/server/cache", token).json()["notes"])
+
     def test_under_compose_the_cache_row_gives_the_dmt3_command(self):
         # CACHE-18: under Docker Compose the Data tile's Cache row gives ./dmt3 cache's command in a box to copy: with
         # no cache, ./dmt3 cache on beside the sheet's key (a cache of yours); with the one it set (the deployment's

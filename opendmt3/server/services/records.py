@@ -84,6 +84,12 @@ def share(on=True):
     _shared[0] = bool(on)
 
 
+def sharing():
+    """Whether changes(connection) reads the database's shared count (share(): a split's service, on a database server,
+    which a split always runs on): a count that never goes back, where this process's own starts again at 0 with it."""
+    return _shared[0]
+
+
 def changes(connection=None):
     """How many changes changed() has counted in this process; in a split's service (share()), the database's shared
     count, read on `connection` (every service's changes move it), when one is given."""
