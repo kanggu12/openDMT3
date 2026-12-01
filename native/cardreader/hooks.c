@@ -321,6 +321,9 @@ static int g_own_clock;
  * mode's), the pacer's period and the music lock's frames from the exact one. */
 static int g_rate_now = GAME_FPS;
 static double g_rate_exact = GAME_FPS;
+/* The rate the frame now going out ran at (its period set at the frame before's switch): the safety net judges its
+ * length by it (native_switch sets it before the next frame's rate). */
+static double g_rate_due = GAME_FPS;
 /* The music lock over the game's songs: the song it follows (the frame its music started at), that song's own start
  * kept through resets, and the lock's readings (logic.c SongLock; at first as song_lock_start leaves it: no song). */
 static SongLock g_song = {-1, 0.0, 1, 0, {0.0, 0}, 0};
@@ -856,6 +859,8 @@ static void follow_display(void)
  * afresh. With the native rate off, 60. */
 static void native_switch(void)
 {
+    /* The frame now due keeps the period the last switch set: its rate, for the safety net's judgement of it. */
+    g_rate_due = g_rate_exact;
     int want = native_frame();
     if (!want)
         want = GAME_FPS;
@@ -1372,11 +1377,13 @@ static void safety(double frame_ms)
         return;
     /* A frame shown over motion clarity's sub-frames is not judged either (logic.c guard_frame_shown): their wait
      * leaves the game's next frame one refresh, so it runs late at 180 and 240 Hz whatever the chain costs. */
-    if (!guard_frame_shown(&g_guard, frame_ms, chain_ms, strobe_subframes() > 1 ? strobe_subframes() : 1))
+    /* Judged at the rate the frame ran at (a song's at the native rate, 60 elsewhere): a frame late for 240 Hz by the
+     * chain's doing counts at 240, as one late for 60 does at 60. */
+    if (!guard_frame_shown(&g_guard, frame_ms, chain_ms, strobe_subframes() > 1 ? strobe_subframes() : 1, g_rate_due))
         return;
     int up, aa, aa_changed;
     if (post_lighten(&up, &aa, &aa_changed))
-        layer_stepped_down(up, aa, aa_changed);
+        layer_stepped_down(up, aa, aa_changed, (int)(g_rate_due + 0.5));
 }
 
 /* Frames presented since the start. */

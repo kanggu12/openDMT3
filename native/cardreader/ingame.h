@@ -357,9 +357,10 @@ void layer_fps(double game, double shown);
 /* The game's first screen is showing (the chain saw a frame with something on it): the chip and the mark may show
  * from now on, and the bar shows by itself for a few seconds so the player sees where it is. */
 void layer_first_screen(void);
-/* The safety net stepped the chain down to this choice (aa_changed: the anti-aliasing was the step): a toast on the
- * game's screen for a few seconds, the log, and a line for the launcher in openDMT3-picture.txt beside the DLL. */
-void layer_stepped_down(int upscale, int aa, int aa_changed);
+/* The safety net stepped the chain down to this choice (aa_changed: the anti-aliasing was the step) to keep `fps`
+ * frames a second (the rate its frames ran at): a toast on the game's screen for a few seconds, the log, and a line for
+ * the launcher in openDMT3-picture.txt beside the DLL. */
+void layer_stepped_down(int upscale, int aa, int aa_changed, int fps);
 /* The game's window got a press of the mouse's button (input latency, measured with OPENDMT3_LATENCY_WATCH). */
 void ingame_press(void);
 /* A toast with these words, hanging from the game's top edge for a few seconds (from the bar's foot while the bar is

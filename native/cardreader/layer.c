@@ -535,12 +535,15 @@ static void warm(int w, int h)
         look_panel(&g_s_panel, &c, &l, -1, -1, text_gdi, NULL);
         room(g_s_panel.content, &g_room_panel_w, &g_room_panel_h);
     }
-    /* The safety net's three notes (the anti-aliasing to FXAA, to none, the upscale to bilinear): each drawn once, so
-     * its words are made, the room for the toast the widest; the last stays as the toast's picture. */
+    /* The safety net's three notes (the anti-aliasing to FXAA, to none, the upscale to bilinear) at 60 and at the
+     * highest rate the songs run at (its four figures the widest): each drawn once, so its words are made, the room
+     * for the toast the widest; the last stays as the toast's picture. */
     char words[160];
-    static const int notes[3][2] = {{1, AA_FXAA}, {1, AA_OFF}, {0, AA_OFF}};
-    for (int i = 0; i < 3; i++) {
-        note_words(g_settings.korean, notes[i][0], notes[i][1], words, sizeof words);
+    static const int notes[6][3] = {{1, AA_FXAA, NATIVE_HIGHEST}, {1, AA_OFF, NATIVE_HIGHEST},
+                                    {0, AA_OFF, NATIVE_HIGHEST}, {1, AA_FXAA, GAME_FPS}, {1, AA_OFF, GAME_FPS},
+                                    {0, AA_OFF, GAME_FPS}};
+    for (int i = 0; i < 6; i++) {
+        note_words(g_settings.korean, notes[i][0], notes[i][1], notes[i][2], words, sizeof words);
         Box tb = toast_box(w, h, text_gdi(NULL, NULL, words, 14 * l.u, 0, 0, 0, TEXT_REGULAR));
         if (sprite_for(&g_s_toast, tb.w, tb.h, 8 * l.u)) {
             look_toast(&g_s_toast, l.u, words, text_gdi, NULL);
@@ -1259,7 +1262,7 @@ void layer_redraws(long count[PART_KINDS], long long ticks[PART_KINDS], long lon
 }
 
 /* The launcher's line for a step: the note beside this DLL in openDMT3's folder, read and removed when the game ends. */
-static void note_for_launcher(int upscale, int aa)
+static void note_for_launcher(int upscale, int aa, int fps)
 {
     WCHAR path[MAX_PATH * 4];
     if (!ingame_beside(L"openDMT3-picture.txt", path, MAX_PATH * 4))
@@ -1267,8 +1270,8 @@ static void note_for_launcher(int upscale, int aa)
     FILE *f = _wfopen(path, L"a");
     if (!f)
         return;
-    fprintf(f, "stepped down to upscale %s, anti-aliasing %s at frame %ld\n", UPSCALE_NAMES[upscale], AA_NAMES[aa],
-            ingame_frame());
+    fprintf(f, "stepped down to upscale %s, anti-aliasing %s at frame %ld to keep %d frames a second\n",
+            UPSCALE_NAMES[upscale], AA_NAMES[aa], ingame_frame(), fps);
     fclose(f);
 }
 
@@ -1295,13 +1298,13 @@ void layer_toast(const char *words)
         g_drawn_toast = 0;
 }
 
-void layer_stepped_down(int upscale, int aa, int aa_changed)
+void layer_stepped_down(int upscale, int aa, int aa_changed, int fps)
 {
     /* What to say (logic.c, no drawing), the log, the launcher's line, then the toast. */
     char words[160];
-    note_words(g_settings.korean, aa_changed, aa, words, sizeof words);
+    note_words(g_settings.korean, aa_changed, aa, fps, words, sizeof words);
     ingame_log("layer: note shown: %s", words);
-    note_for_launcher(upscale, aa);
+    note_for_launcher(upscale, aa, fps);
     layer_toast(words);
 }
 

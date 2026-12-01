@@ -3149,45 +3149,87 @@ static void test_guard(void)
     guard_start(&g);
     int steps = 0;
     for (int i = 0; i < 600 + 120; i++)
-        steps += guard_frame(&g, 30.0, 20.0);
+        steps += guard_frame(&g, 30.0, 20.0, 60.0);
     check(steps == 1, "guard: 60 frames made late by the chain step it down once");
     guard_start(&g);
     steps = 0;
     for (int i = 0; i < 600; i++)
-        steps += guard_frame(&g, 30.0, 20.0);
+        steps += guard_frame(&g, 30.0, 20.0, 60.0);
     check(steps == 0, "guard: the game's first 10 s of loading are not counted");
     guard_start(&g);
     steps = 0;
     for (int i = 0; i < 600 + 240; i++)
-        steps += guard_frame(&g, (i / 60) % 2 ? 30.0 : 16.67, 20.0);
+        steps += guard_frame(&g, (i / 60) % 2 ? 30.0 : 16.67, 20.0, 60.0);
     check(steps == 0, "guard: a late second between good ones is not the chain's cost");
     guard_start(&g);
     steps = 0;
     for (int i = 0; i < 300; i++)
-        steps += guard_frame(&g, i % 60 == 0 ? 500.0 : 16.67, 3.0);
+        steps += guard_frame(&g, i % 60 == 0 ? 500.0 : 16.67, 3.0, 60.0);
     check(steps == 0, "guard: a load of the game's own with a light chain is not the chain");
     guard_start(&g);
     steps = 0;
     for (int i = 0; i < 300; i++)
-        steps += guard_frame(&g, 16.67, 12.0);
+        steps += guard_frame(&g, 16.67, 12.0, 60.0);
     check(steps == 0, "guard: a heavy chain within the budget stays");
     guard_start(&g);
     steps = 0;
     for (int i = 0; i < 300; i++)
-        steps += guard_frame(&g, 30.0, -1);
+        steps += guard_frame(&g, 30.0, -1, 60.0);
     check(steps == 0, "guard: no reading of the chain's time, no step");
+    /* At the native rate the budget is a frame of that rate: at 240 Hz frames of 6.5 ms that the chain made late
+     * (5.17 ms is 240's budget; 4.0 ms without the chain) step it down after two seconds' windows, where at 60 the same
+     * frames are well in time; frames late for 240 by the game's own work (11 ms with a 1 ms chain) do not; a window
+     * is a second's frames at the rate (240 of them), so 480 late frames step it once; and 119.88 judges as 120. */
+    guard_start(&g);
+    steps = 0;
+    for (int i = 0; i < 600 + 480; i++)
+        steps += guard_frame(&g, 6.5, 2.5, 240.0);
+    int at_240 = steps;
+    guard_start(&g);
+    steps = 0;
+    for (int i = 0; i < 600 + 480; i++)
+        steps += guard_frame(&g, 6.5, 2.5, 60.0);
+    int at_60 = steps;
+    guard_start(&g);
+    steps = 0;
+    for (int i = 0; i < 600 + 480; i++)
+        steps += guard_frame(&g, 11.0, 1.0, 240.0);
+    int own_work = steps;
+    guard_start(&g);
+    steps = 0;
+    for (int i = 0; i < 600 + 479; i++)
+        steps += guard_frame(&g, 6.5, 2.5, 240.0);
+    int short_of_two = steps;
+    guard_start(&g);
+    steps = 0;
+    for (int i = 0; i < 600 + 240; i++)
+        steps += guard_frame(&g, 10.0, 3.0, 119.88);
+    check(at_240 == 1 && at_60 == 0 && own_work == 0 && short_of_two == 0 && steps == 1,
+          "guard: frames late for the native rate by the chain's doing step it down, judged at that rate");
+    /* A song's frames late at 240 Hz (one whole late window, then most of another) and then the menus at 60, in time
+     * there: the new rate starts its windows again, so the song's unfinished window is never judged as one of 60's
+     * (its 200 late frames would make a second late window in a row, and a step, at the menus' first frame). */
+    guard_start(&g);
+    steps = 0;
+    for (int i = 0; i < 600; i++)
+        steps += guard_frame(&g, 16.67, 2.5, 60.0);
+    for (int i = 0; i < 240 + 200; i++)
+        steps += guard_frame(&g, 6.5, 2.5, 240.0);
+    for (int i = 0; i < 59; i++)
+        steps += guard_frame(&g, 16.67, 2.5, 60.0);
+    check(steps == 0, "guard: a change of rate starts the windows again");
     /* Motion clarity at 240 Hz: frames shown over four presents run late by the sub-frames' wait (the game's next frame
      * has one refresh), with the chain's time light enough that they would not be late without it: never judged, so
      * never a step; the same frames shown whole are the chain's doing and step it down. */
     guard_start(&g);
     steps = 0;
     for (int i = 0; i < 600 + 240; i++)
-        steps += guard_frame_shown(&g, 18.5, 2.5, 4);
+        steps += guard_frame_shown(&g, 18.5, 2.5, 4, 60.0);
     int shown_over = steps;
     guard_start(&g);
     steps = 0;
     for (int i = 0; i < 600 + 240; i++)
-        steps += guard_frame_shown(&g, 18.5, 2.5, 1);
+        steps += guard_frame_shown(&g, 18.5, 2.5, 1, 60.0);
     check(shown_over == 0 && steps >= 1, "guard: frames shown over motion clarity's sub-frames are not judged");
     int up = UPSCALE_NIS, aa = AA_SMAA_ULTRA, n = 0;
     while (post_lighter(&up, &aa))
@@ -3200,11 +3242,19 @@ static void test_guard(void)
     aa = AA_OFF;
     check(!post_lighter(&up, &aa), "guard: nearest is as light as it goes");
     char words[160];
-    note_words(0, 1, AA_FXAA, words, sizeof words);
+    note_words(0, 1, AA_FXAA, 60, words, sizeof words);
     check(!strcmp(words, "Picture quality lowered to keep 60 FPS: now FXAA"),
           "guard: the note says why, then what the picture is now (never in brackets, read as a cause)");
-    note_words(1, 0, AA_OFF, words, sizeof words);
+    note_words(1, 0, AA_OFF, 60, words, sizeof words);
     check(!strcmp(words, "60 FPS를 지키려고 화질을 낮췄습니다. 지금은 부드럽게 확대"), "guard: the note in Korean");
+    /* At the native rate the note says the rate its frames ran at (none given: 60). */
+    note_words(0, 0, AA_OFF, 240, words, sizeof words);
+    int note_240 = !strcmp(words, "Picture quality lowered to keep 240 FPS: now Smooth upscale");
+    note_words(1, 1, AA_FXAA, 144, words, sizeof words);
+    note_240 &= !strcmp(words, "144 FPS를 지키려고 화질을 낮췄습니다. 지금은 FXAA");
+    note_words(0, 1, AA_OFF, 0, words, sizeof words);
+    check(note_240 && !strcmp(words, "Picture quality lowered to keep 60 FPS: now Anti-aliasing off"),
+          "guard: the note says the rate its frames ran at");
     Settings s;
     settings_default(&s);
     settings_read(&s, "OPENDMT3_PACING", "music");

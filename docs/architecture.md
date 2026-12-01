@@ -524,18 +524,17 @@ in-game layer is drawn in it:
 - **The cost**: the chain's own CPU time a frame and, where the device measures it (two timestamp queries around its
   passes alone), its GPU time go into the counter's log line (never onto the screen: the chip shows a player the
   frames a second and the frame's length).
-- **The safety net**: a frame counts against the chain when it took longer than 16.67 ms with 1 ms to spare and would
-  not have without the chain's own GPU time (its timestamp queries; the CPU's time where the device has none), so a
-  load or a stall of the game's own never counts, nor do the game's first 10 seconds (its loading), nor the frame
-  after one left unshown to catch up with the music (it may go out late in its refresh, two frames' work done in
-  one).
-  - Two windows of 60 frames in a row with 30 such frames each step the chain down for the rest of the run, one step
-    each time: SMAA to FXAA (compiled with the chain, so a step never waits for the compiler), FXAA to none, then
-    FSR 1 or NIS to bilinear.
-  - Each step is logged, shown once for six seconds as the layer's toast at the top of the game (a step during a song
-    waits for the song's end), and written to
-    `openDMT3-picture.txt` beside the DLL, which the launcher puts in its own log when the game ends and then
-    removes.
+- **The safety net**: a frame counts against the chain when it took longer than a frame of the rate it ran at with
+  1 ms to spare (16.67 ms at 60; in a song at the native rate R, 1000/R ms: 4.17 at 240 Hz) and would not have without
+  the chain's own GPU time (its timestamp queries; the CPU's time where the device has none), so a load or a stall of
+  the game's own never counts, nor do the game's first 10 seconds (its loading), nor the frame after one left unshown
+  to catch up with the music (it may go out late in its refresh, two frames' work done in one).
+  - Two windows of a second's frames in a row (60 at 60, R at R; a new rate starts them again) with half of them so
+    each step the chain down for the rest of the run, one step each time: SMAA to FXAA (compiled with the chain, so a
+    step never waits for the compiler), FXAA to none, then FSR 1 or NIS to bilinear.
+  - Each step is logged, shown once for six seconds as the layer's toast at the top of the game with the rate it kept
+    (a step during a song waits for the song's end), and written to `openDMT3-picture.txt` beside the DLL, which the
+    launcher puts in its own log when the game ends and then removes.
 
 ### The game drawn at the screen's size
 

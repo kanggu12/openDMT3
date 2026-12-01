@@ -506,7 +506,9 @@ def picture_steps(own):
     except OSError:
         return []
     for step in steps:
-        log.info("the in-game picture %s to keep 60 frames a second", step)
+        # The layer's line says the rate it kept (60, or a song's at the display's refresh); an older layer's did not,
+        # and it kept 60.
+        log.info("the in-game picture %s", step if "to keep" in step else step + " to keep 60 frames a second")
     try:
         os.remove(path)
     except OSError:

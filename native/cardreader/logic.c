@@ -807,13 +807,13 @@ int64_t jit_lead(const JitClock *j, int64_t slack)
     return jit_work(j) + j->spare + (slack > 0 ? slack : 0);
 }
 
-int guard_frame_shown(Guard *g, double frame_ms, double chain_ms, int presents)
+int guard_frame_shown(Guard *g, double frame_ms, double chain_ms, int presents, double rate)
 {
     /* Shown over sub-frames: the frame's lateness is the sub-frames' wait, not the chain's; neither judged nor
      * counted. */
     if (presents > 1)
         return 0;
-    return guard_frame(g, frame_ms, chain_ms);
+    return guard_frame(g, frame_ms, chain_ms, rate);
 }
 
 void guard_start(Guard *g)
@@ -821,11 +821,20 @@ void guard_start(Guard *g)
     g->seen = g->late = g->bad = 0;
     /* The game's first 10 s load its screens, a stall of its own whatever the chain costs: not counted. */
     g->settle = 600;
+    g->rate = 0;
     g->chain_ms = -1;
 }
 
-int guard_frame(Guard *g, double frame_ms, double chain_ms)
+int guard_frame(Guard *g, double frame_ms, double chain_ms, double rate)
 {
+    /* The rate the frame ran at: the native rate's in a song, 60 elsewhere (and when none is given). */
+    if (!(rate >= GAME_FPS))
+        rate = GAME_FPS;
+    /* A frame at another rate (a song began or ended): its windows start again, judged by its own budget. */
+    if (rate != g->rate) {
+        g->rate = rate;
+        g->seen = g->late = g->bad = 0;
+    }
     /* The chain's time, smoothed over a few frames (one slow reading is not the chain's cost). */
     if (chain_ms >= 0)
         g->chain_ms = g->chain_ms < 0 ? chain_ms : g->chain_ms * 0.75 + chain_ms * 0.25;
@@ -836,14 +845,17 @@ int guard_frame(Guard *g, double frame_ms, double chain_ms)
     /* With no reading of the chain's time there is nothing to say it is the chain. */
     if (g->chain_ms < 0)
         return 0;
-    const double budget = 1000.0 / 60.0 + 1.0;
+    /* A frame of the rate it ran at, with 1 ms to spare: 17.67 ms at 60, 5.17 at 240. */
+    const double budget = 1000.0 / rate + 1.0;
     /* Late, and in time without the chain: the chain's doing (a load or a stall of the game's own is not). */
     if (frame_ms > budget && frame_ms - g->chain_ms <= budget)
         g->late++;
-    if (++g->seen < GUARD_WINDOW)
+    /* A second's frames a window: 60 at 60, 240 at 240 (rounded for an exact rate: 120 at 119.88). */
+    int window = (int)(GUARD_WINDOW * rate / GAME_FPS + 0.5);
+    if (++g->seen < window)
         return 0;
-    /* Two late windows in a row: the chain's cost holds, not a moment's. */
-    g->bad = g->late >= GUARD_NEED ? g->bad + 1 : 0;
+    /* Two late windows in a row (half their frames or more): the chain's cost holds, not a moment's. */
+    g->bad = g->late * GUARD_WINDOW >= GUARD_NEED * window ? g->bad + 1 : 0;
     int step = g->bad >= 2;
     /* A new window either way; after a step, its readings settle first (the GPU time is read four frames late). */
     g->seen = g->late = 0;
@@ -1698,7 +1710,7 @@ int fps_short(double fps)
     return fps > 0 && fps_whole(fps) < 60;
 }
 
-void note_words(int korean, int aa_changed, int aa, char *out, int size)
+void note_words(int korean, int aa_changed, int aa, int fps, char *out, int size)
 {
     /* One short sentence, as the game says its own, then what the picture is now, in the launcher's words for it (the
      * Screen page's names): after "now", never in brackets, which read as the reason or the old setting. "Quality
@@ -1708,7 +1720,11 @@ void note_words(int korean, int aa_changed, int aa, char *out, int size)
         what = aa == AA_FXAA ? "FXAA" : korean ? "안티에일리어싱 끔" : "Anti-aliasing off";
     else
         what = korean ? "부드럽게 확대" : "Smooth upscale";
-    snprintf(out, (size_t)size, korean ? "60 FPS를 지키려고 화질을 낮췄습니다. 지금은 %s" : "Picture quality lowered to keep 60 FPS: now %s",
+    /* The rate its frames ran at (60 unless a song's native rate). */
+    if (fps < GAME_FPS)
+        fps = GAME_FPS;
+    snprintf(out, (size_t)size,
+             korean ? "%d FPS를 지키려고 화질을 낮췄습니다. 지금은 %s" : "Picture quality lowered to keep %d FPS: now %s", fps,
              what);
 }
 
