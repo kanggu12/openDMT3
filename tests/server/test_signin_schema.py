@@ -98,7 +98,11 @@ class OnServers:
             with database.connect() as connection:
                 found = baseline.read_server(connection, self.kind)
                 sqlite_steps = [db.statements(s) for s in db.STEPS[:STEP]]
-                self.assertEqual(baseline.compare(sqlite_steps, STEP, self.kind, found), [])
+                # MariaDB before 10.8 builds an index column's DESC ascending: the comparison takes that as the same
+                # index on such a server (tests/server/test_db_servers.py descending).
+                from tests.server.test_db_servers import descending
+                self.assertEqual(baseline.compare(sqlite_steps, STEP, self.kind, found,
+                                                  descending=descending(connection)), [])
                 self.assertEqual(upgrade.version_of(connection, self.kind), STEP)
                 connection.execute("INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, created_at)"
                                    " VALUES ('NOVA', 'nova', '!', 'DJ NOVA', 'dj nova', 1)")
