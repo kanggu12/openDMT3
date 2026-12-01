@@ -618,9 +618,9 @@ folder and restore it there.
 ## A cache
 
 The services can share a cache: Redis 6.2 or later, or Valkey 7.2 or later, at one address (Cluster and Sentinel are
-out of scope: put a single endpoint, a proxy, in front of them). None is needed: one process reads everything from
-its database, and the database stays the record of everything with a cache too, each write made there first. The
-admin pages' **Server** tab sets one on the Data tile's Details (Cache): what to use, its address and its account,
+out of scope: put a single endpoint, a proxy, in front of them). None is needed, and none is the fastest as openDMT3
+runs today ([what a cache is worth](#what-a-cache-is-worth)); the database stays the record of everything with a cache
+too, each write made there first. The admin pages' **Server** tab sets one on the Data tile's Details (Cache): what to use, its address and its account,
 then a check that must pass before anything is kept (it answers, signs in, is a release openDMT3 takes, writes, reads
 and deletes its keys, passes events on; a user without the rights gets the ACL command its admin runs). The
 deployment's way: `OPENDMT3_CACHE=redis://HOST:6379/0` (`rediss://` with TLS, its certificate checked against the
@@ -653,14 +653,22 @@ so in plain words, the log says it once, and `opendmt3_cache_up` and `opendmt3_c
 process asks it every 15 s besides, so each says how it is now). Every key is under the database's own prefix
 (`opendmt3:<number>:`), so two servers can share one cache, and goes after 300 s at most.
 
-What the services apart share through it today: the site's lists made from everyone's plays (the rankings, the songs
-and their boards, Home's), each kept 300 s under the state of the database it was made in (its newest play and its
-count of changes, which every change, a reset and a restore move on), so a site service started again reads those
-made in the state it finds instead of making them again (a list is 80 to 400 ms of the database's time on a long
-history). One process puts none there: it keeps its lists itself, and its count of changes is its own, from 0 at each
-start, so a list kept under it could come back after changes it does not show; the Server tab and `./dmt3 cache` say
-so. The events that tell a split's services to read a change at once and the counts of the sign-in pages' limits
-come with several processes of a service, which would also make each list once for all of them.
+What the services apart share through it today: the site's lists made from everyone's plays (the rankings, the songs and
+their boards, Home's), each kept 300 s under the state of the database it was made in (its newest play and its count of
+changes, which every change, a reset and a restore move on). One process puts none there: it keeps its lists itself, and
+its count of changes is its own, from 0 at each start, so a list kept under it could come back after changes it does not
+show.
+
+### What a cache is worth
+
+Measured ([testing.md](testing.md#the-services-apart-their-faults-and-a-cache)): with one process a service, as `layout
+split` runs them and the chart too (one replica each), the site keeps the lists it makes itself, so under a crowd of
+cabinets and visitors the cache had none to give in 3,763 asks, and the pages' 95th percentile came 5 to 27 ms later
+with it, their medians the same. No cache, the default, is the fastest there, as with one process. A cache pays after
+the site service starts again, which reads the lists of the state it finds instead of making them (each 80 to 400 ms of
+the database's time on a long history), and with several processes of one service, each list then made once for all of
+them; those come later, with the sign-in pages' counts and limits and the events that tell the services to read a change
+at once shared through it. The Server tab's Cache row and `./dmt3 cache` say it in short.
 
 ## The services apart
 

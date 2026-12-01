@@ -560,13 +560,17 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         answer = self.call("GET", "/api/v1/server/cache", self.token("BOSS")).json()
         self.assertEqual((answer["configured"], answer["up"], answer["away"]), (True, False, True))
 
-    def test_one_process_says_what_a_cache_is_for_and_a_splits_services_never(self):
-        # CACHE-23: one process puts none of its lists in a cache (CACHE-22): its Cache row says so, with what a cache
-        # is for, with no cache and with one answering, in either language, and GET /api/v1/server/cache gives it
-        # among the row's notes; a split's service never says it.
+    def test_the_cache_row_says_what_a_cache_is_worth_with_each_layout(self):
+        # CACHE-23: what a cache is worth, as measured (docs/testing.md), on the Cache row and among
+        # GET /api/v1/server/cache's notes, with no cache and with one answering, in either language: one process puts
+        # none of its lists in it (CACHE-22), so it adds nothing and none is the fastest; with one process a service
+        # (a split's service) none is the fastest too, and a cache pays after the site starts again or with several
+        # processes of a service.
         from opendmt3.server.services import cache, records
         from tests.server.test_cache import FakeClient
-        words = "One process keeps its lists (rankings, songs) itself. A cache is shared by the services run apart."
+        words = "One process keeps its own lists, so a cache adds nothing here and none is the fastest."
+        apart = ("With one process a service, the site keeps its own lists and no cache is the fastest. A cache pays "
+                 "after the site starts again, or with several processes of a service.")
         token = self.token("BOSS")
         self.assertIn(words, self.page("/admin/server?more=data"))
         self.site.settings = settings_mod.Settings(self.site.data_dir, argv=(), environ={
@@ -581,12 +585,22 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.client.cookies.set("opendmt3_lang", "ko")
         korean = self.page("/admin/server?more=data")
         self.client.cookies.set("opendmt3_lang", "en")
-        self.assertIn("한 프로세스는 순위·곡 목록을 스스로 둡니다. 캐시는 서비스를 따로 돌릴 때 함께 씁니다.", korean)
-        # The admin service of a split: its services share the lists, nothing to say.
+        self.assertIn("한 프로세스는 목록을 스스로 두어 캐시가 보탤 것이 없고, 캐시 없음이 가장 빠릅니다.", korean)
+        self.assertNotIn(apart, page)
+        # The admin service of a split: what it is worth with one process a service, never one process's words.
         self.site.split("admin")
         self.addCleanup(records.share, False)
-        self.assertNotIn(words, self.page("/admin/server?more=data"))
-        self.assertNotIn(words, self.call("GET", "/api/v1/server/cache", token).json()["notes"])
+        page = self.page("/admin/server?more=data")
+        self.assertIn(apart, page)
+        self.assertNotIn(words, page)
+        # Last among the notes, under who set the cache (that note stays next to the cache it is about).
+        self.assertEqual(self.call("GET", "/api/v1/server/cache", token).json()["notes"],
+                         ["Set by OPENDMT3_CACHE", apart])
+        self.client.cookies.set("opendmt3_lang", "ko")
+        korean = self.page("/admin/server?more=data")
+        self.client.cookies.set("opendmt3_lang", "en")
+        self.assertIn("서비스마다 프로세스가 하나면 사이트가 목록을 스스로 두어 캐시 없음이 가장 빠릅니다. 캐시는 사이트를 "
+                      "다시 켠 뒤나 한 서비스를 여러 프로세스로 돌릴 때 값을 합니다.", korean)
 
     def test_under_compose_the_cache_row_gives_the_dmt3_command(self):
         # CACHE-18: under Docker Compose the Data tile's Cache row gives ./dmt3 cache's command in a box to copy: with

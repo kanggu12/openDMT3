@@ -93,13 +93,14 @@ directories, on the sites, the admin pages and the launcher.
   keys, passes events on; a user without the rights gets the ACL command its admin runs) and says whether it answers;
   `OPENDMT3_CACHE` is the deployment's way, `GET /api/v1/server/cache` and `POST /api/v1/server/cache/test` the API's.
   Apart, the site's lists made from everyone's plays go through it, so a site started again reads them instead of making
-  them again (one process keeps its own, and says so). A cache that is away, slow or restarted never stops the server:
-  every read is made from the database meanwhile, the tile says so, and `opendmt3_cache_up` with the dashboard's cache
-  panels shows it. The image and the packages carry its driver (redis-py 8.1.0). With Docker Compose, `./dmt3 cache on`
-  puts a Valkey beside the server with either layout (its password made and kept in `.env`, the server's own checks
-  passed before it is kept; a step that does not pass leaves the server as it was), `./dmt3 cache` says how it answers,
-  `./dmt3 cache off` takes it away, and the Server tab gives the command; on Kubernetes the chart runs a Valkey of its
-  own beside the server (`cache.valkey.enabled`) or names yours ([A cache](docs/server.md#a-cache)).
+  them again; one process keeps its own. With one process a service none is the fastest, as measured, and the Server
+  tab, `./dmt3 cache` and the guide say when a cache pays. A cache that is away, slow or restarted never stops the
+  server: every read is made from the database meanwhile, the tile says so, and `opendmt3_cache_up` with the dashboard's
+  cache panels shows it. The image and the packages carry its driver (redis-py 8.1.0). With Docker Compose, `./dmt3
+  cache on` puts a Valkey beside the server with either layout (its password made and kept in `.env`, the server's own
+  checks passed before it is kept; a step that does not pass leaves the server as it was), `./dmt3 cache` says how it
+  answers, `./dmt3 cache off` takes it away, and the Server tab gives the command; on Kubernetes the chart runs a Valkey
+  of its own beside the server (`cache.valkey.enabled`) or names yours ([A cache](docs/server.md#a-cache)).
 
 ### Changed
 

@@ -58,8 +58,12 @@ SPLIT_SERVICES = ("game", "site", "admin")
 # network, and its lines in .env (CACHE_BESIDE: it is there; CACHE_URL and CACHE_PASSWORD: what the server is told).
 VALKEY_FILE = os.path.join(ROOT, "packaging", "docker", "valkey.yaml")
 CACHE_SERVICE, CACHE_URL_BESIDE = "cache", "redis://cache:6379/0"
-# What a cache does for one process: nothing of its lists goes there (web/cache.py), the services apart share them.
-ONE_PROCESS_CACHE = "One process keeps its own lists: a cache serves the services run apart."
+# What a cache is worth, as the Server tab's Cache row says it (measured: docs/testing.md): one process puts none of
+# its lists there (web/cache.py); with one process a service the site keeps its own and reads the cache's only after
+# it starts again. Each line within a terminal's 80 columns.
+ONE_PROCESS_CACHE = "One process keeps its own lists: a cache adds nothing, none is the fastest."
+APART_CACHE = ("Each service in one process: the site keeps its own lists, none is the fastest.",
+               "A cache pays after the site restarts, or with several processes of a service.")
 CACHE_BESIDE_ENV, CACHE_URL_ENV, CACHE_PASSWORD_ENV = "CACHE_BESIDE", "CACHE_URL", "CACHE_PASSWORD"
 # Where each release's server image is published (for amd64 and arm64, by .github/workflows/release.yml): the one a
 # clone uses unless --build is asked for, at the version the clone carries.
@@ -1751,10 +1755,10 @@ def cache_now():
     if beside:
         state, health = compose_states().get(CACHE_SERVICE, ("not made", ""))
         say("  %-7s %s%s" % (CACHE_SERVICE, state or "not made", " (%s)" % health if health else ""))
-    if not split():
-        # One process puts nothing in a cache (its lists are its own): said, so that one is not taken for a faster
-        # site, with what it is for (the Server tab's Cache row says the same).
-        say(ONE_PROCESS_CACHE)
+    # What a cache is worth with this layout, as the Server tab's Cache row says it: so that one is not taken for a
+    # faster site (none is the fastest in both).
+    for line in APART_CACHE if split() else (ONE_PROCESS_CACHE,):
+        say(line)
     if is_running():
         # The running server's own check of the cache it is set to (the .env's, or one its Server tab names).
         code, out = run(in_server(["--cache-check"], True), capture=True)

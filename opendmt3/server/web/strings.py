@@ -1580,9 +1580,13 @@ TEXT = {
     "settings.cache.set_up": ("Set up a cache", "캐시 설정"),
     "settings.cache.password_set": (" (password set)", " (비밀번호 설정됨)"),
     "settings.cache.unnamed": ("The cache", "캐시"),
-    "settings.cache.one_process": ("One process keeps its lists (rankings, songs) itself. A cache is shared by the "
-                                   "services run apart.",
-                                   "한 프로세스는 순위·곡 목록을 스스로 둡니다. 캐시는 서비스를 따로 돌릴 때 함께 씁니다."),
+    "settings.cache.one_process": ("One process keeps its own lists, so a cache adds nothing here and none is the "
+                                   "fastest.",
+                                   "한 프로세스는 목록을 스스로 두어 캐시가 보탤 것이 없고, 캐시 없음이 가장 빠릅니다."),
+    "settings.cache.apart": ("With one process a service, the site keeps its own lists and no cache is the fastest. A "
+                             "cache pays after the site starts again, or with several processes of a service.",
+                             "서비스마다 프로세스가 하나면 사이트가 목록을 스스로 두어 캐시 없음이 가장 빠릅니다. 캐시는 "
+                             "사이트를 다시 켠 뒤나 한 서비스를 여러 프로세스로 돌릴 때 값을 합니다."),
     "settings.cache.beside_on": ("Or a Valkey beside the server, its password made and kept in .env, on the server PC:",
                                  "또는 서버 옆에 Valkey를 두려면 서버 PC에서(비밀번호는 만들어 .env에 둡니다):"),
     "settings.cache.beside_off": ("A Valkey beside the server, from ./dmt3 cache on. To take it away, on the server "

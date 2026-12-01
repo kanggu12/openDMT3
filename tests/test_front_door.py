@@ -1707,9 +1707,9 @@ class CacheCommandTest(RecordedDocker):
         self.assertIn("      ok    Its release: Valkey 8.1.12", self.said)
         self.assertIn("    The cache passed every check.", self.said)
         self.assertFalse([line for line in self.said if "INFO" in line])
-        # One process: what the cache does for it said (none of its lists go there; the services apart share them).
+        # One process: what the cache is worth to it said (none of its lists go there; none is the fastest).
         self.assertTrue(self.said[-3].startswith("Ready: the server has it"))
-        self.assertEqual(self.said[-2:], ["One process keeps its own lists: a cache serves the services run apart.",
+        self.assertEqual(self.said[-2:], ["One process keeps its own lists: a cache adds nothing, none is the fastest.",
                                           "Off again: ./dmt3 cache off"])
         # Every command now takes the cache's file; cache alone says it is there.
         self.assertIn(valkey, self.files(dmt3.compose("ps")))
@@ -1803,6 +1803,16 @@ class CacheCommandTest(RecordedDocker):
         # Apart, the services share it (one process's words never said).
         self.assertTrue([line for line in self.said if line.startswith("Ready: the server's services share it")])
         self.assertNotIn(dmt3.ONE_PROCESS_CACHE, self.said)
+        # cache alone apart: what it is worth with one process a service, as the Server tab's Cache row says it.
+        del self.said[:]
+        with mock.patch.object(dmt3, "is_running", return_value=True):
+            self.assertEqual(dmt3.main(["cache"]), 0)
+        self.assertEqual(self.said[2:4], ["Each service in one process: the site keeps its own lists, none is the "
+                                          "fastest.",
+                                          "A cache pays after the site restarts, or with several processes of a "
+                                          "service."])
+        self.assertNotIn(dmt3.ONE_PROCESS_CACHE, self.said)
+        self.assertTrue(all(len(line) <= 80 for line in self.said))
         # The layout's move keeps it: one process again with the cache's file.
         self.assertEqual(self.files(dmt3.compose("up"))[-1], valkey)
         # A stopped server: the Valkey checked and kept, the server left stopped, its next start takes it.
@@ -1823,7 +1833,7 @@ class CacheCommandTest(RecordedDocker):
         with mock.patch.object(dmt3, "is_running", return_value=True):
             self.assertEqual(dmt3.main(["cache"]), 0)
         self.assertEqual(self.said, ["Cache: none beside the server",
-                                     "One process keeps its own lists: a cache serves the services run apart.",
+                                     "One process keeps its own lists: a cache adds nothing, none is the fastest.",
                                      "The server has no cache: it reads everything from its database.",
                                      "On: ./dmt3 cache on (a Valkey beside the server, its password kept in .env)"])
         # Within a terminal's 80 columns, as every ./dmt3 command's words.

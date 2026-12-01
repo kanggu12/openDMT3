@@ -296,10 +296,6 @@ def cache_view(site, w, settings=None):
                                              address=said(config)))
             else:
                 out.update(lamp="bad", text=w("settings.cache.away"), away=True)
-    if getattr(site, "role", "all") == "all":
-        # One process puts nothing in a cache (web/cache.py: its lists are its own): said, so that a cache set here
-        # is not taken for a faster site, and the way it pays is named.
-        out["notes"].append(w("settings.cache.one_process"))
     fixed = (settings.value("cache.url").fixed_by or settings.value("cache.kind").fixed_by)
     out["go"] = None if fixed else (w("settings.cache.change" if config is not None else "settings.cache.set_up"),
                                     wizard.address("/admin/server", "cache"))
@@ -314,6 +310,12 @@ def cache_view(site, w, settings=None):
     if fixed and out["command"] is None:
         # Who fixed it, where no command's words say it already (./dmt3 cache on's do, in plain words).
         out["notes"].append(w("settings.set_by", by=fixed))
+    # Last, under what the row says of the cache itself: what a cache is worth here, as measured (docs/testing.md).
+    # One process puts none of its lists in it (web/cache.py); with one process a service the site keeps its own and
+    # reads the cache's only after it starts again. Said so that a cache is not taken for a faster site: none is the
+    # fastest in both.
+    out["notes"].append(w("settings.cache.one_process" if getattr(site, "role", "all") == "all"
+                          else "settings.cache.apart"))
     return out
 
 

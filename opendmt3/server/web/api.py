@@ -1296,8 +1296,8 @@ def routes(site):
         if refused:
             return refused
         found = server_tab.cache_view(site, _words(request))
-        # The row's notes too (what waits for the next start, who set it, what a cache is for one process): every
-        # line the tile says, as the page's other calls give theirs.
+        # The row's notes too (what waits for the next start, who set it, what a cache is worth with the layout):
+        # every line the tile says, as the page's other calls give theirs.
         return JSONResponse(dict({key: found[key] for key in ("configured", "address", "up", "server", "since",
                                                                "error", "text", "notes", "away", "command")},
                                  note=found["command_note"]))

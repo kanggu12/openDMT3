@@ -201,6 +201,47 @@ on a server database those lists are made behind the answer, so no visitor waits
 22 s and the sender killed while it was away, a new sender going on: on PostgreSQL, MySQL and MariaDB every result
 kept exactly once (4, 5 and 1 of them through the spool), none lost, the spool empty after.
 
+## The services apart, their faults and a cache
+
+`tests/e2e/split/race.sh OUT 2 BACKEND` with `OPENDMT3_DB_IMAGES` and `OPENDMT3_CACHE_IMAGE`: the game, site and
+admin services started at the same moment on an empty database, two rounds a cell, the seconds from their start to
+each one's readiness (the cache, when there is one, started before the database, so both kinds of cell give the
+database the same head start; the cells with a cache ran later, at loads 8 to 10 against 2 to 5). Every cell passed:
+the database made once at this version, the three rows of presence, no traceback, and with the cache every service
+saying it answers.
+
+| Database | Ready without a cache (game, site, admin) | With a Valkey 8.1 beside them |
+|:---|:---|:---|
+| PostgreSQL 13 | 2.8, 2.9, 3.1 s | 3.0, 3.2, 3.5 s |
+| PostgreSQL 17 | 2.7, 2.9, 3.0 s | 3.0, 3.1, 3.3 s |
+| PostgreSQL 19 | 1.9, 1.9, 2.1 s | 2.9, 3.1, 3.2 s |
+| MariaDB 10.6 | 4.9, 5.0, 5.2 s | 5.0, 5.2, 5.3 s |
+| MariaDB 11.8 | 4.9, 5.0, 5.2 s | 5.9, 6.0, 6.2 s |
+| MariaDB 12.3 | 6.8, 6.9, 7.0 s | 6.8, 7.0, 7.2 s |
+
+`tests/e2e/split/faults.sh OUT`: the three services on PostgreSQL 17 with a Valkey behind faults.py's proxy, eight
+cabinets on the game service, a signed-in visitor on the site and the admin site asked, a fault at a time with a quiet
+while after each. All 54 checks passed:
+
+| Fault | What held |
+|:---|:---|
+| The cache stopped for 45 s | Every cabinet online, the site's pages answering (95 % within 18 ms), each service saying the cache away, then answering again 13 to 25 s after it was back (its pause, 5 s then 30 s, and a keeper's ask every 15 s) |
+| Slowed past the server's wait (0.5 s an answer) for 45 s | The same; answering again 3 to 26 s after |
+| Slowed within the wait (0.05 s) for 30 s | Never said away, the pages as before |
+| Restarted (its keys gone) | Every cabinet online, the pages answering, the cache answering again within 9 s |
+| The game service stopped for 20 s | `docker stop` 0.31 s, exit 0; its row of presence gone at once and back 0.7 s after its start; every cabinet linked again 0.6 s after; the site and the admin site answering throughout |
+| The site service stopped | 0.50 s, exit 0; every cabinet online throughout; its pages back, the visitor's sign-in kept (one signing secret) |
+| The admin service stopped | 0.59 s, exit 0; every cabinet online and the site answering throughout |
+| All of it | 291 results sent by the cabinets, none lost; no traceback in any service's log |
+
+The crowd on the services apart on PostgreSQL 17 (`crowd.sh OUT 10 postgresql+split postgresql+split+cache`), one
+after the other on a PC with other work (loads 3 to 5): both passed, every cabinet online, every stage kept, card
+logins 6 ms at the median and 11 ms for 95 % in both. The pages' medians were the same within 5 ms; their 95th
+percentiles came 5 to 27 ms later with the cache (Home 127 and 141 ms, Songs 111 and 138 ms, a typical DJ 100 and 116
+ms). The cache found no list in 3,763 asks: one site process keeps the lists it makes itself, and reads the cache's
+only once it starts again (those of the state it finds); no other process makes them. A cache pays where several
+processes of the site read the same lists; with one process of each service it costs that little.
+
 ## Wine
 
 `packaging/wine` is the image: Wine, a virtual screen and the tools to click and take screenshots, with no network.
