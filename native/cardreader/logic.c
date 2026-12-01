@@ -2449,7 +2449,7 @@ void mix_run_s32(const MixShape *m, MixState *st, int32_t *x, int frames, int ch
 /* ----------------------------------------------------------------------------------------- the native rate */
 
 /* The song states' class tables in the build measured: CViewerState, CDemoState, CInGameTutorialState, CTutorialState
- * and MainGame (each one's update, its table's slot 9, calls the score player's update 0x7007d0). */
+ * and the main game's own (each one's update, its table's slot 9, calls the score player's update 0x7007d0). */
 const uint32_t NATIVE_SONG_TABLES[NATIVE_SONG_STATES] = {0x00756014, 0x0075714c, 0x00759734, 0x0075994c, 0x00766474};
 
 int native_song_state(uint32_t table)
