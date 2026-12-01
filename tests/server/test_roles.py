@@ -5,6 +5,7 @@ its next step, what a split cannot run on: SQLite's file (one process's), or a d
 the split on a database server is tests/e2e/split's."""
 
 import asyncio
+import importlib.util
 import os
 import shutil
 import socket
@@ -36,9 +37,8 @@ class RoleTest(unittest.TestCase):
 
     def test_each_role_opens_its_own_listeners_alone(self):
         # SPLIT-05
-        try:
-            import uvicorn  # noqa: F401 (the site's library: the site's roles need it)
-        except ImportError:
+        # The site's library: the site's roles need it.
+        if importlib.util.find_spec("uvicorn") is None:
             self.skipTest("needs uvicorn")
         found = {}
         for role in ("game", "site", "admin"):
