@@ -1337,8 +1337,8 @@ def cmd_expose(args):
     now = settings(data)
     say(tr("The players' address: https://%s/") % name)
     if own:
-        say("The site's certificate: %s, valid until %s. Caddy serves it as it is: expose again with the new files "
-            "when it is renewed." % (own["subject"], time.strftime("%Y-%m-%d", time.gmtime(own["not_after"]))))
+        say(tr("The site's certificate: %s, valid until %s. Caddy serves it as it is: expose again with the new files "
+               "when it is renewed.") % (own["subject"], time.strftime("%Y-%m-%d", time.gmtime(own["not_after"]))))
     say(admin_line(data))
     say(tr("Caddy's settings: %s") % path)
     server = tr("Restart the server (%s stop, then %s start): the site then answers through Caddy only.") % (

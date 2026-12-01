@@ -952,7 +952,10 @@ class KoreanFirstWordsTest(unittest.TestCase):
         # What is the same in every language: a value alone, a command to type, a listing's columns.
         alike = {"  %s", "%s: %s", "  %d. %s", "  sudo ufw %s %d/tcp",
                  "  sudo firewall-cmd --permanent --%s-port=%d/tcp", "  sudo firewall-cmd --reload",
-                 "%s  %-7s  %8d bytes"}
+                 "%s  %-7s  %8d bytes",
+                 # The database's try of the copy, table by table, and the trusted authorities' list: their words
+                 # are the site's in the terminal's language, the columns the same in both.
+                 "  %-24s %10s %10s", "%s  %s", "  %s  %s", "%s  %s, %s, %s (%s)"}
 
         def written(node):
             """The texts written in place in what a line says: a literal, a format's, either side of a choice;

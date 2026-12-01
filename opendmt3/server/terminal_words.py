@@ -148,6 +148,10 @@ KO = {
         "다른 PC는 다시 사이트의 포트로 바로 엽니다(서버 다시 시작: %s restart).",
     "expose needs the site's name: %s expose dmt3.example.org":
         "expose에는 사이트 이름이 필요합니다: %s expose dmt3.example.org",
+    "The site's certificate: %s, valid until %s. Caddy serves it as it is: expose again with the new files when it is "
+    "renewed.":
+        "사이트 인증서: %s, %s까지 유효합니다. Caddy가 그대로 씁니다. 인증서를 새로 받으면 새 파일로 expose를 다시 "
+        "실행하세요.",
     "the admin pages are off: %s setup --admin-port %d turns them on":
         "관리 페이지가 꺼져 있습니다. 켜기: %s setup --admin-port %d",
     "The players' address: https://%s/": "플레이어가 여는 주소: https://%s/",
@@ -194,6 +198,36 @@ KO = {
     "this copy": "이 사본",
     "The server is stopped%s. To remove it, delete %s.": "서버를 껐습니다%s. 지우려면 %s 폴더를 지우세요.",
     " and its data kept in %s": "(데이터는 %s에 남아 있습니다)",
+    # ---- a data folder the server may not write: said before anything is made in it, with the one next step.
+    "the data folder %s": "데이터 폴더 %s",
+    "%s in the data folder %s": "%s(데이터 폴더 %s 안)",
+    "%s cannot be written (%s): the server runs as the user %s in its container; on the host, give it the folder "
+    "mounted at %s: chown -R %s FOLDER":
+        "%s에 쓸 수 없습니다(%s). 서버는 컨테이너 안에서 사용자 %s로 실행됩니다. 호스트에서 %s에 마운트한 폴더를 그 "
+        "사용자에게 주세요: chown -R %s FOLDER",
+    "this user": "이 사용자",
+    "%s cannot be written (%s): give it to %s, the user this server runs as, or start the server with --data naming "
+    "a folder that user may write":
+        "%s에 쓸 수 없습니다(%s). 이 서버를 실행하는 사용자 %s에게 그 폴더를 주거나, 그 사용자가 쓸 수 있는 폴더를 "
+        "--data로 지정해 서버를 시작하세요",
+    # ---- the database: --database-state, and --copy-database's try of the copy (the Server tab's words beside them).
+    "serves from: %s": "지금 쓰는 데이터베이스: %s",
+    "nothing yet": "아직 없음",
+    "next start:  %s %s": "다음 시작:  %s %s",
+    "switches:    %s": "전환:  %s",
+    "yes, copying the data first": "예, 데이터를 먼저 복사합니다",
+    "no": "아니요",
+    "replace allowed for: %s": "덮어써도 되는 대상: %s",
+    "there is no database in %s to copy": "%s에 복사할 데이터베이스가 없습니다",
+    "  %-24s %10s rows there": "  %-24s %10s행 있음",
+    "the switch may replace what %s holds": "전환할 때 %s에 있는 데이터를 덮어쓸 수 있습니다",
+    # ---- the trusted authorities: --trust, --trust-add and --trust-remove.
+    "refused: %s cannot be read (%s)": "할 수 없습니다. %s 파일을 읽을 수 없습니다(%s)",
+    "added here": "여기서 추가함",
+    "expired": "만료됨",
+    "not_yet": "아직 유효하지 않음",
+    "%d days left": "%d일 남음",
+    "own (%s): %s  %s": "연결 자체의 인증 기관(%s): %s  %s",
 }
 
 

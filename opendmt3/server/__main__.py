@@ -442,38 +442,39 @@ def database_command(args, data, settings):
     words) and the switch's state, printed; 0, or 2 with the refusal in one line."""
     from opendmt3.server.db import config as dbconfig
     from opendmt3.server.web import strings
-    w = strings.words("en")
+    # The site's words it borrows in the terminal's language, as its own lines are (tr).
+    w = strings.words(language.terminal())
     if args.database_state:
         found = switch.state(data, settings)
         last = found["in_use"]
-        print("serves from: %s" % ("%s %s" % (last["kind"], last["address"]) if last else "nothing yet"))
-        print("next start:  %s %s" % (found["next"]["kind"] or "", found["next"]["address"]))
-        print("switches:    %s" % ("yes, copying the data first" if found["switches"] else "no"))
+        print(tr("serves from: %s") % ("%s %s" % (last["kind"], last["address"]) if last else tr("nothing yet")))
+        print(tr("next start:  %s %s") % (found["next"]["kind"] or "", found["next"]["address"]))
+        print(tr("switches:    %s") % (tr("yes, copying the data first") if found["switches"] else tr("no")))
         if found["failed"]:
             print(w("settings.switch_failed", to=found["failed"]["to"], why=found["failed"]["why"]))
         if found["replace_for"]:
-            print("replace allowed for: %s" % found["replace_for"])
+            print(tr("replace allowed for: %s") % found["replace_for"])
         return 0
     try:
         target = dbconfig.parse(args.copy_database, password=os.environ.get("OPENDMT3_DB_PASSWORD"))
         if not os.path.isfile(switch.sqlite_file(data)):
-            raise dbconfig.ConfigError("there is no database in %s to copy" % data)
+            raise dbconfig.ConfigError(tr("there is no database in %s to copy") % data)
         result = switch.try_copy(data, target, replace=args.replace)
     except Exception as e:  # noqa: BLE001 - every refusal is said in one line, as the page's job says it
         held = getattr(e, "held", None)
-        print("refused: %s" % e, file=sys.stderr)
+        print(tr("refused: %s") % refusal(e), file=sys.stderr)
         if held:
             for name, rows in held.items():
                 if rows:
-                    print("  %-24s %10s rows there" % (name, "{:,}".format(rows)), file=sys.stderr)
+                    print(tr("  %-24s %10s rows there") % (name, "{:,}".format(rows)), file=sys.stderr)
         return 2
     print(w("job.done.copy_database", rows=result["rows"], target=target.shown()))
     print("  %-24s %10s %10s" % (w("settings.copy.table"), w("settings.copy.rows_from"), w("settings.copy.rows_to")))
     for table in result["tables"]:
         print("  %-24s %10s %10s" % (table["name"], "{:,}".format(table["source"]), "{:,}".format(table["target"])))
-    print("backed up as %s" % result["backup"])
+    print(tr("backed up as %s") % result["backup"])
     if args.replace:
-        print("the switch may replace what %s holds" % target.shown())
+        print(tr("the switch may replace what %s holds") % target.shown())
     return 0
 
 
@@ -481,7 +482,8 @@ def trust_command(args, data, settings):
     """--trust, --trust-add FILE and --trust-remove FINGERPRINT: the Server tab's trusted authorities, printed, added
     and removed in the same words; 0, or 2 with the refusal in one line."""
     from opendmt3.server.web import strings
-    w = strings.words("en")
+    # The site's words it borrows in the terminal's language, as its own lines are (tr).
+    w = strings.words(language.terminal())
     try:
         if args.trust_add:
             if args.trust_add == "-":
@@ -502,10 +504,10 @@ def trust_command(args, data, settings):
             print(w("trust.removed", subject=gone.get("subject", gone.get("fingerprint", ""))))
             return 0
     except OSError as e:
-        print("refused: %s cannot be read (%s)" % (args.trust_add, e.strerror), file=sys.stderr)
+        print(tr("refused: %s cannot be read (%s)") % (args.trust_add, e.strerror), file=sys.stderr)
         return 2
     except trust.TrustError as e:
-        print("refused: %s" % e, file=sys.stderr)
+        print(tr("refused: %s") % refusal(e), file=sys.stderr)
         return 2
     found = trust.authorities(data, settings)
     if not found:
@@ -514,17 +516,19 @@ def trust_command(args, data, settings):
         if each.get("error"):
             print("%s  %s" % (each.get("fingerprint", ""), w("trust.unreadable", why=each["error"])))
             continue
-        where = w("settings.set_by", by=each["by"]) if each["source"] == "deployment" else "added here"
+        where = w("settings.set_by", by=each["by"]) if each["source"] == "deployment" else tr("added here")
+        # Its state in the terminal's words (the English is the state's own name, as the API gives it).
+        state = {"ok": tr("ok"), "expired": tr("expired"), "not_yet": tr("not_yet")}.get(each["state"], each["state"])
         print("%s  %s, %s, %s (%s)" % (each["fingerprint"], each["subject"], w(
             {"expired": "trust.expired_on", "not_yet": "trust.not_yet"}.get(each["state"], "trust.until"),
             day=trust._day(each["not_after"] if each["state"] != "not_yet" else each["not_before"])),
-            "%d days left" % each["days_left"] if each["state"] == "soon" else each["state"], where))
+            tr("%d days left") % each["days_left"] if each["state"] == "soon" else state, where))
         if not each.get("serial_ok", True):
             print("  " + w("trust.serial", serial=each.get("serial")))
     for each in trust.own_authorities(settings):
         # Whose: the connection's name before its part when its reader gives one ("own (PostgreSQL database)").
         whose = " ".join(part for part in (each.get("label"), each["what"]) if part)
-        print("own (%s): %s  %s" % (whose, each["path"], each.get("subject") or each.get("error", "")))
+        print(tr("own (%s): %s  %s") % (whose, each["path"], each.get("subject") or each.get("error", "")))
     return 0
 
 
@@ -565,19 +569,19 @@ def unwritable_words(data, where, why):
     """A part of the data folder this run may not write (`where`, the folder or something in it), in words with the
     one next step: in a container, the host's folder given to the user the server runs as (its numbers, for chown);
     elsewhere, the folder given to this user, or another folder named with --data."""
-    what = ("the data folder %s" % data if os.path.abspath(where) == os.path.abspath(data)
-            else "%s in the data folder %s" % (os.path.relpath(where, data), data))
+    what = (tr("the data folder %s") % data if os.path.abspath(where) == os.path.abspath(data)
+            else tr("%s in the data folder %s") % (os.path.relpath(where, data), data))
     if hasattr(os, "getuid") and sources.in_container():
         ids = "%d:%d" % (os.getuid(), os.getgid())
-        return ("%s cannot be written (%s): the server runs as the user %s in its container; on the host, give it the "
-                "folder mounted at %s: chown -R %s FOLDER" % (what, why, ids, data, ids))
+        return (tr("%s cannot be written (%s): the server runs as the user %s in its container; on the host, give it "
+                   "the folder mounted at %s: chown -R %s FOLDER") % (what, why, ids, data, ids))
     import getpass
     try:
         user = getpass.getuser()
     except Exception:  # noqa: BLE001  (a user with no name on this system: its number says it)
-        user = "uid %d" % os.getuid() if hasattr(os, "getuid") else "this user"
-    return ("%s cannot be written (%s): give it to %s, the user this server runs as, or start the server with --data "
-            "naming a folder that user may write" % (what, why, user))
+        user = "uid %d" % os.getuid() if hasattr(os, "getuid") else tr("this user")
+    return (tr("%s cannot be written (%s): give it to %s, the user this server runs as, or start the server with "
+               "--data naming a folder that user may write") % (what, why, user))
 
 
 def database_now(data, settings):
@@ -810,7 +814,7 @@ def main(argv=None):
         run_settings.check()
         settings_mod.apply(args, run_settings)
     except settings_mod.SettingsError as e:
-        print("refused: %s" % e, file=sys.stderr)
+        print(tr("refused: %s") % refusal(e), file=sys.stderr)
         return 2
     for key in run_settings.unknown():
         # Another version's setting, or a typo: kept as it is, and said once.
@@ -823,7 +827,7 @@ def main(argv=None):
         args.trust and not (args.trust_add or args.trust_remove))
     problem = None if reads_only else unwritable(data)
     if problem:
-        print("refused: %s" % problem, file=sys.stderr)
+        print(tr("refused: %s") % problem, file=sys.stderr)
         return 2
     if args.save and not args.catalog:
         p.error("--save goes with --catalog PATH")
@@ -925,12 +929,13 @@ def main(argv=None):
             # A database this start cannot open as its settings say (a switch it cannot make, a server named without
             # its host, its database or its user, a server that refuses it, too old, or an account without the
             # rights the first start needs: the command that gives them): said in one line, nothing served.
-            print("refused: %s" % e, file=sys.stderr)
+            print(tr("refused: %s") % refusal(e), file=sys.stderr)
             return 2
         except PermissionError as e:
             # A file or folder of the data folder the check before could not foresee (one made as another user while
             # this run started): said as the check says it, never a traceback.
-            print("refused: %s" % unwritable_words(data, e.filename or data, e.strerror or str(e)), file=sys.stderr)
+            print(tr("refused: %s") % unwritable_words(data, e.filename or data, e.strerror or str(e)),
+                  file=sys.stderr)
             return 2
         if asked["action"] != "restart":
             break

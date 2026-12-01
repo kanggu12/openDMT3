@@ -341,6 +341,21 @@ class CommandTest(unittest.TestCase):
         self.assertIn("switches:    yes, copying the data first", out)
         self.assertIn("The last start did not switch to postgresql://u@db:5432/n: it did not answer", out)
 
+    def test_the_database_commands_speak_the_terminals_language(self):
+        # SWITCH-13: on a system shown in Korean, --database-state and --copy-database say their lines in Korean, as
+        # every other command of the server does (terminal_words.py), and the site's words they borrow too.
+        with mock.patch.dict(os.environ, {"LANG": "ko_KR.UTF-8"}):
+            code, out, err = self.run_main("--database-state")
+            self.assertEqual(code, 0, err)
+            self.assertIn("지금 쓰는 데이터베이스: sqlite %s" % switch.sqlite_file(self.data), out)
+            self.assertIn("전환:  아니요", out)
+            code, out, err = self.run_main("--copy-database", "sqlite:///" + self.target)
+        self.assertEqual(code, 0, err)
+        # The page's own words for the try of the copy (job.done.copy_database), then its backup's line.
+        self.assertIn("복사가 됩니다: ", out)
+        self.assertIn("백업했습니다: ", out)
+        self.assertNotIn("backed up as", out)
+
     def test_replace_alone_and_an_address_that_cannot_be_read_are_refused(self):
         code, out, err = self.run_main("--replace")
         self.assertEqual(code, 2)
