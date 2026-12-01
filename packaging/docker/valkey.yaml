@@ -1,0 +1,40 @@
+# A cache beside the server for its services to share (docs/server.md "A cache"), with the one process (compose.yaml)
+# or the services apart (compose.split.yaml): Valkey, nothing of it saved on a disk (the database is the record of
+# everything), published nowhere, reached by the server at cache:6379 on the project's network. ./dmt3 cache on starts
+# it, checks it with the server's own checks, and only then keeps it in .env, which every ./dmt3 command then follows:
+#   ./dmt3 cache on
+# By hand, .env gives it its password and names it to the server (the server takes it at its next start):
+#   CACHE_BESIDE=valkey
+#   CACHE_URL=redis://cache:6379/0
+#   CACHE_PASSWORD=<a password of your own making, letters and digits>
+#   docker compose -f compose.yaml -f packaging/docker/valkey.yaml up -d
+services:
+  cache:
+    # The release openDMT3's tests ran on (Valkey's own image, BSD 3-Clause).
+    image: valkey/valkey:8.1.12
+    restart: unless-stopped
+    # The image's own user, never root, on a read-only root: its settings and its working folder in memory alone.
+    user: "999:999"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /data
+    environment:
+      CACHE_PASSWORD: ${CACHE_PASSWORD:?CACHE_PASSWORD is the cache's password, which ./dmt3 cache on makes}
+    # Its settings written at its start where only it reads them, so the password is on no command line: a password,
+    # nothing saved, and at its own memory limit the least used keys let go (each is in the database too).
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 &&
+        printf 'requirepass %s\nsave ""\nappendonly no\nmaxmemory 64mb\nmaxmemory-policy allkeys-lru\n'
+        "$$CACHE_PASSWORD" > /tmp/valkey.conf &&
+        exec valkey-server /tmp/valkey.conf
+    # Ready once it answers with its password (given to its own client through the environment, never as an argument):
+    # ./dmt3 cache on waits for it before the server's checks.
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$CACHE_PASSWORD\" valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 12

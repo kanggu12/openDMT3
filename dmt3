@@ -53,6 +53,12 @@ BESIDE = {"postgresql": (os.path.join(ROOT, "packaging", "docker", "postgres.yam
                       "mariadb://opendmt3@db:3306/opendmt3", "MariaDB")}
 # A split's services, in the order the steps name them.
 SPLIT_SERVICES = ("game", "site", "admin")
+# A cache beside the server for its services to share (./dmt3 cache on): Valkey in a container of its own, with either
+# layout (packaging/docker/valkey.yaml), its service's name, the address the server reaches it at on the project's
+# network, and its lines in .env (CACHE_BESIDE: it is there; CACHE_URL and CACHE_PASSWORD: what the server is told).
+VALKEY_FILE = os.path.join(ROOT, "packaging", "docker", "valkey.yaml")
+CACHE_SERVICE, CACHE_URL_BESIDE = "cache", "redis://cache:6379/0"
+CACHE_BESIDE_ENV, CACHE_URL_ENV, CACHE_PASSWORD_ENV = "CACHE_BESIDE", "CACHE_URL", "CACHE_PASSWORD"
 # Where each release's server image is published (for amd64 and arm64, by .github/workflows/release.yml): the one a
 # clone uses unless --build is asked for, at the version the clone carries.
 REGISTRY_IMAGE = "ghcr.io/kanggu12/opendmt3-server"
@@ -141,6 +147,10 @@ ENV_NOTES = {
     "GAME_DIR": "Your client data's folder, kept mounted read-only for the Song list tab (./dmt3 setup --keep-game).",
     "GAME_LINKS": "The folder the client data's links point into, mounted read-only beside it.",
     "OPENDMT3_IMAGE": "The server image this clone runs (./dmt3 image --build or --published chose it).",
+    "CACHE_BESIDE": "valkey: a cache beside the server for its services to share (./dmt3 cache on; off: ./dmt3 cache "
+                    "off).",
+    "CACHE_URL": "The cache's address as the server reaches it (./dmt3 cache on).",
+    "CACHE_PASSWORD": "The cache's password, made by ./dmt3 cache on: this file is its owner's alone.",
 }
 # An archive's password, passed to the server's container by name only (never on a command line others can read).
 PASSWORD_ENV = "OPENDMT3_ARCHIVE_PASSWORD"
@@ -219,14 +229,21 @@ def web_port():
 
 def compose(*args, files=()):
     """A docker compose command on this clone's compose.yaml (compose.split.yaml while the services run apart), the
-    database server's file beside it while there is one, edge.yaml after them while the site is exposed (or when named
-    in files, as a removal names it to take Caddy's volumes), edge-admin.yaml after that while the admin pages are
+    database server's file beside it while there is one, the cache's while one runs beside the server (or when named
+    in files, as ./dmt3 cache on names it before it keeps it), edge.yaml after them while the site is exposed (or when
+    named in files, as a removal names it to take Caddy's volumes), edge-admin.yaml after that while the admin pages are
     exposed too, then the other files named."""
     beside = beside_file()
     named = [SPLIT_FILE if split() else COMPOSE_FILE] + ([beside] if beside else []) + (
+        [VALKEY_FILE] if cache_beside() and VALKEY_FILE not in files else []) + (
         [EDGE_FILE] if exposed() and EDGE_FILE not in files else []) + (
         [EDGE_ADMIN_FILE] if exposed() and admin_public() and EDGE_ADMIN_FILE not in files else []) + list(files)
     return ["docker", "compose"] + [part for name in named for part in ("-f", name)] + list(args)
+
+
+def cache_beside():
+    """True while a cache runs beside the server (./dmt3 cache on): its Compose file goes with every command."""
+    return read_env().get(CACHE_BESIDE_ENV) == "valkey"
 
 
 def split():
@@ -1474,10 +1491,11 @@ def cmd_invite(args):
     return 0
 
 
-def compose_states():
-    """{service: (state, health)} of this layout's containers as Compose has them now (health "" without a check)."""
+def compose_states(files=()):
+    """{service: (state, health)} of this layout's containers as Compose has them now (health "" without a check).
+    files: Compose files beside the layout's (a service of theirs is listed only with them named)."""
     import json
-    code, out = run(compose("ps", "--all", "--format", "json"), capture=True)
+    code, out = run(compose("ps", "--all", "--format", "json", files=files), capture=True)
     found = {}
     if code != 0:
         return found
@@ -1490,12 +1508,12 @@ def compose_states():
     return found
 
 
-def wait_healthy(services, seconds, clock=time.monotonic, nap=time.sleep):
+def wait_healthy(services, seconds, clock=time.monotonic, nap=time.sleep, files=()):
     """True once each of `services` runs with its health check passed (or runs, for one without a check), within
-    `seconds`; False when one stops or the time runs out."""
+    `seconds`; False when one stops or the time runs out. files: as compose_states takes them."""
     end = clock() + seconds
     while True:
-        states = compose_states()
+        states = compose_states(files)
         ready = [states.get(name, ("", ""))[1] in ("healthy", "") and states.get(name, ("", ""))[0] == "running"
                  for name in services]
         if all(ready):
@@ -1678,6 +1696,170 @@ def layout_one(failed=False):
     if where:
         say(where)
     say("Apart again: ./dmt3 layout split")
+    return 0
+
+
+def cmd_cache(args):
+    """./dmt3 cache [on|off]: the cache the server's services share (a Valkey beside the server, one of the owner's,
+    or none), and a Valkey beside the server started or taken away, a step at a time; a step that does not pass leaves
+    the server as it was, without a cache, and says why with the next step."""
+    if args.to is None:
+        return cache_now()
+    if not docker_ready():
+        die("Docker is not ready; run ./dmt3 doctor")
+    return cache_on() if args.to == "on" else cache_off()
+
+
+def check_lines(out):
+    """The server's --cache-check words of its output (its stdout and its refusal), never its log's lines (each led by
+    the moment it was written)."""
+    return [line for line in out.strip().splitlines()
+            if line.strip() and not re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", line)]
+
+
+def say_check(lines, indent="    "):
+    """The server's check's lines (check_lines) under a step, in a terminal's 80 columns: each row's words wrapped
+    under its words (past its ok or FAIL), the cache admin's ACL command whole on a line of its own, to be copied as
+    it is; the refusal's own line (said again after the rows) left out."""
+    for line in lines:
+        if line.startswith("refused:"):
+            continue
+        body = line.lstrip(" ")
+        lead = indent + " " * (len(line) - len(body))
+        if body.startswith("As the cache's admin: "):
+            label, command = body.split(": ", 1)
+            say(lead + label + ":")
+            say(lead + command)
+            continue
+        mark = re.match(r"(ok|FAIL|--)\s+", body)
+        say(textwrap.fill(body, 80, initial_indent=lead, subsequent_indent=lead + " " * (mark.end() if mark else 0),
+                          break_on_hyphens=False, break_long_words=False))
+
+
+def cache_now():
+    """./dmt3 cache: whether a Valkey runs beside the server (its container's state), the server's own check of the
+    cache it is set to (any: the Server tab's too) while it runs, and the command to the other."""
+    beside = cache_beside()
+    say("Cache: %s" % ("Valkey beside the server (%s), %s" % (os.path.relpath(VALKEY_FILE, ROOT),
+                                                             read_env().get(CACHE_URL_ENV) or CACHE_URL_BESIDE)
+                       if beside else "none beside the server"))
+    if beside:
+        state, health = compose_states().get(CACHE_SERVICE, ("not made", ""))
+        say("  %-7s %s%s" % (CACHE_SERVICE, state or "not made", " (%s)" % health if health else ""))
+    if is_running():
+        # The running server's own check of the cache it is set to (the .env's, or one its Server tab names).
+        code, out = run(in_server(["--cache-check"], True), capture=True)
+        lines = check_lines(out)
+        if code == 2 and any(line.startswith("refused: no cache is set") for line in lines):
+            say("The server has no cache: it reads everything from its database (one process needs none).")
+        else:
+            say_check(lines, indent="")
+    else:
+        say("The server is stopped: ./dmt3 up starts it.")
+    say("Off: ./dmt3 cache off (the server reads from its database alone)" if beside else
+        "On: ./dmt3 cache on (a Valkey beside the server, its password made and kept in .env)")
+    return 0
+
+
+def cache_on():
+    """./dmt3 cache on: a Valkey beside the server (packaging/docker/valkey.yaml, with either layout), its password made
+    here; the server's own checks of it (--cache-check, in a container of the server's image beside it) before
+    anything is kept; then .env keeps it (its owner's alone) and the server's services, when they ran, start again
+    told of it, the running server's check made again. A step that does not pass takes the Valkey away and leaves
+    .env and the server as they were, without a cache, saying why with the next step."""
+    if cache_beside():
+        say("A cache runs beside the server already: ./dmt3 cache says how it answers.")
+        return 0
+    # The server's checks (--cache-check) are this version's: an older image is refused, as a split is.
+    code = refuse_old_image(chosen_image())
+    if code:
+        return code
+    before = read_env()
+    was_running = is_running()
+    started = time.monotonic()
+    services = list(SPLIT_SERVICES) if split() else [SERVICE]
+    # Of letters and digits a URL, a shell and Valkey's settings take as they are; handed to Compose and to the check's
+    # container through this process's environment (never on a command line) until .env keeps it.
+    password = secrets.token_hex(16)
+    os.environ[CACHE_PASSWORD_ENV] = password
+    os.environ["OPENDMT3_CACHE_PASSWORD"] = password
+    say("openDMT3 server: a cache beside it, in 3 steps")
+
+    def undo(step, why, out=""):
+        # As it was: the Valkey made here gone, .env without it, the server's services as they ran (without a cache).
+        for line in [line for line in out.strip().splitlines() if line.strip()][-6:]:
+            say("    | %s" % line)
+        run(compose("rm", "--stop", "--force", CACHE_SERVICE, files=(VALKEY_FILE,)), capture=True)
+        write_env({key: before.get(key) for key in (CACHE_BESIDE_ENV, CACHE_URL_ENV, CACHE_PASSWORD_ENV)})
+        if step == 3 and was_running:
+            run(compose("up", "-d", "--no-build", "--pull", "never"), capture=True)
+        die_wrapped("step %d did not finish: %s. The server runs as before, without a cache%s." % (
+            step, why.rstrip(". "), "" if was_running else " (stopped, as it was)"))
+
+    # 1. Valkey beside the server.
+    say("1/3 Cache: Valkey beside the server, its password made here")
+    code, out = run(compose("up", "-d", "--no-build", "--pull", "missing", CACHE_SERVICE, files=(VALKEY_FILE,)),
+                    capture=True)
+    if code != 0:
+        undo(1, "Valkey did not start", out)
+    if not wait_healthy([CACHE_SERVICE], 60, files=(VALKEY_FILE,)):
+        undo(1, "Valkey did not answer within a minute", run(compose("logs", "--tail", "20", CACHE_SERVICE,
+                                                                     files=(VALKEY_FILE,)), capture=True)[1])
+    # 2. The server's own checks of it, as its Server tab's sheet makes them, from a container of its image beside it.
+    say("2/3 Check: the server's own checks of it")
+    code, out = run(compose("run", "--rm", "-T", "--no-deps", "-e", "OPENDMT3_CACHE_PASSWORD", service(),
+                            "--cache-check", CACHE_URL_BESIDE, files=(VALKEY_FILE,)), capture=True)
+    lines = check_lines(out)
+    say_check(lines)
+    if code != 0:
+        why = [line for line in lines if line.startswith("refused:")]
+        undo(2, why[-1][len("refused:"):].strip() if why else "the server's check did not pass", "" if why else out)
+    # 3. Kept: .env names it to the server (its owner's alone from now on), and the services start again with it.
+    write_env({CACHE_BESIDE_ENV: "valkey", CACHE_URL_ENV: CACHE_URL_BESIDE, CACHE_PASSWORD_ENV: password})
+    os.chmod(ENV_FILE, 0o600)
+    if not was_running:
+        say("3/3 Server: stopped, as it was; its next start takes the cache (./dmt3 up)")
+        say("Off again: ./dmt3 cache off")
+        return 0
+    say("3/3 Server: told of it, %s started again" % ("game, site and admin" if split() else "the one process"))
+    code, out = run(compose("up", "-d", "--no-build", "--pull", "never"), capture=True)
+    if code != 0 or not wait_healthy(services, 180):
+        undo(3, "the server did not come up with it (./dmt3 logs says why)", out)
+    # The running server's own check of the cache it is now set to: the end of the steps.
+    code, out = run(in_server(["--cache-check"], True), capture=True)
+    if code != 0:
+        why = [line for line in check_lines(out) if line.startswith("refused:")]
+        undo(3, why[-1][len("refused:"):].strip() if why else "the running server's check did not pass",
+             "" if why else out)
+    say("Ready: the server's services share it (%d s)" % (time.monotonic() - started))
+    say("Off again: ./dmt3 cache off")
+    return 0
+
+
+def cache_off():
+    """./dmt3 cache off: the server's services started again without the cache (when they ran), then the Valkey beside
+    them stopped and taken away, .env without it. Nothing else changes: a cache the Server tab names stays its."""
+    if not cache_beside():
+        say("No cache runs beside the server: ./dmt3 cache says how the server's cache is set.")
+        return 0
+    was_running = is_running()
+    services = list(SPLIT_SERVICES) if split() else [SERVICE]
+    say("openDMT3 server: the cache beside it taken away, in 2 steps")
+    write_env({CACHE_BESIDE_ENV: None, CACHE_URL_ENV: None, CACHE_PASSWORD_ENV: None})
+    if was_running:
+        say("1/2 Server: told of no cache, %s started again" % ("game, site and admin" if split() else
+                                                                 "the one process"))
+        code, out = run(compose("up", "-d", "--no-build", "--pull", "never"), capture=True)
+        if code != 0 or not wait_healthy(services, 180):
+            for line in [line for line in out.strip().splitlines() if line.strip()][-6:]:
+                say("    | %s" % line)
+            die_wrapped("the server did not come up without its cache: ./dmt3 logs says why, ./dmt3 doctor checks "
+                        "the rest")
+    else:
+        say("1/2 Server: stopped, as it was; its next start runs without the cache")
+    say("2/2 Cache: Valkey stopped and taken away")
+    run(compose("rm", "--stop", "--force", CACHE_SERVICE, files=(VALKEY_FILE,)), capture=True)
+    say("On again: ./dmt3 cache on")
     return 0
 
 
@@ -2205,6 +2387,8 @@ COMMANDS = [
     ("ports", "the game's port, the site's and the admin pages' (4725, 4730 and 4731 unless changed here)"),
     ("layout", "how the server's services run: one process, or game, site and admin apart on a database server "
                "(layout split moves them apart, layout one back)"),
+    ("cache", "the cache the server's services share (cache on starts a Valkey beside the server, cache off takes it "
+              "away)"),
     ("expose", "the site over HTTPS at a name, with Caddy and a certificate it gets by itself; --off undoes it"),
     ("doctor", "what the server needs, with the fix for each problem"),
     ("repair", "get the image again and make the server's container afresh (the data stays)"),
@@ -2292,6 +2476,9 @@ def parser():
                              help="with split: postgresql (the default) or mariadb, started beside the server, or a "
                                   "database server's address (postgresql://USER@HOST/NAME, mysql://..., mariadb://...; "
                                   "its password in OPENDMT3_DB_PASSWORD)")
+    p["cache"].add_argument("to", nargs="?", choices=["on", "off"],
+                            help="on: a Valkey beside the server, its password made and kept in .env, checked before "
+                                 "it is kept; off: taken away")
     p["expose"].add_argument("name", nargs="?", help="the site's name (dmt3.example.org), which leads to this PC")
     p["expose"].add_argument("--email", help="the address Let's Encrypt writes to about the certificate")
     authority = p["expose"].add_mutually_exclusive_group()
@@ -2369,7 +2556,8 @@ def main(argv=None):
     special = {"setup": cmd_setup, "catalog": cmd_catalog, "check": cmd_check, "doctor": cmd_doctor,
                "trust-add": cmd_trust_add,
                "test": cmd_test, "image": cmd_image, "up": cmd_up, "expose": cmd_expose, "invite": cmd_invite,
-               "ports": cmd_ports, "remove": cmd_remove, "repair": cmd_repair, "layout": cmd_layout}
+               "ports": cmd_ports, "remove": cmd_remove, "repair": cmd_repair, "layout": cmd_layout,
+               "cache": cmd_cache}
     if args.command in special:
         return special[args.command](args)
     # Only the commands that reach the database need to know whether the container is up.

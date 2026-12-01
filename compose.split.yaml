@@ -26,6 +26,10 @@ x-environment: &environment
   # The database server the services share (an overlay's below names its own); none: each refuses in one line.
   OPENDMT3_DATABASE: ${DATABASE_URL:-}
   OPENDMT3_DB_PASSWORD: ${DB_PASSWORD:-}
+  # The cache the services share (./dmt3 cache on: a Valkey beside them, packaging/docker/valkey.yaml); none: the one
+  # the admin pages' Server tab names, or none.
+  OPENDMT3_CACHE: ${CACHE_URL:-}
+  OPENDMT3_CACHE_PASSWORD: ${CACHE_PASSWORD:-}
   OPENDMT3_GAME_PORT: ${GAME_PORT:-4725}
   OPENDMT3_WEB_PORT: ${WEB_PORT:-4730}
   OPENDMT3_ADMIN_PORT: ${ADMIN_PORT:-4731}

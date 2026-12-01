@@ -310,6 +310,7 @@ what is missing and why, and where it came from. The API's twins are `GET` and `
 | `./dmt3 ports [--game N] [--web N] [--admin N]` | The ports ([Ports](#ports)) |
 | `./dmt3 invite` | The address players open, with its QR code |
 | `./dmt3 layout [one \| split] [--database postgresql \| mariadb \| URL]` | How the server's services run, each container's state and the way to the other layout; `split` runs game, site and admin apart on a database server, a step at a time, `one` back ([The services apart](#the-services-apart)) |
+| `./dmt3 cache [on \| off]` | The cache the server's services share, and whether the server's own check of it passes; `on` starts a Valkey beside the server (its password made and kept in `.env`), checked before it is kept, `off` takes it away ([A cache](#a-cache)) |
 | `./dmt3 expose NAME [--admin-public]` | The site over HTTPS at NAME, with Caddy; the admin pages too, at `https://NAME:4731/`, only with `--admin-public`; with `--cert FILE --key FILE` the site's own certificate in place of an authority's ([Playing from outside your home](internet.md)) |
 | `./dmt3 repair`, `./dmt3 remove [--delete-data]` | The image again and the container afresh, then `doctor`; removing the server, Caddy's volumes with the data ([Removing a server](#removing-a-server)) |
 | `./dmt3 status` | The container's state, then `check`, then the site's address and the admin pages' (`./dmt3 up` says both too) |
@@ -629,6 +630,21 @@ trusted authorities; `?tls=on` encrypts without the check), the password apart i
 (redis-py), and [With Python](#with-python) installs it with the rest; the launcher's own server, one process, has
 none. On Kubernetes the chart runs a Valkey of its own beside the server, or names yours
 ([kubernetes.md](kubernetes.md#a-cache)).
+
+With Docker Compose, one command puts a Valkey beside the server, with either layout:
+
+    ./dmt3 cache on
+
+1. Valkey in a container of its own (`packaging/docker/valkey.yaml`), its password made here, nothing of it saved on
+   a disk, published nowhere;
+2. the server's own checks of it (`--cache-check`, the sheet's: it answers, signs in, is a release openDMT3 takes,
+   writes, reads and deletes its keys, passes events on);
+3. kept in `.env` (`CACHE_BESIDE`, `CACHE_URL`, `CACHE_PASSWORD`; the file its owner's alone), and the server's
+   services started again told of it, the running server's check made again.
+
+A step that does not pass says why with the next step and leaves the server as it was, without a cache. From then on
+every `./dmt3` command takes the Valkey with the server; `./dmt3 cache` says whether it answers, `./dmt3 cache off`
+takes it away.
 
 A cache that is away, slow or restarted never stops the server: a call waits 0.2 s at most, and a failure leaves the
 cache alone for 5 s, then 30 s while it stays away, every read made from the database meanwhile; the Data tile says

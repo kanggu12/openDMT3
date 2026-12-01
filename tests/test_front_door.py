@@ -97,8 +97,8 @@ class ArgumentsTest(unittest.TestCase):
         self.assertEqual([n for n, _ in dmt3.COMMANDS],
                          ["setup", "catalog", "image", "up", "down", "restart", "status", "logs", "backup", "backups",
                           "restore", "copy-database", "database-state", "trust", "trust-add", "trust-remove",
-                          "sign-in", "add-player", "check", "invite", "ports", "layout", "expose", "doctor", "repair",
-                          "remove", "build", "test"])
+                          "sign-in", "add-player", "check", "invite", "ports", "layout", "cache", "expose", "doctor",
+                          "repair", "remove", "build", "test"])
 
     def test_restore_needs_a_name_and_an_unknown_command_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()):
@@ -1653,3 +1653,145 @@ class LayoutTest(RecordedDocker):
         self.assertEqual(self.said[0], "Layout: one process (game, site and admin in one container)")
         self.assertIn("  server  running (healthy)", self.said)
         self.assertEqual(self.said[-1], "Apart: ./dmt3 layout split (a PostgreSQL beside them, or --database URL)")
+
+
+class CacheCommandTest(RecordedDocker):
+    """CACHE-17: ./dmt3 cache. cache on starts a Valkey beside the server (packaging/docker/valkey.yaml), its password
+    made and handed to Compose and the check by name alone; the server's own --cache-check passes before anything is
+    kept; then .env keeps it (its owner's alone), every command takes the cache's file, and the running services start
+    again told of it, the running server's check made again. A check that does not pass takes the Valkey away and
+    leaves .env and the server as they were; cache off takes it away; cache alone says how it is. With either layout."""
+
+    # The server's own check of a cache that passes, as --cache-check prints it (and its log's line, left out).
+    PASSED = ("Checking the cache at redis://cache:6379/0 (password set)\n  ok    Answers at its address\n"
+              "  ok    Signs in\n  ok    Its release: Valkey 8.1.12\n  ok    Writes, reads and deletes its keys\n"
+              "  ok    Passes events on\nThe cache passed every check.\n"
+              "2026-12-01 12:00:00,000 INFO the cache at redis://cache:6379/0 answers again\n")
+
+    # Compose's answer to ps, and a command's -f files, as LayoutTest has them.
+    healthy, files = LayoutTest.healthy, LayoutTest.files
+
+    def cache_on(self):
+        self.healthy("server", "game", "site", "admin", "cache", "db")
+        self.answers["--cache-check"] = (0, self.PASSED)
+        with mock.patch.object(dmt3, "is_running", return_value=True):
+            self.assertEqual(dmt3.main(["cache", "on"]), 0)
+
+    def test_on_checks_it_before_it_keeps_it_and_off_takes_it_away(self):
+        valkey = os.path.join(ROOT, "packaging", "docker", "valkey.yaml")
+        self.cache_on()
+        env = self.env()
+        self.assertEqual((env["CACHE_BESIDE"], env["CACHE_URL"]), ("valkey", "redis://cache:6379/0"))
+        self.assertRegex(env["CACHE_PASSWORD"], r"^[0-9a-f]{32}$")
+        if os.name != "nt":
+            self.assertEqual(os.stat(dmt3.ENV_FILE).st_mode & 0o777, 0o600)
+        # The password on no command line: Compose and the check's container take it from the environment by name.
+        self.assertFalse([cmd for cmd in self.ran if env["CACHE_PASSWORD"] in " ".join(cmd)])
+        ran = [" ".join(cmd) for cmd in self.ran]
+        # The Valkey first, then the check in a container of the server's image beside it, then the services again,
+        # then the running server's own check.
+        order = [next(i for i, c in enumerate(ran) if part in c) for part in
+                 ("up -d --no-build --pull missing cache", "-e OPENDMT3_CACHE_PASSWORD server --cache-check "
+                  "redis://cache:6379/0", "up -d --no-build --pull never", "exec -T server python -m opendmt3.server "
+                  "--data /data --cache-check")]
+        self.assertEqual(order, sorted(order))
+        started = next(cmd for cmd in self.ran if "missing" in cmd)
+        self.assertEqual(self.files(started), [os.path.join(ROOT, "compose.yaml"), valkey])
+        up = next(cmd for cmd in self.ran if cmd[-4:] == ["-d", "--no-build", "--pull", "never"])
+        self.assertEqual(self.files(up), [os.path.join(ROOT, "compose.yaml"), valkey])
+        # Its health asked with its file named (Compose lists a service of a file it is given alone).
+        first = self.ran.index(started)
+        asked = next(cmd for cmd in self.ran[first:] if "ps" in cmd)
+        self.assertIn(valkey, self.files(asked))
+        # The check's own lines under its step, its log's line left out.
+        self.assertIn("      ok    Its release: Valkey 8.1.12", self.said)
+        self.assertIn("    The cache passed every check.", self.said)
+        self.assertFalse([line for line in self.said if "INFO" in line])
+        self.assertTrue(self.said[-2].startswith("Ready: the server's services share it"))
+        self.assertEqual(self.said[-1], "Off again: ./dmt3 cache off")
+        # Every command now takes the cache's file; cache alone says it is there.
+        self.assertIn(valkey, self.files(dmt3.compose("ps")))
+        del self.said[:]
+        with mock.patch.object(dmt3, "is_running", return_value=True):
+            self.assertEqual(dmt3.main(["cache"]), 0)
+        self.assertEqual(self.said[0], "Cache: Valkey beside the server (packaging/docker/valkey.yaml), "
+                                       "redis://cache:6379/0")
+        self.assertIn("  cache   running (healthy)", self.said)
+        self.assertIn("  ok    Its release: Valkey 8.1.12", self.said)
+        self.assertEqual(self.said[-1], "Off: ./dmt3 cache off (the server reads from its database alone)")
+        # Off: the services again without it, then the Valkey gone; .env without its lines.
+        del self.ran[:], self.said[:]
+        with mock.patch.object(dmt3, "is_running", return_value=True):
+            self.assertEqual(dmt3.main(["cache", "off"]), 0)
+        self.assertFalse({"CACHE_BESIDE", "CACHE_URL", "CACHE_PASSWORD"} & set(self.env()))
+        ran = [" ".join(cmd) for cmd in self.ran]
+        up, gone = (next(i for i, c in enumerate(ran) if part in c) for part in ("up -d --no-build --pull never",
+                                                                                 "rm --stop --force cache"))
+        self.assertLess(up, gone)
+        self.assertNotIn(valkey, self.files(self.ran[up]))
+        self.assertIn(valkey, self.files(self.ran[gone]))
+        self.assertEqual(self.said[-1], "On again: ./dmt3 cache on")
+        self.assertNotIn(valkey, self.files(dmt3.compose("ps")))
+
+    def test_a_check_that_does_not_pass_leaves_the_server_as_it_was(self):
+        dmt3.write_env({"SITE_ADDRESS": "http://192.0.2.5:4730/"})
+        self.healthy("server", "cache")
+        self.answers["--cache-check"] = (1, "Checking the cache at redis://cache:6379/0 (password set)\n"
+                                            "  ok    Answers at its address\n"
+                                            "  FAIL  Signs in: The user or the password is wrong, or the user is off. "
+                                            "Check both.\n"
+                                            "refused: Signs in: The user or the password is wrong, or the user is "
+                                            "off. Check both.\n")
+        err = io.StringIO()
+        with mock.patch.object(dmt3, "is_running", return_value=True), self.assertRaises(SystemExit), \
+                contextlib.redirect_stderr(err):
+            dmt3.main(["cache", "on"])
+        # .env as it was, the Valkey made here gone, the server never started again, said in one line.
+        self.assertEqual(self.env(), {"SITE_ADDRESS": "http://192.0.2.5:4730/"})
+        ran = [" ".join(cmd) for cmd in self.ran]
+        self.assertTrue(ran[-1].endswith("rm --stop --force cache"))
+        self.assertFalse([c for c in ran if c.endswith("up -d --no-build --pull never")])
+        # Its row under the step, wrapped under its words in a terminal's 80 columns.
+        self.assertIn("      FAIL  Signs in: The user or the password is wrong, or the user is off.\n"
+                      "            Check both.", self.said)
+        self.assertTrue(all(len(line) <= 80 for said in self.said for line in said.splitlines()))
+        self.assertEqual(err.getvalue(), "dmt3: step 2 did not finish: Signs in: The user or the password is wrong, "
+                                         "or the\n      user is off. Check both. The server runs as before, without a "
+                                         "cache.\n")
+
+    def test_apart_the_three_take_it_and_a_stopped_server_takes_it_at_its_start(self):
+        split, valkey = os.path.join(ROOT, "compose.split.yaml"), os.path.join(ROOT, "packaging", "docker",
+                                                                               "valkey.yaml")
+        beside = os.path.join(ROOT, "packaging", "docker", "postgres.yaml")
+        dmt3.write_env({"LAYOUT": "split", "DATABASE_BESIDE": "postgresql",
+                        "DATABASE_URL": "postgresql://opendmt3@db:5432/opendmt3", "DB_PASSWORD": "f" * 32})
+        self.cache_on()
+        # The check in the admin service (the data's commands' own), the three started again with it.
+        check = next(cmd for cmd in self.ran if "redis://cache:6379/0" in cmd)
+        self.assertEqual(check[check.index("--cache-check") - 1], "admin")
+        up = next(cmd for cmd in self.ran if cmd[-4:] == ["-d", "--no-build", "--pull", "never"])
+        self.assertEqual(self.files(up), [split, beside, valkey])
+        self.assertIn("3/3 Server: told of it, game, site and admin started again", self.said)
+        # The layout's move keeps it: one process again with the cache's file.
+        self.assertEqual(self.files(dmt3.compose("up"))[-1], valkey)
+        # A stopped server: the Valkey checked and kept, the server left stopped, its next start takes it.
+        dmt3.write_env({"CACHE_BESIDE": None, "CACHE_URL": None, "CACHE_PASSWORD": None, "LAYOUT": None})
+        del self.ran[:], self.said[:]
+        self.answers["--cache-check"] = (0, self.PASSED)
+        self.assertEqual(dmt3.main(["cache", "on"]), 0)
+        self.assertEqual(self.env()["CACHE_BESIDE"], "valkey")
+        self.assertFalse([cmd for cmd in self.ran if cmd[-4:] == ["-d", "--no-build", "--pull", "never"]
+                          or "exec" in cmd])
+        self.assertIn("3/3 Server: stopped, as it was; its next start takes the cache (./dmt3 up)", self.said)
+
+    def test_alone_without_one_it_says_the_way_to_one(self):
+        self.healthy("server")
+        self.answers["--cache-check"] = (2, "refused: no cache is set (OPENDMT3_CACHE, or the admin's Server tab "
+                                            "names one)\n")
+        with mock.patch.object(dmt3, "is_running", return_value=True):
+            self.assertEqual(dmt3.main(["cache"]), 0)
+        self.assertEqual(self.said, ["Cache: none beside the server",
+                                     "The server has no cache: it reads everything from its database (one process "
+                                     "needs none).",
+                                     "On: ./dmt3 cache on (a Valkey beside the server, its password made and kept in "
+                                     ".env)"])

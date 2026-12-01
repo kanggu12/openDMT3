@@ -20,7 +20,8 @@
 # .env beside this file (./dmt3 writes it, a comment above each line): GAME_PORT, WEB_PORT and ADMIN_PORT (the ports on
 # this PC), ADMIN_BIND (127.0.0.1: the admin pages on this PC alone; 0.0.0.0: other PCs on the network too),
 # SITE_ADDRESS (the players' address), GAME_DIR and GAME_LINKS (the client data kept mounted), OPENDMT3_IMAGE (the
-# image), and while the site is exposed EDGE_NAME, EDGE_ADMIN, HTTP_PORT and HTTPS_PORT (packaging/docker/edge.yaml).
+# image), while the site is exposed EDGE_NAME, EDGE_ADMIN, HTTP_PORT and HTTPS_PORT (packaging/docker/edge.yaml), and
+# with a cache beside the server CACHE_BESIDE, CACHE_URL and CACHE_PASSWORD (packaging/docker/valkey.yaml).
 name: opendmt3
 services:
   server:
@@ -64,6 +65,11 @@ services:
       # folder's own (SQLite, or the database the admin pages' Server tab moved the data to).
       OPENDMT3_DATABASE: ${DATABASE_URL:-}
       OPENDMT3_DB_PASSWORD: ${DB_PASSWORD:-}
+      # A cache the services share (./dmt3 cache on keeps it in .env: a Valkey beside the server,
+      # packaging/docker/valkey.yaml), its address without a password and the password apart. Empty: the one the
+      # admin pages' Server tab names, or none.
+      OPENDMT3_CACHE: ${CACHE_URL:-}
+      OPENDMT3_CACHE_PASSWORD: ${CACHE_PASSWORD:-}
       # The site's address as the players reach it (./dmt3 setup keeps the one chosen there in .env): the message to
       # send a player carries it (none: the address the admin's browser used).
       OPENDMT3_SITE_ADDRESS: ${SITE_ADDRESS:-}

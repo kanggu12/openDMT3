@@ -1560,6 +1560,12 @@ alone (`SCAN` and `UNLINK`, never `FLUSHDB`). `check()` is the Server tab's shee
 a release openDMT3 takes, a key written, read and deleted under the prefix, an event passed on; the first that fails
 stops the rest, with its refusal's code, its words and its next step.
 
+`--cache-check [URL]` is the same check from the server's command line, a line a check in the sheet's words: `./dmt3
+cache on` runs it from a container of the server's image beside a Valkey it starts (`packaging/docker/valkey.yaml`,
+its password made and handed over by name, never on a command line) before `.env` keeps the cache, and again in the
+running server once its services start with it; a check that does not pass takes the Valkey away and leaves `.env` and
+the server as they were.
+
 What goes through it: the site's lists made from everyone's plays (`web/cache.py`, `Lists.shared`), each under a
 hash of its whole key with the database's state in it (the newest play and the count of changes), so a list one
 service made in a state is read by the others in that same state instead of made again, kept 300 s, its values in

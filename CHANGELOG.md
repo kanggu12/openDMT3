@@ -95,7 +95,10 @@ directories, on the sites, the admin pages and the launcher.
   the API's. Apart, the services share the lists made from everyone's plays through it instead of each making them
   again. A cache that is away, slow or restarted never stops the server: every read is made from the database
   meanwhile, the tile says so, and `opendmt3_cache_up` with the dashboard's cache panels shows it. The image and the
-  packages carry its driver (redis-py 8.1.0); on Kubernetes the chart runs a Valkey of its own beside the server
+  packages carry its driver (redis-py 8.1.0). With Docker Compose, `./dmt3 cache on` puts a Valkey beside the server
+  with either layout (its password made and kept in `.env`, the server's own checks passed before it is kept; a step
+  that does not pass leaves the server as it was), `./dmt3 cache` says how it answers, `./dmt3 cache off` takes it
+  away, and the Server tab gives the command; on Kubernetes the chart runs a Valkey of its own beside the server
   (`cache.valkey.enabled`) or names yours ([A cache](docs/server.md#a-cache)).
 
 ### Changed
