@@ -6,6 +6,48 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+### Added
+
+- A database server for the server's data, beside the data folder's SQLite file, which stays the default: PostgreSQL
+  13 or newer, MySQL 8.0.23 or newer, or MariaDB 10.6 or newer. The admin's **Server** tab moves the data there a step
+  at a time: the kind; where it is (its address, the database and the account; the encryption and a whole address
+  folded); its checks, which run by themselves (the server reached, the encryption, the sign-in, a table made, what it
+  holds, its version), each failure in plain words with the one command its admin runs where one does it; a try of
+  the copy, every row counted on both sides, then rolled back; what will happen. The start that switches makes the
+  copy for good before it serves anything. `--copy-database` and `--database-state`, and the API, do the same
+  ([server.md](docs/server.md#a-database-server)).
+- On a database server the first start makes what it needs: the database when the account may (in UTF-8, the account
+  its owner) and its tables beside any another program keeps there; else one line says what is missing and the one
+  command that does it. A start waits up to 90 seconds for a database server that does not answer yet. A first start cut short finishes at the next. Every release taken is tried from a clean server
+  case by case ([testing.md](docs/testing.md)).
+- The results a cabinet sends while the database server does not answer are kept on the server's PC and written once
+  it answers again, each once.
+- The **Server** tab as four tiles, **Data**, **Network**, **Monitoring** and **Trust**: each a sentence of what is in
+  use, two facts and the one key that changes it, its rows of facts behind **Details**; each change a step at a time
+  in a sheet at the window's edge.
+- Every setting of the server in one list, from the command line, the environment, the data folder's `settings.json`
+  (its secrets apart in `secrets.json`, its owner's alone) or its default, shown on the **Server** tab with where it
+  comes from; one the deployment gives is shown with its variable, and kept from change there. `GET` and
+  `PATCH /api/v1/server/settings`.
+- An operations port, 4729 on this PC: `/health/live`, `/health/ready` and, once turned on, `/metrics` in
+  Prometheus' format (behind a token when one is set): the game's links, card logins by their result and how long
+  they took, the stages kept and those not kept, the spool, the site's requests by route with their times. A Grafana
+  dashboard (`deploy/grafana`), and the chart's ServiceMonitor.
+- Trusted authorities: an internal authority's certificate added on the **Server** tab (or `OPENDMT3_TRUST_CA`, or
+  `--trust-add`) is trusted by every connection the server opens in `verify` mode, beside the system's; a database
+  server's client certificate. An authority whose serial number is outside RFC 5280 (a Samba domain's own) is taken,
+  and its row says so with the next step.
+
+### Changed
+
+- `settings.json`: an empty one starts the server with the defaults, and one an editor saved with a byte-order mark is
+  read; one that is broken, or a value of the wrong kind, is refused in one line naming where it is, with what to do.
+
+### Fixed
+
+- A data folder the server may not write (a container's folder from the host owned by another user) stopped its start
+  with a traceback: one line now names it, with the next step (in a container, the user's numbers for `chown`).
+
 ## [0.5.0] - 2026-12-01
 
 Crews and the club's rankings on the players' site; on a display faster than 60 Hz, songs that run a frame each
