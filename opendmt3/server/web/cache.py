@@ -141,7 +141,7 @@ class Lists:
                 # Made (handed out above at the next turn), or failed (this request makes it then).
                 continue
             try:
-                value = files.frozen(make())
+                value = files.frozen(self._made_or_shared(full, make))
                 # The state again, now that the list is made: the same as before means nothing changed while it was
                 # made, so the database is in that state now, whatever was kept before (another program may have put
                 # an older database back, the newest play's number going down with it).
@@ -176,6 +176,35 @@ class Lists:
                         del self._current[gone[0]]
             entry.ready.set()
             return value
+
+    # The cache the services share (services/cache.py), set by the server's start when it has one: a list made by one
+    # service in a state is read by the others in that state instead of made again (each 80 to 400 ms of the
+    # database's time on a long history).
+    shared = None
+
+    def _made_or_shared(self, full, make):
+        """make()'s list, or the one another service made in the same state, read from the shared cache under its key
+        and state: made here when the cache has none (or is away), then put there for the others, for as long as a
+        list is kept. A list the cache cannot hold exactly is made here alone."""
+        shared = self.shared
+        if shared is None:
+            return make()
+        import hashlib
+        from opendmt3.server.services import cache as shared_cache
+        name = "lists:" + hashlib.sha256(repr(full).encode("utf-8")).hexdigest()[:32]
+        found = shared.get(name)
+        if found is not None:
+            try:
+                return shared_cache.decode(found)
+            except ValueError:
+                # Not a list of this release's (another's, or cut): made here instead, and put back below.
+                pass
+        value = make()
+        try:
+            shared.set(name, shared_cache.encode(value), self.keep)
+        except (TypeError, ValueError):
+            pass
+        return value
 
     def _held(self, connection, key, full, make):
         """(Under the lock.) The kept list of `key` made in an older state than `full`'s, when it may be handed out

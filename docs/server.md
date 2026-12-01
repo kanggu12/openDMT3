@@ -633,6 +633,12 @@ so in plain words, the log says it once, and `opendmt3_cache_up` and `opendmt3_c
 key is under the database's own prefix (`opendmt3:<number>:`), so two servers can share one cache; a reset or a
 restore deletes that prefix's keys alone, never the cache's others.
 
+What the services share through it today: the site's lists made from everyone's plays (the rankings, the songs and
+their boards, Home's), each made by one service in a state of the database and read by the others in that same state
+instead of made again (a list is 80 to 400 ms of the database's time on a long history), kept 300 s. The events that
+tell a split's services to read a change at once, the counts of the sign-in pages' limits and the presence of several
+processes of one service come with several processes of a service.
+
 ## The services apart
 
 One process runs every part of the server, and stays the simple way. On a database server the parts can also run

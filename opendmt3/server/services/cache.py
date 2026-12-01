@@ -9,6 +9,7 @@ proxy) in front of them serves. Every key is under the database's own prefix (`o
 so two servers sharing one cache never meet, and a reset or a restore deletes that prefix's keys alone (SCAN and
 UNLINK, never FLUSHDB). The driver is redis-py, pure Python, which speaks to Valkey alike."""
 
+import json
 import logging
 import ssl
 import threading
@@ -408,3 +409,41 @@ def start(settings, connect):
     finally:
         connection.close()
     return Cache(config, prefix)
+
+
+# A list's value as the cache keeps it (encode, decode): JSON, its tuples and its dicts keyed by anything but text
+# tagged, so the list another service reads is exactly the one made (a tuple stays a tuple, a song's number a number).
+TUPLE, PAIRS = "\u0000t", "\u0000d"
+
+
+def encode(value):
+    """`value` (dicts, lists, tuples and plain values: the site's lists) as the cache's bytes; TypeError or
+    ValueError for one it cannot give back exactly (another type, a float that is no number)."""
+    def walk(v):
+        if v is None or isinstance(v, (bool, int, float, str)):
+            return v
+        if isinstance(v, tuple):
+            return {TUPLE: [walk(x) for x in v]}
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            if all(isinstance(k, str) and not k.startswith("\u0000") for k in v):
+                return {k: walk(x) for k, x in v.items()}
+            return {PAIRS: [[walk(k), walk(x)] for k, x in v.items()]}
+        raise TypeError("a %s cannot be kept in the cache" % type(v).__name__)
+    return json.dumps(walk(value), separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def decode(data):
+    """encode()'s bytes as the value they were made of."""
+    def walk(v):
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            if len(v) == 1 and TUPLE in v:
+                return tuple(walk(x) for x in v[TUPLE])
+            if len(v) == 1 and PAIRS in v:
+                return {walk(k): walk(x) for k, x in v[PAIRS]}
+            return {k: walk(x) for k, x in v.items()}
+        return v
+    return walk(json.loads(data))

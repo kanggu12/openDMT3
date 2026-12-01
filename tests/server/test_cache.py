@@ -239,6 +239,46 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(cache._why(Exception("NOPERM this user has no permissions"))[0], "rights")
 
 
+class SharedListsTest(unittest.TestCase):
+
+    def test_a_list_made_by_one_service_is_read_by_another_exactly_and_made_again_while_the_cache_is_away(self):
+        # CACHE-09: two services' lists on one cache: the second reads the first's (make not called), the same value
+        # (tuples, numbers as keys, frozen); the cache away: each makes its own, nothing fails.
+        from opendmt3.server.services import files
+        from opendmt3.server.web import cache as lists
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        connection = db.connect(os.path.join(data, "openDMT3.sqlite"))
+        self.addCleanup(connection.close)
+        client = FakeClient()
+        shared = cache.Cache(cache.Config("cache.example"), "opendmt3:42:", client=client)
+        made = []
+        value = {"rows": [(1, "NOVA", 990000), (2, "RIO", 980000)], "by_song": {56: [1, 2]}, "total": 2.5}
+
+        def make():
+            made.append(1)
+            return value
+        first, second = lists.Lists(), lists.Lists()
+        first.shared = second.shared = shared
+        found = first.get(connection, ("rankings", 0), make)
+        self.assertEqual(len(made), 1)
+        again = second.get(connection, ("rankings", 0), make)
+        self.assertEqual(len(made), 1, "the second service made it again")
+        self.assertEqual(again, found)
+        self.assertEqual((again["rows"][0], list(again["by_song"])), ((1, "NOVA", 990000), [56]))
+        self.assertIsInstance(again, files.FrozenDict)
+        # Away: the third makes its own, as without a cache.
+        client.down = True
+        third = lists.Lists()
+        third.shared = shared
+        with self.assertLogs("opendmt3.server", "WARNING"):
+            self.assertEqual(third.get(connection, ("rankings", 0), make), found)
+        self.assertEqual(len(made), 2)
+        # What the cache cannot give back exactly is made and kept here alone.
+        self.assertRaises(TypeError, cache.encode, {"when": object()})
+        self.assertEqual(cache.decode(cache.encode(value)), value)
+
+
 class IdentityTest(unittest.TestCase):
 
     def test_the_databases_number_is_made_once_and_kept(self):
