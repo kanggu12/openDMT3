@@ -212,8 +212,6 @@ def _encrypted(connection):
 # rarely changed, their current ones said in the fold's line).
 DATABASE_MAIN = ("kind", "host", "port", "name", "user", "password")
 DATABASE_MORE = ("tls", "tls_ca", "tls_cert", "tls_key", "pool", "pool_wait", "connect_timeout")
-# The fields that take a PEM text (pasted: several lines).
-MULTILINE = ("database.tls_cert", "database.tls_key")
 # The listeners in the order the page lists them: the setting of each one's address and of its port.
 LISTENERS = (("game", "game.host", "game.port"), ("site", "site.host", "site.port"),
              ("admin", "admin.host", "admin.port"), ("ops", "ops.host", "ops.port"))
@@ -342,29 +340,6 @@ def _tested(w, found):
     return {"ok": False, "text": w("settings.tested." + error, kind=kind, reason=found.get("reason", ""))}
 
 
-def _field(w, values, key, typed=None):
-    """One field of a sheet: its words, its value as the next start takes it (a secret's only whether it is set), its
-    choices, and the variable or flag that sets it when the deployment does (no field then)."""
-    v = values[key]
-    name = key.split(".", 1)[1]
-    secret = v["kind"] == "secret"
-    if secret:
-        current, is_set = None, (v["next_start"] if "next_start" in v else {"set": v.get("set")})["set"]
-    else:
-        current, is_set = (v["next_start"] if "next_start" in v else v.get("value")), None
-        if typed is not None and key in typed:
-            current = typed[key]
-    if v["kind"] == "pem":
-        # A PEM's field is for a new one: what is kept is said as its facts, never typed back.
-        current = None
-        is_set = bool(v.get("next_start") if "next_start" in v else v.get("value"))
-    return {"name": name, "key": key, "words": w("settings.field." + key.replace(".", "_")),
-            "value": "" if current is None else current, "choices": v.get("choices"), "kind": v["kind"],
-            "secret": secret, "set": is_set, "fixed_by": v.get("fixed_by"), "multiline": key in MULTILINE,
-            "facts": v.get("next_start") if v["kind"] == "pem" and "next_start" in v else (
-                v.get("value") if v["kind"] == "pem" else None)}
-
-
 def _answers(site, running):
     """The database's lamp: True when the database this run opened answers now (SQLite's file read), None where the
     page cannot tell without a server's round trip."""
@@ -389,13 +364,12 @@ def _last_backup(site):
     return found[0]["at"] if found else None
 
 
-def page(site, w, typed=None, tested=None):
-    """What the Server tab's settings part shows (admin_server.html), in the reader's words `w`, composed as facts
-    first: each row a lamp and a sentence (the database: its kind, where, its size and last backup; each listener:
-    where it listens and who reaches it; the metrics: on or off, where, last read), values rarely changed folded under
-    More with theirs said as facts, a Test's line (tested), and the head's lines of what waits for the next start and
-    of a switch that did not happen; the four tiles of the first screen (overview). Each change is a flow of its own
-    in the sheet (server_flows)."""
+def page(site, w, tested=None):
+    """What the Server tab shows (admin_server.html), in the reader's words `w`: the four tiles of the first screen
+    (overview), and behind each tile's Details its rows of facts: the database (its kind, where, its lamp, its last
+    backup, what the next start opens), each listener (where it listens, who reaches it), the metrics (on or off,
+    where, last read), the trusted authorities; a Test's line (tested), and the head's lines of what waits for the
+    next start and of a switch that did not happen. Each change is a flow of its own in the sheet (server_flows)."""
     from opendmt3.server import switch
     settings = settings_of(site)
     m = model(site)
@@ -426,29 +400,13 @@ def page(site, w, typed=None, tested=None):
     server_next = (coming or running).get("kind", "sqlite") != "sqlite"
     database = {"kind": kind, "rest": rest, "notes": notes, "locked": locked, "answers": _answers(site, running),
                 "last_backup": _last_backup(site),
-                # Test: a server's (the one the next start opens); Change: the page's unless the deployment's;
-                # Copy: while the next start opens another database than this one (the time to move the data).
-                "can_test": server_next and (coming is None or "error" not in coming),
-                "can_change": not locked,
-                "can_copy": coming is not None and "error" not in coming}
-    main = [_field(w, values, "database." + n, typed) for n in DATABASE_MAIN]
-    more = [_field(w, values, "database." + n, typed) for n in DATABASE_MORE]
-    # An empty port is the kind's own: the placeholder says which (PostgreSQL's while the kind is still SQLite).
-    kind_now = main[0]["value"] or "sqlite"
-    main[2]["placeholder"] = str(dbconfig.PORTS.get(kind_now, dbconfig.PORTS["postgresql"]))
-    by_name = {f["name"]: f for f in more}
-    tls, ca = by_name["tls"]["value"] or "prefer", by_name["tls_ca"]["value"]
-    client = by_name["tls_cert"]["facts"]
-    database_more = w("settings.more.database", tls=w("settings.tls." + tls),
-                      ca=w("settings.more.ca", path=ca) if ca else w("settings.more.no_ca"),
-                      client=w("settings.more.client", facts=client) if client else w("settings.more.no_client"),
-                      pool=by_name["pool"]["value"], wait=by_name["pool_wait"]["value"],
-                      answer=by_name["connect_timeout"]["value"])
+                # Test: a server's (the one the next start opens).
+                "can_test": server_next and (coming is None or "error" not in coming)}
     # The listeners: where each listens, who reaches it, its lamp (known for the game's port, the site's and the
     # admin's, which answer this page, and the operations port when the run has its listener).
     ops = getattr(site, "ops", False)
     game = getattr(site, "game_server", None)
-    listeners, hosts = [], []
+    listeners = []
     for key, host_key, port_key in LISTENERS:
         host = values[host_key].get("value") or values["game.host"].get("value")
         port = values[port_key].get("value")
@@ -472,9 +430,6 @@ def page(site, w, typed=None, tested=None):
                           "reach": _reach(w, host) if port else "",
                           "notes": ([w("settings.set_by", by=_together(w, by))] if by else [])
                           + ([w("settings.next_start", what=", ".join(waiting))] if waiting else [])})
-        hosts.append("%s %s" % (w("settings.listen." + key), host))
-    ports = [_field(w, values, port_key, typed) for _, _, port_key in LISTENERS]
-    addresses = [_field(w, values, host_key, typed) for _, host_key, _ in LISTENERS]
     # The metrics, on the operations row: on or off, where, read with a token or not, last read.
     on = bool(values["metrics.enabled"].get("value"))
     port = values["ops.port"].get("value")
@@ -504,20 +459,13 @@ def page(site, w, typed=None, tested=None):
                w("tile.monitoring.at.none"),
                "last_read": read, "notes": metric_notes,
                "can_change": not (values["metrics.enabled"].get("fixed_by") and values["metrics.token"].get("fixed_by"))}
-    metric_fields = [_field(w, values, "metrics.enabled", typed), _field(w, values, "metrics.token", typed)]
     parts = [w(words) for group, words in PARTS if any("next_start" in v for v in m["groups"].get(group, []))]
     restart = None
     if parts:
         restart = w("settings.restart_line", what=_together(w, parts))
         restart = restart[:1].upper() + restart[1:]
-    out = {"database": database, "main": main, "more": more, "database_more": database_more,
-            "test": _tested(w, tested) if tested is not None else None,
-            "listeners": listeners, "ports": ports, "addresses": addresses,
-            "listeners_more": w("settings.more.listeners", hosts=", ".join(hosts)), "metrics": metrics,
-            "metric_fields": metric_fields, "restart": restart, "look": look,
-            "trust": trust_view(site, w),
-            # Kept for the API's and the older tests' readers: the database's sheet as one list.
-            "fields": main + more}
+    out = {"database": database, "test": _tested(w, tested) if tested is not None else None,
+           "listeners": listeners, "metrics": metrics, "restart": restart, "look": look, "trust": trust_view(site, w)}
     out["tiles"] = overview(w, out, running, coming, values)
     return out
 
@@ -557,7 +505,7 @@ def overview(w, p, running, coming, values):
     shown = [l for l in p["listeners"] if l["lamp"] != "off" or l["key"] != "ops"]
     ports = " · ".join("%s %s" % (w("tile.network." + l["key"]), l["where"].rsplit(":", 1)[-1]) for l in shown)
     lamps = [l["lamp"] for l in p["listeners"] if l["lamp"] is not None and l["where"] != w("settings.listen.off")]
-    fixed = all(f.get("fixed_by") for f in p["ports"])
+    fixed = all(values[port_key].get("fixed_by") for _, _, port_key in LISTENERS)
     facts = [{"name": w("tile.network.reach_site"), "value": listeners["site"]["reach"] or "-"},
              {"name": w("tile.network.reach_admin"), "value": listeners["admin"]["reach"] or "-"}]
     # A change waiting for the next start: the lamp amber, the second fact what comes (each port that changes).
