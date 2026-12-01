@@ -880,22 +880,25 @@ The operations port answers three addresses, with no sign-in for the first two:
 | `/health/ready` | `200` when the database answers at the server's version and the game's port listens; else `503` with the reason in one line |
 | `/metrics` | With `--metrics` (`OPENDMT3_METRICS=1`, or **Turn on** in the admin's **Server** tab, from the next start): the server's metrics in Prometheus's text format. With `OPENDMT3_METRICS_TOKEN` set, only with `Authorization: Bearer <token>`. Without `--metrics`: `404` |
 
-The metrics are named `opendmt3_...`, in seconds and bytes: the build (`opendmt3_build_info`, with the version and the
-database's kind), the game's links and the addresses they come from now, the game's database work waiting, card
-logins by their result (`ok`, `unknown`, `retired`, `disabled`, `maintenance`) and how long they took, the stages
-kept by the game's mode and those not kept by why, the results waiting in the spool and those written from it, the
-site's requests by route, method and status class with their times, and the process's CPU, memory and start time
-(its memory on Linux and Windows: the resident set, the working set). A route is its template (`/dj/{player:int}`),
-never a player's number or an address.
+The metrics are named `opendmt3_...`, in seconds and bytes: the build (`opendmt3_build_info`, with the version, the
+service (`all` for one process; `game`, `site` or `admin` apart) and the database's kind), the game's links and the
+addresses they come from now, the game's database work waiting, card logins by their result (`ok`, `unknown`,
+`retired`, `disabled`, `maintenance`) and how long they took, the stages kept by the game's mode and those not kept by
+why, the results waiting in the spool and those written from it, the site's requests by service, route, method and
+status class with their times, the cache's (`opendmt3_cache_up`, its calls by kind and result `ok`, `error` or
+`skipped` while it is away, and their times), and the process's CPU, memory and start time (its memory on Linux and
+Windows: the resident set, the working set). A route is its template (`/dj/{player:int}`), never a player's number or
+an address. Apart, each service has its own operations port and its own metrics: scrape the three.
 
 ```bash
 curl http://127.0.0.1:4729/health/ready
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:4729/metrics
 ```
 
-`deploy/grafana/opendmt3.json` is a Grafana dashboard of them. In Docker the operations port is on the container's
-every address and published nowhere: a Prometheus beside it on compose's network reads `server:4729`. On Kubernetes
-the chart's probes ask it ([kubernetes.md](kubernetes.md#metrics)).
+`deploy/grafana/opendmt3.json` is a Grafana dashboard of them, with the processes of each service and whether the
+cache answers for each. In Docker the operations port is on the container's every address and published nowhere: a
+Prometheus beside it on compose's network reads `server:4729` (apart, `game:4729`, `site:4729` and `admin:4729`). On
+Kubernetes the chart's probes ask it ([kubernetes.md](kubernetes.md#metrics)).
 
 `--ops-port 0` turns the port off. When another program holds it, or the site or the game was moved onto it, the
 server starts without it and says so once. The site's own `/health` on its port stays as it was (Docker's health

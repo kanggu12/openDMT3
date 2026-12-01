@@ -249,7 +249,9 @@ helm upgrade --install dmt3 deploy/helm/opendmt3 -n opendmt3 --set metrics.enabl
 
 `deploy/grafana/opendmt3.json` is a Grafana dashboard of them (import it and pick the Prometheus data source):
 cabinets and game links, the game's database queue, the site's requests and their 95th percentile by route, the
-answers by status, the spool, memory and CPU.
+answers by status, the spool, memory and CPU, the processes of each service, and the cache (whether it answers for
+each process, its calls by result and their 95th percentile). With `layout: split` the ServiceMonitor scrapes each
+service's pod on its own operations port.
 
 ## Backups
 
