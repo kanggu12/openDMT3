@@ -26,10 +26,10 @@ listening); its first start's probe asks the site's `/health`.
 
 ## Install
 
-Each release has the chart as `opendmt3-server-0.5.0-helm-chart.tgz`:
+Each release has the chart as `opendmt3-server-0.6.0-helm-chart.tgz`:
 
 ```sh
-helm install dmt3 https://github.com/kanggu12/openDMT3/releases/download/v0.5.0/opendmt3-server-0.5.0-helm-chart.tgz \
+helm install dmt3 https://github.com/kanggu12/openDMT3/releases/download/v0.6.0/opendmt3-server-0.6.0-helm-chart.tgz \
   -n opendmt3 --create-namespace \
   --set admin.enabled=true --set admin.password=CHANGE1234
 ```
@@ -79,7 +79,7 @@ The site shows the new song list at once. To hand out the launcher, copy the rel
 downloads folder the same way:
 
 ```sh
-kubectl -n opendmt3 cp opendmt3-launcher-0.5.0-windows-x64-installer.exe "${POD#pod/}":/data/downloads/openDMT3-win-Setup.exe -c server
+kubectl -n opendmt3 cp opendmt3-launcher-0.6.0-windows-x64-installer.exe "${POD#pod/}":/data/downloads/openDMT3-win-Setup.exe -c server
 ```
 
 ## The game's port
@@ -238,7 +238,7 @@ kubectl -n opendmt3 cp "${POD#pod/}":/data/backups/NAME.sqlite NAME.sqlite -c se
 Install the new release's chart over the old one:
 
 ```sh
-helm upgrade dmt3 https://github.com/kanggu12/openDMT3/releases/download/v0.5.0/opendmt3-server-0.5.0-helm-chart.tgz \
+helm upgrade dmt3 https://github.com/kanggu12/openDMT3/releases/download/v0.6.0/opendmt3-server-0.6.0-helm-chart.tgz \
   -n opendmt3 --reuse-values
 ```
 

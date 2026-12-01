@@ -6,6 +6,13 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-02
+
+The server's data on a database server, PostgreSQL, MySQL or MariaDB, beside its own SQLite file and moved there from
+the admin pages; the server's settings as four tiles, each change a step at a time; health, metrics and trusted
+authorities for running it among other services; and signing in through OpenID Connect providers and LDAP
+directories, on the sites, the admin pages and the launcher.
+
 ### Added
 
 - A database server for the server's data, beside the data folder's SQLite file, which stays the default: PostgreSQL
@@ -547,7 +554,8 @@ and in the game, new ways to run a server, and TECHNIKA 3's look for the launche
 - Updates inside the launcher, signed by the project, and an installer with repair and removal, in English and
   Korean.
 
-[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/kanggu12/openDMT3/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kanggu12/openDMT3/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/kanggu12/openDMT3/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/kanggu12/openDMT3/compare/v0.4.0...v0.4.1
