@@ -502,12 +502,14 @@ class DatabaseTest(unittest.TestCase):
 
     def test_a_special_set_is_there_from_its_first_moment_to_its_last(self):
         # CREWMODE-11
-        number = self.missions.make_set({"kind": cm.SPECIAL, "title": "T", "starts": 1000, "ends": 2000}, "BOSS")
+        # A day of 2026: Windows reckons no week that begins before 1970.
+        first = 1767744000
+        number = self.missions.make_set({"kind": cm.SPECIAL, "title": "T", "starts": first, "ends": first + 1000}, "BOSS")
         self.missions.add_mission(number, {"title": "M", "stages": [{"song": 1, "pattern": 1}] * 3, "needs": {"score": 1},
                                            "first": [0, 0], "again": [0, 0]}, self.songs, "BOSS")
         self.missions.show("admin_%d" % number, True, "BOSS")
         self.assertEqual([any(s["source"] == "admin" for s in self.missions.sets(self.songs, now=now))
-                          for now in (999, 1000, 1999, 2000)], [False, True, True, False])
+                          for now in (first - 1, first, first + 999, first + 1000)], [False, True, True, False])
 
     def test_a_crew_mission_enough_of_the_crew_cleared_is_a_bonus_for_all_of_it(self):
         # CREWMODE-12
