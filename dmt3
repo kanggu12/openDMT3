@@ -1165,11 +1165,11 @@ def image_in(path):
     return None
 
 
-def ensure_beside_images():
+def ensure_beside_images(quiet=False):
     """The images of what runs beside the server (Caddy while the site is exposed, the database, the cache), on this PC
     before Compose starts them: every start here says --pull never (for the server's image, never an older release's),
     so a server PC that does not have one would refuse at once. 0 when each is here or pulled now; 1, with the way to
-    load it, when one cannot be pulled."""
+    load it, when one cannot be pulled. quiet: nothing printed (the wizard's page is on the screen)."""
     beside = BESIDE.get(read_env().get(BESIDE_ENV) or "")
     for path, name in ((EDGE_FILE if exposed() else None, "Caddy"), (beside and beside[0], beside and beside[2]),
                        (VALKEY_FILE if cache_beside() else None, "Valkey")):
@@ -1177,25 +1177,32 @@ def ensure_beside_images():
         # Not used here, or already here (it ran before, or the image was loaded from a file): nothing to get.
         if not image or has_image(image):
             continue
-        say("pulling %s's image %s" % (name, image))
-        if run(["docker", "pull", image])[0] != 0:
+        if not quiet:
+            say("pulling %s's image %s" % (name, image))
+        if run(["docker", "pull", image], capture=quiet)[0] != 0:
             # No network (a closed one): the image comes from a file, as docs/closed-network.md says.
-            problem("%s's image %s is not on this PC and could not be pulled" % (name, image),
-                    "docker load -i %s.tar (docs/closed-network.md)" % name.lower())
+            if not quiet:
+                problem("%s's image %s is not on this PC and could not be pulled" % (name, image),
+                        "docker load -i %s.tar (docs/closed-network.md)" % name.lower())
             return 1
     return 0
 
 
-def start_beside():
+def start_beside(quiet=False):
     """The database beside the server started and answering, for a command run on the stopped server's data (./dmt3 down
-    takes its container too). True when it was started here; False when there is none beside it, or it runs."""
+    takes its container too). True when it was started here; False when there is none beside it, or it runs. One that
+    cannot be started ends the command with why (quiet: without a word, for the wizard, whose page is on the screen)."""
     if not beside_file() or compose_states().get("db", ("", ""))[0] == "running":
         return False
     name = BESIDE[read_env()[BESIDE_ENV]][2]
-    if ensure_beside_images():
+    if ensure_beside_images(quiet):
+        if quiet:
+            raise SystemExit(1)
         die("the server's data is in %s beside it, which could not be started (see above)" % name)
     code, out = run(compose("up", "-d", "--no-build", "--pull", "never", "db"), capture=True)
     if code != 0 or not wait_healthy(["db"], 180):
+        if quiet:
+            raise SystemExit(1)
         last_lines(out if code else run(compose("logs", "--tail", "20", "db"), capture=True)[1])
         die("the server's data is in %s beside it, which did not come up (see above)" % name)
     return True
@@ -2461,6 +2468,13 @@ class FrontDoor:
     def __init__(self):
         # Each path's look, by the path and the password tried (reading a game folder's indexes takes a second).
         self.surveyed = {}
+        # Whether the database beside a stopped server was started here, to count its accounts (close()).
+        self.began = False
+
+    def close(self):
+        """The wizard left: the database it started for a look goes again, unless the server runs on it by now."""
+        if self.began and compose_states().get(service(), ("", ""))[0] != "running":
+            stop_beside()
 
     def docker_checks(self):
         # The volume line is the doctor's; the wizard needs only what stops a setup. Nor the image not here yet: the
@@ -2487,8 +2501,12 @@ class FrontDoor:
         if run(["docker", "image", "inspect", chosen_image()], capture=True)[0] != 0:
             # Counted in the image, which is not built yet; the setup counts again before it makes one.
             return None
-        # Left running where the accounts are in the database beside the server: the setup's steps use it next.
-        start_beside()
+        # The accounts may be in the database beside the server: left running for the setup's steps, which use it next.
+        # One that cannot be started leaves the count for later, and the setup's first step says why.
+        try:
+            self.began = start_beside(quiet=True) or self.began
+        except SystemExit:
+            return None
         code, out = run(count_accounts(), capture=True)
         return int(out.strip().splitlines()[-1]) if code == 0 and out.strip() else None
 
@@ -2821,7 +2839,11 @@ def main(argv=None):
         return 0
     if args.command == "setup" and asked_nothing(argv) and sys.stdin.isatty() and sys.stdout.isatty():
         # ./dmt3 setup alone, at a terminal: the wizard. With options, or from a script, it runs as before.
-        return wizard().run(FrontDoor())
+        door = FrontDoor()
+        try:
+            return wizard().run(door)
+        finally:
+            door.close()
     # A folder of the server's files alone (as releases up to 0.4.1 packed them for Linux and macOS, or a copy made
     # by hand): the tests and the launcher's build are a clone's, and saying so beats Python's word for a missing
     # folder.

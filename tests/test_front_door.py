@@ -1841,6 +1841,33 @@ class LayoutTest(RecordedDocker):
         self.assertEqual(self.files(down), [os.path.join(ROOT, "compose.split.yaml"), dmt3.BESIDE["postgresql"][0]])
         self.assertIn("The server and its data are removed", " ".join(self.said))
 
+    def test_the_wizard_starts_the_stopped_servers_database_without_a_word_and_takes_it_away(self):
+        # REPO-132: the wizard's look at a stopped server's accounts, its page on the screen: the database beside the
+        # server started, nothing printed over the page; left without a setup, the database goes again; one that cannot
+        # be started leaves the count for later (before, the wizard ended there).
+        dmt3.write_env({"LAYOUT": "split", "DATABASE_BESIDE": "postgresql", "DB_PASSWORD": "made-up",
+                        "DATABASE_URL": "postgresql://opendmt3@db:5432/opendmt3"})
+        self.images.add(dmt3.published_image())
+        self.answers["--count-accounts"] = (0, "3\n")
+        self.healthy()
+        door, err = dmt3.FrontDoor(), io.StringIO()
+        with contextlib.redirect_stderr(err), mock.patch.object(dmt3, "wait_healthy", return_value=True):
+            self.assertEqual(door.accounts(), 3)
+        self.assertIn("up -d --no-build --pull never db", " ".join(self.ran[-2]))
+        self.healthy("db")
+        door.close()
+        self.assertTrue(" ".join(self.ran[-1]).endswith("rm --stop --force db"))
+        # Set up and running by now: its database stays.
+        self.healthy("db", "admin")
+        del self.ran[:]
+        door.close()
+        self.assertFalse([cmd for cmd in self.ran if "rm" in cmd])
+        self.healthy()
+        door = dmt3.FrontDoor()
+        with contextlib.redirect_stderr(err), mock.patch.object(dmt3, "wait_healthy", return_value=False):
+            self.assertIsNone(door.accounts())
+        self.assertEqual((self.said, err.getvalue()), ([], ""))
+
     def test_up_gets_the_images_of_what_runs_beside_the_server(self):
         # REPO-130: the database's and the cache's, as Caddy's: every start says --pull never. One that cannot be pulled
         # says the file to load it from.
