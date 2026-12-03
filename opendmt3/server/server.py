@@ -31,14 +31,14 @@ import sqlite3
 import threading
 import time
 
-from opendmt3.server import connection, crypto, db, grades, messages, metrics
+from opendmt3.server import connection, crew_modes, crypto, db, grades, messages, metrics
 # A failed write's end (the local name `db` is a connection inside GameServer.write).
 from opendmt3.server.db import errors as db_errors
 from opendmt3.server.services import accounts as accounts_service
 from opendmt3.server.services import activity as activity_service
 from opendmt3.server.services import cards, catalog, firsts, limits, maintenance, players
 # The crew points a session earns go to the player's crew (the game's count, or the server's by the game's table).
-from opendmt3.server.services import crews
+from opendmt3.server.services import crews, races
 from opendmt3.server.services import records as records_service
 
 log = logging.getLogger("opendmt3.server")
@@ -177,6 +177,8 @@ class GameServer:
         self.firsts = None
         # The crews' places as the last login that made them found them: (when, the week they are of, the places).
         self._crew_places = None
+        # CREW RACE and CREW CHALLENGE: their lists, their results.
+        self.crew_modes = crew_modes.CrewModes(self)
         # The first places as the messages a login sends (first_places): (the table's version, the song list, the
         # messages), the database thread's own.
         self._first_messages = None
@@ -277,13 +279,14 @@ class GameServer:
                 return service.db
         return None
 
-    def write(self, work, mark=None, patience=WRITE_PATIENCE):
+    def write(self, work, mark=None, patience=WRITE_PATIENCE, counted=None):
         """work() inside one write transaction on the database thread: all of it is kept or none. The layer's write
         (db.write) takes the write lock first (SQLite's BEGIN IMMEDIATE, a server's database-wide lock), waiting up to
         db.BUSY_SECONDS for another connection's write; while the database stays held, or a server's is away, the whole
         transaction is tried again (nothing of a failed try was kept), for up to `patience` seconds. mark: the guard a
         server database keeps against doing it twice (a spooled result's key: errors.DONE then). The first places
-        follow what it wrote (services/firsts.py)."""
+        follow what it wrote (services/firsts.py); `counted`: how many changes its result says it
+        counted for the site's lists (none without it)."""
         shared = self._db()
         # What the connection had written before this transaction: the first places follow from there.
         before = shared.total_changes
@@ -297,7 +300,7 @@ class GameServer:
         result = db.write(shared, work, patience=patience, pause=WRITE_RETRY_PAUSE, mark=mark, waiting=waiting)
         if self.firsts is not None and result is not db_errors.DONE:
             # The game server's own write: the first places followed its plays already (offer).
-            self.firsts.follow(before)
+            self.firsts.follow(before, counted(result) if counted is not None else 0)
         return result
 
     # ------------------------------------------------------------------------- what the site reads of it
@@ -337,7 +340,7 @@ class GameServer:
         """The DJ card's fields for an account's 0x65 (services/cards.py): its experience from the stages it
         cleared (read through `records`: the game server's own, or a reading thread's), its icon, title, comment and
         note skin, as far as the game's tables (read into the data folder) have them, and its crew."""
-        tables = cards.load(self.data) if self.data else {}
+        tables = self.tables()
         records = records if records is not None else self.records
         connection = records.db if records is not None else self._db()
         return cards.of(row, tables, records, self.crew(connection, row["id"]) if connection is not None else None)
@@ -353,6 +356,10 @@ class GameServer:
             # Taken whole by whoever reads it: two logins at once may both count, the last one's stays.
             made = self._crew_places = (now, week, mine.places(week))
         return mine.shown(account_id, made[2])
+
+    def tables(self):
+        """The tables read from the game ({} without them)."""
+        return cards.load(self.data) if self.data else {}
 
     def songs(self):
         """The server's song list ({} without one: then every song number is taken as it comes)."""
@@ -411,7 +418,8 @@ class GameServer:
             return row, None
         songs = self.songs()
         answer = {"records": self.my_records(row, songs), "card": self.card(row),
-                  "firsts": self.first_places(songs), "session": None}
+                  "crew_modes": self.crew_modes.login(self.accounts.db, row), "firsts": self.first_places(songs),
+                  "session": None}
         if self.activity is not None:
             def session():
                 # Another card on the same cabinet ends the last player's session; the new one starts with it.
@@ -459,7 +467,7 @@ class GameServer:
             return row, None
         songs = self.songs()
         return row, {"records": self.my_records(row, songs, records), "card": self.card(row, records),
-                     "changes": changes}
+                     "crew_modes": self.crew_modes.login(accounts.db, row), "changes": changes}
 
     def login_writes(self, card, read, changes, host, last_session):
         """The rest of a card login, on the database's thread: the account looked up again on the writer's own
@@ -515,7 +523,7 @@ class GameServer:
                                    "records": [dict(r, raw=base64.b64encode(r["raw"]).decode("ascii")) for r in records],
                                    "kept_before": kept_before, "count_crew": bool(count_crew)})
 
-    def _keep(self, kind, work, body):
+    def _keep(self, kind, work, body, counted=None):
         """One message of a session's results written by `work`, its answer.
 
         With a spool (services/spool.py), one the database does not take within SPOOL_PATIENCE (held, or a server's
@@ -523,11 +531,11 @@ class GameServer:
         any waits (in order): (SPOOLED, None) then, written by the replay through the same work once the database is
         back."""
         if self.spool is None:
-            return self.write(work)
+            return self.write(work, counted=counted)
         # What waits in the spool already goes first: this one after it, never before.
         if not self.spool.counts()["waiting"]:
             try:
-                return self.write(work, patience=SPOOL_PATIENCE)
+                return self.write(work, patience=SPOOL_PATIENCE, counted=counted)
             except Exception as e:  # noqa: BLE001 - read: away or held (spooled), anything else raised
                 if not db_errors.retryable(e):
                     raise
@@ -545,6 +553,15 @@ class GameServer:
             if result is not db_errors.DONE:
                 log.info("%s: %d %s from the spool, %s (sent at %s)", body["player"], body["points"],
                          "MAX points" if kind == "points" else "crew points", "kept" if result[1] else "not kept",
+                         time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)))
+            return
+        if kind in ("experience", "crew_result"):
+            work = self.crew_modes.experience_work if kind == "experience" else self.crew_modes.result_work
+            result = self.write(work(at=at, **body), mark=key, patience=SPOOL_PATIENCE,
+                                counted=crew_modes.counted)
+            if result is not db_errors.DONE:
+                log.info("%s: a crew session's %s from the spool, %s (sent at %s)", body["player"],
+                         "experience" if kind == "experience" else "result", "kept" if result[1] else "not kept",
                          time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(at)))
             return
         if kind != "results":
@@ -586,7 +603,7 @@ class GameServer:
             row = self.accounts.by_login(player) if self.accounts is not None else None
             if row is None or row["disabled"]:
                 return row, None
-            outcome, kept = [], kept_before
+            outcome, kept, cleared = [], kept_before, []
             for record in records:
                 why = _why_not_kept(mode, record, songs)
                 if why is None and kept >= STAGES_PER_LOGIN:
@@ -595,6 +612,7 @@ class GameServer:
                     outcome.append((record, why, None))
                     continue
                 kept += 1
+                cleared.append(record["score"])
                 taken = None
                 if self.records is not None:
                     # The chart's first place before this play, for the players' chat (only when it is told).
@@ -615,6 +633,9 @@ class GameServer:
                 bonus = self._crew_bonus(mode)
                 if bonus:
                     crews.Crews(self._db()).credit(row["id"], bonus, "server", session_id=self._session_kept(session))
+            if mode == races.POP and len(cleared) == races.STAGES and self._session_kept(session) is not None:
+                # Three stages of POP cleared in one session: what others race, when no session before it was better.
+                races.Races(self._db()).offer(row["id"], session, sum(cleared))
             if self.activity is not None and session is not None:
                 # The results come when the player's game is over: the session ends here, not when the cabinet (left
                 # on for days) finally disconnects. The next card starts the next one.
@@ -625,7 +646,7 @@ class GameServer:
     def _crew_bonus(self, mode):
         """The crew points the game's table gives a session of `mode` (its win bonus: a session's total result counts
         it so), or 0 without the table (no value is made up) or for a mode past it."""
-        table = (cards.load(self.data) if self.data else {}).get("crew_points") or []
+        table = self.tables().get("crew_points") or []
         return table[mode][0] if 0 <= mode < len(table) else 0
 
     def keep_crew_points(self, player, user, points, max_points, kept_before, session):
@@ -666,7 +687,9 @@ class GameServer:
                 return row, False
             if kept_before + points > players.EARNED_MOST:
                 return row, False
-            return row, players.Players(self._db()).earned(row["id"], points)
+            # With the bonus of the crew's missions on top (within what a login can earn all the same).
+            return row, players.Players(self._db()).earned(
+                row["id"], min(self.crew_modes.points(self._db(), row["id"], points), players.EARNED_MOST))
         return keep
 
     def _session_kept(self, session):
@@ -701,6 +724,11 @@ class GameServer:
             await asyncio.sleep(SWEEP_EVERY)
             self.refusals.flush()
             self._sweep_budgets(time.monotonic())
+            if self.accounts is not None:
+                try:
+                    await crew_modes.renew(self)
+                except Exception:  # noqa: BLE001 - logged, tried again at the next round
+                    log.exception("the crew modes' lists could not be looked at")
 
     async def start(self):
         # The database's thread: every write of the game server from here on, in order (database()).
@@ -875,6 +903,8 @@ def handshake_answer(server, conn, msg):
         # The cabinet as the admin pages know it, written on the database's thread after the link's earlier work.
         conn.queue(server.database(server.write, functools.partial(server.activity.seen, conn.host, answer.version,
                                                                    conn.address)))
+    # What CREW CHALLENGE shows: sent once, kept by the game while the link lasts.
+    conn.queue(crew_modes.online(server, conn))
     log.info("%s online: client %s, machine %08x", conn.address, answer.version, answer.machine)
 
 
@@ -938,6 +968,8 @@ async def card_auth(server, conn, msg):
     # them only otherwise, once a login.
     conn.points_kept = 0
     conn.crew_kept, conn.crew_by_game, conn.crew_counted = (0, 0), answer["card"].get("crew") is not None, False
+    # And the crew modes' own: the experience the game starts from, whom this login may race.
+    conn.experience, conn.crew_exp_kept, conn.crew_results = answer["card"]["exp"], 0, 0
     if server.activity is not None:
         # The session card_login started (the cabinet's last one ended there).
         conn.session = answer["session"]
@@ -945,6 +977,7 @@ async def card_auth(server, conn, msg):
     # and fills its DJ card from 0x65 as it shows the success screen. Then the server's first places, thousands of
     # messages on a long history. Each part encrypted together off the loop (Connection.send_all), the result first so
     # the game shows it before the first places are ready.
+    await crew_modes.logged_in(server, conn, answer["crew_modes"])
     await conn.send_all(list(answer["records"]) + [messages.user_info(row["id"], row["dj_name"], **answer["card"]),
                                                     messages.auth_in_ack(messages.AUTH_OK)])
     await conn.send_all(answer["firsts"] or ())
@@ -1049,6 +1082,26 @@ async def session_crew_points(server, conn, msg):
         return
     conn.crew_kept = (conn.crew_kept[0] + points, conn.crew_kept[1] + max_points)
     log.info("%s %s: %d crew points", conn.address, row["login_id"], points)
+
+
+@handles(0x78)
+def session_ended(server, conn, msg):
+    """A session's end, the first message of it: which mode was played (what the 0x7A after it is counted for)."""
+    conn.ending, conn.quiet = crew_modes.session_mode(msg), time.monotonic()
+
+
+@handles(0x7A)
+async def session_experience(server, conn, msg):
+    """The player's experience after the session: kept for the crew modes, whose sessions keep no play."""
+    await crew_modes.experience(server, conn, msg, _not_kept)
+
+
+@handles(0x72)
+@handles(0x73)
+@handles(0x82)
+async def crew_result(server, conn, msg):
+    """A crew race's result, a race's against a member of the player's crew, or a cleared mission's."""
+    await crew_modes.result(server, conn, msg, _not_kept)
 
 
 @handles(0x6E)

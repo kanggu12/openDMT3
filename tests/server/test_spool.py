@@ -256,6 +256,35 @@ class GameServerSpoolTest(unittest.TestCase):
         self.assertEqual([r[:4] for r in kept], [(crew, 15, 30, "game")])
         self.assertTrue(sent - 2 <= kept[0][4] <= sent + 1)
 
+    def test_a_races_result_waits_in_the_spool_with_its_experience(self):
+        # CREWMODE-20
+        from opendmt3.server.services import races
+        from tests.server import test_crew_modes as made
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data)
+        path = os.path.join(data, "openDMT3.sqlite")
+        with mock.patch.object(db, "BUSY_SECONDS", 0.05):
+            shared, holder = db.connect(path), db.connect(path)
+        self.addCleanup(holder.close)
+        self.addCleanup(shared.close)
+        nova = acc.Accounts(shared).create("NOVA", "pass1234", "NOVA")
+        crew = crews.Crews(shared).make(nova["id"], "ONE", "NOVA")
+        spool = sp.Spool(sp.path_for(data))
+        self.addCleanup(spool.close)
+        game = srv.GameServer(accounts=acc.Accounts(shared), records=rec.Records(shared), spool=spool)
+        holder.execute("BEGIN IMMEDIATE")
+        with mock.patch.object(srv, "SPOOL_PATIENCE", 0.3):
+            self.assertEqual(game.crew_modes.keep_experience("NOVA", nova["id"], 28, 0, None), (srv.SPOOLED, None))
+        holder.execute("ROLLBACK")
+        self.assertEqual(game.crew_modes.keep_result("NOVA", None, made.race(nova["id"], 230), "OTHER"), (srv.SPOOLED, None))
+        sent = int(time.time())
+        with mock.patch("time.time", return_value=sent + 30):
+            self.assertEqual(spool.replay(game._replay_one), {"done": 2, "refused": 0, "left": 0})
+        self.assertEqual(shared.execute("SELECT crew_exp FROM accounts").fetchone()[0], 28)
+        kept = races.Races(shared).recent(crew_id=crew)[0]
+        self.assertEqual((kept["opponent_name"], kept["won"]), ("OTHER", 1))
+        self.assertTrue(sent - 2 <= kept["at"] <= sent + 1)
+
 
 if __name__ == "__main__":
     unittest.main()

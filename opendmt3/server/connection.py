@@ -62,6 +62,16 @@ class Connection:
         self.crew_kept = (0, 0)     # crew points and crew MAX points kept by the game's count since the login (crews)
         self.crew_by_game = False   # the game counted this login's crew points (0x7B): none of the server's own
         self.crew_counted = False   # the server counted this login's crew points (once a login, as the game does)
+        # What the crew modes' lists in the game hold (crew_modes.py): it keeps them while the link lasts, and nothing sent
+        # again takes the place of what it has.
+        self.missions = None        # the missions sent (crew_modes.Lists)
+        self.crews = {}             # the crews to race sent: {number: (name, message)}
+        self.members = {}           # the members of the player's crew this login may race: {number: name}
+        self.quiet = time.monotonic()   # since when nobody is known to play here: the link's start, a session's end
+        self.ending = None          # the mode of the session that ended last (0x78)
+        self.experience = 0         # the player's experience as the game has it: the login's, then after each session
+        self.crew_exp_kept = 0      # experience kept of crew sessions since the login (crew_modes.EXP_MOST)
+        self.crew_results = 0       # race and mission results kept since the login (crew_modes.RESULTS_MOST)
         self.results_told = False   # results not kept were already named in the log for this link
         self.opened = time.monotonic()
         self.last_heard = self.opened       # the last bytes received

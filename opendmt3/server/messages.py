@@ -37,8 +37,9 @@ CARRIES_SECRETS = frozenset((0x60, 0x61, 0x62))
 NAMES = {
     0x01: "HandshakeRequest", 0x02: "HandshakeAnswer", 0x03: "HandshakeResult", 0x06: "Ping", 0x07: "Pong",
     0x0A: "Alive", 0x0B: "AliveAck", 0x5E: "OnlineNotify", 0x5F: "MusicHiScoreAck", 0x60: "CardAuth",
-    0x61: "IdAuth", 0x62: "Join", 0x64: "AuthInAck", 0x65: "UserInfo", 0x79: "SessionMaxPoints",
-    0x7B: "SessionCrewPoints",
+    0x61: "IdAuth", 0x62: "Join", 0x64: "AuthInAck", 0x65: "UserInfo", 0x6E: "StageResults", 0x71: "SetResult",
+    0x72: "MemberRaceResult", 0x73: "CrewRaceResult", 0x78: "SessionEnd", 0x79: "SessionMaxPoints",
+    0x7A: "SessionExperience", 0x7B: "SessionCrewPoints", 0x7C: "Gift", 0x82: "MissionResult",
 }
 
 
@@ -180,6 +181,7 @@ POINTS_AT = 82              # MAX points, the game's currency: shown beside the 
 CREW_AT, CREW_NAME_AT, CREW_NAME_CHARS = 86, 90, 10
 CREW_EMBLEM_AT, CREW_POINTS_AT = 114, 118
 CREW_PLACE_AT, CREW_BEFORE_AT = 126, 130
+CREW_WON_AT = 134           # how many crew races the player won
 ICON = 1                    # the basic DJ icon, a new player's
 # The Platinum Crew plate with no pattern over it: what the game's own login screen calls the player (a Platinum
 # Crew member), and the value proven on screen. Plate and pattern numbers come from the game's title tables;
@@ -187,11 +189,11 @@ ICON = 1                    # the basic DJ icon, a new player's
 TITLE = 0x00008001
 
 
-def user_info(user_number, dj_name, title=TITLE, exp=0, icon=ICON, comment="", points=0, skin=0, crew=None):
+def user_info(user_number, dj_name, title=TITLE, exp=0, icon=ICON, comment="", points=0, skin=0, crew=None, won=0):
     """0x65: the player as the game shows them on the DJ card: their number, the DJ name, the level (from the
     experience), the icon, the title plate and the comment over it, the MAX points the song select shows beside the name
     (seen there as 432098), the note skin they play with, and their crew ({"id", "name", "emblem", "points", "place",
-    "before"}; None: in none). The other fields (the boosts, a gift) stay zero. Each field here was seen on the game's
+    "before"}; None: in none) and the crew races they won. The other fields (the boosts, a gift) stay zero. Each field here was seen on the game's
     screen; a number outside the game's own tables crashed it once (a note skin it has no folder for), so the callers
     send only numbers the tables have (services/cards.py).
 
@@ -219,6 +221,7 @@ def user_info(user_number, dj_name, title=TITLE, exp=0, icon=ICON, comment="", p
         # A count past the field's most (no crew earns it) is the most it holds.
         struct.pack_into("<I", msg, CREW_POINTS_AT, min(crew["points"], 0x7FFFFFFF))
         struct.pack_into("<II", msg, CREW_PLACE_AT, crew["place"], crew["before"])
+    struct.pack_into("<I", msg, CREW_WON_AT, won)
     return bytes(msg)
 
 
