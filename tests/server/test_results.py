@@ -133,13 +133,28 @@ class KeptResultsTest(game.LoopTest):
         answer = await self.login_answer(mine=1, firsts=1)
         self.assertEqual(struct.unpack_from("<BIBBII", answer["mine"][0], 8), (0, 56, 1, grades.ALL_COMBO, 290000, 300))
 
+    async def test_a_login_keeps_two_sets_as_it_keeps_eight_stages(self):
+        # RESULT-13: a set earns the experience of each of its stages.
+        await self.card(self.row["card"])
+        await self.login_answer()
+        for _ in range(5):
+            self.client.write(CLUB)
+        await self.settle()
+        self.assertEqual(len(self.kept()), 2)
+        # The next card's login has its own.
+        await self.card(self.row["card"])
+        await self.login_answer()
+        self.client.write(CLUB)
+        await self.settle()
+        self.assertEqual(len(self.kept()), 3)
+
     async def test_a_set_the_game_cannot_have_sent_is_not_kept(self):
         # RESULT-06
         await self.card(self.row["card"])
         await self.login_answer()
-        for at, value in ((12, 10000), (12 + messages.SET_PATTERNS_AT, 5)):
+        for at, value in ((12, 10000), (12 + messages.SET_PATTERNS_AT, 5), (12 + 52, messages.STAGE_MOST + 1)):
             wrong = bytearray(CLUB)
-            struct.pack_into("<I" if at == 12 else "<B", wrong, at, value)
+            struct.pack_into("<B" if at == 12 + messages.SET_PATTERNS_AT else "<I", wrong, at, value)
             self.client.write(bytes(wrong))
         await self.settle()
         self.assertEqual(self.kept(), [])

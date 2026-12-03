@@ -11,6 +11,8 @@ in containers and gives them). A server not named is skipped, with why: each tes
 
 import os
 import random
+import shutil
+import tempfile
 import threading
 import time
 import unittest
@@ -439,6 +441,53 @@ class Cases:
         self.assertIs(db.write(self.connection, work, mark=mark), errors.DONE)
         icon = self.connection.execute("SELECT icon FROM accounts WHERE id = ?", (identity,)).fetchone()[0]
         self.assertEqual(icon, 2)
+
+    def test_a_result_whose_commits_answer_was_lost_is_kept_once(self):
+        # DB-30: the network goes between the server's commit and its answer: the try after it, or the spool's replay, finds
+        # the result there.
+        from opendmt3.server.server import GameServer
+        from opendmt3.server.services import accounts, activity, players, records, spool
+        from tests.e2e.web import results
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        # (Another test's marks on this database.)
+        db.forget_marks(self.connection, time.time() + 60)
+        row = accounts.Accounts(self.connection).create("ONCE", "pass1234", "ONCE")
+        held = spool.Spool(os.path.join(folder, "spool.sqlite"))
+        self.addCleanup(held.close)
+        commit, lost = servers.Connection.commit, []
+
+        def cut(connection):
+            commit(connection)
+            if lost:
+                raise errors.Gone("the connection was lost", dialect=lost.pop())
+        stage = results.stage(1, 5, 1, 250000, (0, 0, 0, 0, 300), 300)
+        for kept_in in (None, held):
+            game = GameServer("127.0.0.1", 0, accounts=accounts.Accounts(self.connection), data=folder, spool=kept_in,
+                              records=records.Records(self.connection), activity=activity.Activity(self.connection))
+            with mock.patch.object(servers.Connection, "commit", cut):
+                for work in (lambda: game.keep_points("ONCE", row["id"], 700, 0),
+                             lambda: game.crew_modes.keep_experience("ONCE", row["id"], 20, 0, None),
+                             lambda: game.crew_modes.keep_result("ONCE", None, results.cleared(row["id"], 101), "FIRST"),
+                             lambda: game.keep_results("ONCE", "x", None, 1, [stage], 0)):
+                    lost.append(self.kind)
+                    answer = work()
+                    self.assertEqual((answer[0]["login_id"], bool(answer[1]), lost), ("ONCE", True, []))
+        # And past the time a result is tried for: it waits in the spool under the same mark.
+        with mock.patch.object(servers.Connection, "commit", cut), mock.patch("opendmt3.server.server.SPOOL_PATIENCE", -1):
+            lost.append(self.kind)
+            self.assertEqual(game.keep_points("ONCE", row["id"], 700, 0)[1], None)
+        self.assertEqual(held.counts()["waiting"], 1)
+        self.assertEqual(held.replay(game._replay_one), {"done": 1, "refused": 0, "left": 0})
+        kept = accounts.Accounts(self.connection).by_login("ONCE")
+        count = [self.connection.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0] for table in (
+            "mission_clears", "plays", baseline.MARKS)]
+        self.assertEqual((players.points_shown(kept), kept["crew_exp"], count), (3 * 700, 2 * 20, [2, 2, 9]))
+        # The marks go a month later.
+        db.forget_marks(self.connection, time.time() - 60)
+        self.assertEqual(self.connection.execute("SELECT COUNT(*) FROM %s" % baseline.MARKS).fetchone()[0], 9)
+        db.forget_marks(self.connection, time.time() + 60)
+        self.assertEqual(self.connection.execute("SELECT COUNT(*) FROM %s" % baseline.MARKS).fetchone()[0], 0)
 
     # --------------------------------------------------------------------------------------- the session
 

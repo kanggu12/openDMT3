@@ -12,7 +12,7 @@ result screen it came with.
 import struct
 
 from opendmt3.server import grades
-from opendmt3.server.messages import _put_wide, blank
+from opendmt3.server.messages import NUMBER_MOST, _put_wide, blank
 
 STAGES = 3
 NO_EFFECT = -1
@@ -159,7 +159,8 @@ def mission_cleared(number, user, kind, mission_number, clear):
     none, missed, miss, good, cool, judged_max, fever_max = clear["counts"]
     struct.pack_into("<6I", msg, 17, mission_number, judged_max + fever_max, cool, good, miss, missed)
     msg[41], msg[42] = bool(clear["perfect"]), bool(clear["all_combo"])
-    struct.pack_into("<5I", msg, 43, clear["fever"], clear["bonus"], clear["grade"], clear["score"], clear["combo"])
+    struct.pack_into("<5I", msg, 43, clear["fever"], clear["bonus"], clear["grade"], min(clear["score"], NUMBER_MOST),
+                     clear["combo"])
     return bytes(msg)
 
 

@@ -256,6 +256,40 @@ class GameServerSpoolTest(unittest.TestCase):
         self.assertEqual([r[:4] for r in kept], [(crew, 15, 30, "game")])
         self.assertTrue(sent - 2 <= kept[0][4] <= sent + 1)
 
+    def test_points_that_waited_have_the_bonus_of_their_own_week(self):
+        # CREWMODE-30: sent on a Sunday night with the week's crew missions cleared, written on the Monday after.
+        from opendmt3.server import crew_messages as cm
+        from opendmt3.server.services import activity, catalog, missions, players
+        from tests.server import test_crew_modes as made
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data)
+        made.write_songs(data)
+        shared = db.connect(os.path.join(data, "openDMT3.sqlite"))
+        self.addCleanup(shared.close)
+        nova, rio = (acc.Accounts(shared).create(login, "pass1234", login) for login in ("NOVA", "RIO"))
+        crew = crews.Crews(shared).make(nova["id"], "ONE", "NOVA")
+        shared.execute("INSERT INTO crew_members (crew_id, account_id, role, joined_at) VALUES (?, ?, 'member', 0)",
+                       (crew, rio["id"]))
+        spool = sp.Spool(sp.path_for(data))
+        self.addCleanup(spool.close)
+        game = srv.GameServer(accounts=acc.Accounts(shared), records=rec.Records(shared), spool=spool, data=data)
+        monday = activity.week_start(time.time(), -1)
+        store, songs = missions.Missions(shared), catalog.load(data)
+        side = next(s for s in store.sets(songs, monday - 600) if s["kind"] == cm.CREW_MISSION)["missions"][0]
+        self.assertEqual(side["people"], 2)
+        for row in (nova, rio):
+            store.keep(row["id"], None, cm.mission_result(made.cleared(row["id"], side["number"], cm.CREW_MISSION)),
+                       side["title"], monday - 600)
+        with mock.patch("time.time", return_value=monday - 60), mock.patch.object(
+                spool, "counts", return_value={"waiting": 1, "refused": 0}):
+            self.assertEqual(game.keep_points("NOVA", nova["id"], 700, 0), (srv.SPOOLED, None))
+        with mock.patch("time.time", return_value=monday + 60):
+            self.assertEqual(spool.replay(game._replay_one)["done"], 1)
+            # The new week's own have no bonus yet.
+            game.keep_points("RIO", rio["id"], 700, 0)
+        of = acc.Accounts(shared)
+        self.assertEqual([players.points_shown(of.by_login(login)) for login in ("NOVA", "RIO")], [770, 700])
+
     def test_a_races_result_waits_in_the_spool_with_its_experience(self):
         # CREWMODE-20
         from opendmt3.server.services import races

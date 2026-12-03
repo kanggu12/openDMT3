@@ -30,6 +30,7 @@ import logging
 import sqlite3
 import threading
 import time
+import uuid
 
 from opendmt3.server import connection, crew_modes, crypto, db, grades, messages, metrics
 # A failed write's end (the local name `db` is a connection inside GameServer.write).
@@ -58,6 +59,8 @@ KEPT_BYTES = 32             # how much of an unhandled message that page shows
 MINUTE = 60.0               # the stretch the byte budget and the refusal log count over
 SENDERS_KEPT = 4096         # addresses the byte budgets and the refusal log remember at most
 SWEEP_EVERY = 15.0          # seconds between tidying them (a minute that ended is told and forgotten)
+MARKS_EVERY = 86400.0       # seconds between throwing away the old marks of the results written (_keep)
+MARKS_KEPT = 30 * 86400     # how old they are by then: a write is tried again within seconds
 # How long a write transaction of the game server is tried again while the database stays held past the busy timeout
 # (db.BUSY_SECONDS each try), before it gives up and the failure is logged: far past any restore or backup.
 WRITE_PATIENCE = 600.0
@@ -529,27 +532,42 @@ class GameServer:
         With a spool (services/spool.py), one the database does not take within SPOOL_PATIENCE (held, or a server's
         away) is kept there instead (`body`() is what the replay makes the work from again), and after it every one while
         any waits (in order): (SPOOLED, None) then, written by the replay through the same work once the database is
-        back."""
+        back.
+
+        One key is the write's mark and the entry's in the spool: a server database whose answer to the commit was lost has
+        it, and neither the next try nor the replay does the work again."""
+        key, answered = uuid.uuid4().hex, []
+
+        def marked():
+            answered.append(work())
+            return answered[-1]
+
+        def write(**how):
+            # (An SQLite file's commit answers here or did not happen: no mark for every result there.)
+            result = self.write(marked, mark=None if isinstance(self._db(), sqlite3.Connection) else key, counted=counted,
+                                **how)
+            # Found done: the try whose commit's answer was lost had this one.
+            return answered[-1] if result is db_errors.DONE else result
         if self.spool is None:
-            return self.write(work, counted=counted)
+            return write()
         # What waits in the spool already goes first: this one after it, never before.
         if not self.spool.counts()["waiting"]:
             try:
-                return self.write(work, patience=SPOOL_PATIENCE, counted=counted)
+                return write(patience=SPOOL_PATIENCE)
             except Exception as e:  # noqa: BLE001 - read: away or held (spooled), anything else raised
                 if not db_errors.retryable(e):
                     raise
                 log.warning("the database did not take a session's %s within %g s (%s): kept in the spool",
                             kind.replace("_", " "), SPOOL_PATIENCE, e)
-        self.spool.put(kind, body())
+        self.spool.put(kind, body(), key=key)
         return SPOOLED, None
 
     def _replay_one(self, kind, body, key, at):
         """One spooled result written through the same work as one written at once (the same checks), its key the
         write's mark: a try after a crash between the commit and the entry's removal does nothing (spool.replay)."""
         if kind in ("points", "crew_points"):
-            work = (self._points_work if kind == "points" else functools.partial(self._crew_points_work, at=at))(**body)
-            result = self.write(work, mark=key, patience=SPOOL_PATIENCE)
+            work = self._points_work if kind == "points" else self._crew_points_work
+            result = self.write(work(at=at, **body), mark=key, patience=SPOOL_PATIENCE)
             if result is not db_errors.DONE:
                 log.info("%s: %d %s from the spool, %s (sent at %s)", body["player"], body["points"],
                          "MAX points" if kind == "points" else "crew points", "kept" if result[1] else "not kept",
@@ -606,12 +624,12 @@ class GameServer:
             outcome, kept, cleared = [], kept_before, []
             for record in records:
                 why = _why_not_kept(mode, record, songs)
-                if why is None and kept >= STAGES_PER_LOGIN:
+                if why is None and kept + _stages_in(record) > STAGES_PER_LOGIN:
                     why = "more than %d stages on one card login" % STAGES_PER_LOGIN
                 if why is not None:
                     outcome.append((record, why, None))
                     continue
-                kept += 1
+                kept += _stages_in(record)
                 cleared.append(record["score"])
                 taken = None
                 if self.records is not None:
@@ -679,8 +697,8 @@ class GameServer:
         body = {"player": player, "user": user, "points": points, "kept_before": kept_before}
         return self._keep("points", self._points_work(**body), lambda: body)
 
-    def _points_work(self, player, user, points, kept_before):
-        """keep_points' work for one write transaction."""
+    def _points_work(self, player, user, points, kept_before, at=None):
+        """keep_points' work for one write transaction (or a replay's: `at`, when the cabinet sent it)."""
         def keep():
             row = self.accounts.by_login(player) if self.accounts is not None else None
             if row is None or row["disabled"] or row["id"] != user:
@@ -689,7 +707,7 @@ class GameServer:
                 return row, False
             # With the bonus of the crew's missions on top (within what a login can earn all the same).
             return row, players.Players(self._db()).earned(
-                row["id"], min(self.crew_modes.points(self._db(), row["id"], points), players.EARNED_MOST))
+                row["id"], min(self.crew_modes.points(self._db(), row["id"], points, at), players.EARNED_MOST))
         return keep
 
     def _session_kept(self, session):
@@ -719,7 +737,9 @@ class GameServer:
             del self.budgets[who]
 
     async def _sweep(self):
-        """Every SWEEP_EVERY seconds: the refusal minutes that ended are told, the budgets that ended forgotten."""
+        """Every SWEEP_EVERY seconds: the refusal minutes that ended are told, the budgets that ended forgotten, the cabinets
+        with old lists of the crew modes let go; once a day the results' old marks thrown away."""
+        marks = time.monotonic()
         while True:
             await asyncio.sleep(SWEEP_EVERY)
             self.refusals.flush()
@@ -729,6 +749,18 @@ class GameServer:
                     await crew_modes.renew(self)
                 except Exception:  # noqa: BLE001 - logged, tried again at the next round
                     log.exception("the crew modes' lists could not be looked at")
+                if time.monotonic() >= marks:
+                    marks = time.monotonic() + MARKS_EVERY
+                    await self._forget_marks()
+
+    async def _forget_marks(self):
+        """The marks no write is tried under any more go; none while the spool holds a result (its own may be among them)."""
+        if self.spool is not None and self.spool.counts()["waiting"]:
+            return
+        try:
+            await self.database(db.forget_marks, self._db(), time.time() - MARKS_KEPT)
+        except Exception as e:  # noqa: BLE001 - the database held or away: tomorrow's round
+            log.warning("the results' old marks stay another day (%s)", e)
 
     async def start(self):
         # The database's thread: every write of the game server from here on, in order (database()).
@@ -971,8 +1003,8 @@ async def card_auth(server, conn, msg):
     # And the crew modes' own: the experience the game starts from, whom this login may race.
     conn.experience, conn.crew_exp_kept, conn.crew_results = answer["card"]["exp"], 0, 0
     if server.activity is not None:
-        # The session card_login started (the cabinet's last one ended there).
-        conn.session = answer["session"]
+        # The session card_login started (the cabinet's last one ended there), with no end of its own yet (0x78).
+        conn.session, conn.ending = answer["session"], None
     # The player's records, then the player, then the result: the game takes the records over as it reads 0x65,
     # and fills its DJ card from 0x65 as it shows the success screen. Then the server's first places, thousands of
     # messages on a long history. Each part encrypted together off the loop (Connection.send_all), the result first so
@@ -997,16 +1029,16 @@ def counted(mode, row, outcome, stages):
         if why is None:
             PLAYS.inc(mode=messages.MODE_NAMES.get(mode, "other"))
         else:
-            # _why_not_kept's words and STAGES_PER_LOGIN's, by their first word: mode, pattern, song, more.
+            # _why_not_kept's words and STAGES_PER_LOGIN's, by their first word: mode, pattern, song, score, more.
             first = why.split(" ", 1)[0]
-            NOT_KEPT.inc(reason={"more": "limit"}.get(first, first if first in ("mode", "pattern", "song") else
+            NOT_KEPT.inc(reason={"more": "limit"}.get(first, first if first in ("mode", "pattern", "song", "score") else
                                                        "other"))
 
 
 def _why_not_kept(mode, record, songs):
     """Why a result is not one the game can have sent, or None: a mode whose results do not come (STAR's and POP's
-    stages in 0x6E, CLUB's set in 0x71), a pattern outside its four, a set past its numbers or (with a song list) a song
-    it does not have."""
+    stages in 0x6E, CLUB's set in 0x71), a pattern outside its four, a score past what a stage has, a set past its
+    numbers or (with a song list) a song it does not have."""
     if mode == messages.CLUB:
         if record["song"] > messages.SETS_FROM + messages.SET_MOST:
             return "song of a set %d" % (record["song"] - messages.SETS_FROM)
@@ -1016,11 +1048,18 @@ def _why_not_kept(mode, record, songs):
     else:
         return "mode %d" % mode
     for stage in stages:
+        if stage["score"] > messages.STAGE_MOST:
+            return "score %d" % stage["score"]
         if stage["pattern"] not in messages.PATTERNS:
             return "pattern %d" % stage["pattern"]
         if songs and stage["song"] not in songs:
             return "song %d, not in the song list" % stage["song"]
     return None
+
+
+def _stages_in(record):
+    """How many stages a result is of, for STAGES_PER_LOGIN: one, or those of a CLUB set (which earns each one's experience)."""
+    return len(record.get("stages") or (record,))
 
 
 def _not_kept(conn, why):
@@ -1135,7 +1174,7 @@ async def keep_session(server, conn, mode, records):
     if row == SPOOLED:
         # Kept in the spool while the database is held or away: written in order once it answers, through the same
         # checks (their stages counted for this login now, its crew points with them).
-        conn.stages_kept += len(records)
+        conn.stages_kept += sum(_stages_in(record) for record in records)
         conn.crew_counted = True
         if server.activity is not None and conn.session is not None:
             # The session ends with the results at their replay; the next card starts the next one.
@@ -1151,7 +1190,7 @@ async def keep_session(server, conn, mode, records):
         if why is not None:
             _not_kept(conn, "%s: %s" % (row["login_id"], why))
             continue
-        conn.stages_kept += 1
+        conn.stages_kept += _stages_in(record)
         # A stage kept: this login's crew points are counted (keep_results did, for a player in a crew), once a login.
         conn.crew_counted = True
         if taken is not None:

@@ -93,13 +93,13 @@ class Spool:
             found = self._count()
         return {"waiting": found.get("waiting", 0), "refused": found.get("refused", 0)}
 
-    def put(self, kind, body, at=None):
+    def put(self, kind, body, at=None, key=None):
         """Keep one result (kind: what the work that writes it is; body: its JSON-able fields) until a replay writes
-        it; its key. Full when MOST wait already; ValueError for a body over BODY_BYTES."""
+        it; its key (`key`: the mark of the write that was tried first, None for a new one). Full when MOST wait already; ValueError for a body over BODY_BYTES."""
         text = json.dumps(body, separators=(",", ":"), sort_keys=True)
         if len(text.encode("utf-8")) > BODY_BYTES:
             raise ValueError("a spooled result is %d bytes at most" % BODY_BYTES)
-        key = uuid.uuid4().hex
+        key = key or uuid.uuid4().hex
         with self.lock:
             waiting = self.db.execute("SELECT COUNT(*) FROM entries WHERE state = 'waiting'").fetchone()[0]
             if waiting >= self.most:

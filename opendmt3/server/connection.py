@@ -68,7 +68,7 @@ class Connection:
         self.crews = {}             # the crews to race sent: {number: (name, message)}
         self.members = {}           # the members of the player's crew this login may race: {number: name}
         self.quiet = time.monotonic()   # since when nobody is known to play here: the link's start, a session's end
-        self.ending = None          # the mode of the session that ended last (0x78)
+        self.ending = None          # the mode of this login's session once it ended (0x78), None while it goes on
         self.experience = 0         # the player's experience as the game has it: the login's, then after each session
         self.crew_exp_kept = 0      # experience kept of crew sessions since the login (crew_modes.EXP_MOST)
         self.crew_results = 0       # race and mission results kept since the login (crew_modes.RESULTS_MOST)

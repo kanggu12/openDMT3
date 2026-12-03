@@ -1454,6 +1454,14 @@ def write(connection, work, patience=600.0, pause=0.2, mark=None, waiting=None, 
     from opendmt3.server.db import baseline
     started = clock()
     while True:
+def forget_marks(connection, before):
+    """The marks of writes made before a moment: none of them is tried again."""
+    if _keeps_marks(connection):
+        from opendmt3.server.db import baseline
+        with immediate(connection):
+            connection.execute("DELETE FROM %s WHERE at < ?" % baseline.MARKS, (int(before),))
+
+
         try:
             with immediate(connection):
                 if mark is not None and _keeps_marks(connection):

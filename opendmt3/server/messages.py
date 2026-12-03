@@ -13,6 +13,9 @@ from opendmt3.server import grades
 HEADER_SIZE = 8
 
 # Server to client: the size the client registered for each header (CPacketAnalyzer::RegisterPacketInfo).
+# The largest number a message's four bytes hold: a score past it (a v0.7.1 server kept whatever bytes came) goes out as it.
+NUMBER_MOST = 0xFFFFFFFF
+
 TO_CLIENT = {
     0x01: 14, 0x03: 61, 0x06: 8, 0x0B: 8, 0x1E: 8, 0x1F: 145, 0x20: 224, 0x21: 184, 0x22: 24, 0x23: 220,
     0x24: 16, 0x44: 29, 0x46: 29, 0x48: 29, 0x4A: 29, 0x4C: 29, 0x4E: 30, 0x50: 29, 0x52: 29, 0x59: 14,
@@ -247,7 +250,7 @@ def my_record(mode, song, pattern, score, combo=0, trophy=0):
     """0x5A: one of the player's records: mode, song, pattern, the trophy on the tile (0 none, 1 bronze, 2 silver,
     3 gold, 4 all combo), the score and the max combo."""
     msg = blank(0x5A)
-    struct.pack_into("<BIBBII", msg, 8, mode, song, pattern, trophy, score, combo)
+    struct.pack_into("<BIBBII", msg, 8, mode, song, pattern, trophy, min(score, NUMBER_MOST), combo)
     return bytes(msg)
 
 
@@ -259,7 +262,7 @@ def clear_bests():
 def best_record(mode, song, pattern, score, dj_name):
     """0x5F: one chart's first place: mode, song, pattern, score and the DJ name the song select shows with it."""
     msg = blank(0x5F)
-    struct.pack_into("<IIBI", msg, 8, mode, song, pattern, score)
+    struct.pack_into("<IIBI", msg, 8, mode, song, pattern, min(score, NUMBER_MOST))
     _put_wide(msg, 21, 9, dj_name)
     return bytes(msg)
 
@@ -276,6 +279,8 @@ CLUB = 2
 # A CLUB session plays a DJ set and has one result, the set's: kept as a play of mode 2 whose song is the set's number
 # past every song's (the game has fewer than 200; songlist.py takes none above 99,999), on pattern 0 (a set has none).
 SETS_FROM = 100_000
+# More than a stage can score (300,000 points and two bonuses beside them): past it the bytes are no result of the game's.
+STAGE_MOST = 10_000_000
 SET_MOST = 9999
 SET_PATTERN = 0
 SET_STAGES = 4              # the most stages a set has

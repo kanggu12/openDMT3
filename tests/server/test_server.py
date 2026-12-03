@@ -630,15 +630,15 @@ class CardLoginTest(LoopTest):
             json.dump({"songs": [{"number": n, "title": "#%d" % n} for n in numbers]}, f)
         self.server.data = self.tmp
 
-    def forged(self, i, mode=0, songs=None):
-        """A made-up 0x6e: any mode, made-up songs, the highest score there is."""
+    def forged(self, i, mode=0, songs=None, points=messages.STAGE_MOST):
+        """A made-up 0x6e: any mode, made-up songs, a score no player has (`points`)."""
         msg = bytearray(155)
         msg[0] = 0x6E
         struct.pack_into("<IBB", msg, 8, self.row["id"], mode, 1)
         for k, (song, pattern) in enumerate(songs or [(1_000_000 + 3 * i + k, 1 + k % 4) for k in range(3)]):
             at = 14 + 47 * k
             struct.pack_into("<IB", msg, at, song, pattern)
-            struct.pack_into("<I", msg, at + 7, 0xFFFFFFFF)
+            struct.pack_into("<I", msg, at + 7, points)
         return bytes(msg)
 
     async def settle(self):
@@ -683,11 +683,24 @@ class CardLoginTest(LoopTest):
         self.client.write(self.forged(0, mode=5, songs=[(56, 1)]))
         self.client.write(self.forged(1, songs=[(56, 0), (56, 5), (56, 255)]))
         self.client.write(self.forged(2, songs=[(77, 1), (1_000_000, 2)]))
+        # A score past any a stage has.
+        self.client.write(self.forged(2, songs=[(56, 1)], points=messages.STAGE_MOST + 1))
         # And one stage that is right, in the same message as one that is not.
         self.client.write(self.forged(3, mode=1, songs=[(12, 2), (99, 1)]))
         await self.settle()
         plays = [tuple(p) for p in self.db.execute("SELECT mode, song, pattern FROM plays")]
         self.assertEqual(plays, [(1, 12, 2)])
+
+    async def test_a_score_past_its_four_bytes_from_an_older_server_stops_no_login(self):
+        # GAME-154: what an openDMT3 up to 0.7.1 kept as it came, with its bonuses added by the upgrade.
+        most = messages.NUMBER_MOST
+        self.records.add(self.row["id"], "x", 0, {"song": 56, "pattern": 1, "score": 3 * most, "counts": [0] * 7,
+                                                  "combo": most, "raw": bytes(47)})
+        self.catalog([56])
+        await self.card(self.row["card"])
+        answer = await self.login_answer(mine=1, firsts=1)
+        self.assertEqual(struct.unpack_from("<I", answer["firsts"][0], 17)[0], most)
+        self.assertEqual(struct.unpack_from("<II", answer["mine"][0], 15), (most, most))
 
     async def test_first_places_go_out_only_for_songs_in_the_song_list(self):
         stage = lambda song: {"song": song, "pattern": 1, "score": 5000, "counts": [0] * 7, "raw": bytes(47)}

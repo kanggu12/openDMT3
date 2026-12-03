@@ -20,6 +20,7 @@ import struct
 import time
 
 from opendmt3.server import crew_messages as cm
+from opendmt3.server import messages
 from opendmt3.server.services import activity, crews, missions, races
 from opendmt3.server.services import cards as cards_service
 from opendmt3.server.services import records as records_service
@@ -126,12 +127,16 @@ class CrewModes:
         now = {number: message for _, number, _, message in self._race_crews(connection, self.server.tables())}
         return any(now.get(number) != message for number, (_, message) in conn.crews.items())
 
-    def points(self, connection, account_id, points):
-        """What a session's MAX points come to with the bonus of the player's crew (missions.CREW_BONUS): more by so much."""
+    def points(self, connection, account_id, points, at=None):
+        """What a session's MAX points come to with the bonus of the player's crew (missions.CREW_BONUS): more by so much.
+        `at`: when the cabinet sent them, for those that waited in the spool (the crew's week may have ended since)."""
         mine = connection.execute("SELECT crew_id FROM crew_members WHERE account_id = ?", (account_id,)).fetchone()
         if mine is None:
             return points
-        return points + points * missions.Missions(connection).bonus(mine[0], self.lists(connection).sets) // 100
+        store = missions.Missions(connection)
+        own_week = at is None or activity.week_start(at) == activity.week_start(time.time())
+        sets = self.lists(connection).sets if own_week else store.sets(self.server.songs(), at)
+        return points + points * store.bonus(mine[0], sets) // 100
 
     # ------------------------------------------------------------------------------------------- what is kept
 
@@ -304,6 +309,11 @@ async def result(server, conn, msg, not_kept):
     else:
         log.info("%s %s: %s (%s) %s, %d to %d", conn.address, row["login_id"], what, name,
                  "won" if read["won"] else "lost", sum(read["scores"]) + read["bonus"],
+    scores = [read["score"]] if msg[0] == 0x82 else [*read["scores"], read["bonus"], *read["opponent_scores"],
+                                                     read["opponent_bonus"]]
+    if max(scores) > messages.STAGE_MOST:
+        not_kept(conn, "a %s with a score of %d" % (what, max(scores)))
+        return
                  sum(read["opponent_scores"]) + read["opponent_bonus"])
     # The session ended with it; the next card starts the next one.
     conn.session = None
