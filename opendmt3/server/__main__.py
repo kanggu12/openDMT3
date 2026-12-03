@@ -585,17 +585,28 @@ def unwritable_words(data, where, why):
                "--data naming a folder that user may write") % (what, why, user))
 
 
-def database_now(data, settings):
+def database_now(data, settings, wait=0.0):
     """The database the server serves from now, opened (db.open_database), for a command that acts on it: the server's
     the settings name when the last start served from it, or on a data folder no start has served from yet (it opens
     what they name); else the data folder's SQLite file (a switch to the settings' database waits for the next start,
-    which copies the file over)."""
+    which copies the file over). wait: seconds a server that does not answer yet is asked again, as a start asks
+    (open_waiting); none by default (a command run by hand says at once that the server does not answer)."""
     wanted = settings_mod.database_config(settings)
+    last = switch.in_use(data)
+    if last is not None and last["kind"] != "sqlite" and not (
+            last["kind"] == wanted.kind and last["address"] == switch._address(wanted)):
+        # The server serves from a database server and this command names another (SQLite when it was given none: a
+        # split's compose file run without the file that names the database): what it made or read there would be
+        # nowhere the server looks, so it is refused, saying how to name the server's.
+        raise DatabaseConfigError(
+            "this data folder's server serves from %s (its last start), and this command names %s: give the command "
+            "the server's database (the same environment; with Docker Compose, the same -f files as the services)"
+            % (switch.bare(last["address"]), "SQLite" if wanted.kind == "sqlite" else switch._url(wanted)))
     if wanted.kind == "sqlite":
         return db.SQLiteDatabase(wanted.path)
-    last = switch.in_use(data)
-    if last is None or (last["kind"] == wanted.kind and last["address"] == switch._address(wanted)):
-        return db.open_database(wanted, made_by=__version__)
+    if last is None or last["kind"] != "sqlite":
+        # The start's own wait, run here on a loop of its own: a command runs before any loop of the server's.
+        return asyncio.run(open_waiting(wanted, wait=wait))
     return db.SQLiteDatabase(switch.sqlite_file(data))
 
 
@@ -770,6 +781,11 @@ def parser():
                    help="log every message with its first bytes (otherwise each unhandled kind is named once)")
     # The admin page's "Make an account", from the command line (scripts, a first start without a browser).
     p.add_argument("--add-player", metavar="ID", help="make an account, print it, and exit")
+    # The Helm chart's first account (its init container) and any script that makes the owner's account once: the
+    # count is the database's the server serves from, a server's as much as SQLite's.
+    p.add_argument("--if-no-accounts", action="store_true",
+                   help="with --add-player: make it only while the database has no account yet (otherwise say how "
+                        "many it has and make none)")
     p.add_argument("--password", help="its password (made and printed when not given)")
     p.add_argument("--dj", metavar="NAME", help="its DJ name (the ID when not given)")
     p.add_argument("--admin", action="store_true", help="with the admin pages")
@@ -860,30 +876,49 @@ def main(argv=None):
         code = read_catalog(args.catalog, data)
         if code:
             return code
+    if args.if_no_accounts and not args.add_player:
+        p.error("--if-no-accounts goes with --add-player ID")
     if args.add_player:
         import secrets
         password = args.password or secrets.token_hex(4)
-        # In the database the server serves from (database_now): a server's when it does.
-        database = database_now(data, run_settings)
+        try:
+            # In the database the server serves from (database_now): a server's when it does, waited for as a start
+            # waits for one still starting beside it (a chart's database and its first account made at one moment).
+            database = database_now(data, run_settings, wait=DATABASE_START_WAIT)
+        except (DatabaseConfigError, db_errors.Error) as e:
+            # A server that never answered, refused the account or is too old: one line, as the start says it.
+            print(tr("refused: %s") % e, file=sys.stderr)
+            return 2
         connection = database.connect("site")
         try:
-            row = accounts.Accounts(connection).create(args.add_player.upper(), password, args.dj, is_admin=args.admin,
-                                                       who="command line")
+            # The accounts already there, counted only when asked (--if-no-accounts): one there, none made.
+            have = connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] if args.if_no_accounts else 0
+            row = None if have else accounts.Accounts(connection).create(
+                args.add_player.upper(), password, args.dj, is_admin=args.admin, who="command line")
         except accounts.AccountError as e:
             print(tr("refused: %s") % refusal(e), file=sys.stderr)
             return 2
         finally:
             connection.close()
             database.close()
-        # The password said only when it was made here: one typed or given is the person's own, never written back to
-        # a terminal's scrollback or a script's log.
-        print(tr("made %s, DJ name %s%s%s") % (row["login_id"], row["dj_name"],
-                                               tr(", admin pages") if args.admin else "",
-                                               "" if args.password else tr(", password %s") % password))
+        if row is None:
+            # The words the chart's kind test looks for in the init container's log.
+            print(tr("%d accounts already; none made") % have)
+        else:
+            # The password said only when it was made here, the only place it is ever said: one typed or given is the
+            # person's own (a chart's Secret, a wizard's answer), never written back to a terminal or a log.
+            print(tr("made %s, DJ name %s%s%s") % (row["login_id"], row["dj_name"],
+                                                   tr(", admin pages") if args.admin else "",
+                                                   "" if args.password else tr(", password %s") % password))
     if args.backup or args.backups or args.restore:
         # The same as the admin page's Backups (and the API's /api/v1/backups), on the database the server serves
         # from (database_now: a server's rows exported, or put back); each ends the run.
-        database = database_now(data, run_settings) if args.backup or args.restore else None
+        try:
+            database = database_now(data, run_settings) if args.backup or args.restore else None
+        except (DatabaseConfigError, db_errors.Error) as e:
+            # Another database than the server's, or a server that refuses or does not answer: one line.
+            print(tr("refused: %s") % e, file=sys.stderr)
+            return 2
         try:
             if args.backup:
                 if database.kind == "sqlite":

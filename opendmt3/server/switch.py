@@ -83,11 +83,15 @@ def _address(config):
 def _url(config):
     """The address as a command takes it: without shown()'s note on the password (the command reads the password from
     the environment, as the server does)."""
-    shown = _address(config)
+    return bare(_address(config))
+
+
+def bare(address):
+    """An address as recorded (shown()'s, with its note on the password) as a command takes it: without the note."""
     for note in (" (password set)", " (no password)"):
-        if shown.endswith(note):
-            return shown[:-len(note)]
-    return shown
+        if address.endswith(note):
+            return address[:-len(note)]
+    return address
 
 
 def record(data, config):

@@ -218,6 +218,7 @@ KO = {
     "yes, copying the data first": "예, 데이터를 먼저 복사합니다",
     "no": "아니요",
     "replace allowed for: %s": "덮어써도 되는 대상: %s",
+    "%d accounts already; none made": "계정이 이미 %d개 있어 만들지 않았습니다",
     "there is no database in %s to copy": "%s에 복사할 데이터베이스가 없습니다",
     "  %-24s %10s rows there": "  %-24s %10s행 있음",
     "the switch may replace what %s holds": "전환할 때 %s에 있는 데이터를 덮어쓸 수 있습니다",

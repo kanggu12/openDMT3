@@ -1,0 +1,213 @@
+"""DB-24: the first account made once, in the database the server serves from (--add-player ID --admin
+--if-no-accounts: the Helm chart's init container and any script that makes the owner's account): made while the
+database has no account, none made once it has one, the password given never printed back (a chart's Secret in a pod's
+log) and one made here printed; a database server that does not answer yet waited for as a start waits, and said at
+once without the wait. On SQLite here, and on each server OPENDMT3_TEST_POSTGRESQL, _MYSQL and _MARIADB name
+(tests/e2e/db/run.sh)."""
+
+import contextlib
+import io
+import os
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from opendmt3.server import __main__ as server_cli, settings as settings_mod
+from opendmt3.server.db import errors as db_errors
+
+ENV = {"postgresql": "OPENDMT3_TEST_POSTGRESQL", "mysql": "OPENDMT3_TEST_MYSQL", "mariadb": "OPENDMT3_TEST_MARIADB"}
+
+
+@contextlib.contextmanager
+def environment(values):
+    """The server's variables as `values` alone (the database the test names, as a deployment names it), the rest of
+    the environment as it is (a Windows runner's own), all of it put back after."""
+    with mock.patch.dict(os.environ, values):
+        for key in [k for k in os.environ if k.startswith("OPENDMT3_") and k not in values]:
+            del os.environ[key]
+        yield
+
+
+class FirstAccountBase:
+
+    def setUp(self):
+        self.data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.data, True)
+
+    def run_command(self, *words):
+        """The server's command with these words on the test's data folder and database: (exit code, what it printed,
+        what it said on standard error)."""
+        out, err = io.StringIO(), io.StringIO()
+        with environment(self.environ()), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = server_cli.main(["--data", self.data] + list(words))
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+    def logins(self):
+        """The accounts' IDs in the database the server serves from."""
+        settings = settings_mod.Settings(self.data, argv=(), environ=self.environ())
+        database = server_cli.database_now(self.data, settings)
+        try:
+            connection = database.connect("site")
+            try:
+                return sorted(row[0] for row in connection.execute("SELECT login_id FROM accounts").fetchall())
+            finally:
+                connection.close()
+        finally:
+            database.close()
+
+    def test_the_first_account_is_made_once_and_a_given_password_is_never_printed(self):
+        code, said, _ = self.run_command("--add-player", "boss", "--admin", "--password", "pass1234",
+                                         "--if-no-accounts")
+        self.assertEqual(code, 0)
+        self.assertEqual(said.strip(), "made BOSS, DJ name BOSS, admin pages")
+        self.assertNotIn("pass1234", said)
+        # Again, as each new pod's init container runs it: one account there, none made, said in the words the kind
+        # test looks for.
+        code, said, _ = self.run_command("--add-player", "NOVA", "--admin", "--password", "pass5678",
+                                         "--if-no-accounts")
+        self.assertEqual((code, said.strip()), (0, "1 accounts already; none made"))
+        self.assertEqual(self.logins(), ["BOSS"])
+        # Without --if-no-accounts the account is made beside it, and a password made here is printed: the only
+        # place it is ever said.
+        code, said, _ = self.run_command("--add-player", "NOVA")
+        self.assertEqual(code, 0)
+        self.assertRegex(said.strip(), r"^made NOVA, DJ name NOVA, password [0-9a-f]{8}$")
+        self.assertEqual(self.logins(), ["BOSS", "NOVA"])
+
+    def test_if_no_accounts_goes_with_add_player(self):
+        code, _, err = self.run_command("--if-no-accounts")
+        self.assertEqual(code, 2)
+        self.assertIn("--if-no-accounts goes with --add-player ID", err)
+
+
+class SQLiteFirstAccountTest(FirstAccountBase, unittest.TestCase):
+
+    def environ(self):
+        return {}
+
+    def test_a_file_that_waits_for_its_move_is_counted(self):
+        # A server that ran on SQLite is given a database server: its next start moves the file there. The first
+        # account's command, run right before that start (the chart's init container), counts the file's accounts and
+        # makes none; one made in the new database instead would keep the move from being made (it holds data).
+        self.run_command("--add-player", "BOSS", "--admin", "--password", "pass1234")
+        with mock.patch.object(server_cli.db, "open_database", side_effect=AssertionError("the server was asked")), \
+                mock.patch.object(self, "environ", lambda: {"OPENDMT3_DATABASE": "postgresql://dj@db/odt3"}):
+            code, said, _ = self.run_command("--add-player", "NOVA", "--admin", "--password", "pass5678",
+                                             "--if-no-accounts")
+        self.assertEqual((code, said.strip()), (0, "1 accounts already; none made"))
+
+    def test_a_database_server_not_answering_yet_is_waited_for_only_when_asked(self):
+        # The chart's database starting beside its first account: asked again every DATABASE_RETRY until it answers
+        # (the start's own wait); a command without the wait says at once that it does not answer.
+        settings = settings_mod.Settings(self.data, argv=(), environ={"OPENDMT3_DATABASE": "postgresql://dj@db/odt3"})
+        tries = []
+
+        def opening(config, made_by=None):
+            tries.append(config.kind)
+            if len(tries) < 3:
+                raise db_errors.Gone("connection refused", dialect="postgresql")
+            return "opened"
+        with mock.patch.object(server_cli.db, "open_database", opening), \
+                mock.patch.object(server_cli, "DATABASE_RETRY", 0), self.assertLogs("opendmt3.server", "INFO"):
+            self.assertEqual(server_cli.database_now(self.data, settings, wait=60), "opened")
+        self.assertEqual(tries, ["postgresql"] * 3)
+        del tries[:]
+        with mock.patch.object(server_cli.db, "open_database", opening), self.assertRaises(db_errors.Gone):
+            server_cli.database_now(self.data, settings)
+        self.assertEqual(tries, ["postgresql"])
+
+    def test_a_database_server_that_never_answers_is_refused_in_one_line(self):
+        def never(config, made_by=None):
+            raise db_errors.Gone("connection refused", dialect="postgresql")
+        with mock.patch.object(server_cli.db, "open_database", never), \
+                mock.patch.object(server_cli, "DATABASE_START_WAIT", 0):
+            with environment({"OPENDMT3_DATABASE": "postgresql://dj@db/odt3"}):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = server_cli.main(["--data", self.data, "--add-player", "BOSS", "--admin",
+                                            "--if-no-accounts"])
+        self.assertEqual(code, 2)
+        self.assertEqual(err.getvalue().strip(), "refused: connection refused")
+
+    def test_a_command_naming_another_database_than_the_servers_is_refused(self):
+        # DB-26: the server serves from a database server (its last start recorded it) and a command names none (a
+        # compose file run without the one that names the database) or another: refused in one line saying how,
+        # nothing made in a file the server never reads (before, the account went into a SQLite file).
+        from opendmt3.server import switch
+        from opendmt3.server.db import config as dbconfig
+        switch.record(self.data, dbconfig.parse("postgresql://opendmt3@db:5432/opendmt3"))
+        code, said, err = self.run_command("--add-player", "BOSS", "--admin", "--password", "pass1234")
+        self.assertEqual((code, said), (2, ""))
+        self.assertEqual(err.strip(), "refused: this data folder's server serves from postgresql://opendmt3@db:5432/"
+                                      "opendmt3 (its last start), and this command names SQLite: give the command "
+                                      "the server's database (the same environment; with Docker Compose, the same -f "
+                                      "files as the services)")
+        self.assertFalse(os.path.exists(switch.sqlite_file(self.data)))
+        # Another server than the one served from: the same.
+        with environment({"OPENDMT3_DATABASE": "mariadb://dj@other:3306/odt3"}):
+            settings = settings_mod.Settings(self.data, argv=(), environ=os.environ)
+            with self.assertRaisesRegex(ValueError, r"and this command names mariadb://dj@other:3306/odt3"):
+                server_cli.database_now(self.data, settings)
+        code, _, err = self.run_command("--backup")
+        self.assertEqual(code, 2)
+        self.assertIn("this command names SQLite", err)
+
+
+def _server_case(kind):
+    @unittest.skipUnless(os.environ.get(ENV[kind]), "%s is not set: no %s server to try (tests/e2e/db/run.sh)"
+                         % (ENV[kind], kind))
+    class ServerFirstAccountTest(FirstAccountBase, unittest.TestCase):
+
+        @classmethod
+        def setUpClass(cls):
+            from tests.server.test_db_servers import Scratch
+            cls.scratch = Scratch(kind)
+
+        @classmethod
+        def tearDownClass(cls):
+            cls.scratch.drop_all()
+
+        def setUp(self):
+            super().setUp()
+            # A new, empty database a test: the first account's command makes its tables, as a chart's first pod.
+            made = self.scratch.new()
+            self.config = made
+            # Its address as a deployment gives it (the password apart), with the run's TLS mode.
+            self.address = "%s://%s@%s:%d/%s?tls=%s" % (kind, made.user, made.host, made.port, made.name, made.tls)
+
+        def environ(self):
+            return {"OPENDMT3_DATABASE": self.address, "OPENDMT3_DB_PASSWORD": self.config.password or ""}
+
+        def test_a_new_data_folder_on_a_database_with_accounts_makes_none(self):
+            # The chart installed again with a new volume on the database it served from (or a volume that was lost):
+            # the accounts are in the database, so none is made, and no SQLite file either, whose presence would have
+            # the server's start refuse the database as one that holds data, and serve from the new file.
+            from opendmt3.server import switch
+            self.run_command("--add-player", "BOSS", "--admin", "--password", "pass1234", "--if-no-accounts")
+            self.data = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, self.data, True)
+            code, said, _ = self.run_command("--add-player", "NOVA", "--admin", "--password", "pass5678",
+                                             "--if-no-accounts")
+            self.assertEqual((code, said.strip()), (0, "1 accounts already; none made"))
+            self.assertEqual(self.logins(), ["BOSS"])
+            self.assertFalse(os.path.exists(switch.sqlite_file(self.data)))
+            settings = settings_mod.Settings(self.data, argv=(), environ=self.environ())
+            wanted, words = switch.at_start(self.data, settings)
+            self.assertEqual((wanted.kind, words), (kind, None))
+
+    ServerFirstAccountTest.__name__ = ServerFirstAccountTest.__qualname__ = "%sFirstAccountTest" % {
+        "postgresql": "PostgreSQL", "mysql": "MySQL", "mariadb": "MariaDB"}[kind]
+    return ServerFirstAccountTest
+
+
+PostgreSQLFirstAccountTest = _server_case("postgresql")
+MySQLFirstAccountTest = _server_case("mysql")
+MariaDBFirstAccountTest = _server_case("mariadb")
+
+
+if __name__ == "__main__":
+    unittest.main()

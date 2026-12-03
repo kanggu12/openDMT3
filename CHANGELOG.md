@@ -27,6 +27,10 @@ directories, on the sites, the admin pages and the launcher.
   owner) and its tables beside those another program keeps there; else one line says what is missing and the one command
   that does it. A start waits up to 90 seconds for a database server that does not answer yet. A first start cut short
   finishes at the next. Every release taken is tried from a clean server case by case ([testing.md](docs/testing.md)).
+- The server's commands act on the database it serves from: `--add-player`, `--backup` and `--restore` given another
+  one, or none, are refused in one line that says how to name it. `--add-player ID --admin --if-no-accounts` makes the
+  owner's account only while that database has none, waiting for a database server still starting; the Helm chart's
+  first account is made so, and a chart installed again on its database finds the accounts there.
 - The results a cabinet sends while the database server does not answer are kept on the server's PC and written once
   it answers again, each once.
 - The **Server** tab as four tiles, **Data**, **Network**, **Monitoring** and **Trust**: each a sentence of what is in
