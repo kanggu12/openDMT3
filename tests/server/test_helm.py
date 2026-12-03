@@ -516,7 +516,7 @@ class ChartTest(unittest.TestCase):
         [valkey] = [d for d in docs if "\nkind: Deployment" in d and "\n  name: dmt3-opendmt3-cache\n" in d]
         self.assertIn("image: valkey/valkey:8.1.12", valkey)
         # Its password from that Secret's file, put where Valkey reads it; nothing saved on a disk, its own limit.
-        self.assertIn("/etc/valkey/password)\" > /run/valkey/valkey.conf &&", valkey)
+        self.assertIn(" > /run/valkey/valkey.conf &&", valkey)
         self.assertRegex(valkey, r'- --save\n\s+- ""\n\s+- --appendonly\n\s+- "no"\n\s+- --maxmemory\n\s+- "64mb"\n')
         self.assertRegex(valkey, r"- name: password\n\s+secret:\n\s+secretName: dmt3-opendmt3-cache\n")
         # The password only in the Secret: never in the pod's command, its environment or its annotations.
@@ -552,6 +552,30 @@ class ChartTest(unittest.TestCase):
                               "cache.existingSecret holds a cache's password: name that cache in cache.url")):
             with self.assertRaisesRegex(AssertionError, re.escape(said)):
                 render(*values)
+
+
+    @unittest.skipIf(sys.platform == "win32", "the pod's own shell")
+    def test_the_valkeys_password_and_limit_are_taken_as_the_owner_wrote_them(self):
+        # CACHE-30: a Secret made from a file saved on Windows or with a line's end: the server leaves that end out, and
+        # so does the Valkey (before, a carriage return became part of its password and no service signed in). A limit
+        # in bytes as a values file has it, a number, is not turned into 1.34e+08, which Valkey refuses.
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        values = os.path.join(folder, "values.yaml")
+        for said, limit in (("134217728", "134217728"), ('"96mb"', "96mb"), ("64mb", "64mb")):
+            with open(values, "w", encoding="utf-8") as f:
+                f.write("cache:\n  existingSecret: ours\n  valkey:\n    enabled: true\n    maxmemory: %s\n" % said)
+            out = helm("template", "dmt3", CHART, "-f", values)
+            self.assertRegex(out, r'- --maxmemory\n\s+- "%s"\n' % limit)
+        line = re.search(r"\n\s+(printf 'requirepass .*) &&\n", out).group(1)
+        for end in ("", "\n", "\r\n"):
+            for password in ("plain", 'a\\b"c$d%s e'):
+                with open(os.path.join(folder, "password"), "w", encoding="utf-8", newline="") as f:
+                    f.write(password + end)
+                subprocess.run(["sh", "-c", line.replace("/etc/valkey", folder).replace("/run/valkey", folder)],
+                               check=True, timeout=30)
+                with open(os.path.join(folder, "valkey.conf"), encoding="utf-8", newline="") as f:
+                    self.assertEqual(f.read(), 'requirepass "%s"\n' % password.replace("\\", "\\\\").replace('"', '\\"'))
 
 
 @unittest.skipIf(sys.platform == "win32", "deploy/kind/up.sh runs on Linux and macOS")

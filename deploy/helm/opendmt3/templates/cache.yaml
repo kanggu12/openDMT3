@@ -81,7 +81,7 @@ spec:
             - -c
             - >-
               umask 077 &&
-              printf 'requirepass "%s"\n' "$(sed 's/[\\"]/\\&/g' /etc/valkey/password)" > /run/valkey/valkey.conf &&
+              printf 'requirepass "%s"\n' "$(tr -d '\r\n' < /etc/valkey/password | sed 's/[\\"]/\\&/g')" > /run/valkey/valkey.conf &&
               exec valkey-server /run/valkey/valkey.conf "$@"
             - valkey
             - --save
@@ -89,7 +89,8 @@ spec:
             - --appendonly
             - "no"
             - --maxmemory
-            - {{ .Values.cache.valkey.maxmemory | toString | quote }}
+            {{- /* A number of bytes in a values file comes as a float, which prints as 1.34e+08. */}}
+            - {{ kindIs "float64" .Values.cache.valkey.maxmemory | ternary (.Values.cache.valkey.maxmemory | int64) .Values.cache.valkey.maxmemory | toString | quote }}
             - --maxmemory-policy
             - allkeys-lru
           ports:

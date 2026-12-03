@@ -48,7 +48,7 @@ project() {
 }
 
 # stopped SIGNAL WHEN ARGS...: ./dmt3 ARGS in a session of its own, the signal sent to its whole group (as a terminal
-# sends Ctrl-C, or goes away) once its output says WHEN.
+# sends Ctrl-C, or goes away) once its output says WHEN ("the move": once the container that moves the data runs).
 stopped() {
   python3 - "$DIR" "$TMP/out" "$@" <<'PY'
 import os, signal, subprocess, sys, time
@@ -56,11 +56,21 @@ folder, out, name, when, args = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[
 with open(out, "w") as f:
     child = subprocess.Popen(["./dmt3"] + args, cwd=folder, stdin=subprocess.DEVNULL, stdout=f, stderr=f,
                              start_new_session=True)
+moves = ["docker", "ps", "--no-trunc", "--format", "{{.Command}}", "--filter",
+         "label=com.docker.compose.project=" + os.environ["COMPOSE_PROJECT_NAME"]]
 for _ in range(3000):
-    if when in open(out).read() or child.poll() is not None:
+    if child.poll() is not None:
         break
-    time.sleep(0.1)
-time.sleep(0.7)
+    if when == "the move":
+        if "--switch-only" in subprocess.run(moves, capture_output=True, text=True).stdout:
+            print("in the move")
+            break
+        time.sleep(0.02)
+    elif when in open(out).read():
+        time.sleep(0.7)
+        break
+    else:
+        time.sleep(0.1)
 os.killpg(child.pid, getattr(signal, name))
 time.sleep(1)
 if child.poll() is None:
@@ -94,6 +104,13 @@ ok "one process again" layout one
 check "on the same database" count_is server 3
 refused "another kind of database is refused" layout split --database mariadb
 check "which says the data is in PostgreSQL" said "data is in PostgreSQL beside it already"
+cp "$DIR/.env" "$TMP/env"
+export OPENDMT3_DB_PASSWORD=wrong
+refused "a wrong password for the database in use is refused" layout split --database postgresql://opendmt3@db:5432/opendmt3
+unset OPENDMT3_DB_PASSWORD
+check "before the services go apart" said "step 2 did not finish"
+check ".env has the right one still" cmp "$DIR/.env" "$TMP/env"
+check "the three accounts are there" count_is server 3
 ok "apart again, without naming the database" layout split
 check "the three accounts are there still" count_is admin 3
 ok "down again" down
@@ -111,8 +128,8 @@ check "Ctrl-C at the first step is put back" said "The server runs as before, on
 check "no database is left of it" no_volume mariadb
 check "nothing of it is in .env" bash -c "! grep -q 'DATABASE\|DB_' '$DIR/.env'"
 check "the server runs" runs server
-stopped SIGINT "2/4" layout split --database mariadb
-check "Ctrl-C in the move ends with the server running" runs server
+check "Ctrl-C comes in the move itself" test "$(stopped SIGINT "the move" layout split --database mariadb)" = "in the move"
+check "and ends with the server running" runs server
 check "its account is there" count_is server 1
 check "no service apart is left" not_there site
 stopped SIGHUP "3/4" layout split --database mariadb

@@ -53,6 +53,10 @@ Valkey. One process stays the default, and the simple way.
 - A server started first on an empty database named by mistake starts on the right one, empty too, once the settings
   name it; it was refused as if the players were in the first.
 - A ban, a new password and a change of MAX points are each kept whole with their line in the change log, or not at all.
+- `./dmt3` reads `.env` as Docker Compose does (double quotes with their escapes, a comment after a value, `export`), and
+  a line whose value a command does not change stays as you wrote it.
+- `./dmt3 remove` with `COMPOSE_PROJECT_NAME` in `.env` names this server's volumes; it named those of a server of the
+  usual name. `./dmt3 expose --off` takes Caddy away and no other container of the project.
 
 ## [0.6.0] - 2026-12-03
 
