@@ -100,6 +100,8 @@ def changes(connection=None):
         return state.read(connection, state.CHANGES)
     with _changes_lock:
         return _changes[0]
+
+
 # Plays of the same player on the same chart before the play `p` (the id breaks a tie in time), as `e`: what the
 # play is weighed against. The index plays_best (account, mode, song, pattern, score) finds them.
 EARLIER = ("e.account_id = p.account_id AND e.mode = p.mode AND e.song = p.song AND e.pattern = p.pattern"

@@ -163,6 +163,9 @@ class Dialect(servers.Dialect):
     def write_lock(self):
         return "SELECT pg_advisory_xact_lock(%d)" % WRITE_KEY
 
+    def stay_open(self):
+        return ["SET idle_in_transaction_session_timeout = 0"]
+
     # postgres, every account's to connect to as PostgreSQL makes it (PUBLIC's CONNECT); template1 where it is not.
     maintenance_names = ("postgres", "template1")
 

@@ -8,10 +8,13 @@ pg17, mysql8.4 and mariadb11.8)."""
 import os
 import shutil
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
 from opendmt3.server import db
+from opendmt3.server.db import servers
+from opendmt3.server.services import accounts, backups, records
 from tests.server.test_db_servers import Scratch, on_server
 
 # The moments the scenario's plays and changes are kept at (fixed: two runs give the same answers): a Monday noon in
@@ -239,6 +242,94 @@ class Cases:
         self.assertTrue(found["restored"])
         self.assertEqual(found["spooled"], ["spooled", None])
         self.assertEqual(found["replay"], {"done": 1, "refused": 0, "left": 0})
+
+
+    # ---------------------------------------------------------------- a restore and a reset beside another service
+
+    def two_services(self):
+        """The admin service's site, and a play kept as the game service keeps one: play(score), by a database of its
+        own (another process's, its own pools), as db.write keeps every play."""
+        from opendmt3.server.web.app import Site
+        config = self.scratch.new()
+        database, others = db.open_database(config, made_by="test"), db.open_database(config, made_by="test")
+        self.addCleanup(database.close)
+        self.addCleanup(others.close)
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data)
+        site = Site(data, database=database)
+        site.split("admin")
+        connection = others.connect("game")
+        self.addCleanup(connection.release)
+        player = accounts.Accounts(connection).create("P1", "pw123456", "P1")
+
+        def play(score):
+            result = {"song": 9, "pattern": 1, "score": score, "counts": [0] * 7, "raw": bytes(47)}
+            db.write(connection, lambda: records.Records(connection).add(player["id"], "198.51.100.7", 0, result,
+                                                                         at=1800000000))
+
+        def scores():
+            read = database.connect()
+            try:
+                return sorted(row[0] for row in read.execute("SELECT score FROM plays").fetchall())
+            finally:
+                read.close()
+        return site, play, scores
+
+    def test_a_play_saved_while_a_reset_or_a_restore_runs_is_kept(self):
+        # SERVICES-07: the game service keeps a play right after the backup a reset or a restore makes first. It waits
+        # for the change to end and comes after it; before, the play went with it and was in no backup either.
+        from opendmt3.server.web import common
+        site, play, scores = self.two_services()
+        play(1)
+        real, late = backups.make, []
+
+        def make(*args, **kwargs):
+            name = real(*args, **kwargs)
+            thread = threading.Thread(target=play, args=(777777,))
+            thread.start()
+            late.append(thread)
+            # Long enough for a play nothing holds to be in the database by now.
+            thread.join(1.0)
+            self.assertTrue(thread.is_alive())
+            # And no limit on an idle transaction ends the hold while a long backup is made.
+            held = servers._held.connections[0]
+            limits = held.execute("SHOW idle_in_transaction_session_timeout" if self.kind == "postgresql"
+                                  else "SELECT @@SESSION.wait_timeout").fetchone()[0]
+            self.assertEqual(str(limits), "0" if self.kind == "postgresql" else "86400")
+            return name
+        with mock.patch.object(backups, "make", make):
+            gone, kept = common._reset_plays(site, "BOSS")
+            late.pop().join(30)
+            self.assertEqual((gone, scores()), (1, [777777]))
+            # A restore to the reset's backup: the play kept meanwhile comes after it, beside the one it brought back.
+            safety = common._restore(site, kept)
+            late.pop().join(30)
+        self.assertEqual(scores(), [1, 777777])
+        self.assertIn(safety, [b["name"] for b in backups.all_backups(site.data_dir)])
+        self.assertEqual(servers._held.connections, [])
+        play(2)
+        self.assertEqual(scores(), [1, 2, 777777])
+
+    def test_a_hold_the_server_ended_changes_nothing(self):
+        # SERVICES-08: the server ends the connection that holds the writes (an admin, a proxy) between the backup and
+        # the change: refused in words at once, the plays as they were, and the next reset works.
+        from opendmt3.server.db import errors
+        from opendmt3.server.web import common
+        site, play, scores = self.two_services()
+        play(1)
+        real = backups.make
+
+        def make(*args, **kwargs):
+            name = real(*args, **kwargs)
+            number = servers._held.connections[0].execute(
+                "SELECT pg_backend_pid()" if self.kind == "postgresql" else "SELECT CONNECTION_ID()").fetchone()[0]
+            self.scratch.run(("SELECT pg_terminate_backend(%d)" if self.kind == "postgresql" else "KILL %d") % number)
+            return name
+        with mock.patch.object(backups, "make", make), self.assertRaisesRegex(
+                errors.Refused, "the hold on the database's writes was lost .*: nothing was changed"):
+            common._reset_plays(site, "BOSS")
+        self.assertEqual(scores(), [1])
+        self.assertEqual(common._reset_plays(site, "BOSS")[0], 1)
 
 
 @on_server("postgresql")

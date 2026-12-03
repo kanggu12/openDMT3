@@ -16,7 +16,10 @@ at its next statement, so a connection held for good (the game server's) heals b
 loss ends the transaction and is raised (errors.Gone), and the work is tried again whole by whoever began it.
 """
 
+import contextlib
 import re
+import threading
+import time
 
 from opendmt3.server.db import errors, pool as pools, qmark, rows
 
@@ -56,6 +59,12 @@ class Dialect:
     def write_lock(self):
         """The statement that takes the database-wide write lock inside a transaction (db.immediate)."""
         raise NotImplementedError
+
+    # What lets a transaction stay open with nothing asked of it for as long as a hold on the writes lasts
+    # (Database.writes_held), where the session's limits, the server's or openDMT3's own, would end it.
+    def stay_open(self):
+        """The statements that take those limits off this connection's session (closed after, never lent again)."""
+        return []
 
     # A first start's words (Database.make, upgrade.prepare): the database made when it is not there, or the one
     # command the server's admin runs, and the right the account lacks to make tables, with its command.
@@ -202,6 +211,19 @@ MANY_ROWS_MOST = 1000
 MANY_VALUES_MOST = 30000
 
 
+# The write locks this thread holds for a whole block (Database.writes_held): each the connection that holds it.
+_held = threading.local()
+
+
+def _held_here(config):
+    """The connection by which this thread holds the writes of the database `config` names (whichever Database object
+    reaches it), or None."""
+    for connection in getattr(_held, "connections", ()):
+        if connection.database.config.same_place(config):
+            return connection
+    return None
+
+
 class Connection:
     """One borrowed connection to a server backend, with sqlite3.Connection's surface the server's code uses.
 
@@ -341,11 +363,16 @@ class Connection:
 
     def begin_write(self):
         """Open a write transaction holding the database-wide write lock (db.immediate): one at a time across every
-        process sharing the database, as SQLite's file lock gives it."""
+        process sharing the database, as SQLite's file lock gives it. Inside this thread's own hold on the writes
+        (Database.writes_held) the lock is that hold's already."""
         self.execute("BEGIN")
         self._transaction = True
         try:
-            self.execute(self.dialect.write_lock())
+            held = _held_here(self.database.config)
+            if held is None:
+                self.execute(self.dialect.write_lock())
+            else:
+                held.still_holds()
         except BaseException:
             self.rollback()
             raise
@@ -370,7 +397,29 @@ class Connection:
             # another.
             pass
 
+    def still_holds(self):
+        """Raise when the server ended this connection's transaction (a hold on the writes: Database.writes_held), so
+        nothing is written as if the others were still held off. errors.Refused: never tried again by db.write, as the
+        hold does not come back."""
+        try:
+            self.execute("SELECT 1").fetchone()
+        except errors.Error as e:
+            raise errors.Refused("the hold on the database's writes was lost (%s): nothing was changed" % e,
+                                 dialect=self.dialect.name) from e
+        if not self._transaction:
+            raise errors.Refused("the hold on the database's writes was lost: nothing was changed",
+                                 dialect=self.dialect.name)
+
     # -------------------------------------------------------------------------------------------- the end
+
+    def discard(self):
+        """End the transaction and close the driver's connection, never lent again (its session's limits were
+        changed)."""
+        self.rollback()
+        raw, self._raw = self._raw, None
+        self._closed = True
+        if raw is not None:
+            self.database.pool(self.purpose).put(raw, broken=True)
 
     def close(self):
         """A lent connection stays (the request's next part uses it); any other is given back."""
@@ -460,12 +509,13 @@ def refused(code, dialect, **values):
 class Database:
     """One configured server: its dialect and a pool for each purpose (PURPOSES)."""
 
-    def __init__(self, config, dialect, game_pool=4):
+    def __init__(self, config, dialect, game_pool=5):
         self.config = config
         self.dialect = dialect
         self.kind = config.kind
         self._pools = {}
-        # The site's pool takes the configured size; the game server's its database thread, its readers and one spare.
+        # The site's pool takes the configured size; the game server's its database thread, its readers, and a restore's
+        # or a reset's two beside them (its hold on the writes and its copy).
         self._sizes = {"site": config.pool, "game": game_pool}
 
     def pool(self, purpose):
@@ -481,6 +531,39 @@ class Database:
     def connect(self, purpose="site", lent=False):
         """A connection borrowed for `purpose`; lent: a request's (see Connection)."""
         return Connection(self, purpose, lent=lent)
+
+    @contextlib.contextmanager
+    def writes_held(self, patience=600.0, pause=0.2, clock=time.monotonic, sleep=time.sleep):
+        """Every other write of the database held off for a `with` block, in every process that shares it: the write
+        lock taken by a connection of its own (waited for as db.write waits, `patience` seconds) and kept until the
+        block ends, while this thread's own write transactions run under it (begin_write). A restore and a reset hold
+        it from their backup to their change, so a play is in one of the two or comes after both. Reads go on."""
+        if _held_here(self.config) is not None:
+            # This thread holds them already: the block is part of that hold.
+            yield
+            return
+        started = clock()
+        while True:
+            connection = self.connect("game")
+            try:
+                connection.begin_write()
+                # Its transaction stays open with nothing asked of it for as long as the backup takes.
+                for statement in self.dialect.stay_open():
+                    connection.execute(statement)
+                break
+            except BaseException as e:
+                connection.discard()
+                if not errors.retryable(e) or clock() - started >= patience:
+                    raise
+            sleep(pause)
+        if not hasattr(_held, "connections"):
+            _held.connections = []
+        _held.connections.append(connection)
+        try:
+            yield
+        finally:
+            _held.connections.remove(connection)
+            connection.discard()
 
     def _maintenance(self):
         """A driver connection to the server's own database (PostgreSQL's postgres, else template1 where an account

@@ -1465,9 +1465,10 @@ async def _upload_backup(site, request, who, form=False):
 
 def _restore(site, name):
     """Put the database back to a backup (backups.restore: the database as it is backed up first), as the Backups tab
-    and its API twin do; returns that first backup's name. The game server's writes wait meanwhile (GameServer.paused):
-    a play kept between the first backup and the copy over it would be in neither, so none is; each goes in right
-    after, into the database as restored, and no cabinet waits for more than its own login or results meanwhile."""
+    and its API twin do; returns that first backup's name. The game server's writes wait meanwhile (GameServer.paused,
+    and on a server database every service's, by its write lock): a play kept between the first backup and the copy
+    over it would be in neither, so none is; each goes in right after, into the database as restored, and no cabinet
+    waits for more than its own login or results meanwhile."""
     # The backups' folder first (a backup being made finishes), then the game server held for the copy alone.
     with bak.changing(), _game_held(site):
         return bak.restore(site.database, site.data_dir, name)
@@ -1486,7 +1487,7 @@ def _reset_plays(site, who, account=None):
     Returns (how many plays went, the backup's name). A backup that cannot be made raises, and nothing is deleted.
     The game server's writes wait from the backup to the deletion, as a restore's do: a play kept between the two would
     be in neither."""
-    with bak.changing(), _game_held(site):
+    with bak.changing(), _game_held(site), bak.writes_held(site.database):
         kept = bak.make(site.database, site.data_dir, "reset")
         store = _records(site)
         try:

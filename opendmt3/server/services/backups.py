@@ -240,9 +240,16 @@ def delete(data_dir, name):
     log.info("deleted the backup %s", name)
 
 
+def writes_held(database):
+    """A server database's writes held off in every process that shares it for a `with` block (a restore's or a
+    reset's, from its backup to its change: a play kept between the two would be in neither). Nothing for SQLite's
+    file: the one process that serves from it holds its own game server (GameServer.paused)."""
+    return database.writes_held() if _server(database) else contextlib.nullcontext()
+
+
 def restore(db_path, data_dir, name):
     """Put the database back to a backup; the database as it was is backed up first. Returns that backup's name."""
-    with _folder_lock:
+    with _folder_lock, writes_held(db_path):
         # The backup it reads is not deleted or pruned meanwhile, and two restores go one after the other.
         path = path_of(data_dir, name)
         # The admin page's job follows the restore step by step (progress.py; nothing happens without one).

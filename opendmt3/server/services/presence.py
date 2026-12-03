@@ -189,8 +189,9 @@ async def keep(database, role, collect, listening, stop, clock=time.time, wait=N
 
 class Rows:
     """The game server as the site and admin services of a split read it: the game service's rows of presence (fresh
-    within FRESH seconds), read at most once a READ_SECONDS. A restore or a reset is held off the game by the database's
-    own locks (one transaction), so there is nothing of this process to hold. connect(): a connection, closed after."""
+    within FRESH seconds), read at most once a READ_SECONDS. A restore or a reset holds the game service off by the
+    database's write lock (Database.writes_held), so there is nothing of this process to hold. connect(): a connection,
+    closed after."""
 
     def __init__(self, connect, clock=time.time):
         self._connect = connect
@@ -253,8 +254,8 @@ class Rows:
         return any(row["listening"] for row in self._game())
 
     def held(self):
-        """Nothing of this process to hold: a restore's transaction holds the game service off by the database's
-        locks."""
+        """Nothing of this process to hold: a restore and a reset hold the game service's writes off by the database's
+        write lock (backups.writes_held)."""
         return contextlib.nullcontext()
 
     def anonymous(self):
