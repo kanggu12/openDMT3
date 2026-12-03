@@ -672,6 +672,9 @@ def switch_command(data, settings, wait=None, clock=None, sleep=None):
         # Not there yet, for a new server: its first start makes it (db.open_database).
         first = last is None and str(getattr(e, "code", None)) in servers.MISSING
         if (last is None or there) and isinstance(e, db_errors.Error) and not first:
+            if str(e.code) in servers.DENIED:
+                # The account refused the database it names: with the one command that lets it in, as a start says it.
+                e = servers.Database(wanted, db.dialect_for(wanted.kind)).no_access()
             print(tr("refused: %s") % refusal(e), file=sys.stderr)
             return 2
     if there:

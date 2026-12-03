@@ -205,6 +205,12 @@ class SwitchOnlyTest(unittest.TestCase):
         with mock.patch.object(dbcopy, "holds", wrong):
             self.assertEqual(self.said(self.server), (2, "", "refused: the database refused the account or its "
                                                              "password"))
+        # An account the server refused the database: with the one command that lets it in, as a start says it.
+        denied = mock.Mock(side_effect=db_errors.Refused("permission denied for database odt3", code="42501"))
+        with mock.patch.object(dbcopy, "holds", denied):
+            code, out, err = self.said(self.server)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("as the server's admin, in the database odt3: GRANT CONNECT ON DATABASE odt3 ", err)
         # Its SQLite file served from: moved, once the server answers (the start's wait, said once), in one try.
         path = switch.sqlite_file(self.data)
         serving = db.connect(path)

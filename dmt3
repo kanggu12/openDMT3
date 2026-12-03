@@ -627,9 +627,10 @@ def server_can_read(folder):
 ENV_ESCAPES = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "$": "$", '"': '"',
                "\\": "\\"}
 
-# A variable named in a value: $$, $NAME, ${NAME}, or ${NAME:-other} and ${NAME:+other}, each without its colon too.
-ENV_NAMED = (r"\$(?:(?P<bare>\$)|\{(?P<braced>[A-Za-z_]\w*)(?:(?P<empty>:)?(?P<how>[-+])(?P<other>[^}]*))?\}|"
-             r"(?P<plain>[A-Za-z_]\w*))")
+# A variable named in a value: $$, $NAME, ${NAME}, or ${NAME:-other}, ${NAME:+other} and ${NAME:?why} (Compose says why
+# and reads nothing when it is not set), each without its colon too; an other may name one in braces itself.
+ENV_NAMED = (r"\$(?:(?P<bare>\$)|\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)(?:(?P<empty>:)?(?P<how>[-+?])"
+             r"(?P<other>(?:[^{}]|\{[^{}]*\})*))?\}|(?P<plain>[A-Za-z_][A-Za-z0-9_]*))")
 
 
 def env_read(value, known=()):
@@ -643,10 +644,10 @@ def env_read(value, known=()):
         if given is None:
             given = dict(known).get(found.group("braced") or found.group("plain"))
         # With a colon an empty one counts as not set. -other: in the place of one not set; +other: of one that is.
-        there = bool(given) if found.group("empty") else given is not None
-        if found.group("how") and there == (found.group("how") == "+"):
-            return found.group("other")
-        return "" if found.group("how") == "+" else given or ""
+        there, how = bool(given) if found.group("empty") else given is not None, found.group("how")
+        if how == "+" and there or how == "-" and not there:
+            return re.sub(ENV_NAMED, named, found.group("other"))
+        return "" if how == "+" else given or ""
     value = value.strip()
     found = re.match(r"'((?:[^'\\]|\\.)*)'", value) or re.match(r"'([^']*)'", value)
     if found:
@@ -1046,8 +1047,7 @@ def run(cmd, capture=False, stdin=None):
 
 def is_running():
     """True when the server's container is up."""
-    code, out = run(compose("ps", "--status", "running", "-q", service()), capture=True)
-    return code == 0 and bool(out.strip())
+    return compose_states().get(service(), ("", ""))[0] == "running"
 
 
 def library():
@@ -1157,12 +1157,13 @@ def cmd_setup(args):
         die("could not get the server image (see above): ./dmt3 image says why again, ./dmt3 doctor checks Docker")
     with stops_heard():
         # The accounts are in the database beside the server, when it has one there: up for the steps (and the server).
-        began = start_beside()
+        began, others = start_beside(), one_offs()
         try:
             return set_up(args, began)
         except BaseException:
             # A step that failed, or Ctrl-C: the database started for them goes again (not once the server runs on it).
             if began:
+                end_one_offs(others)
                 stop_beside()
             raise
 
@@ -1295,11 +1296,27 @@ def start_beside(quiet=False, make=None):
 
 
 def stop_beside():
-    """The database's container gone again after such a command, unless the server was started on it meanwhile; its
-    volume keeps the data."""
+    """The database's container gone again after such a command, unless the server was started on it meanwhile or
+    another command's container works with it; its volume keeps the data."""
     states = compose_states()
-    if not any(states.get(name, ("", ""))[0] in ("running", "restarting") for name in (SERVICE,) + SPLIT_SERVICES):
+    if not any(states.get(name, ("", ""))[0] in ("running", "restarting") for name in (SERVICE,) + SPLIT_SERVICES) \
+            and not one_offs("-q"):
         run(compose("rm", "--stop", "--force", "db"), capture=True)
+
+
+def one_offs(which="-aq"):
+    """The containers Compose made for one command each (compose run), by their IDs; which: "-q" for the running ones."""
+    code, out = run(["docker", "ps", which, "--filter", "label=com.docker.compose.project=%s" % project(),
+                     "--filter", "label=com.docker.compose.oneoff=True"], capture=True)
+    return set(out.split()) if code == 0 else set()
+
+
+def end_one_offs(others):
+    """The containers of a command that was stopped on the way gone, which may work on without it: every one made since
+    `others` (one_offs(), another command's) was read."""
+    left = sorted(one_offs() - others)
+    if left:
+        run(["docker", "rm", "-f"] + left, capture=True)
 
 
 @contextlib.contextmanager
@@ -1311,8 +1328,13 @@ def database_beside(running):
         return
     with stops_heard():
         began = start_beside()
+        others = one_offs() if began else None
         try:
             yield
+        except BaseException:
+            if began:
+                end_one_offs(others)
+            raise
         finally:
             if began:
                 stop_beside()
@@ -1747,8 +1769,9 @@ def cmd_invite(args):
 
 
 def compose_states(files=()):
-    """{service: (state, health)} of this layout's containers as Compose has them now (health "" without a check).
-    files: Compose files beside the layout's (a service of theirs is listed only with them named)."""
+    """{service: (state, health)} of this layout's containers as Compose has them now (health "" without a check), a
+    command's own (compose run, which Compose lists as its service's) left out. files: Compose files beside the layout's
+    (a service of theirs is listed only with them named)."""
     import json
     code, out = run(compose("ps", "--all", "--format", "json", files=files), capture=True)
     found = {}
@@ -1759,7 +1782,8 @@ def compose_states(files=()):
     rows = json.loads(text) if text.startswith("[") else [json.loads(line) for line in text.splitlines()
                                                            if line.startswith("{")]
     for row in rows:
-        found[row.get("Service", "")] = (row.get("State", ""), row.get("Health", ""))
+        if "com.docker.compose.oneoff=True" not in (row.get("Labels") or "").split(","):
+            found[row.get("Service", "")] = (row.get("State", ""), row.get("Health", ""))
     return found
 
 
@@ -1913,13 +1937,13 @@ def layout_split(database=None):
     # For the words and the putting back of one that does not finish: the step it is at; .env as it was; whether a
     # database ran beside the server before (by hand, too: .env does not say it then), and whether the volume is this
     # command's; whether the data was in that database before, whether a start had served from anywhere, and whether
-    # this command's switch has moved the data.
+    # this command's switch has moved the data; the containers of other commands.
     at = {"step": 1, "env": env_kept(), "was_running": was_running, "ran": bool(run(
         ["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=%s" % project(), "--filter",
          "label=com.docker.compose.service=db"], capture=True)[1].strip()),
           "fresh": database in BESIDE and not has_volume(database),
           "there": in_database(BESIDE[database][1] if database in BESIDE else database, last),
-          "served": last is not None, "switched": False}
+          "served": last is not None, "switched": False, "others": one_offs()}
     with stops_heard():
         try:
             return split_steps(database, before, was_running, at)
@@ -1952,10 +1976,7 @@ def split_undone(at, why, out, before):
         env = read_env()
         if step == 2:
             # A move still running in its container (the command that ran it was stopped) ends before anything else.
-            code, ids = run(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=%s" % project(),
-                             "--filter", "label=com.docker.compose.oneoff=True"], capture=True)
-            if code == 0 and ids.split():
-                run(["docker", "rm", "-f"] + ids.split(), capture=True)
+            end_one_offs(at["others"])
         if split():
             run(compose("rm", "--stop", "--force", *SPLIT_SERVICES), capture=True)
             write_env({LAYOUT_ENV: None})
@@ -1978,7 +1999,13 @@ def split_undone(at, why, out, before):
                 last_lines(said)
                 die_wrapped("step %d did not finish: %s. The one process did not come up again: ./dmt3 logs says why, "
                             "./dmt3 up starts it" % (step, why.rstrip(". ")))
-        now = ("The data is in the database server by now, and the server runs on it as one process" if moved else
+        elif beside_file() and not at["ran"]:
+            # Its database goes with the stopped server, as ./dmt3 down leaves the two.
+            stop_beside()
+        now = ("The data is in the database server by now, and the server runs on it as one process"
+               if moved and (at["served"] or at["switched"]) else
+               # No data before it, and a service had started there by then.
+               "The server is on the database server by now, as one process" if moved else
                "The server runs as before, one process" if read else
                "Where the data is could not be read: the server runs as one process on the database server, which its "
                "start moves the data to when it is not there yet")
@@ -2634,7 +2661,7 @@ class FrontDoor:
         self.surveyed = {}
         # Whether the database beside a stopped server was started here, to count its accounts, and whether the wizard
         # was left: the look runs on a thread of its own, which the one that leaves meets here (close()).
-        self.began, self.left = False, False
+        self.began, self.left, self.others = False, False, set()
         self.lock = threading.Lock()
 
     def close(self):
@@ -2643,6 +2670,7 @@ class FrontDoor:
         with self.lock:
             self.left = True
             if self.began:
+                end_one_offs(self.others)
                 stop_beside()
 
     def make_beside(self, up):
@@ -2650,7 +2678,7 @@ class FrontDoor:
         with self.lock:
             if self.left:
                 raise SystemExit(1)
-            self.began = True
+            self.began, self.others = True, one_offs()
             return up()
 
     def docker_checks(self):

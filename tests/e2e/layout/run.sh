@@ -1,7 +1,7 @@
 #!/bin/bash
 # ./dmt3 layout for real (REPO-131): a server made by ./dmt3 setup, its services taken apart on a database beside it and
 # back, stopped on the way, its data read after ./dmt3 down, removed with it, and gone on with in volumes made by hand
-# (a server moved to another PC), on Docker.
+# (a server moved to another PC), and a cache beside it put on and taken off (./dmt3 cache), on Docker.
 #   tests/e2e/layout/run.sh [IMAGE]
 # IMAGE: this tree's server image (built here as odt3-e2e-layout:local when not named). Every container, volume and
 # network is of the projects odt3-e2e-layout-*, on ports from 24725 up, and gone at the end; the tree is copied, so a
@@ -36,6 +36,9 @@ accounts() { (cd "$DIR" && docker compose $(files) exec -T "$1" python -m opendm
 files() { if grep -q LAYOUT .env; then echo "-f compose.split.yaml"; else echo "-f compose.yaml"; fi; }
 count_is() { [ "$(accounts "$1")" = "$2" ]; }
 not_there() { ! docker ps -a --format '{{.Names}}' | grep -q "^$COMPOSE_PROJECT_NAME-$1-"; }
+# cache_up SERVICE: the cache that service's own settings name passes the server's checks, asked in its container.
+cache_up() { (cd "$DIR" && docker compose $(files) exec -T "$1" python -m opendmt3.server --data /data --cache-check \
+  </dev/null); }
 runs() { [ "$(docker inspect -f '{{.State.Running}}' "$COMPOSE_PROJECT_NAME-$1-1")" = true ]; }
 
 # project LETTER FIRST_PORT: a copy of this tree as a server of its own.
@@ -50,7 +53,7 @@ project() {
 
 # stopped SIGNAL WHEN ARGS...: ./dmt3 ARGS in a session of its own, the signal sent to its whole group (as a terminal
 # sends Ctrl-C, or goes away) once its output says WHEN ("the move": once the container that moves the data runs; "the
-# database": once the one beside the stopped server does).
+# database": once the one beside the stopped server does; "the backup": once the container that makes one does).
 stopped() {
   python3 - "$DIR" "$TMP/out" "$@" <<'PY'
 import os, signal, subprocess, sys, time
@@ -60,7 +63,7 @@ with open(out, "w") as f:
                              start_new_session=True)
 moves = ["docker", "ps", "--no-trunc", "--format", "{{.Command}} {{.Names}}", "--filter",
          "label=com.docker.compose.project=" + os.environ["COMPOSE_PROJECT_NAME"]]
-runs = {"the move": "--switch-only", "the database": "-db-1"}
+runs = {"the move": "--switch-only", "the database": "-db-1", "the backup": "--backup"}
 for _ in range(3000):
     if child.poll() is not None:
         break
@@ -96,6 +99,10 @@ check ".env is its owner's alone" test "$(stat -c %a "$DIR/.env")" = 600
 check "the two accounts moved" count_is admin 2
 ok "status answers apart" status
 ok "a backup apart" backup
+ok "a cache is put on, apart" cache on
+for service in game site admin; do check "it answers $service" cache_up $service; done
+ok "./dmt3 cache says so too" cache
+check "every check of it" said "The cache passed every check."
 ok "down" down
 check "the database's container is gone with it" not_there db
 ok "a backup while it is down" backup
@@ -103,6 +110,8 @@ check "the database's container is gone again" not_there db
 for signal in SIGTERM SIGHUP SIGINT; do
   check "$signal comes while the database starts for a backup" test "$(stopped $signal "the database" backup)" = "in the database"
   check "and the database's container goes" not_there db
+  check "$signal comes while the backup is made" test "$(stopped $signal "the backup" backup)" = "in the backup"
+  check "and no container is left" test -z "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
 done
 ok "a player added while it is down" add-player RIO --password Test1234
 ok "up" up
@@ -121,6 +130,11 @@ check "the three accounts are there" count_is server 3
 ok "apart again, without naming the database" layout split
 check "which says the data is there already" said "already: nothing to move"
 check "the three accounts are there still" count_is admin 3
+check "the cache is there still" cache_up admin
+ok "and is taken off" cache off
+check "its container is gone" not_there cache
+check "nothing of it is in .env" bash -c "! grep -q CACHE '$DIR/.env'"
+check "the three run without it" test -z "$(cd "$DIR" && docker compose -f compose.split.yaml ps --format '{{.Health}}' | grep -v healthy)"
 ok "down again" down
 for volume in data postgresql; do
   # Its data for another server of its own, below: in volumes made by hand.
@@ -138,6 +152,10 @@ check "no container of it is left" test -z "$(docker ps -aq --filter "label=com.
 echo "== on a MariaDB: stopped on the way, then apart"
 project b 24745
 ok "a server is set up" setup --admin BOSS --password Test1234
+ok "a cache is put on, one process" cache on
+check "it answers the server" cache_up server
+ok "and is taken off" cache off
+check "its container is gone" not_there cache
 stopped SIGINT "1/4" layout split --database mariadb
 check "Ctrl-C at the first step is put back" said "The server runs as before, one process."
 check "no database is left of it" no_volume mariadb

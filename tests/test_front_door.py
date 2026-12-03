@@ -1243,13 +1243,15 @@ class OperationsTest(RecordedDocker):
                  "G=\"it's\"\nH=C:\\games\\new\nI='C:\\games\\new'\nexport J=q\nK='a\\\\'\n"
                  # A variable's value in the place of its name, but in single quotes: before, the name was read as it is,
                  # so a password with a $ in it was another one to ./dmt3 than to the server.
-                 "L=pa$J.$$x$\nM=\"${J}-\\$J\"\nN='$J'\nO=${J:-r}${NONE:-s}${NONE}${J:+t}${NONE+u}\n")
+                 "L=pa$J.$$x$\nM=\"${J}-\\$J\"\nN='$J'\nO=${J:-r}${NONE:-s}${NONE}${J:+t}${NONE+u}\n"
+                 "Q=${J:?why}${NONE:-$$${J}}$J\uac00\n")
         with open(dmt3.ENV_FILE, "w", encoding="utf-8") as f:
             f.write(wrote)
         self.assertEqual(self.env(), {
             "DB_PASSWORD": "by$hand\"pw", "A": "it's", "B": "plain", "C": "plain#note", "D": "a # b", "E": "a\tb\\c\\xd",
             "F": "#x", "G": "it's", "H": "C:\\games\\new", "I": "C:\\games\\new", "J": "q", "K": "a\\\\",
-            "P": "tab\t#kept", "L": "paq.$x$", "M": "q-$J", "N": "$J", "O": "qst"})
+            "P": "tab\t#kept", "L": "paq.$x$", "M": "q-$J", "N": "$J", "O": "qst",
+            "Q": "q$qq\uac00"})
         dmt3.write_env(dict(self.env(), LAYOUT="split"))
         with open(dmt3.ENV_FILE, encoding="utf-8") as f:
             self.assertTrue(f.read().startswith(wrote))
@@ -1811,10 +1813,11 @@ class LayoutTest(RecordedDocker):
             if "--switch-only" in cmd:
                 # What the move had recorded by then, when it had.
                 self.answers.update({"/data/database.json": (0, text) for text in recorded})
+                # The move's own container, left by the command that was stopped, beside another command's.
+                self.answers["docker ps -aq"] = (0, "1f2e3d\n0ther\n")
                 raise KeyboardInterrupt
             return self.fake_run(cmd, capture)
-        # The move's own container, left by the command that was stopped.
-        self.answers["docker ps -aq"] = (0, "1f2e3d\n")
+        self.answers["docker ps -aq"] = (0, "0ther\n")
         at = {"kind": "sqlite", "address": "/data/openDMT3.sqlite"}
         self.answers["/data/database.json"] = (0, "Container made\n%s\n" % __import__("json").dumps(at))
         with mock.patch.object(dmt3, "run", stopped):
@@ -1940,6 +1943,26 @@ class LayoutTest(RecordedDocker):
         self.assertIn("did not come up apart. The server runs as before, one process.", said)
         with open(dmt3.ENV_FILE, encoding="utf-8") as f:
             self.assertEqual(f.read(), "GAME_PORT=4725\n")
+        # A server that was stopped, the game service started on the new database before the admin's port was found
+        # taken: its record is there by now, and so the server is, without a word of data; its database does not stay up
+        # beside the stopped server.
+        self.healthy("db")
+
+        def started(names, seconds):
+            self.answers["/data/database.json"] = (0, '{"kind": "postgresql", "address": "postgresql://opendmt3@db:5432/'
+                                                      'opendmt3 (password set)"}\n')
+            return list(names) == ["db"]
+        self.answers["--switch-only"] = (0, "no data here yet: nothing to move into postgresql://opendmt3@db:5432/"
+                                            "opendmt3\n")
+        err = io.StringIO()
+        with mock.patch.object(dmt3, "wait_healthy", started), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit):
+            dmt3.main(["layout", "split"])
+        self.assertIn("did not come up apart. The server is on the database server by now, as one process (stopped, as it "
+                      "was).", " ".join(err.getvalue().split()))
+        self.assertEqual(self.env()["DATABASE_URL"], "postgresql://opendmt3@db:5432/opendmt3")
+        self.assertEqual(self.ran[-1][-4:], ["rm", "--stop", "--force", "db"])
+        self.assertFalse([cmd for cmd in self.ran if cmd[:3] == ["docker", "volume", "rm"]])
 
     def test_a_split_that_fails_gives_env_back_to_the_byte(self):
         # REPO-135: whatever its owner wrote in it and however. Before, a password with a quote ended the putting back in
@@ -2170,6 +2193,31 @@ class LayoutTest(RecordedDocker):
                     self.assertRaises(KeyboardInterrupt):
                 command()
             self.assertEqual(last(), gone)
+        # Stopped while its own container works, which Compose lists as the server's, running: that container goes first.
+        # Before, it was taken for the server, and the database stayed up.
+        import json
+        own = json.dumps({"Service": "admin", "State": "running", "Health": "", "Labels":
+                          "com.docker.compose.oneoff=True,com.docker.compose.service=admin"})
+        self.healthy()
+
+        def works(cmd, capture=False, stdin=None):
+            if "--backup" in cmd:
+                self.answers.update({"ps --all --format json": (0, own), "docker ps -aq": (0, "0wn\n")})
+                raise KeyboardInterrupt
+            if cmd[:3] == ["docker", "rm", "-f"]:
+                self.answers["docker ps -aq"] = (0, "")
+            return self.fake_run(cmd, capture)
+        with mock.patch.object(dmt3, "wait_healthy", return_value=True), mock.patch.object(dmt3, "run", works), \
+                self.assertRaises(KeyboardInterrupt):
+            dmt3.main(["backup"])
+        self.assertIn(["docker", "rm", "-f", "0wn"], self.ran)
+        self.assertEqual(last(), gone)
+        # Another command's container that works with that database by then: it stays.
+        self.healthy()
+        del self.ran[:]
+        with mock.patch.object(dmt3, "wait_healthy", return_value=True), dmt3.database_beside(False):
+            self.answers["docker ps -q"] = (0, "0ther\n")
+        self.assertEqual(last(), made)
         # A setup whose step fails, and one whose accounts cannot be counted.
         for step in ("mkdir", "--count-accounts"):
             del self.ran[:]
