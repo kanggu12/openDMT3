@@ -396,16 +396,16 @@ static int compile_all(void)
     if (!g_code_vs)
         ok &= (g_code_vs = compile(fn, post, post_len, NULL, "vs_main", "vs_3_0")) != NULL;
     for (int k = 0; k < PASS_KINDS; k++) {
-        /* The layer's glass passes are compiled always, apart: one that does not compile leaves the layer drawn without
-         * its blur (the fixed-function look), never the picture without the chain. */
-        /* The picture's tone: only when it moves the picture (or when every pass is measured). */
-        int tone = (k == PASS_TONE || k == PASS_UI_DOWN_TONE) && g_toned;
-        /* The bars' two passes: only when they show the game's picture; without them the bars are dark. */
-        int bars = (k == PASS_BARS_STATE || k == PASS_BARS) && (g_settings.bars == BARS_BLUR || g_every_pass);
-        /* The game's own pictures twice as large: when chosen; without its passes they stay as they are. */
-        int textures = (k == PASS_TEXTURE_2X || k == PASS_TEXTURE_SAME) && g_settings.textures_2x;
-        int layer = tone || bars || textures || k == PASS_UI_DOWN || k == PASS_UI_BLUR || k == PASS_UI_GLASS || k == PASS_UI_COMPOSE;
-        if (layer) {
+        /* Compiled apart: one of these that does not compile leaves out what it is for, never the picture without the
+         * chain. The layer's glass passes, always (without them the layer has no blur: the fixed-function look). */
+        int apart = k == PASS_UI_DOWN || k == PASS_UI_BLUR || k == PASS_UI_GLASS || k == PASS_UI_COMPOSE;
+        /* The picture's tone, when it moves the picture. */
+        apart |= (k == PASS_TONE || k == PASS_UI_DOWN_TONE) && g_toned;
+        /* The bars' two passes, when they show the game's picture; without them the bars are dark. */
+        apart |= (k == PASS_BARS_STATE || k == PASS_BARS) && (g_settings.bars == BARS_BLUR || g_every_pass);
+        /* The game's own pictures twice as large, when chosen; without its passes they stay as they are. */
+        apart |= (k == PASS_TEXTURE_2X || k == PASS_TEXTURE_SAME) && g_settings.textures_2x;
+        if (apart) {
             if (!g_code_ps[k])
                 g_code_ps[k] = compile(fn, post, post_len, NULL, ENTRY[k], "ps_3_0");
             continue;
@@ -1368,8 +1368,6 @@ static IDirect3DTexture9 *run_aa(IDirect3DDevice9 *dev, int aa, IDirect3DTexture
     return in;
 }
 
-/* Enlarge `in` (the game's frame as drawn, g_src_w x g_src_h) with filter `up` into the back buffer's top-left
- * w x h. */
 /* The picture copied into the window bilinearly from `in` (in_w x in_h, all of it), its tone on it when one is set: every
  * chain that ends in a plain copy ends here. */
 static void copy_to_window(IDirect3DDevice9 *dev, IDirect3DTexture9 *in, int w, int h, float in_w, float in_h)
@@ -1395,6 +1393,8 @@ static void tone_to_window(IDirect3DDevice9 *dev, int w, int h)
     step(dev, "tone");
 }
 
+/* Enlarge `in` (the game's frame as drawn, g_src_w x g_src_h) with filter `up` into the back buffer's top-left
+ * w x h. */
 static void run_upscale(IDirect3DDevice9 *dev, int up, IDirect3DTexture9 *in, int w, int h)
 {
     /* Where a filter's own last pass draws: the window, or the picture its tone is put on after. */
