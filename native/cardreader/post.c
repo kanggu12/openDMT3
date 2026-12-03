@@ -97,6 +97,9 @@ static IDirect3DPixelShader9 *g_smaa_ps[4][3];
 static const char *const A4K_ENTRY[A4K_PASSES] = {"ps_a4k_0", "ps_a4k_1", "ps_a4k_2", "ps_a4k_3", "ps_a4k_out"};
 static DWORD *g_code_a4k[A4K_PASSES];
 static IDirect3DPixelShader9 *g_a4k_ps[A4K_PASSES];
+/* The network's first layer again, reading a picture's alpha (the game's own pictures twice as large: textures.c). */
+static DWORD *g_code_a4k_alpha;
+static IDirect3DPixelShader9 *g_a4k_alpha_ps;
 static IDirect3DVertexDeclaration9 *g_decl;
 /* The one triangle every full-screen pass draws (over the whole viewport, already in clip space), and the card's own
  * copy of it, made once: DrawPrimitiveUP copied its 48 bytes into a buffer of the driver's again for every pass. */
@@ -130,6 +133,12 @@ static IDirect3DSurface9 *g_untoned_s;
 static IDirect3DTexture9 *g_bars_down, *g_bars_state[2];
 static int g_bars_at;
 static LONGLONG g_bars_when;
+/* The network's features for one of the game's pictures, as large as the largest of them and the three texels past its
+ * edge that the layers after the first read: two in turn, and one more that keeps what came of the colours while the
+ * alpha goes through. */
+#define FEAT_W (TEXTURE_2X_W + 3)
+#define FEAT_H (TEXTURE_2X_H + 3)
+static IDirect3DTexture9 *g_tex_feat[3];
 static IDirect3DTexture9 *g_smaa_edges, *g_smaa_weights;
 static IDirect3DTexture9 *g_area, *g_search; /* managed */
 static IDirect3DTexture9 *g_nis_edges;
@@ -346,7 +355,8 @@ static const char *const ENTRY[PASS_KINDS] = {"ps_fxaa", "ps_ssaa", NULL, NULL, 
                                               "ps_easu_len", "ps_easu", "ps_rcas", "ps_nis_edges", "ps_nis_rows",
                                               "ps_nis_scale", NULL /* Anime4K's: A4K_ENTRY */,
                                               "ps_ui_down", "ps_ui_blur", "ps_ui_glass", "ps_ui_compose",
-                                              "ps_tone", "ps_ui_down_tone", "ps_bars_state", "ps_bars"};
+                                              "ps_tone", "ps_ui_down_tone", "ps_bars_state", "ps_bars",
+                                              "ps_texture_2x", "ps_texture_same"};
 static const char *const SMAA_PRESET[4] = {"SMAA_PRESET_LOW", "SMAA_PRESET_MEDIUM", "SMAA_PRESET_HIGH",
                                            "SMAA_PRESET_ULTRA"};
 static const char *const SMAA_ENTRY[3] = {"ps_smaa_edges", "ps_smaa_weights", "ps_smaa_blend"};
@@ -392,7 +402,9 @@ static int compile_all(void)
         int tone = (k == PASS_TONE || k == PASS_UI_DOWN_TONE) && g_toned;
         /* The bars' two passes: only when they show the game's picture; without them the bars are dark. */
         int bars = (k == PASS_BARS_STATE || k == PASS_BARS) && (g_settings.bars == BARS_BLUR || g_every_pass);
-        int layer = tone || bars || k == PASS_UI_DOWN || k == PASS_UI_BLUR || k == PASS_UI_GLASS || k == PASS_UI_COMPOSE;
+        /* The game's own pictures twice as large: when chosen; without its passes they stay as they are. */
+        int textures = (k == PASS_TEXTURE_2X || k == PASS_TEXTURE_SAME) && g_settings.textures_2x;
+        int layer = tone || bars || textures || k == PASS_UI_DOWN || k == PASS_UI_BLUR || k == PASS_UI_GLASS || k == PASS_UI_COMPOSE;
         if (layer) {
             if (!g_code_ps[k])
                 g_code_ps[k] = compile(fn, post, post_len, NULL, ENTRY[k], "ps_3_0");
@@ -409,9 +421,22 @@ static int compile_all(void)
     /* Anime4K's layers and its 2x picture, from their own file, when the choice runs them; apart, as the glass's: one
      * that does not compile (compile() logs why) leaves bilinear in Anime4K's place (run_upscale), never the picture
      * without the chain. */
-    for (int k = 0; a4k && k < A4K_PASSES && needs(PASS_ANIME4K, plan, count); k++)
-        if (!g_code_a4k[k])
+    int network = needs(PASS_ANIME4K, plan, count);
+    for (int k = 0; a4k && k < A4K_PASSES; k++)
+        if (!g_code_a4k[k] && (network || (g_settings.textures_2x && k < A4K_PASSES - 1)))
             g_code_a4k[k] = compile(fn, a4k, a4k_len, NULL, A4K_ENTRY[k], "ps_3_0");
+    if (a4k && g_settings.textures_2x && !g_code_a4k_alpha) {
+        /* The first layer reading alpha: the file as it is, its one way of reading a texel turned in front of it. */
+        static const char alpha[] = "float4 alpha_of(sampler2D s, float4 at) { return tex2Dlod(s, at).aaaa; }\n"
+                                    "#define tex2Dlod alpha_of\n";
+        char *with = malloc(sizeof alpha - 1 + a4k_len);
+        if (with) {
+            memcpy(with, alpha, sizeof alpha - 1);
+            memcpy(with + sizeof alpha - 1, a4k, a4k_len);
+            g_code_a4k_alpha = compile(fn, with, sizeof alpha - 1 + a4k_len, NULL, A4K_ENTRY[0], "ps_3_0");
+            free(with);
+        }
+    }
     /* SMAA: its library with our definitions in front, our three passes after it, one build per preset. */
     /* mad() is not an intrinsic of the game's 2008 compiler: written out (SMAA's own GLSL path does the same). */
     static const char head[] = "float4 smaa_rt : register(c0);\n#define SMAA_RT_METRICS smaa_rt\n#define SMAA_HLSL_3 1\n"
@@ -697,6 +722,8 @@ static void release_default(void)
     DROP(g_a4k_feat[0]);
     DROP(g_a4k_feat[1]);
     DROP(g_a4k_out);
+    for (int i = 0; i < 3; i++)
+        DROP(g_tex_feat[i]);
     DROP(g_smaa_stencil);
     for (int i = 0; i < 4; i++)
         DROP(g_blur[i]);
@@ -1035,6 +1062,9 @@ static int make_shaders(IDirect3DDevice9 *dev)
             g_a4k_ps[k] = NULL;
             ingame_log("post: Anime4K's %s not made on this device: bilinear in its place", A4K_ENTRY[k]);
         }
+    if (g_code_a4k_alpha && !g_a4k_alpha_ps &&
+        FAILED(IDirect3DDevice9_CreatePixelShader(dev, g_code_a4k_alpha, &g_a4k_alpha_ps)))
+        g_a4k_alpha_ps = NULL;
     return 1;
 }
 
@@ -1093,6 +1123,7 @@ int post_attach(IDirect3DDevice9 *dev)
         real_get_render_target = (GetRenderTargetFn)was;
     /* Drawing the game at the picture's size (OPENDMT3_RENDER=display): the methods that make its targets and read
      * their sizes turned first, so its targets made from now on can be larger. */
+    textures_choose(g_settings.textures_2x && g_settings.render_display);
     if (g_settings.render_display && !g_render_hooked && !(g_render_hooked = render_attach(dev)))
         ingame_log("post: the device's tables could not be changed: the game drawn at its own size");
     if (!make_shaders(dev) || !make_default(dev)) {
@@ -1120,6 +1151,7 @@ void post_before_reset(IDirect3DDevice9 *dev)
     if (g_real_bb)
         real_set_render_target(dev, 0, g_real_bb);
     IDirect3DDevice9_SetDepthStencilSurface(dev, NULL);
+    textures_drop();
     release_default();
     /* The game's own size until the chain is made again (post_after_reset: make_default picks the size anew): a reset
      * the chain does not follow (post_prepare refused it) leaves the game's targets at their own size. A reset of
@@ -1491,6 +1523,113 @@ static void run_upscale(IDirect3DDevice9 *dev, int up, IDirect3DTexture9 *in, in
     }
     copy_to_window(dev, in, w, h, sw, sh);
     step(dev, "bilinear");
+}
+
+/* Where the network works on one of the game's pictures, made at the first (0: this device has none of it, said once, and
+ * the game's pictures stay as they are). */
+static int texture_targets(IDirect3DDevice9 *dev)
+{
+    static int said;
+    int ok = g_ps[PASS_TEXTURE_2X] && g_ps[PASS_TEXTURE_SAME] && g_a4k_alpha_ps;
+    for (int k = 0; k < A4K_PASSES - 1; k++)
+        ok = ok && g_a4k_ps[k];
+    /* Three feature textures, each in half floats or else in 32-bit floats. */
+    for (int i = 0; i < 3 && ok; i++)
+        ok = g_tex_feat[i] ||
+             rt_texture(dev, FEAT_W, FEAT_H, D3DFMT_A16B16G16R16F, &g_tex_feat[i], "a picture's features") ||
+             rt_texture(dev, FEAT_W, FEAT_H, D3DFMT_A32B32G32R32F, &g_tex_feat[i], "a picture's features in floats");
+    if (ok)
+        return 1;
+    for (int i = 0; i < 3; i++)
+        DROP(g_tex_feat[i]);
+    if (!said)
+        ingame_log("textures: the network that enlarges them does not run on this device: the game's own drawn");
+    said = 1;
+    return 0;
+}
+
+/* The network's layers over one picture: the first reads `t` with `first`, each after it the one before, into `in_turn`'s
+ * two textures. Each layer covers the texels past the picture's right and lower edge the next one reads, so nothing an
+ * earlier picture left there is read. */
+static void texture_layers(IDirect3DDevice9 *dev, IDirect3DTexture9 *t, int w, int h, IDirect3DPixelShader9 *first,
+                           IDirect3DTexture9 *const in_turn[2])
+{
+    for (int k = 0; k < A4K_PASSES - 1; k++) {
+        IDirect3DSurface9 *out = level0(in_turn[k & 1]);
+        int more = A4K_PASSES - 2 - k;
+        if (k)
+            bind(dev, 1, in_turn[(k - 1) & 1], 0);
+        else
+            bind(dev, 0, t, 0);
+        draw(dev, k ? g_a4k_ps[k] : first, out, w + more, h + more, k ? (float)FEAT_W : (float)w,
+             k ? (float)FEAT_H : (float)h);
+        DROP(out);
+        /* The texture just drawn into is let go of as an input before the next layer draws into the other. */
+        IDirect3DDevice9_SetTexture(dev, 1, NULL);
+    }
+}
+
+/* One of the game's pictures twice as large, with the picture itself as its second level; NULL when the card has no room
+ * for it. */
+static IDirect3DTexture9 *texture_enlarged(IDirect3DDevice9 *dev, const TextureJob *job)
+{
+    IDirect3DTexture9 *big = NULL;
+    HRESULT hr = IDirect3DDevice9_CreateTexture(dev, 2 * (UINT)job->w, 2 * (UINT)job->h, 2, D3DUSAGE_RENDERTARGET,
+                                                D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &big, NULL);
+    if (FAILED(hr)) {
+        /* Said once: the next ones find no room either. */
+        static int said;
+        if (!said++)
+            ingame_log("textures: no room for a picture of %dx%d enlarged (0x%08lx): the game's own drawn", job->w, job->h,
+                       (unsigned long)hr);
+        return NULL;
+    }
+    /* The colours through the network, what came of them kept in the second texture; then the alpha through it (a page of
+     * letters has no colours, a picture that covers what is under it no alpha). */
+    IDirect3DTexture9 *const colour[2] = {g_tex_feat[0], g_tex_feat[1]}, *const alpha[2] = {g_tex_feat[0], g_tex_feat[2]};
+    if (job->colour)
+        texture_layers(dev, job->of, job->w, job->h, g_a4k_ps[0], colour);
+    if (job->alpha)
+        texture_layers(dev, job->of, job->w, job->h, g_a4k_alpha_ps, alpha);
+    /* The two with the picture, read bilinearly. c2: one texel of the game's, and which of the two it has. */
+    IDirect3DSurface9 *out = level0(big), *below = NULL;
+    float k[4] = {1.0f / (float)job->w, 1.0f / (float)job->h, job->colour ? 1.0f : 0.0f, job->alpha ? 1.0f : 0.0f};
+    bind(dev, 0, job->of, 1);
+    bind(dev, 1, g_tex_feat[1], 0);
+    bind(dev, 2, g_tex_feat[2], 0);
+    IDirect3DDevice9_SetPixelShaderConstantF(dev, 2, k, 1);
+    draw(dev, g_ps[PASS_TEXTURE_2X], out, 2 * job->w, 2 * job->h, (float)FEAT_W, (float)FEAT_H);
+    DROP(out);
+    /* The picture as it is, for what is drawn smaller. */
+    bind(dev, 0, job->of, 0);
+    if (SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(big, 1, &below)))
+        draw(dev, g_ps[PASS_TEXTURE_SAME], below, job->w, job->h, (float)job->w, (float)job->h);
+    DROP(below);
+    IDirect3DDevice9_SetTexture(dev, 0, NULL);
+    IDirect3DDevice9_SetTexture(dev, 1, NULL);
+    IDirect3DDevice9_SetTexture(dev, 2, NULL);
+    return big;
+}
+
+/* The frame's end for the game's own pictures: a few of those it drew with made twice as large (textures.c picks them). */
+static void enlarge_textures(IDirect3DDevice9 *dev)
+{
+    if (!textures_on())
+        return;
+    TextureJob job = {0};
+    int passes = g_pass_count, any = 0;
+    while (textures_next(&job)) {
+        /* The layer's parts, drawn just before, have left states of their own. */
+        if (!any)
+            pass_state(dev);
+        textures_made(&job, texture_targets(dev) ? texture_enlarged(dev, &job) : NULL);
+        any = 1;
+    }
+    textures_frame_done();
+    /* Not the picture's own passes, but a step of the frame when the card's time is measured. */
+    g_pass_count = passes;
+    if (any)
+        step(dev, "textures");
 }
 
 /* The whole chain for one choice: the game's frame copied out of the proxy, anti-aliased, enlarged. */
@@ -2448,6 +2587,20 @@ static void dump(IDirect3DDevice9 *dev, int w, int h)
             f = NULL;
             DeleteFileA(tone_path);
         }
+        /* The game's own pictures drawn, or the larger ones made of them: textures.now holds original or 2x. */
+        char textures_path[MAX_PATH * 2];
+        snprintf(textures_path, sizeof textures_path, "%s\\textures.now", g_dump_dir);
+        if ((f = fopen(textures_path, "r"))) {
+            char which[16] = "";
+            int known = fscanf(f, "%15s", which) == 1 ? textures_from_name(which) : -1;
+            fclose(f);
+            f = NULL;
+            DeleteFileA(textures_path);
+            if (known >= 0) {
+                textures_plain(known == TEXTURES_PLAIN);
+                ingame_log("post: the game's pictures now %s (measuring)", TEXTURES_NAMES[known]);
+            }
+        }
         /* Measuring every choice in one run (every pass is made when measuring, so any runs at once): choice.now holds
          * an upscale filter, a sharpness, an anti-aliasing and a shape (keep, fill or blur), as the launcher names them. */
         char choice_path[MAX_PATH * 2];
@@ -3059,6 +3212,8 @@ const RECT *post_present(IDirect3DDevice9 *dev)
             layer_draw_parts(dev, parts, nparts, g_real_bb, w, h, glass, 0);
         step(dev, "layer");
     }
+    /* The pictures the game drew with and has no larger ones of, a few a frame (textures.c): after all that is shown. */
+    enlarge_textures(dev);
     g_stepping = 0;
     if (g_dumped[0]) {
         /* Measuring: the frame just dumped, with the layer over it. */
@@ -3070,8 +3225,10 @@ const RECT *post_present(IDirect3DDevice9 *dev)
     /* Until the game's first screen is seen: a look at this frame now and then. */
     first_screen_look(dev);
     /* Drawn at the picture's size: what the game asked of render.c's replacements, a line every 600 frames. */
-    if (render_on() && ingame_frame() % 600 == 0)
+    if (render_on() && ingame_frame() % 600 == 0) {
         render_summary();
+        textures_summary();
+    }
     /* The smooth line: what its recorder saw, a line every 600 frames. */
     if (smooth_on() && ingame_frame() % 600 == 0)
         smooth_summary();

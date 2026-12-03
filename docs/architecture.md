@@ -182,7 +182,7 @@ PLAY starts the game with (`OPENDMT3_LANGUAGE`, `OPENDMT3_CURSOR`, `OPENDMT3_PAC
 `OPENDMT3_FPS_POSITION`, `OPENDMT3_SOUND_DEVICE`, `OPENDMT3_UPSCALE`, `OPENDMT3_SHARPNESS`, `OPENDMT3_ANTIALIASING`,
 `OPENDMT3_PICTURE_SHAPE`, `OPENDMT3_PASS_TIMES`, `OPENDMT3_LOW_LATENCY`, `OPENDMT3_SOUND_PATH`, `OPENDMT3_RENDER`,
 `OPENDMT3_AUDIO_OFFSET`, `OPENDMT3_MOTION_CLARITY`, `OPENDMT3_FLIP_MODEL`, `OPENDMT3_BRIGHTNESS`, `OPENDMT3_CONTRAST`,
-`OPENDMT3_SATURATION`, `OPENDMT3_GAMMA`, `OPENDMT3_BARS`, from `core/cabinet/values.py`
+`OPENDMT3_SATURATION`, `OPENDMT3_GAMMA`, `OPENDMT3_BARS`, `OPENDMT3_TEXTURES`, from `core/cabinet/values.py`
 `layer_environment`) and turns five of the game's imports to its own: the slots of the game's import table that hold
 the real functions get ours, which call the real ones. Beside it, PLAY puts openDMT3's own `multiDLL.dll` in place of
 the cabinet's touch screen library, which hands the game every finger through this one
@@ -207,9 +207,10 @@ the cabinet's touch screen library, which hands the game every finger through th
 | `text.c` | The layer's words: GDI text in Pretendard Bold and Regular and DMT3 Wide, which the setup puts beside the DLL and the layer loads for the game's process only, kept once drawn so a panel drawn again costs no GDI work |
 | `post.c` | The post-process chain over the game's picture, and the layer drawn in it ([the picture's chain](#the-pictures-chain), [the layer in the chain](#the-layer-in-the-chain)) |
 | `render.c` | The game drawn at the screen's size and above it: its targets made larger, its own sizes answered when it asks, its screen-space draws and rectangles turned ([the game drawn at the screen's size](#the-game-drawn-at-the-screens-size)) |
+| `textures.c` | The game's own pictures twice as large: which of its textures they are, when one is made and how long it is kept, the larger one read by the game's draws ([the game's pictures twice as large](#the-games-pictures-twice-as-large)) |
 | `postmath.c` | The chain's plan and numbers with no Windows calls: which passes a choice runs, FSR 1's EASU and RCAS constants (as `FsrEasuCon` and `FsrRcasCon` work them out), NIS's (as `NVScalerUpdateConfig`), NIS's filter banks, the supersampled picture's size and how it is brought down, the picture's tone, the back buffer's size |
 | `passtimes.c` | The picture's GPU time by pass (`OPENDMT3_PASS_TIMES=on`): each step's time a frame, kept over a stretch of frames and said as its median, with no Windows calls |
-| `shaders/post.hlsl`, `shaders/smaa.hlsl` | The passes, shader model 3.0: nearest, bilinear, EASU's lengths (once a game texel) and EASU, RCAS, NIS's edge map and its scaler's two passes (the column sums, then across), FXAA, the supersampled picture brought down, the picture's tone, the bars' blurred picture, and SMAA's three passes around `third_party/smaa/SMAA.hlsl` |
+| `shaders/post.hlsl`, `shaders/smaa.hlsl` | The passes, shader model 3.0: nearest, bilinear, EASU's lengths (once a game texel) and EASU, RCAS, NIS's edge map and its scaler's two passes (the column sums, then across), FXAA, the supersampled picture brought down, the picture's tone, the bars' blurred picture, one of the game's pictures at twice its size, and SMAA's three passes around `third_party/smaa/SMAA.hlsl` |
 | `third_party/` | SMAA's shader and its precomputed area and search textures (MIT); Anime4K's CNN x2 (S) as shader model 3.0 passes, `anime4k_x2_s.hlsl`, written by `generate.py` from Anime4K's own mpv shader with its weights as they are there (MIT); and the license texts of AMD FSR 1, NVIDIA NIS and the Blur Busters CRT beam simulator (MIT) and the FXAA 3.11 notice, whose algorithms the shaders follow |
 | `engine.c` | Windows' shared sound engine at the shortest period the game's output offers while the game runs ([the sound engine's period](#the-sound-engines-period)) |
 | `openal.c` | The Sound page's **Mixer** on OpenAL Soft: DSOAL's DirectSound over OpenAL Soft in place of Windows' own, Windows' own when it does not open ([the mixer](#the-mixer)) |
@@ -628,6 +629,49 @@ edges are in its textures; here every pixel of a texture that is turned, slanted
   same back buffer (`render_use`), and with one pixel for each the bringing down is an exact copy.
 - **When the back buffer cannot be made that large** (the card's memory), the next lighter choice is tried, and the
   launcher's log says so; when the game asks for samples of its own, nothing is supersampled.
+
+### The game's pictures twice as large
+
+Drawn at the screen's size the game's shapes are sharp, and the pictures on them are still 1280x768 art enlarged by the
+card's bilinear filter. With **Textures**: **Enlarged 2x** (`OPENDMT3_TEXTURES=2x`, read only with **Screen size**;
+`textures.c`, the passes in `post.c`) each is enlarged to twice its size by the network of the **Anime4K** filter, on the
+card, and the game's draws read that one. Nothing is made beforehand, shipped or written to the disk.
+
+- **How the game has its pictures**: its D3DX makes each in the default pool with one level and no usage, as A8R8G8B8 or
+  X8R8G8B8, fills it once from a copy in the memory (`UpdateTexture`) and lets go of it with its screen; a hundred to five
+  hundred are there at a time, of which a frame draws with a few dozen. The game never locks one and never asks its size;
+  its texture coordinates run from 0 to 1, so a texture of the same shape with more texels is drawn in the same place. The
+  words it writes letter by letter (song titles, names) come from pages of 512x512 of alpha, which it locks to add letters
+  to. Its videos are planes of other formats, which it locks every frame: never enlarged here.
+- **Which are made**: a picture is known from the `UpdateTexture` that fills it, a page of letters from its making, and
+  is enlarged only when the game draws with it: at that frame's end, up to 350000 texels of them a frame (one at least),
+  so a screen's pictures are there within a fraction of a second and no frame waits for all of them. Until then, and for a
+  picture under 8 texels or over 1280x1024, the game's own is drawn.
+- **How one is made**: the network works on a picture's light, and once more on its alpha as if that were a picture, and
+  what it makes of each is added to the picture read bilinearly. The result is held to the darkest and lightest of the nine
+  texels around, colour by colour and in the alpha: no halo at an edge, no tint in what is clear, and a plain colour stays
+  itself.
+- **How it is drawn with** (`render.c`, `textures_bind`): for one draw of the game's the larger texture is set in place of
+  the game's, and the game's is put back after it. The larger one's second level is the game's own picture, so a sprite
+  drawn at half its size or less is read from what it was read from before (linear between the two levels, with the bias
+  that has the larger one alone from a sprite's own size up).
+- **How long it is kept**: an object of the layer's is the game's texture's private data, which Direct3D lets go of with
+  the texture, and the larger one goes with it; a texture filled again, or unlocked, has its larger one made again. All of
+  them together have 256 MB of the card's memory (a 1280x768 picture takes 19 MB); past that the one longest not drawn with
+  goes, if that is two seconds or more, and what finds no room is drawn as it is. They are textures of the default pool:
+  none of it is in the game's 32-bit address space, and all of them go before a device's reset and are made again as the
+  game draws.
+- **What it shows**: 54 of the game's pictures halved and enlarged back, against the pictures themselves: 25.8 dB for
+  bilinear, 27.1 for Catmull-Rom, 27.5 for Lanczos, 29.2 for the network held as above. In the game's frames its words have
+  even strokes in place of soft stairs, and a note's ring and a panel's slanted edges are lines; the larger the screen, the
+  more of it shows.
+- **The background video is not enlarged by anything better.** It can be told apart (the one draw a frame with a pixel
+  shader of the game's and screen-space vertices, from three planes of alpha it locks for every picture), but a song's video
+  is 1280x720 and a menu's 1280x768: nearly the game's own size, and soft from its compression. At 3840x2160 the network
+  for its light with Catmull-Rom for its colors moved a pixel by 0.1 to 0.5 of a level on average and by more than 8 levels
+  in one of a hundred at most, in photographed, rendered and drawn videos alike, against 3 levels and 11 in a hundred for
+  the notes' picture, and side by side the frames could not be told apart. Its blocks show little more: where the picture is
+  flat, 0.1 to 2.7 in a hundred of the steps across a block's edge are over two levels.
 
 ### The layer in the chain
 

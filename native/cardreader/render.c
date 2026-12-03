@@ -79,6 +79,10 @@ typedef HRESULT(STDMETHODCALLTYPE *StretchFn)(IDirect3DDevice9 *, IDirect3DSurfa
                                               IDirect3DSurface9 *, const RECT *, D3DTEXTUREFILTERTYPE);
 typedef HRESULT(STDMETHODCALLTYPE *ColorFillFn)(IDirect3DDevice9 *, IDirect3DSurface9 *, const RECT *, D3DCOLOR);
 typedef HRESULT(STDMETHODCALLTYPE *ReadBackFn)(IDirect3DDevice9 *, IDirect3DSurface9 *, IDirect3DSurface9 *);
+typedef HRESULT(STDMETHODCALLTYPE *UpdateTextureFn)(IDirect3DDevice9 *, IDirect3DBaseTexture9 *,
+                                                    IDirect3DBaseTexture9 *);
+typedef HRESULT(STDMETHODCALLTYPE *UpdateSurfaceFn)(IDirect3DDevice9 *, IDirect3DSurface9 *, const RECT *,
+                                                    IDirect3DSurface9 *, const POINT *);
 typedef HRESULT(STDMETHODCALLTYPE *DrawUpFn)(IDirect3DDevice9 *, D3DPRIMITIVETYPE, UINT, const void *, UINT);
 typedef HRESULT(STDMETHODCALLTYPE *DrawIndexedUpFn)(IDirect3DDevice9 *, D3DPRIMITIVETYPE, UINT, UINT, UINT,
                                                     const void *, D3DFORMAT, const void *, UINT);
@@ -93,6 +97,10 @@ static ClearFn real_clear;
 static StretchFn real_stretch;
 static ColorFillFn real_color_fill;
 static ReadBackFn real_read_back;
+typedef HRESULT(STDMETHODCALLTYPE *UnlockFn)(IDirect3DTexture9 *, UINT);
+static UnlockFn real_unlock;
+static UpdateTextureFn real_update_texture;
+static UpdateSurfaceFn real_update_surface;
 static DrawUpFn real_draw_up;
 static DrawIndexedUpFn real_draw_indexed_up;
 static DrawFn real_draw;
@@ -395,6 +403,12 @@ static HRESULT STDMETHODCALLTYPE our_get_scissor(IDirect3DDevice9 *dev, RECT *r)
 
 /* ------------------------------------------------------------------------------------------ the targets made */
 
+/* The size of the game's pages of letters (alpha alone: measured), which no other texture of alpha has: its videos' planes
+ * have the videos' sizes. */
+#define LETTERS 512
+
+static void letters_made(IDirect3DTexture9 *t);
+
 static HRESULT STDMETHODCALLTYPE our_create_texture(IDirect3DDevice9 *dev, UINT w, UINT h, UINT levels, DWORD usage,
                                                     D3DFORMAT f, D3DPOOL pool, IDirect3DTexture9 **out, HANDLE *share)
 {
@@ -412,7 +426,10 @@ static HRESULT STDMETHODCALLTYPE our_create_texture(IDirect3DDevice9 *dev, UINT 
         ingame_log("render: the game's render-target texture not made at %dx%d (0x%08lx): at its own size", g_rw, g_rh,
                    (unsigned long)hr);
     }
-    return real_create_texture(dev, w, h, levels, usage, f, pool, out, share);
+    HRESULT hr = real_create_texture(dev, w, h, levels, usage, f, pool, out, share);
+    if (SUCCEEDED(hr) && textures_on() && !from_us(ret) && f == D3DFMT_A8 && w == LETTERS && h == LETTERS && levels == 1)
+        letters_made(*out);
+    return hr;
 }
 
 static HRESULT STDMETHODCALLTYPE our_create_rt(IDirect3DDevice9 *dev, UINT w, UINT h, D3DFORMAT f,
@@ -569,6 +586,47 @@ static HRESULT STDMETHODCALLTYPE our_read_back(IDirect3DDevice9 *dev, IDirect3DS
     return real_read_back(dev, rt, sys);
 }
 
+/* The game's pictures, as its D3DX fills them (textures.c makes them twice as large): known from then on, or what was made
+ * of one no longer right. */
+static HRESULT STDMETHODCALLTYPE our_update_texture(IDirect3DDevice9 *dev, IDirect3DBaseTexture9 *from,
+                                                    IDirect3DBaseTexture9 *to)
+{
+    const void *ret = caller(__builtin_return_address(0));
+    HRESULT hr = real_update_texture(dev, from, to);
+    if (SUCCEEDED(hr) && !from_us(ret))
+        textures_filled(to);
+    return hr;
+}
+
+static HRESULT STDMETHODCALLTYPE our_update_surface(IDirect3DDevice9 *dev, IDirect3DSurface9 *from, const RECT *rect,
+                                                    IDirect3DSurface9 *to, const POINT *at)
+{
+    const void *ret = caller(__builtin_return_address(0));
+    HRESULT hr = real_update_surface(dev, from, rect, to, at);
+    if (SUCCEEDED(hr) && !from_us(ret))
+        textures_part_written(to);
+    return hr;
+}
+
+/* The game writes letters into a page of them and unlocks it. */
+static HRESULT STDMETHODCALLTYPE our_unlock(IDirect3DTexture9 *t, UINT level)
+{
+    HRESULT hr = real_unlock(t, level);
+    if (level == 0)
+        textures_written(t);
+    return hr;
+}
+
+/* A page of the game's letters, just made: known, when its unlocking can be followed (one table of textures' methods). */
+static void letters_made(IDirect3DTexture9 *t)
+{
+    void **entry = &(*(void ***)t)[SLOT(IDirect3DTexture9, UnlockRect)];
+    if (!real_unlock)
+        swap(t, SLOT(IDirect3DTexture9, UnlockRect), (void *)our_unlock, (void **)&real_unlock);
+    if (*entry == (void *)our_unlock)
+        textures_letters(t, LETTERS);
+}
+
 /* ------------------------------------------------------------------------------------------ screen-space draws */
 
 /* Where the current vertex format puts a pre-transformed position (screen pixels, x y z rhw: an FVF with XYZRHW, or a
@@ -657,12 +715,17 @@ static int clamp_inside(IDirect3DDevice9 *dev, const void *v, UINT n, UINT strid
     return 1;
 }
 
-/* One draw of the game's from its own memory, its addressing as clamp_inside has it, then the game's again. */
+/* One draw of the game's from its own memory, its addressing as clamp_inside has it and its picture the larger one when
+ * there is one (textures.c), then the game's again. */
 static HRESULT drawn_up(IDirect3DDevice9 *dev, D3DPRIMITIVETYPE type, UINT count, const void *v, UINT stride)
 {
     DWORD was[2];
+    TextureDraw its;
     int clamped = clamp_inside(dev, v, vertex_count(type, count), stride, was);
+    int larger = textures_bind(dev, &its);
     HRESULT hr = real_draw_up(dev, type, count, v, stride);
+    if (larger)
+        textures_unbind(dev, &its);
     if (clamped) {
         IDirect3DDevice9_SetSamplerState(dev, 0, D3DSAMP_ADDRESSU, was[0]);
         IDirect3DDevice9_SetSamplerState(dev, 0, D3DSAMP_ADDRESSV, was[1]);
@@ -790,6 +853,11 @@ int render_attach(IDirect3DDevice9 *dev)
     swap(dev, SLOT(IDirect3DDevice9, StretchRect), (void *)our_stretch, (void **)&real_stretch);
     swap(dev, SLOT(IDirect3DDevice9, ColorFill), (void *)our_color_fill, (void **)&real_color_fill);
     swap(dev, SLOT(IDirect3DDevice9, GetRenderTargetData), (void *)our_read_back, (void **)&real_read_back);
+    /* Its pictures as they are filled, only when they are made twice as large: */
+    if (textures_on()) {
+        swap(dev, SLOT(IDirect3DDevice9, UpdateTexture), (void *)our_update_texture, (void **)&real_update_texture);
+        swap(dev, SLOT(IDirect3DDevice9, UpdateSurface), (void *)our_update_surface, (void **)&real_update_surface);
+    }
     /* Its draws (from its own memory turned, from buffers counted): */
     swap(dev, SLOT(IDirect3DDevice9, DrawPrimitiveUP), (void *)our_draw_up, (void **)&real_draw_up);
     swap(dev, SLOT(IDirect3DDevice9, DrawIndexedPrimitiveUP), (void *)our_draw_indexed_up,

@@ -33,8 +33,10 @@
                                        brightness, contrast, saturation, gamma=-50..50 (0 the game's own),
                                        frame_pacing=music|even|game, show_fps=on|off,
                                        fps_position=top_left|top_right|bottom_left|bottom_right,
-                                       picture_shape=keep|fill, bars=dark|blur (beside a kept shape), render_size=game|display (the game
-                                       drawn at its own 1280x768 or at the screen's size),
+                                       picture_shape=keep|fill, bars=dark|blur (beside a kept shape),
+                                       render_size=game|display (the game drawn at its own 1280x768 or at the
+                                       screen's size), textures=original|2x (its own pictures enlarged twice, when
+                                       drawn at the screen's size),
                                        pass_times=on|off (the picture's GPU time by pass, into the log
                                        when the game closes), motion_clarity=off|crt|bfi,
                                        flip_model=on|off; the SOUND page's low_latency=on|off
@@ -757,6 +759,8 @@ def parse(argv):
                         + ", bars " + "|".join(choices.BARS)
                         # The size the game draws at: its own 1280x768 (the default) or the screen's.
                         + ", render_size " + "|".join(choices.RENDER_SIZES)
+                        # The game's own pictures, read while it draws at the screen's.
+                        + ", textures " + "|".join(choices.TEXTURES)
                         # The Sound page's Mixer, by the layer's names.
                         + ", sound_path " + "|".join(choices.SOUND_PATHS)
                         # Motion clarity's names, as the Screen page offers them on a screen at a multiple of 60 Hz.

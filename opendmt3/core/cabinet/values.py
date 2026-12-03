@@ -38,6 +38,13 @@ UPSCALES = ("off", "smooth", "fsr1", "nis", "anime4k")
 RENDER_SIZES = ("game", "display")
 RENDER_SIZE_DEFAULT = "game"
 
+# The game's own pictures (its textures) while it draws at the screen's size: "original", or "2x" each enlarged twice on the
+# player's graphics card as the game draws with it, by the network of the Anime4K filter (the in-game layer's,
+# native/cardreader/textures.c). Read only while render_size is "display": at the game's own size a picture's texel is a
+# pixel. The names are the layer's (TEXTURES_NAMES in native/cardreader/postmath.c).
+TEXTURES = ("original", "2x")
+TEXTURES_DEFAULT = "original"
+
 # The upscale filters that sharpen, and so the ones the sharpness reads (the others ignore it).
 SHARPENING_UPSCALES = ("fsr1", "nis")
 
@@ -153,6 +160,7 @@ DEFAULTS = {
     "show_fps": False,              # the frame rate chip over the game (the layer's)
     "fps_position": FPS_POSITION_DEFAULT,  # its corner while it is on (the layer's; kept while it is off)
     "picture_shape": PICTURE_SHAPE_DEFAULT,  # the game's own shape kept with bars, or filling the window (the layer's)
+    "textures": TEXTURES_DEFAULT,   # the game's own pictures enlarged twice (the layer's; kept while drawn at its own size)
     "bars": BARS_DEFAULT,           # what is in the bars beside a kept shape (the layer's; kept while it is filled)
     "render_size": RENDER_SIZE_DEFAULT,  # the game drawn at its own 1280x768, or at the screen's size (the layer's)
     "sound_device": DEFAULT_DEVICE, # Windows' default output (not a setting.ini line: the layer's)
@@ -177,7 +185,7 @@ DEFAULTS = {
 # The choices openDMT3's in-game layer reads when the game starts, not lines of setting.ini.
 LAYER_CHOICES = ("frame_pacing", "show_fps", "fps_position", "sound_device", "upscale", "sharpness", "antialiasing",
                  "picture_shape", "pass_times", "low_latency", "sound_path", "render_size", "audio_offset",
-                 "motion_clarity", "flip_model", "bars", "master_volume") + TONES + EQ_BANDS
+                 "motion_clarity", "flip_model", "bars", "textures", "master_volume") + TONES + EQ_BANDS
 
 
 class ChoiceError(ValueError):
@@ -306,6 +314,8 @@ def normalize(values):
             out[name] = _percent(name, value)
         elif name == "bars":
             out[name] = _named(name, value, BARS)
+        elif name == "textures":
+            out[name] = _named(name, value, TEXTURES)
         elif name in TONES:
             out[name] = _tone(name, value)
         elif name in EQ_BANDS:
@@ -372,9 +382,10 @@ def layer_environment(values, language="en"):
     """What openDMT3's in-game layer (CRT_R1.dll, native/cardreader) reads from its environment when the game starts:
     the words' language, whether it draws its own pointer, the frame pacing, the frame rate chip and its corner, the
     sound device, who mixes the game's sounds and whether the sound engine's shortest period is asked for, the upscale
-    filter with its sharpness, the anti-aliasing, the picture's tone, its shape with what is in the bars, whether the picture's GPU time is measured by
-    pass, the size the game draws at, the audio offset, motion clarity, the flip model. PLAY starts the game with these
-    on top of the launcher's own environment."""
+    filter with its sharpness, the anti-aliasing, the picture's tone, its shape with what is in the bars, whether the
+    picture's GPU time is measured by pass, the size the game draws at and whether its own pictures are enlarged for it,
+    the audio offset, motion clarity, the flip model. PLAY starts the game with these on top of the launcher's own
+    environment."""
     v = normalize(values)
     return {
         # The menu's and the question's words follow the launcher's language.
@@ -407,6 +418,8 @@ def layer_environment(values, language="en"):
         "OPENDMT3_PICTURE_SHAPE": v["picture_shape"],
         # The bars beside it dark, or with the game's picture blurred.
         "OPENDMT3_BARS": v["bars"],
+        # The game's own pictures as they are, or enlarged twice while it draws at the screen's size.
+        "OPENDMT3_TEXTURES": v["textures"],
         # The picture's GPU time by pass: the layer's note beside it, read into the launcher's log at the game's end.
         "OPENDMT3_PASS_TIMES": "on" if v["pass_times"] else "off",
         # The game drawn at its own 1280x768 or at the screen's size.

@@ -11,8 +11,9 @@
 # two and with four pixels drawn for each of the picture's, and stepped down while it runs as the safety net does. Then the
 # picture's tone (brightness, contrast, saturation, gamma) over every upscale filter: the frame with it is the frame
 # without it with the tone's sums on each pixel (ingame/tone_probe.py). Then the bars beside the picture with the game's
-# own blurred in them (ingame/bars_probe.py). The game's own D3DX9_40.dll is put beside the probe, as the game has it, for
-# the chain's shaders. Nothing reaches a real screen.
+# own blurred in them (ingame/bars_probe.py). Before those, a picture of the game's own twice as large: the one the network
+# makes, worked out again from its weights, and the game's own read back as before (ingame/textures_probe.py). The game's own
+# D3DX9_40.dll is put beside the probe, as the game has it, for the chain's shaders. Nothing reaches a real screen.
 #
 #   [OPENDMT3_WINE_GPU=1] tests/e2e/windows/render.sh GAME_PARENT BUILD_DIR OUT_DIR
 # GAME_PARENT is a folder holding the client data up to four levels down (only its D3DX9_40.dll is read), BUILD_DIR is
@@ -77,6 +78,24 @@ probe() {
 probe off "the game's targets made at 1800x1080"
 probe ssaa-2x "the game's back buffer made at 2546x1527, its other targets at 1800x1080" half one
 probe ssaa-4x "the game's back buffer made at 3600x2160, its other targets at 1800x1080" half one
+# One of the game's own pictures twice as large: made by the network on the card, and the game never sees it.
+mkdir -p "$OUT/probe/out-textures"
+echo "the game's own pictures twice as large:"
+docker run --rm --name "$C" --network none --ulimit core=1 "${WINE_RUN_ARGS[@]}" -v "$OUT/probe:/p" \
+  "$(wine_image opendmt3-wine:local)" bash -c '
+  env -u GALLIUM_DRIVER -u LD_LIBRARY_PATH Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
+  export WINEPREFIX=/w DISPLAY=:99 WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all
+  wineboot -i >/dev/null 2>&1; wineserver -w
+  cd /p && PROBE_TEXTURES=1 OPENDMT3_RENDER=display OPENDMT3_TEXTURES=2x OPENDMT3_INGAME_LOG="Z:\\p\\out-textures\\probe.log" \
+    OPENDMT3_POSTFX_DUMP="Z:\\p\\out-textures" wine render_probe.exe > /p/out-textures/probe.txt 2>/dev/null
+  echo "exit $?" >> /p/out-textures/probe.txt
+  wineserver -k' || true
+sed 's/^/  /' "$OUT/probe/out-textures/probe.txt"
+grep "textures:" "$OUT/probe/out-textures/probe.log" 2>/dev/null | cut -d' ' -f2- | sed 's/^/  /'
+grep -q "^exit 0" "$OUT/probe/out-textures/probe.txt" ||
+  { echo "FAIL: the game would not be answered its own sizes or its own texture with its pictures twice as large"; exit 1; }
+python3 "$HERE/ingame/textures_probe.py" "$OUT/probe/out-textures" ||
+  { echo "FAIL: the game's picture is not the network's at twice its size"; exit 1; }
 # The tone, each of the four moved, over the filters (the game at its own size, so that they run).
 TONE="20 -15 30 -25"
 mkdir -p "$OUT/probe/out-tone"
@@ -97,5 +116,5 @@ python3 "$HERE/ingame/tone_probe.py" "$OUT/probe/out-tone" $TONE ||
 python3 "$HERE/ingame/bars_probe.py" "$OUT/probe/out-tone" ||
   { echo "FAIL: the bars are not the game's picture blurred, or not steady"; exit 1; }
 echo "PASS: drawn at 1800x1080, and with two and four pixels for each of its, the game is answered its own sizes and its"
-echo "      parts are in their places, after a reset too, and stepped down while it runs; the picture's tone is on it"
-echo "      and the bars are the picture blurred"
+echo "      parts are in their places, after a reset too, and stepped down while it runs; its own pictures are the network's"
+echo "      at twice their size; the picture's tone is on it and the bars are the picture blurred"

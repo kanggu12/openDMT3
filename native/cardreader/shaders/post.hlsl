@@ -905,3 +905,35 @@ float4 ps_bars(float2 vpos : VPOS) : COLOR
     float noise = frac(52.9829189 * frac(dot(floor(vpos), float2(0.06711056, 0.00583715)))) - 0.5;
     return float4(toned(c) * c_p3.x + noise / 255.0, 1.0);
 }
+
+/* ---------------------------------------------------------------------------------- the game's pictures twice as large */
+
+/* One of the game's own pictures at twice its size: the picture read bilinearly (s0, linear) with what the network made of
+ * its colours added to each of them (s1, one value for each of a texel's four; c_p2.z: it has colours) and what it made of
+ * its alpha to that (s2; c_p2.w: it has one). Held to the nine texels around, so no edge gets a halo, nothing clear gets a
+ * tint and a plain colour stays itself. c_in the features' size, c_p2.xy one texel of the picture. */
+float4 ps_texture_2x(float2 vpos : VPOS) : COLOR
+{
+    float2 p = floor(vpos) + 0.5;
+    float2 cell = floor(p * 0.5), corner = p * 0.5 - cell;
+    /* Which of the four this pixel is: left to right, then down, as the network has them. */
+    float4 one = corner.y < 0.5 ? (corner.x < 0.5 ? float4(1, 0, 0, 0) : float4(0, 1, 0, 0))
+                                : (corner.x < 0.5 ? float4(0, 0, 1, 0) : float4(0, 0, 0, 1));
+    float2 at = (cell + 0.5) * c_in.zw;
+    float light = c_p2.z > 0.5 ? dot(fetch(s1, at), one) : 0.0, alpha = c_p2.w > 0.5 ? dot(fetch(s2, at), one) : 0.0;
+    float2 middle = (cell + 0.5) * c_p2.xy;
+    float4 low = 1.0, high = 0.0;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++) {
+            float4 t = fetch(s0, middle + float2(x, y) * c_p2.xy);
+            low = min(low, t);
+            high = max(high, t);
+        }
+    return clamp(fetch(s0, p * c_out.zw) + float4(light.xxx, alpha), low, high);
+}
+
+/* The picture as it is, its alpha with it. */
+float4 ps_texture_same(float2 vpos : VPOS) : COLOR
+{
+    return fetch(s0, centre_uv(vpos, c_out));
+}

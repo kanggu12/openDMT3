@@ -94,6 +94,8 @@ enum {
     PASS_UI_DOWN_TONE,     /* PASS_UI_DOWN with it, so the glass shows the picture around it */
     PASS_BARS_STATE,       /* the bars' picture: the game's blurred, followed slowly from frame to frame, */
     PASS_BARS,             /* and the bars drawn with it, enlarged to the window's width or height and dark */
+    PASS_TEXTURE_2X,       /* one of the game's own pictures twice as large, from what the network made of it, */
+    PASS_TEXTURE_SAME,     /* and as it is, the larger one's second level (textures.c; never in a plan) */
     PASS_KINDS
 };
 
@@ -142,6 +144,26 @@ void ssaa_reads(float t, float ratio, float last, float b, float c, float at[4],
 int fvf_uv_at(unsigned fvf);
 /* Whether the texture coordinates at `at` in each of `n` vertices of `stride` bytes all lie inside the texture (0 to 1). */
 int uv_inside(const void *vertices, int n, int stride, int at);
+
+/* The game's pictures twice as large (textures.c, OPENDMT3_TEXTURES=2x), by the names the launcher has for the choice
+ * (values.py's TEXTURES). */
+enum { TEXTURES_PLAIN = 0, TEXTURES_2X = 1, TEXTURES_COUNT = 2 };
+extern const char *const TEXTURES_NAMES[TEXTURES_COUNT];
+int textures_from_name(const char *name);
+/* The largest picture made twice as large (the network's targets have this size), whether a size is one to make (from 8
+ * texels each way: a smaller one is a plain colour or a dot), and the bytes the larger one takes with its second level. */
+#define TEXTURE_2X_W 1280
+#define TEXTURE_2X_H 1024
+int texture_2x_size(int w, int h);
+long long texture_2x_bytes(int w, int h);
+/* The room all of them have in the card's memory, the texels of the game's enlarged in a frame, and the frames one is not
+ * drawn with before another may have its room. */
+#define TEXTURE_2X_ROOM (256ll << 20)
+#define TEXTURE_2X_A_FRAME 350000
+#define TEXTURE_2X_IDLE 120
+/* The levels' bias: the larger picture alone for a sprite drawn at its own size or larger (up to 2 texels of it a pixel),
+ * the game's own from half its size down, between them in between. */
+#define TEXTURE_2X_BIAS (-1.0f)
 
 /* The safety net's next lighter choice, in place: four pixels supersampled to two, two to FXAA, SMAA (any preset) to
  * FXAA, FXAA to none, then NVIDIA NIS, AMD FSR 1 or Anime4K to bilinear. 0 when nothing lighter is left (nearest or

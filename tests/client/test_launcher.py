@@ -2282,6 +2282,12 @@ class LauncherTest(FolderCase):
         saved = st.LauncherState.load().values
         self.assertEqual((saved["bars"], saved["picture_shape"]), ("blur", "fill"))
         self.assertIn("bars dark|blur", text)
+        # The game's own pictures enlarged, kept while the game draws at its own size.
+        self.assertEqual(main.main(["--set", "textures=2x", "--set", "render_size=game"]), 0)
+        self.assertEqual(main.main(["--set", "textures=3x"]), 2)
+        saved = st.LauncherState.load().values
+        self.assertEqual((saved["textures"], saved["render_size"]), ("2x", "game"))
+        self.assertIn("textures original|2x", text)
 
     def test_the_picture_rows_have_words_in_both_languages(self):
         from opendmt3.client import i18n
@@ -2302,6 +2308,7 @@ class LauncherTest(FolderCase):
                  "screen.flip.hint"]
         keys += ["screen.motion." + value for value in values.MOTION_CLARITIES]
         keys += ["screen.bars", "screen.bars.dark", "screen.bars.blur", "screen.bars.hint.blur"]
+        keys += ["screen.textures", "screen.textures.original", "screen.textures.2x", "screen.textures.hint.2x"]
         # The picture's tone: the card, its four sliders, the two lines.
         keys += ["screen.color", "screen.brightness.hint", "screen.gamma.hint"]
         keys += ["screen." + name for name in values.TONES]

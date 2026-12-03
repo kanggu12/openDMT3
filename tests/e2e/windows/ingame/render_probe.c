@@ -18,7 +18,13 @@
  * to, with no target made again: half-src.bmp, one-src.bmp. With PROBE_TONE set, instead: the picture with a ramp of
  * colours in it through every upscale filter, each as it is (NAME-plain-out.bmp) and with that tone (NAME-toned-out.bmp),
  * which tone_probe.py holds to each other; then the bars beside it dark (bars-dark-out.bmp) and twice with the picture
- * blurred in them (bars-one-out.bmp, bars-two-out.bmp), which bars_probe.py looks at.
+ * blurred in them (bars-one-out.bmp, bars-two-out.bmp), which bars_probe.py looks at. With PROBE_TEXTURES set (and
+ * OPENDMT3_TEXTURES=2x), instead: a picture of 48 x 48 in the default pool, filled from the memory as the game's D3DX fills
+ * its own, drawn so that a texel of its larger one is a pixel, its colours and then its alpha, and once at half its size;
+ * with the larger one and with its own (picture-2x-src.bmp, picture-own-src.bmp), filled again with another picture
+ * (again-2x-src.bmp) and after a reset (after-2x-src.bmp); and a page of letters, 512 x 512 of alpha, drawn while it is
+ * empty and again when a letter was written into it (again-2x-src.bmp); textures_probe.py works the larger picture out and
+ * compares.
  *
  *   wine render_probe.exe       (OPENDMT3_RENDER, OPENDMT3_INGAME_LOG and OPENDMT3_POSTFX_DUMP in the environment)
  * Prints one line a finding; exits 0 when the game is answered its own sizes everywhere, 1 when it is not.
@@ -129,6 +135,108 @@ static void striped(IDirect3DDevice9 *d, float x0, float y0, float times)
         say(u == D3DTADDRESS_WRAP && w == D3DTADDRESS_WRAP, "its own addressing kept after a draw", u, w, 0, 0);
 }
 
+/* The pictures' alpha, a disc: twice the distance from the middle, squared. */
+#define PICTURE 48
+static int from_middle(int x, int y)
+{
+    int dx = 2 * x - (PICTURE - 1), dy = 2 * y - (PICTURE - 1);
+    return dx * dx + dy * dy;
+}
+
+static BYTE disc(int r)
+{
+    return r < 1600 ? 255 : r < 1800 ? 128 : 0;
+}
+
+/* The game's way with its letters: a page of alpha in the managed pool, locked a part at a time to write one into it. Made
+ * empty, then one letter (the disc) written into its corner. */
+#define PAGE 512
+static IDirect3DTexture9 *g_letters;
+static void letters(IDirect3DDevice9 *d, int write)
+{
+    D3DLOCKED_RECT lr;
+    RECT one = {0, 0, PICTURE, PICTURE};
+    if (!g_letters)
+        IDirect3DDevice9_CreateTexture(d, PAGE, PAGE, 1, 0, D3DFMT_A8, D3DPOOL_MANAGED, &g_letters, NULL);
+    if (!g_letters || FAILED(IDirect3DTexture9_LockRect(g_letters, 0, &lr, write ? &one : NULL, 0))) {
+        say(0, "a page of letters made", 0, 0, 0, 0);
+        return;
+    }
+    for (int y = 0; y < (write ? PICTURE : PAGE); y++)
+        for (int x = 0; x < (write ? PICTURE : PAGE); x++)
+            ((BYTE *)lr.pBits)[y * lr.Pitch + x] = write ? disc(from_middle(x, y)) : 0;
+    IDirect3DTexture9_UnlockRect(g_letters, 0);
+}
+
+/* The game's way with a picture of its own: in the default pool, with no usage and one level, filled from a twin in the
+ * memory. `which` is the picture: a disc with a slanted line through it on nothing (as a note is), or its colours turned.
+ * textures_probe.py makes the same from the same sums. */
+static IDirect3DTexture9 *g_picture;
+static void fill_picture(IDirect3DDevice9 *d, int which)
+{
+    IDirect3DTexture9 *twin = NULL;
+    D3DLOCKED_RECT lr;
+    if (!g_picture)
+        IDirect3DDevice9_CreateTexture(d, PICTURE, PICTURE, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &g_picture, NULL);
+    IDirect3DDevice9_CreateTexture(d, PICTURE, PICTURE, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &twin, NULL);
+    if (!g_picture || !twin || FAILED(IDirect3DTexture9_LockRect(twin, 0, &lr, NULL, 0))) {
+        say(0, "a picture of its own made", 0, 0, 0, 0);
+        return;
+    }
+    for (int y = 0; y < PICTURE; y++)
+        for (int x = 0; x < PICTURE; x++) {
+            /* The line where x and y are near each other. */
+            int r = from_middle(x, y), line = 3 * x - 2 * y;
+            BYTE a = disc(r);
+            BYTE red = line > 8 && line < 20 ? 250 : 40, green = r < 700 ? 200 : 90, blue = (BYTE)(x * 5);
+            ((DWORD *)((BYTE *)lr.pBits + y * lr.Pitch))[x] =
+                which ? D3DCOLOR_ARGB(a, blue, red, green) : D3DCOLOR_ARGB(a, red, green, blue);
+        }
+    IDirect3DTexture9_UnlockRect(twin, 0);
+    IDirect3DDevice9_UpdateTexture(d, (IDirect3DBaseTexture9 *)twin, (IDirect3DBaseTexture9 *)g_picture);
+    IDirect3DTexture9_Release(twin);
+}
+
+/* `part` of the texture's side (from its corner) drawn `across` of the screen's pixels each way from the pixel (px, py) of
+ * the 1800 x 1080 picture. */
+static void picture_at(IDirect3DDevice9 *d, int px, int py, int across, float part)
+{
+    const float s = 1280.0f / 1800.0f, x0 = (px - 0.5f) * s, y0 = (py - 0.5f) * s, w = across * s;
+    V v[4] = {{x0, y0, 0, 0xffffffff, 0, 0}, {x0 + w, y0, 0, 0xffffffff, part, 0}, {x0, y0 + w, 0, 0xffffffff, 0, part},
+              {x0 + w, y0 + w, 0, 0xffffffff, part, part}};
+    IDirect3DDevice9_DrawPrimitiveUP(d, D3DPT_TRIANGLESTRIP, 2, v, sizeof v[0]);
+}
+
+/* The picture's colours at twice its size, its alpha beside them, and its colours at half its size. */
+static void picture(IDirect3DDevice9 *d)
+{
+    IDirect3DDevice9_SetTexture(d, 0, (IDirect3DBaseTexture9 *)g_picture);
+    IDirect3DDevice9_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    IDirect3DDevice9_SetSamplerState(d, 0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+    IDirect3DDevice9_SetSamplerState(d, 0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+    picture_at(d, 1000, 100, 2 * PICTURE, 1);
+    IDirect3DDevice9_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE | D3DTA_ALPHAREPLICATE);
+    picture_at(d, 1120, 100, 2 * PICTURE, 1);
+    /* The letters' corner, its alpha below the picture's. */
+    IDirect3DDevice9_SetTexture(d, 0, (IDirect3DBaseTexture9 *)g_letters);
+    picture_at(d, 1120, 220, 2 * PICTURE, (float)PICTURE / PAGE);
+    IDirect3DDevice9_SetTexture(d, 0, (IDirect3DBaseTexture9 *)g_picture);
+    IDirect3DDevice9_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    picture_at(d, 1240, 100, PICTURE / 2, 1);
+    /* What the game reads back after its draws is what it set. */
+    IDirect3DBaseTexture9 *set = NULL;
+    DWORD mip = 9, bias = 9;
+    IDirect3DDevice9_GetTexture(d, 0, &set);
+    IDirect3DDevice9_GetSamplerState(d, 0, D3DSAMP_MIPFILTER, &mip);
+    IDirect3DDevice9_GetSamplerState(d, 0, D3DSAMP_MIPMAPLODBIAS, &bias);
+    int ok = set == (IDirect3DBaseTexture9 *)g_picture && mip == D3DTEXF_NONE && bias == 0;
+    static int said;
+    if (!ok || !said++)
+        say(ok, "its own texture and filter kept after a draw", set == (IDirect3DBaseTexture9 *)g_picture, mip, bias, 0);
+    if (set)
+        IDirect3DBaseTexture9_Release(set);
+}
+
 /* A file of the chain's measuring folder written with `words` (dump.now, choice.now). */
 static void tell(const char *name, const char *words)
 {
@@ -195,6 +303,8 @@ static void frames(IDirect3DDevice9 *d, IDirect3DSurface9 *bb, IDirect3DTexture9
         /* The striped texture whole, then twice each way. */
         striped(d, 200, 500, 1);
         striped(d, 400, 500, 2);
+        if (g_picture)
+            picture(d);
         IDirect3DDevice9_SetTexture(d, 0, NULL);
         /* A square of screen-space vertices in the top-right corner, as the game's videos are drawn: its own pixels,
          * which no projection turns. */
@@ -295,6 +405,27 @@ int main(void)
         frames(d, bb, t, ts, 40, 20, "bars-two");
         return g_bad ? 1 : 0;
     }
+    /* A picture of its own, twice as large: the larger one's, its own, filled again, and after a reset. */
+    int pictures = GetEnvironmentVariableA("PROBE_TEXTURES", NULL, 0) > 0;
+    if (pictures) {
+        fill_picture(d, 0);
+        letters(d, 0);
+        frames(d, bb, t, ts, 40, 20, "picture-2x");
+        tell("textures.now", "original");
+        frames(d, bb, t, ts, 40, 20, "picture-own");
+        tell("textures.now", "2x");
+        fill_picture(d, 1);
+        letters(d, 1);
+        frames(d, bb, t, ts, 40, 20, "again-2x");
+        /* Gone, and another made where it was: nothing of the first is left to it. */
+        IDirect3DTexture9_Release(g_picture);
+        g_picture = NULL;
+        frames(d, bb, t, ts, 5, -1, "");
+        fill_picture(d, 0);
+        frames(d, bb, t, ts, 40, 20, "new-2x");
+        IDirect3DTexture9_Release(g_picture);
+        g_picture = NULL;
+    }
     sizes(d, bb, t, ts, "");
     frames(d, bb, t, ts, 40, 20, "probe");
     screenshot(d, bb, "");
@@ -312,6 +443,10 @@ int main(void)
     IDirect3DDevice9_GetBackBuffer(d, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb);
     IDirect3DDevice9_CreateTexture(d, 1280, 768, 1, D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT, &t, NULL);
     IDirect3DTexture9_GetSurfaceLevel(t, 0, &ts);
+    if (pictures) {
+        fill_picture(d, 1);
+        frames(d, bb, t, ts, 40, 20, "after-2x");
+    }
     sizes(d, bb, t, ts, " after a reset");
     frames(d, bb, t, ts, 40, 20, "after");
     screenshot(d, bb, " after a reset");

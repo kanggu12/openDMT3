@@ -14,12 +14,12 @@ TITLES = {"play": "PLAY", "screen": "SCREEN", "sound": "SOUND", "controls": "CON
 CARD_GAP = 16
 
 # The names of the setting rows a choice or the PC brings to a page or takes from it (a window's size, the counter's
-# corner, the bars' choice, the upscale filter and its sharpness, motion clarity on a fast screen, the songs' rate where the screen's is
-# known): counted in the page's names' column whether shown or not (widgets.fit_names), so that none of them moves the
-# controls when it comes.
+# corner, the bars' choice, the textures', the upscale filter and its sharpness, motion clarity on a fast screen, the
+# songs' rate where the screen's is known): counted in the page's names' column whether shown or not (widgets.fit_names),
+# so that none of them moves the controls when it comes.
 ROWS_THAT_COME = {
-    "screen": ("screen.size", "screen.fps.position", "screen.bars", "screen.upscale", "screen.sharpness", "screen.motion",
-               "screen.songs"),
+    "screen": ("screen.size", "screen.fps.position", "screen.bars", "screen.textures", "screen.upscale",
+               "screen.sharpness", "screen.motion", "screen.songs"),
     # The guide's SOUND CHECK: the Screen page's mode and the Controls page's input, the volumes.
     "guide:3": ("screen.mode", "controls.input", "sound.music", "sound.keys"),
 }
@@ -31,9 +31,10 @@ ROWS_THAT_COME = {
 GROUPS = (("screen", "sound", "controls", "game"), ("about", "help"))
 GROUP_NAMES = {
     "screen": ("screen.mode", "screen.size", "screen.vsync", "screen.pacing", "screen.motion", "screen.songs",
-               "screen.fps", "screen.fps.position", "screen.shape", "screen.bars", "screen.render", "screen.upscale",
-               "screen.sharpness", "screen.antialiasing", "screen.glow", "screen.videos", "screen.brightness",
-               "screen.contrast", "screen.saturation", "screen.gamma", "screen.preload", "screen.pass_times", "screen.flip"),
+               "screen.fps", "screen.fps.position", "screen.shape", "screen.bars", "screen.render", "screen.textures",
+               "screen.upscale", "screen.sharpness", "screen.antialiasing", "screen.glow", "screen.videos",
+               "screen.brightness", "screen.contrast", "screen.saturation", "screen.gamma", "screen.preload",
+               "screen.pass_times", "screen.flip"),
     "sound": ("sound.master", "sound.music", "sound.keys", "sound.eq_60", "sound.eq_250", "sound.eq_1k", "sound.eq_4k",
               "sound.eq_12k", "sound.device", "sound.mixer", "sound.low_latency", "sound.offset"),
     "controls": ("controls.input",),

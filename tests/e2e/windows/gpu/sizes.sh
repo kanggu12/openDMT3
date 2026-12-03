@@ -31,16 +31,17 @@
 #             itself; the game alive 15 s after), then the X's Quit the game, its bar shot as it quits, the game's end
 #             timed
 # Then (HEAVY=1, the default) two starts at 3840x2160 with the heaviest choices as a player has them (no measuring
-# folder, so only the passes chosen are made): drawn at the screen's size with SMAA Ultra and the flip model (a reset
-# of the device at every change of the window's size) at 200 %, and at 1280x768 with Anime4K at 100 %: 20 s of the
+# folder, so only the passes chosen are made): drawn at the screen's size with SSAA 4x, the textures enlarged, the
+# bars' blurred picture, a little more saturation and the flip model (a reset of the device at every change of the
+# window's size) at 200 %, and at 1280x768 with Anime4K at 100 %: 20 s of the
 # title, five switches to a window and back, the window at two sizes and back, then 20 s of the tutorial and the quit.
 # In every start the process's address space and the device's texture memory are logged every 10 s
 # (OPENDMT3_MEMORY_WATCH), and the card's memory in use is read beside them (OUT_DIR/card.txt), its clocks all along
 # (gpu/clocks.py). Each start keeps its layer's log, its phases' marks with the machine's load at their edges
 # (ingame/quiet.py), its steps and their answers, its pointer's points and its shots (OUT_DIR/SIZE-DPI/KIND/, the heavy
 # ones OUT_DIR/heavy-KIND/); sizes.py judges them all at the end (OUT_DIR/summary.md and results.json, its exit code
-# this script's). Nothing reaches a real screen or a speaker; the containers are odt3-res-*, each removed after its
-# start. About 70 minutes on the GPU.
+# this script's). Nothing reaches a real screen or a speaker; the containers are odt3-res-* (OPENDMT3_E2E_NAME: another
+# name), each removed after its start. About 70 minutes on the GPU.
 #
 #   [OPENDMT3_WINE_GPU=1] [SIZES="1920x1080@96 2560x1440@120 ..."] [KINDS="game display"] [HEAVY=1] [HEAVY_BUILD=DIR]
 #     tests/e2e/windows/gpu/sizes.sh GAME_PARENT BUILD_DIR OUT_DIR [LINK_SOURCE] [WINE_DLLS]
@@ -295,7 +296,7 @@ start() {
               -e OPENDMT3_PASS_TIMES=on -e OPENDMT3_SOUND_WATCH=1 -e OPENDMT3_POINTER_LOG=1 -e OPENDMT3_MEMORY_WATCH=on)
   for e in "$@"; do envs+=(-e "$e"); done
   printf 'SIZE=%s\nDPI=%s\nKIND=%s\nCHOICES=%s\nLAYER=%s\n' "$SIZE" "$DPI" "$NAME" "$*" "$(sha256sum "$DLL" | cut -c1-16)" > "$D/start.txt"
-  C=odt3-res-$RENDERER-$W-$H-$NAME-$$
+  C=${OPENDMT3_E2E_NAME:-odt3-res}-$RENDERER-$W-$H-$NAME-$$
   local mounts=(-v "$D/game:/root/Desktop/game" -v "$D:/out" -v "$HERE/../ingame:/probe:ro" -v "$OUT/tools:/tools:ro")
   [ -n "$LINKS" ] && mounts+=(-v "$LINKS:$LINKS:ro")
   [ -n "$DLLS" ] && mounts+=(-v "$(realpath "$DLLS"):/dlls:ro")
@@ -580,7 +581,8 @@ heavy() {
 }
 # HEAVY=1 both, display or game the one, 0 none.
 if [ "$HEAVY" = 1 ] || [ "$HEAVY" = display ]; then
-  heavy heavy-display 192 OPENDMT3_RENDER=display OPENDMT3_ANTIALIASING=smaa-ultra OPENDMT3_FLIP_MODEL=on
+  heavy heavy-display 192 OPENDMT3_RENDER=display OPENDMT3_ANTIALIASING=ssaa-4x OPENDMT3_TEXTURES=2x OPENDMT3_BARS=blur \
+    OPENDMT3_SATURATION=10 OPENDMT3_FLIP_MODEL=on
 fi
 if [ "$HEAVY" = 1 ] || [ "$HEAVY" = game ]; then
   heavy heavy-game 96 OPENDMT3_RENDER=game OPENDMT3_UPSCALE=anime4k

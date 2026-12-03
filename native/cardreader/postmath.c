@@ -479,6 +479,24 @@ const float NIS_COEF_USM[NIS_PHASES][NIS_TAPS] = {
     {0.0f, -0.0029f, -0.5903f, 1.1987f, -0.6084f, 0.0029f},
 };
 
+const char *const TEXTURES_NAMES[TEXTURES_COUNT] = {"original", "2x"};
+
+int textures_from_name(const char *name)
+{
+    return find(name, TEXTURES_NAMES, TEXTURES_COUNT);
+}
+
+int texture_2x_size(int w, int h)
+{
+    return w >= 8 && h >= 8 && w <= TEXTURE_2X_W && h <= TEXTURE_2X_H;
+}
+
+long long texture_2x_bytes(int w, int h)
+{
+    /* Four bytes a texel: the larger one's four for each of the game's, and the game's own below it. */
+    return (long long)w * h * 5 * 4;
+}
+
 int post_lighter(int *upscale, int *aa)
 {
     /* Anti-aliasing first: the picture keeps its sharpness and size, only its edges change. */

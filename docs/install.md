@@ -198,7 +198,7 @@ server. Choose the card's pictures and comment and the note skin on the site, un
 | Page | What it does |
 | :--- | :--- |
 | **Play** | Who plays, the ready check (what PLAY makes), the last game's stages |
-| **Screen** | Full screen or a window and its size, vertical sync, frame pacing, motion clarity (on a display that can run at a whole multiple of 60 Hz from 120 up), the picture's shape and what its bars hold, the FPS counter and its corner, the size the game draws at, the upscale filter and its sharpness, anti-aliasing, glow, background videos, the picture's brightness, contrast, saturation and gamma, loading ahead, measuring the picture's GPU time, the flip model |
+| **Screen** | Full screen or a window and its size, vertical sync, frame pacing, motion clarity (on a display that can run at a whole multiple of 60 Hz from 120 up), the picture's shape and what its bars hold, the FPS counter and its corner, the size the game draws at and its textures, the upscale filter and its sharpness, anti-aliasing, glow, background videos, the picture's brightness, contrast, saturation and gamma, loading ahead, measuring the picture's GPU time, the flip model |
 | **Sound** | The master volume, the volumes of the music and of the keysounds (the sound each note plays when you hit it), the equalizer, the output device, who mixes the game's sounds, low latency, and the audio offset for a device that plays late |
 | **Controls** | A mouse or a touch screen (the cursor hides on a touch screen) |
 | **Game** | The client data in use, with its client, songs and jackets; the song list (**Save the song list...** and, signed in as a server's admin, **Send the song list to this server**); FREE PLAY; the hidden patterns |
@@ -246,6 +246,10 @@ is read as late as the frame's own work allows.
   filter enlarges; **Screen size** has it draw at its picture's size on the screen (1800x1080 on a 1920x1080 screen,
   3600x2160 on 3840x2160), so the edges of its art and whatever it scales or turns are drawn at the screen's own
   pixels. The upscale filter's rows then leave the page: there is nothing to enlarge.
+- **Textures** (**Screen**, with **Screen size**): the game's own pictures (its notes, words and panels), made for
+  1280x768: **Original** (the default) is each as it is, enlarged as it is drawn; with **Enlarged 2x** the graphics card
+  redraws each at twice its size with Anime4K's small neural network, as the game first draws with it, and the game draws
+  with that one. Words and edges come out finer, the more so the larger the screen. Background videos stay as they are.
 - **Upscale filter** (**Screen**): how the game's 1280x768 picture is enlarged to the window. **Off** is sharp
   bilinear (each game pixel a block, all of the same width), **Smooth** is bilinear, as the game drew it before,
   **AMD FSR 1** (the default) is AMD FidelityFX Super Resolution 1, **NVIDIA NIS** is NVIDIA Image Scaling, and
@@ -523,6 +527,7 @@ The settings `--set` takes, each as its page keeps it:
 | `show_fps` | `on`, `off` | **Screen**, **FPS counter** |
 | `fps_position` | `top_left`, `top_right`, `bottom_left`, `bottom_right` | **Screen**, **Position** |
 | `render_size` | `game`, `display` | **Screen**, **Drawn at** |
+| `textures` | `original`, `2x` | **Screen**, **Textures** (with `render_size` at `display`): **Original**, **Enlarged 2x** |
 | `upscale` | `off`, `smooth`, `fsr1`, `nis`, `anime4k` | **Screen**, **Upscale filter** |
 | `sharpness` | 0 to 100 | **Screen**, **Sharpness** |
 | `antialiasing` | `off`, `fxaa`, `smaa-low`, `smaa-medium`, `smaa-high`, `smaa-ultra`, `ssaa-2x`, `ssaa-4x` (the last two with `render_size` at `display`) | **Screen**, **Anti-aliasing** |

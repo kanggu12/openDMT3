@@ -167,6 +167,43 @@ void render_summary(void);
  * on into them, and NULL after, so they judge the game's call and not the trace's. */
 void render_from(const void *ret);
 
+/* The game's own pictures twice as large (textures.c, OPENDMT3_TEXTURES=2x). The game's calls come from render.c, the
+ * passes that make one are post.c's. */
+struct IDirect3DTexture9;
+struct IDirect3DBaseTexture9;
+/* On or off, once, before the device's methods are turned; and whether it is on. */
+void textures_choose(int on);
+int textures_on(void);
+/* Measuring: the game's own pictures drawn all the same (the larger ones made and kept). */
+void textures_plain(int plain);
+/* A texture of the game's was filled whole from the memory; a page of its letters was made, `size` texels each way; one
+ * was unlocked, or a part of it written through its surface. */
+void textures_filled(struct IDirect3DBaseTexture9 *t);
+void textures_letters(struct IDirect3DTexture9 *t, int size);
+void textures_written(struct IDirect3DTexture9 *t);
+void textures_part_written(struct IDirect3DSurface9 *s);
+/* The larger picture set for one draw in place of the one the game set, and the game's back (only after a 1). */
+typedef struct {
+    struct IDirect3DBaseTexture9 *texture;
+    DWORD mip, bias;
+} TextureDraw;
+int textures_bind(struct IDirect3DDevice9 *dev, TextureDraw *was);
+void textures_unbind(struct IDirect3DDevice9 *dev, TextureDraw *was);
+/* At a frame's end: the next of the game's pictures to make larger in this frame (`pixels` 0 in the first question; 0 when
+ * there is none), what came of it (NULL: it could not be made), and the frame over. */
+typedef struct {
+    struct IDirect3DTexture9 *of;
+    int w, h, colour, alpha;
+    int pixels;
+} TextureJob;
+int textures_next(TextureJob *job);
+void textures_made(TextureJob *job, struct IDirect3DTexture9 *big);
+void textures_frame_done(void);
+/* Before a device's reset: every larger picture let go of (made again as the game draws). */
+void textures_drop(void);
+/* What was made and read since the last call, one line into the log (nothing when none). */
+void textures_summary(void);
+
 /* The score's clock (clock.c): the client's one read of the interrupt time, which its score player counts a song's
  * ticks on, turned to openDMT3's, which takes off the time the game was held still. clock_turn turns the read at `at`
  * when it holds the bytes measured (CLOCK_TURNED, also when it was turned already; CLOCK_LEFT: other bytes, nothing

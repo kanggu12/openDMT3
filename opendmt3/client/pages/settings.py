@@ -223,6 +223,13 @@ def build_screen(app, parent):
              lambda p: widgets.Segmented(p, ui, [(value, w("screen.render." + value))
                                                  for value in choices.RENDER_SIZES], render, set_render),
              w("screen.render.hint." + render))
+        if render == "display":
+            # The game's own pictures, only where they are drawn larger than they are; its line says what the second one is.
+            _row(made, ui, w("screen.textures"),
+                 lambda p: widgets.Segmented(p, ui, [(value, w("screen.textures." + value))
+                                                     for value in choices.TEXTURES],
+                                             v["textures"], set_and_redo("textures")),
+                 w("screen.textures.hint.2x") if v["textures"] == "2x" else None)
         # The in-game overlay's enlarging of the 1280x768 picture to the window, only while the game draws at its own
         # size; five choices fit one row of choices.
         if render == "game":

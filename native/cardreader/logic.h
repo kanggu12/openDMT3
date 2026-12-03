@@ -39,6 +39,7 @@ typedef struct {
     int sound_path;        /* OPENDMT3_SOUND_PATH: SOUND_PATH_* below (Windows' DirectSound unless chosen) */
     Tone tone;             /* OPENDMT3_BRIGHTNESS, OPENDMT3_CONTRAST, OPENDMT3_SATURATION, OPENDMT3_GAMMA: the picture's
                             * tone (postmath.h), 0 each by default */
+    int textures_2x;       /* OPENDMT3_TEXTURES=2x: the game's own pictures enlarged twice on the card (textures.c) */
     int bars;              /* OPENDMT3_BARS: postmath.h's BARS_*, what is beside a picture that keeps its shape */
     int render_display;    /* OPENDMT3_RENDER=display (or a supersampled anti-aliasing, which needs it): the game drawn at
                             * the picture's size in the window (render.c), not at its own 1280x768 enlarged after (game,

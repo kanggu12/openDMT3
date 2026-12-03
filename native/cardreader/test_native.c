@@ -290,6 +290,26 @@ static void test_bars(void)
               fabsf(bars_follow(BARS_SECONDS) - 0.632f) < 0.001f, "bars: followed by the time gone, whatever the frame rate");
 }
 
+/* The game's pictures twice as large: the choice, which sizes are made and the memory one takes. */
+static void test_textures(void)
+{
+    Settings s;
+    settings_default(&s);
+    check(!s.textures_2x, "textures: the game's own unless chosen");
+    settings_read(&s, "OPENDMT3_TEXTURES", "2X");
+    int on = s.textures_2x;
+    settings_read(&s, "OPENDMT3_TEXTURES", "4x");
+    check(on && !s.textures_2x, "textures: 2x by its name, anything else the game's own");
+    check(texture_2x_size(8, 8) && texture_2x_size(1280, 768) && texture_2x_size(512, 1024) && !texture_2x_size(4, 64) &&
+              !texture_2x_size(64, 7) && !texture_2x_size(1281, 64) && !texture_2x_size(64, 1025),
+          "textures: a dot and what the network's targets do not hold stay as they are");
+    /* A whole screen: 2560x1536 of it and the game's own below, and more than a dozen of them fit the room. */
+    long long screen = texture_2x_bytes(1280, 768);
+    check(screen == 4ll * (2560 * 1536 + 1280 * 768) && TEXTURE_2X_ROOM / screen >= 13, "textures: the memory one takes");
+    /* The largest of them alone is more than a frame's share, and is made all the same (textures_next takes one at least). */
+    check(TEXTURE_2X_A_FRAME >= 512 * 512 && TEXTURE_2X_A_FRAME < 1280 * 768, "textures: a frame's share");
+}
+
 /* Supersampling: the size drawn at, what brings it down, and the texture coordinates its draws are judged by. */
 static void test_ssaa(void)
 {
@@ -4946,6 +4966,7 @@ int main(void)
     test_ssaa();
     test_tone();
     test_bars();
+    test_textures();
     test_pass_times();
     test_post();
     test_pacer();

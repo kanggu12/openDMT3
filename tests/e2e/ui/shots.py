@@ -3725,7 +3725,29 @@ def main():
     settle(app)
     shot(app, args.out, tag + "_screen-display")
     measure(app, tag + "_screen-display", problems)
+    # There the game's own pictures have a row: enlarged chosen, it says how; the game's own size takes the row and keeps
+    # the choice.
+    rows = [x for x in widgets_of(app.root) if isinstance(x, widgets.Segmented)
+            and [value for value, _ in x.options] == list(choices.TEXTURES)]
+    if not rows:
+        problems.append("%s_screen-textures: no row for the textures" % tag)
+    else:
+        rows[0].focus_force()
+        wait_out(app, 0.1)
+        rows[0].event_generate("<End>")
+        wait_out(app, 0.3)
+        app.body.show(app.root.focus_get(), margin=app.ui.px(16), below=app.ui.px(120))
+        wait_out(app, 0.2)
+    shot(app, args.out, tag + "_screen-textures")
+    measure(app, tag + "_screen-textures", problems)
+    if app.state.values["textures"] != "2x" or app.words("screen.textures.hint.2x") not in labels(app):
+        problems.append("%s_screen-textures: enlarged not kept, or its line not there" % tag)
     app.changed("render_size", choices.RENDER_SIZE_DEFAULT)
+    app.go("screen")
+    settle(app)
+    if app.words("screen.textures") in labels(app) or app.state.values["textures"] != "2x":
+        problems.append("%s_screen-textures: the game's own size left the textures' row, or forgot its choice" % tag)
+    app.changed("textures", choices.TEXTURES_DEFAULT)
     # ---- supersampling chosen in the drop-down, as a person does: Drawn at moves to the screen's size, the upscale
     # filter's rows leave, the line under the drop-down says how it draws; then the game's own size ends it
     app.go("screen")
