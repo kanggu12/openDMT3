@@ -326,19 +326,20 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
     # The services this process runs: every one (all, the default), or one of a split.
     role = getattr(args, "role", None) or "all"
     runs_game, runs_site, runs_admin = (role in ("all", "game"), role in ("all", "site"), role in ("all", "admin"))
+    # A start that moves the data into a database server started beside it waits for that server as the first start on
+    # one does, so one `docker compose up` with the database's service added moves the data (a split's service too, when
+    # its settings name another server than the last run's).
+    if not await answers_for_the_move(data, settings, stop=terminated if handled else None):
+        off_terminate()
+        return
     if role == "all":
-        # A start that moves the data into a database server started beside it waits for that server as the first start
-        # on one does, so one `docker compose up` with the database's service added moves the data.
-        if not await answers_for_the_move(data, settings, stop=terminated if handled else None):
-            off_terminate()
-            return
         # The database this start opens: a start whose settings change it first makes the final copy of the SQLite
         # file into the new one, before anything is served (switch.py), or stays on the file and says why.
         opened, switched = open_database_for(data, settings)
     else:
         # A split's service opens the database server its settings name, and moves no data into it (split_refusal
         # refused a folder whose data is still in its SQLite file): three services would each copy it.
-        opened, switched = split_database(settings), None
+        opened, switched = split_database(data, settings)
     if switched:
         notes = list(notes) + [switched]
     # The database this run serves from (db.open_database): SQLite's file as before, or a server's, made or brought
@@ -600,7 +601,11 @@ def cache_check_command(settings, url, check=None):
                                  cadata=trust.bundle(settings.data, settings))
         else:
             config = cache.config_of(settings)
-    except (cache.CacheError, trust.TrustError) as e:
+    except cache.CacheError as e:
+        # An address that names no cache: in the sheet's words.
+        print(tr("refused: %s") % w("cache.refusal." + (e.code or "other"), why=str(e)), file=sys.stderr)
+        return 2
+    except trust.TrustError as e:
         print(tr("refused: %s") % e, file=sys.stderr)
         return 2
     if config is None:
@@ -867,12 +872,17 @@ def database_now(data, settings, wait=0.0):
     return db.SQLiteDatabase(switch.sqlite_file(data))
 
 
-def split_database(settings):
-    """The database a split's service opens: the database server its settings name, as they name it (no switch: the
-    data is already there, split_refusal said so), kept for the Server tab as a switch's start keeps what it opened."""
-    opened = settings_mod.database_config(settings)
+def split_database(data, settings):
+    """(the database a split's service opens, the start's words about it or None): the database server its settings
+    name, kept for the Server tab as a switch's start keeps what it opened. No move is made (split_refusal), but another
+    server than the last run's is told as one process tells it (switch.moved_elsewhere): one that holds the data is
+    served from, and one with none refused, not started on as a new server."""
+    opened, said = settings_mod.database_config(settings), None
+    last = switch.in_use(data)
+    if last is not None and last["kind"] != "sqlite" and not switch.same(last, opened):
+        said = switch.moved_elsewhere(last, opened)
     settings.opened = opened
-    return opened
+    return opened, said
 
 
 def split_refusal(role, data, settings):

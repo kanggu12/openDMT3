@@ -647,10 +647,11 @@ every `./dmt3` command takes the Valkey with the server; `./dmt3 cache` says whe
 takes it away. The admin pages' Server tab gives either command under the Data tile's Details, and shows the
 cache `./dmt3 cache on` set as the deployment's, fixed there; a cache of yours is set from its sheet as before.
 
-A cache that is away, slow or restarted never stops the server: a call waits 0.2 s at most, and a failure leaves the
-cache alone for 5 s, then 30 s while it stays away, every read made from the database meanwhile; the Data tile says so
-in plain words, the log says it once, and `opendmt3_cache_up` and `opendmt3_cache_requests_total` count it (each process
-asks it every 15 s besides, every 5 s until it has first answered, so each says how it is now). Every key is under the
+A cache that is away, slow or restarted never stops the server: a call waits 0.2 s at most, and after the first that
+fails every read is made from the database until the cache answers the server's own ask again (every 5 s while it is
+away, every 15 s else); the Data tile says so in plain words, the log says it once, and `opendmt3_cache_up` and
+`opendmt3_cache_requests_total` count it. One that answers but refuses writes is read on, and the Data tile says why: a
+full one needs more memory or `maxmemory-policy allkeys-lru`, a replica is the wrong address. Every key is under the
 database's own prefix (`opendmt3:<number>:`), so two servers can share one cache, and goes after 300 s at most.
 
 What the services apart share through it today: the site's lists made from everyone's plays (the rankings, the songs and
@@ -913,8 +914,8 @@ service (`all` for one process; `game`, `site` or `admin` apart) and the databas
 addresses they come from now, the game's database work waiting, card logins by their result (`ok`, `unknown`,
 `retired`, `disabled`, `maintenance`) and how long they took, the stages kept by the game's mode and those not kept by
 why, the results waiting in the spool and those written from it, the site's requests by service, route, method and
-status class with their times, the cache's (`opendmt3_cache_up`, its calls by kind and result `ok`, `error` or
-`skipped` while it is away, and their times), and the process's CPU, memory and start time (its memory on Linux and
+status class with their times, the cache's (`opendmt3_cache_up`, its calls by kind and result `ok`, `error`,
+`refused` by a cache that answers or `skipped` while it is away, and their times), and the process's CPU, memory and start time (its memory on Linux and
 Windows: the resident set, the working set). A route is its template (`/dj/{player:int}`), never a player's number or
 an address. Apart, each service has its own operations port and its own metrics: scrape the three.
 

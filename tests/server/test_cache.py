@@ -1,7 +1,7 @@
 """CACHE-01..05: the cache (services/cache.py) without a server: its address read and shown without its
 password, the settings' cache (none by default, the deployment's address, the page's fields), the releases taken, the
-calls under the database's prefix, a failure marking it away for 5 s then 30 s (every call None meanwhile, said once,
-counted), a limit's counter with its window, and a reset deleting this server's keys alone. A small stand-in for
+calls under the database's prefix, a failure marking it away until an ask in the background is answered (every call None
+meanwhile, said once, counted), a call refused by a cache that answers, a limit's counter with its window, and a reset deleting this server's keys alone. A small stand-in for
 redis-py's client answers here; tests/e2e/cache/run.sh tries each release for real."""
 
 import fnmatch
@@ -27,11 +27,19 @@ class Down(Exception):
     """The stand-in's connection refused."""
 
 
+class ResponseError(Exception):
+    """As redis-py names an answer that is a refusal."""
+
+
+class OutOfMemoryError(ResponseError):
+    """As redis-py names the refusal of a cache whose memory is full (its first word, OOM, taken away)."""
+
+
 class FakeClient:
     """The calls of redis-py's client the module makes, on a dict (keys with their expiry), failing while `down`."""
 
     def __init__(self):
-        self.data, self.expiry, self.down, self.published = {}, {}, False, []
+        self.data, self.expiry, self.down, self.published, self.full, self.asked = {}, {}, False, [], False, []
 
     def _check(self):
         if self.down:
@@ -43,6 +51,9 @@ class FakeClient:
 
     def set(self, key, value, ex=None, nx=False):
         self._check()
+        self.asked.append("set")
+        if self.full:
+            raise OutOfMemoryError("command not allowed when used memory > 'maxmemory'.")
         if nx and key in self.data:
             return None
         self.data[key] = value
@@ -118,6 +129,7 @@ class AddressTest(unittest.TestCase):
 
     def test_an_address_is_read_and_shown_without_its_password(self):
         # CACHE-01
+        from opendmt3.server.web import strings
         found = cache.parse("redis://cache.example:6380/2")
         self.assertEqual((found.host, found.port, found.db, found.tls, found.user), ("cache.example", 6380, 2, "off",
                                                                                      None))
@@ -128,10 +140,17 @@ class AddressTest(unittest.TestCase):
         # A password given apart (OPENDMT3_CACHE_PASSWORD) wins over one in the address.
         self.assertEqual(cache.parse("redis://:old@cache.example", password="new").password, "new")
         for wrong, code in (("http://cache.example", "scheme"), ("redis://cache.example/x", "db"),
-                            ("redis://cache.example:99999", "port"), ("redis:///0", "no_host")):
+                            ("redis://cache.example:99999", "port"), ("redis:///0", "no_host"),
+                            # A password's [ as it was typed: before, the server ended at its start with a traceback.
+                            ("redis://:a[b@cache.example", "address"), ("redis://:a/b@cache.example", "port")):
             with self.assertRaises(cache.CacheError) as caught:
                 cache.parse(wrong)
             self.assertEqual(caught.exception.code, code, wrong)
+            # Said in either language where a page or a command shows it, never with the password.
+            for language in ("en", "ko"):
+                self.assertNotEqual(strings.words(language)("cache.refusal." + code), "cache.refusal." + code)
+            self.assertNotIn("a[b", str(caught.exception))
+        self.assertEqual(cache.parse("redis://:a%5Bb%2F@cache.example").password, "a[b/")
 
     def test_the_settings_name_no_cache_by_default_else_the_deployments_or_the_pages(self):
         # CACHE-02
@@ -168,42 +187,77 @@ class CallsTest(unittest.TestCase):
         self.client, self.clock = FakeClient(), Clock()
         self.cache = cache.Cache(cache.Config("cache.example"), "opendmt3:42:", client=self.client, clock=self.clock)
 
-    def test_a_failure_leaves_it_away_for_a_pause_then_for_longer_and_it_comes_back(self):
-        # CACHE-04
+    def test_a_failure_leaves_it_away_until_an_ask_in_the_background_is_answered(self):
+        # CACHE-04: no page's call tries a cache that is away (a host that is gone can hold its name's lookup for many
+        # seconds, which no wait of a call bounds): before, one did after each pause, holding a page each time.
         self.assertTrue(self.cache.set("lists:home", b"[1]", 300))
         self.assertEqual(self.cache.get("lists:home"), b"[1]")
         self.assertEqual(self.client.data, {"opendmt3:42:lists:home": b"[1]"})
         self.client.down = True
         with self.assertLogs("opendmt3.server", "WARNING") as logged:
             self.assertIsNone(self.cache.get("lists:home"))
-            # Away for 5 s: not asked again meanwhile, every call None.
-            self.client.down = False
-            self.assertIsNone(self.cache.get("lists:home"))
             self.assertFalse(self.cache.state()["up"])
-            self.clock.now += 5.1
-            self.client.down = True
+            # Answering again, and an hour later: still no page's call asks it.
+            self.client.down = False
+            self.clock.now += 3600
             self.assertIsNone(self.cache.get("lists:home"))
-            # A second failure in a row: 30 s.
-            self.clock.now += 5.1
-            self.assertFalse(self.cache.up)
-            self.clock.now += 25
+            self.client.down = True
+            self.assertFalse(self.cache.ask())
         # Said once, not at each failure.
         self.assertEqual(len(logged.output), 1)
         self.client.down = False
         with self.assertLogs("opendmt3.server", "INFO") as logged:
-            self.assertEqual(self.cache.get("lists:home"), b"[1]")
+            self.assertTrue(self.cache.ask())
         self.assertIn("answers again", logged.output[0])
-        self.assertTrue(self.cache.state()["up"])
+        self.assertEqual((self.cache.get("lists:home"), self.cache.state()["up"]), (b"[1]", True))
+        # Away again within a minute of coming back (it answers an ask and no call): left alone for a minute.
+        self.client.down = True
+        with self.assertLogs("opendmt3.server", "WARNING"):
+            self.cache.get("lists:home")
+        self.client.down = False
+        self.assertFalse(self.cache.ask())
+        self.clock.now += cache.REFUSED
+        with self.assertLogs("opendmt3.server", "INFO"):
+            self.assertTrue(self.cache.ask())
+
+    def test_a_cache_that_answers_but_refuses_a_write_is_read_on_and_says_why(self):
+        # CACHE-26: its memory full and set to keep what it has. Before, each write marked the whole cache away for 5 s
+        # to 30 s, so nothing was read from it either, the log said it away and back over and over, and the Server tab
+        # that it did not answer.
+        from opendmt3.server.web import strings
+        self.cache.set("lists:home", b"[1]", 300)
+        self.client.full = True
+        with self.assertLogs("opendmt3.server", "WARNING") as logged:
+            self.assertIsNone(self.cache.set("lists:songs", b"[2]", 300))
+            self.assertIsNone(self.cache.set("lists:songs", b"[2]", 300))
+            self.assertEqual(self.cache.get("lists:home"), b"[1]")
+            # Tried again after a minute, and refused again: not said again.
+            self.clock.now += cache.REFUSED
+            self.assertIsNone(self.cache.set("lists:songs", b"[2]", 300))
+        self.assertEqual((len(logged.output), len(self.client.asked), cache.UP.value()), (1, 3, 1))
+        found = self.cache.state()
+        self.assertEqual((found["up"], found["refused"]["code"]), (True, "full"))
+        for language in ("en", "ko"):
+            self.assertIn("allkeys-lru", strings.words(language)("cache.refusal.full"))
+        self.client.full = False
+        self.clock.now += cache.REFUSED
+        with self.assertLogs("opendmt3.server", "INFO"):
+            self.assertTrue(self.cache.set("lists:songs", b"[2]", 300))
+        self.assertIsNone(self.cache.state()["refused"])
+        # The sheet's check of such a cache says the same.
+        self.assertEqual(cache._why(OutOfMemoryError("command not allowed"))[0], "full")
+        self.assertEqual(cache._why(ResponseError("READONLY You can't write against a read only replica."))[0],
+                         "read_only")
 
     def test_a_process_whose_pages_never_ask_it_still_says_how_the_cache_is(self):
-        # CACHE-14: keep() asks the cache every KEEP_SECONDS, so the gauge says it away while it is down and answering
-        # once it is back past its pause. Before, only the pages' calls set it: a game service, whose pages never ask
-        # the cache, said 1 for good after the cache had gone away.
+        # CACHE-14: keep() asks the cache every KEEP_SECONDS, and every AWAY_SECONDS while it does not answer, so the
+        # gauge says it away while it is down and answering within seconds of its return. Before, only the pages' calls
+        # set it: a game service, whose pages never ask the cache, said 1 for good after the cache had gone away.
         import asyncio
         said, waits = [], []
-        # Between the keeper's asks: the cache goes down, stays down within its pause, then answers past it.
+        # Between the keeper's asks: the cache goes down, stays down, then answers.
         steps = [lambda: setattr(self.client, "down", True), lambda: None,
-                 lambda: setattr(self.clock, "now", self.clock.now + 5.1) or setattr(self.client, "down", False)]
+                 lambda: setattr(self.client, "down", False)]
 
         async def sleep(seconds):
             waits.append(seconds)
@@ -214,24 +268,24 @@ class CallsTest(unittest.TestCase):
 
         async def ask():
             # The keeper's ask, made here on the loop (the server's runs it on a worker thread).
-            self.cache.alive()
+            self.cache.ask()
             said.append(cache.UP.value())
 
         # Named at the start (its release answered then): the keeper's steady pace.
-        self.cache.server = "Redis 7.4.2"
+        self.cache.server = "Redis 7.2.1"
         with self.assertLogs("opendmt3.server", "INFO"):
             with self.assertRaises(asyncio.CancelledError):
                 asyncio.run(cache.keep(self.cache, sleep=sleep, ask=ask))
-        # Away at the first ask, still away within its pause (not asked), answering again past it.
         self.assertEqual(said, [0, 0, 1])
-        self.assertEqual(waits, [cache.KEEP_SECONDS] * 4)
+        self.assertEqual(waits, [cache.KEEP_SECONDS, cache.AWAY_SECONDS, cache.AWAY_SECONDS, cache.KEEP_SECONDS])
+        # Another release answers now than before it went: named by it.
+        self.assertEqual(self.cache.server, "Redis 7.4.2")
 
-    def test_a_cache_that_has_not_answered_yet_is_asked_at_its_first_pause(self):
+    def test_a_cache_that_has_not_answered_yet_is_asked_every_few_seconds(self):
         # CACHE-24: till the cache has answered once since the start (its release named), the keeper asks every
-        # STARTING_SECONDS, the first pause after a failure (so no ask falls within it), then every KEEP_SECONDS: a
-        # cache that comes up after the server (a cluster starts both at once) is said answering within seconds.
-        # Before, the gauge said 0 a whole KEEP_SECONDS more (on kind, the game and admin services' still said 0 13 s
-        # after their start, the site's, asked by a page, 1).
+        # AWAY_SECONDS, then every KEEP_SECONDS: a cache that comes up after the server (a cluster starts both at once)
+        # is said answering within seconds. Before, the gauge said 0 a whole KEEP_SECONDS more (on kind, the game and
+        # admin services' still said 0 13 s after their start, the site's, asked by a page, 1).
         import asyncio
         said, waits = [], []
         self.client.down = True
@@ -239,8 +293,7 @@ class CallsTest(unittest.TestCase):
         async def sleep(seconds):
             waits.append(seconds)
             if len(waits) == 2:
-                # The cache up by the second ask, past the first failure's pause.
-                self.clock.now += cache.STARTING_SECONDS + 0.1
+                # The cache up by the second ask.
                 self.client.down = False
             if len(waits) > 4:
                 raise asyncio.CancelledError()
@@ -254,8 +307,7 @@ class CallsTest(unittest.TestCase):
                 asyncio.run(cache.keep(self.cache, sleep=sleep, ask=ask))
         self.assertEqual(said, [0, 1, 1, 1])
         self.assertEqual(self.cache.server, "Redis 7.4.2")
-        self.assertEqual(waits, [cache.STARTING_SECONDS] * 2 + [cache.KEEP_SECONDS] * 3)
-        self.assertEqual(cache.STARTING_SECONDS, cache.AWAY[0])
+        self.assertEqual(waits, [cache.AWAY_SECONDS] * 2 + [cache.KEEP_SECONDS] * 3)
 
     def test_a_cache_not_up_at_the_start_is_named_and_checked_once_it_answers(self):
         # CACHE-21: the start's own ask of its release (hello) meets a cache that is not up yet (a pod starting beside
@@ -267,7 +319,6 @@ class CallsTest(unittest.TestCase):
             self.assertFalse(self.cache.hello())
         self.assertIsNone(self.cache.server)
         self.client.down = False
-        self.clock.now += 5.1
         asked = []
         self.client.info = lambda section=None, real=self.client.info: asked.append("info") or real(section)
         self.client.ping = lambda real=self.client.ping: asked.append("ping") or real()
@@ -284,7 +335,6 @@ class CallsTest(unittest.TestCase):
         with self.assertLogs("opendmt3.server", "WARNING"):
             late.hello()
         old.down = False
-        self.clock.now += 5.1
         with self.assertLogs("opendmt3.server", "WARNING") as logged:
             late.ask()
         self.assertIn("older than openDMT3 takes", logged.output[-1])
@@ -402,7 +452,7 @@ class CheckTest(unittest.TestCase):
                                           "names one)\n"))
         code, _, err = run("http://cache:6379/0", FakeClient())
         self.assertEqual(code, 2)
-        self.assertIn("redis:// or rediss://", err)
+        self.assertEqual(err, "refused: A cache's address starts with redis:// or rediss:// (TLS).\n")
         self.assertEqual(len(asked), before)
         # The settings' own cache when no address is given (the running server's, in its container).
         code, out, _ = run("", FakeClient(), settings_mod.Settings(data, argv=(), environ={
@@ -459,7 +509,22 @@ class SharedListsTest(unittest.TestCase):
         # What the cache cannot give back exactly is made and kept here alone.
         self.assertRaises(TypeError, cache.encode, {"when": object()})
         self.assertEqual(cache.decode(cache.encode(value)), value)
-
+        # Bytes under the list's key that are no list of this server's (cut, another program's): made again, put back.
+        client.down = False
+        shared.ask()
+        key = [k for k in client.data if ":lists:" in k][0]
+        for other in (b"", b"5", b"\xff", b"{}", b"[1,2]", b'[{"\\u0000d":5}]', b'[{"\\u0000b":7}]', b"[" * 100000):
+            client.data[key] = other
+            fourth = lists.Lists()
+            fourth.shared = shared
+            self.assertEqual(fourth.get(connection, ("rankings", 0), make), found, other[:20])
+        self.assertEqual(len(made), 10)
+        # Another version of openDMT3 on the same cache (a cluster moving to the next one): never its lists.
+        with mock.patch("opendmt3.__version__", "99.0.0"):
+            fifth = lists.Lists()
+            fifth.shared = shared
+            fifth.get(connection, ("rankings", 0), make)
+        self.assertEqual(len(made), 11)
 
     def test_one_process_keeps_its_lists_itself_and_a_start_never_reads_the_last_ones(self):
         # CACHE-22: one process (no split: records not shared) counts its changes itself, from 0 at each start. Its

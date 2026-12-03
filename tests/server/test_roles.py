@@ -76,6 +76,26 @@ class RoleTest(unittest.TestCase):
         self.assertRegex(said, r"^this data folder's data \(\d+ rows\) is still in its SQLite file: start the server "
                                r"once without --role")
 
+    def test_a_split_given_another_database_server_follows_the_data_and_refuses_an_empty_one(self):
+        # SPLIT-32: each of the three opens the server the last run served from, however it is reached; another that
+        # holds the data, saying so; an empty one is refused (before, all three started on it as a new server, and the
+        # next start of one process was then at home there).
+        from unittest import mock
+        from opendmt3.server.db import config as dbconfig, copy as dbcopy
+        switch.record(self.data, dbconfig.parse("postgresql://odt3@db.example:5432/odt3"))
+        same = self.settings({"OPENDMT3_DATABASE": "postgresql://other@db.example/odt3?pool=20"})
+        with mock.patch.object(dbcopy, "holds", side_effect=AssertionError("looked at")):
+            opened, said = server_cli.split_database(self.data, same)
+        self.assertEqual((opened.user, said, same.opened), ("other", None, opened))
+        moved = self.settings({"OPENDMT3_DATABASE": "postgresql://odt3@new.example/odt3"})
+        with mock.patch.object(dbcopy, "holds", return_value={"rows": 12}):
+            opened, said = server_cli.split_database(self.data, moved)
+        self.assertEqual(opened.host, "new.example")
+        self.assertIn("which holds 12 rows", said)
+        with mock.patch.object(dbcopy, "holds", return_value={"rows": 0}), \
+                self.assertRaisesRegex(switch.SwitchError, "has none: set the database back"):
+            server_cli.split_database(self.data, moved)
+
     def test_the_command_refuses_a_split_on_sqlite_in_one_line(self):
         # SPLIT-06: the server's own command, nothing served, no traceback.
         done = subprocess.run([sys.executable, "-m", "opendmt3.server", "--data", self.data, "--role", "site",

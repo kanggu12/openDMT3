@@ -559,6 +559,18 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.assertIn("The cache does not answer, so the server reads straight from the database.", page)
         answer = self.call("GET", "/api/v1/server/cache", self.token("BOSS")).json()
         self.assertEqual((answer["configured"], answer["up"], answer["away"]), (True, False, True))
+        # The page itself asks nothing of it (a host that is gone would hold the page); the server's own ask brings it
+        # back. Then its memory is full: it answers, and the tile says what it refuses and what to do.
+        client.down = False
+        self.assertIn("The cache does not answer", self.page("/admin/server"))
+        running.ask()
+        client.full = True
+        running.set("x", b"1", 5)
+        page = self.page("/admin/server")
+        self.assertIn("Redis 7.4.2 answers, but refuses what the server gives it. Its memory is full", page)
+        self.assertIn('<h3 id="tile-data"><i class="dot wait" aria-hidden="true"></i>', page)
+        answer = self.call("GET", "/api/v1/server/cache", self.token("BOSS")).json()
+        self.assertEqual((answer["up"], answer["away"], "maxmemory" in answer["error"]), (True, True, True))
 
     def test_the_cache_row_says_what_a_cache_is_worth_with_each_layout(self):
         # CACHE-23: what a cache is worth, as measured (docs/testing.md), on the Cache row and among

@@ -1574,6 +1574,10 @@ TEXT = {
                             "as before, and uses the cache again once it answers.",
                             "캐시 서버가 답하지 않아 데이터베이스에서 바로 읽고 있습니다. 서버는 그대로 돌고, 캐시가 "
                             "다시 답하면 저절로 씁니다."),
+    "settings.cache.refused": ("{server} answers, but refuses what the server gives it. {why} Until then the server "
+                               "reads from the database.",
+                               "{server}가 답은 하지만 서버가 넣는 것을 거절합니다. {why} 그때까지 서버는 "
+                               "데이터베이스에서 읽습니다."),
     "settings.cache.old": ("{server} {version} is older than openDMT3 takes ({needed}): the server runs without it.",
                            "{server} {version}은 openDMT3가 받는 것보다 오래되었습니다({needed} 필요). 서버는 캐시 "
                            "없이 돕니다."),
@@ -1652,6 +1656,29 @@ TEXT = {
                              "확인하세요."),
     "cache.refusal.too_old": ("{server} {version} is older than openDMT3 takes: {needed} is needed.",
                               "{server} {version}은 openDMT3가 받는 것보다 오래되었습니다. {needed}이 필요합니다."),
+    "cache.refusal.full": ("Its memory is full, and it is set to keep what it has (maxmemory-policy noeviction). Give "
+                           "it more memory, or set maxmemory-policy to allkeys-lru.",
+                           "메모리가 가득 찼는데 있던 것을 비우지 않게 설정되어 있습니다(maxmemory-policy noeviction). "
+                           "메모리를 늘리거나 maxmemory-policy를 allkeys-lru로 바꾸세요."),
+    "cache.refusal.read_only": ("It is a replica, which takes no writes. Give the address of its primary.",
+                                "쓰기를 받지 않는 복제본입니다. 원본(primary) 서버의 주소를 넣으세요."),
+    # An address that names no cache (the deployment's, or one given to the check), by cache.CacheError's code.
+    "cache.refusal.scheme": ("A cache's address starts with redis:// or rediss:// (TLS).",
+                             "캐시 주소는 redis:// 나 rediss://(TLS)로 시작합니다."),
+    "cache.refusal.port": ("The address's port is a number from 1 to 65535. A password with a special character in it "
+                           "(such as / or #) is written with %XX, or given apart (OPENDMT3_CACHE_PASSWORD).",
+                           "주소의 포트는 1부터 65535까지의 수입니다. 비밀번호에 / 나 # 같은 특수 문자가 있으면 %XX로 "
+                           "바꿔 쓰거나 따로 주세요(OPENDMT3_CACHE_PASSWORD)."),
+    "cache.refusal.db": ("The address's database is a number (redis://HOST:6379/0).",
+                         "주소 끝의 데이터베이스는 번호입니다(redis://HOST:6379/0)."),
+    "cache.refusal.no_host": ("The address names no server (redis://HOST:6379/0).",
+                              "주소에 서버 이름이 없습니다(redis://HOST:6379/0)."),
+    "cache.refusal.tls": ("TLS is off, on or verify.", "TLS는 off, on, verify 가운데 하나입니다."),
+    "cache.refusal.address": ("The address cannot be read: write the special characters of a password in it with %XX "
+                              "([ as %5B, ] as %5D, / as %2F, @ as %40), or give the password apart "
+                              "(OPENDMT3_CACHE_PASSWORD).",
+                              "주소를 읽을 수 없습니다. 주소 속 비밀번호의 특수 문자는 %XX로 바꿔 쓰거나([ 는 %5B, ] 는 "
+                              "%5D, / 는 %2F, @ 는 %40) 비밀번호를 따로 주세요(OPENDMT3_CACHE_PASSWORD)."),
     "cache.refusal.other": ("It refused: {why}", "거절했습니다: {why}"),
     "cache.refusal.no_library": ("This openDMT3 has no driver for a cache (redis-py): install the release's own, or "
                                  "use the server's package or image, which carry it.",

@@ -263,7 +263,8 @@ def cache_view(site, w, settings=None):
         coming = cache_mod.config_of(settings_mod.Settings(settings.data, argv=(), environ=settings.environ))
     except cache_mod.CacheError as e:
         config = coming = None
-        out.update(lamp="bad", text=str(e))
+        out.update(lamp="bad", text=w("cache.refusal." + (e.code or "other"), why=str(e)))
+
     def said(found):
         # The address in the page's words: its note that a password is set in the page's language (the API's address
         # keeps the log's English).
@@ -284,13 +285,18 @@ def cache_view(site, w, settings=None):
                 "settings.cache.old", server=(running.server or "").split(" ")[0], version=(running.server or " ")
                 .split(" ")[-1], needed=running.old))
         else:
-            # Asked now (a ping, or its release until it has answered that once; 0.2 s at most, none during a
-            # failure's pause): the row says how it answers, not how it answered at the last list a page read
-            # through it.
-            running.ask()
+            # As the server's own ask in the background found it (every 15 s, every 5 s while it is away: cache.keep)
+            # or a page's call since. Never asked here: a cache whose host is gone could hold the page for as long as
+            # its name's server takes.
             state = running.state()
             out.update(up=state["up"], server=state["server"], since=state["since"], error=state["error"])
-            if state["up"]:
+            if state["up"] and state["refused"]:
+                # It answers, but not to what the server asks of it: why, in the sheet's words.
+                refused = state["refused"]
+                out.update(lamp="bad", away=True, text=w(
+                    "settings.cache.refused", server=state["server"] or w("settings.cache.unnamed"),
+                    why=w("cache.refusal." + refused["code"], **dict({"why": ""}, **refused["values"]))))
+            elif state["up"]:
                 # Named by the release that answered; "the cache" until one has (never Redis for a Valkey).
                 out.update(lamp="on", text=w("settings.cache.up", server=state["server"] or w("settings.cache.unnamed"),
                                              address=said(config)))

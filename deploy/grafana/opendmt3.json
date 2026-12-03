@@ -1046,7 +1046,7 @@
     {
       "type": "timeseries",
       "title": "Cache calls a second, by result",
-      "description": "ok: answered; error: failed or too slow (0.2 s at most); skipped: not asked while the cache is away.",
+      "description": "ok: answered; error: failed or too slow (0.2 s at most); refused: a cache that answers would not take it (its memory full); skipped: not asked while the cache is away.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

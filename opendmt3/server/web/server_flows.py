@@ -1087,7 +1087,7 @@ def _cache_checked(ctx, again=False):
         try:
             found = cache.check(_cache_config(ctx), prefix)
         except cache.CacheError as e:
-            found = {"rows": [{"key": "reach", "ok": False, "code": "other", "values": {"why": str(e)},
+            found = {"rows": [{"key": "reach", "ok": False, "code": e.code or "other", "values": {"why": str(e)},
                                "command": None}], "name": None, "version": None}
         ctx.draft.results["cache_check"] = found
     return found

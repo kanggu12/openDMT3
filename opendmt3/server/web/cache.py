@@ -194,14 +194,17 @@ class Lists:
             # disabled or deleted). And it has no one to share with.
             return make()
         import hashlib
+        from opendmt3 import __version__
         from opendmt3.server.services import cache as shared_cache
-        name = "lists:" + hashlib.sha256(repr(full).encode("utf-8")).hexdigest()[:32]
+        # The version in the key: while a cluster moves from one to the next, both run on one cache, and a page of one
+        # cannot be made of a list with the other's fields.
+        name = "lists:" + hashlib.sha256(repr((__version__, full)).encode("utf-8")).hexdigest()[:32]
         found = shared.get(name)
         if found is not None:
             try:
                 return shared_cache.decode(found)
             except ValueError:
-                # Not a list of this release's (another's, or cut): made here instead, and put back below.
+                # Cut, or not a list at all (another program's under this key): made here, and put back below.
                 pass
         value = make()
         try:
