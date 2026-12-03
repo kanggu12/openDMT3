@@ -75,11 +75,11 @@ NAMES = (
     (re.compile(r"cards\.json"), "cards"),
     (re.compile(r"jackets/([1-9][0-9]{0,4}|0)\.png"), "jacket"),
     (re.compile(r"sets/([1-9][0-9]{0,3}|0)\.png"), "set"),
-    (re.compile(r"cards/(icon|plate|pattern|skin|crew_plate|crew_pattern)/([1-9][0-9]{0,4}|0)\.png"), "card"),
+    (re.compile(r"cards/(icon|plate|pattern|skin|crew_plate|crew_pattern|mission)/([1-9][0-9]{0,4}|0)\.png"), "card"),
 )
 # The folders those names are in, which some tools list as entries of their own.
 FOLDERS = ("jackets/", "sets/", "cards/", "cards/icon/", "cards/plate/", "cards/pattern/", "cards/skin/",
-           "cards/crew_plate/", "cards/crew_pattern/")
+           "cards/crew_plate/", "cards/crew_pattern/", "cards/mission/")
 # A song's fields, in the order the song list's reader writes them (discstock.parse), the one more it has from version 3
 # on (the speed of each of its POP charts), and the longest text any of them holds (a whole game's longest title is 36
 # characters).
@@ -99,7 +99,7 @@ SPEED_MOST = 0xFF
 POINTS_MOST = 10_000_000
 LEVELS_MOST = 1000
 # The cards.json fields, in the order cards.import_from writes them: the DJ cards' always, then the note skins (version
-# 3) and the crews' (version 2) that the reading found.
+# 3), the crews' (version 2) and the mission sets' pictures (version 3) that the reading found.
 CARD_FIELDS = cards.KINDS + ("points", "levels")
 CREW_FIELDS = cards.CREW_KINDS + ("crew_points",)
 # A crew point table's numbers: one row a mode, a win's, a loss's and a challenge's bonus.
@@ -484,7 +484,7 @@ def _manifest(data):
                                                              or _whole(manifest["jackets"], 0, SONGS_MOST)):
         raise _shape("manifest", "its counts")
     counts = manifest["cards"]
-    # The DJ cards' kinds, and the note skins and the crew emblems (both of their kinds) when its version may hold them.
+    # The DJ cards' kinds, and the others (the crew emblems both of their kinds) when its version may hold them.
     if counts is not None and not (isinstance(counts, dict) and set(counts) - _extra(counts, version) == set(cards.KINDS)
                                    and all(_whole(v, 0, CARD_NUMBER_MOST + 1) for v in counts.values())):
         raise _shape("manifest", "its DJ cards' counts")
@@ -502,12 +502,12 @@ def _manifest(data):
 
 def _extra(fields, version):
     """The kinds beyond the DJ cards' own among `fields` that a song list of `version` may hold: the crew emblems' (both
-    of them, or none) and the note skins'."""
+    of them, or none), the note skins' and the mission sets'."""
     extra = set()
     if version >= CREWS_FROM and set(cards.CREW_KINDS) <= set(fields):
         extra |= set(cards.CREW_KINDS)
-    if version >= SETS_FROM_VERSION and cards.SKIN in fields:
-        extra.add(cards.SKIN)
+    if version >= SETS_FROM_VERSION:
+        extra |= {cards.SKIN, cards.MISSION} & set(fields)
     return extra
 
 
@@ -565,11 +565,11 @@ def _songs(shaped, fields):
 
 
 def _tables(data, version=1):
-    """The DJ cards' tables (and the crews' and the note skins the reading found), checked and rebuilt in the order
-    cards.import_from writes them."""
+    """The DJ cards' tables (and the others the reading found), checked and rebuilt in the order cards.import_from writes
+    them."""
     shaped = _json(data, "DJ cards")
     # What a list of this version may hold beside the DJ cards' own.
-    more = (set(CREW_FIELDS) if version >= CREWS_FROM else set()) | ({cards.SKIN, RACES}
+    more = (set(CREW_FIELDS) if version >= CREWS_FROM else set()) | ({cards.SKIN, RACES, cards.MISSION}
                                                                      if version >= SETS_FROM_VERSION else set())
     if not isinstance(shaped, dict) or not set(CARD_FIELDS) <= set(shaped) or not set(shaped) <= set(CARD_FIELDS) | more:
         raise _shape("DJ cards", "its tables")
@@ -610,6 +610,8 @@ def _tables(data, version=1):
         if not isinstance(shaped[RACES], list) or len(shaped[RACES]) > RACES_MOST:
             raise _shape("DJ cards", "the race crews")
         tables[RACES] = [_race(row) for row in shaped[RACES]]
+    if cards.MISSION in shaped:
+        tables[cards.MISSION] = _choices(shaped[cards.MISSION], cards.MISSION)
     return tables
 
 

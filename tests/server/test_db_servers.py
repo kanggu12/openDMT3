@@ -19,7 +19,7 @@ from unittest import mock
 
 from opendmt3.server import db
 from opendmt3.server.db import baseline, config, errors, servers, upgrade
-from tests.server.test_db import plays_before_results
+from tests.server.test_db import plays_before_results, sessions_before_courses
 
 ENV = {"postgresql": "OPENDMT3_TEST_POSTGRESQL", "mysql": "OPENDMT3_TEST_MYSQL", "mariadb": "OPENDMT3_TEST_MARIADB"}
 SQLITE_STEPS = [db.statements(s) for s in db.STEPS]
@@ -228,6 +228,25 @@ class Cases:
         finally:
             database.close()
         self.assertEqual(found, [result for _, result in known])
+
+    def test_older_pop_sessions_come_up_as_the_courses_others_race(self):
+        # CREWMODE-24
+        fresh = self.scratch.new()
+        database = servers.Database(fresh, db.dialect_for(self.kind))
+        try:
+            upgrade.prepare(database, db.STEPS[:17], 17, db.statements, "test")
+            with database.connect() as connection:
+                first, second = self.account("NOVA", connection), self.account("RIO", connection)
+                sessions_before_courses(connection.execute, first, second)
+        finally:
+            database.close()
+        database = db.open_database(fresh, made_by="test")
+        try:
+            with database.connect() as connection:
+                self.assertEqual([tuple(r) for r in connection.execute(
+                    "SELECT account_id, session_id, score FROM race_courses ORDER BY account_id")], [(first, 3, 750000)])
+        finally:
+            database.close()
 
     # ------------------------------------------------------------------------------------- values and answers
 

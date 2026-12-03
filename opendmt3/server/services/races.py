@@ -99,6 +99,21 @@ class Races:
         stages = self._stages([row])[account_id]
         return {"score": row["score"], "stages": stages, "playable": playable(stages, songs)}
 
+    def crew_course(self, crew_id, songs):
+        """The course a crew is raced by, its best member's that the song list can play: {"player", "dj_name", "score",
+        "stages", "at" (when it was played)}, or None before any of them has one."""
+        for row in self.db.execute(
+                "SELECT r.account_id, r.session_id, r.score, a.dj_name FROM race_courses AS r"
+                " JOIN crew_members AS m ON m.account_id = r.account_id JOIN accounts AS a ON a.id = r.account_id"
+                " WHERE m.crew_id = ? AND a.disabled = 0 ORDER BY r.score DESC, r.account_id", (crew_id,)).fetchall():
+            stages = self._stages([row])[row["account_id"]]
+            if playable(stages, songs):
+                at = self.db.execute("SELECT MAX(played_at) FROM plays WHERE account_id = ? AND session_id = ?",
+                                     (row["account_id"], row["session_id"])).fetchone()[0]
+                return {"player": row["account_id"], "dj_name": row["dj_name"], "score": row["score"], "stages": stages,
+                        "at": at}
+        return None
+
     # ------------------------------------------------------------------------------------------- whom to race
 
     def _dj(self, account, tables):

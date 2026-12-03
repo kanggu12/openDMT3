@@ -183,6 +183,25 @@ class GameCase(FolderCase):
             "Made\\Crew\\Pattern\\basic_star.png": png(96, 96, (40, 40, 40, 255))}))
         self.game = g.Game.find(self.tmp)
 
+    def add_missions(self):
+        """The mission sets' pictures, all made up: their table (in a later script patch) names five, the third not there, the
+        fourth no picture and the last an update's, which not every client has. Found again after."""
+        from PIL import Image
+
+        from opendmt3.server.services import cards
+
+        def jpeg(colour):
+            out = io.BytesIO()
+            Image.new("RGB", (1280, 720), colour).save(out, "JPEG", quality=95)
+            return out.getvalue()
+        self._pak(os.path.join(self.pack, "Script02.pak"), {cards.TABLES[cards.MISSION]: table(
+            "Index,name,path", "1,one,Resource/Mission/one.jpg", "2,two,Resource/Mission/two.jpg",
+            "3,three,Resource/Mission/three.jpg", "4,four,Resource/Mission/four.jpg", "11,late,Resource/Mission/one.jpg")})
+        self._pak(os.path.join(self.pack, "%s.pak" % cards.MISSIONS), {
+            "Resource\\Mission\\one.jpg": jpeg((200, 40, 40)), "Resource\\Mission\\two.jpg": jpeg((40, 200, 40)),
+            "Resource\\Mission\\four.jpg": b"no picture"})
+        self.game = g.Game.find(self.tmp)
+
     def skins(self):
         """The files of four note skins, all made up, each folder with the same sprites (a strip of two square frames
         each, the second white) and one more the client never opens, named by its mode in the first skin alone; the

@@ -40,43 +40,43 @@ PLAIN = [cm.NO_EFFECT] * 4
 # lowest and highest level of its charts, needs, MAX points, crew MAX points, effects). A chart's levels run 1 to 8 on
 # NORMAL, 3 to 11 on HARD and 5 to 12 on MAXIMUM.
 SETS = (
-    ("warm_up", "WARM UP", "Three easy stages at a time.\nGet through them and the next one waits.", 1, 1, (
+    ("warm_up", "WARM UP", "Three easy stages at a time. Get through them and the next one waits.", 1, 1, (
         ("First touch", 1, 1, 2, {"score": 450_000}, 300, 10, PLAIN),
         ("Find the beat", 1, 2, 3, {"score": 600_000}, 300, 10, PLAIN),
         ("Hold on", 1, 2, 3, {"break_most": 30}, 350, 10, PLAIN),
         ("Clean hands", 1, 3, 4, {"score": 700_000}, 400, 15, PLAIN),
         ("Ready", 1, 3, 4, {"score": 750_000, "break_most": 10}, 500, 20, PLAIN))),
-    ("steady", "STEADY", "The middle of NORMAL: longer phrases, fewer slips.", 2, 2, (
+    ("steady", "STEADY", "The middle of NORMAL: longer phrases, fewer slips.", 2, 4, (
         ("Even pace", 1, 4, 5, {"score": 700_000}, 450, 15, PLAIN),
         ("No rush", 1, 4, 5, {"miss_most": 25}, 450, 15, PLAIN),
         ("Deep breath", 1, 5, 6, {"score": 720_000, "break_most": 20}, 500, 20, PLAIN),
         ("On the line", 1, 5, 6, {"score": 780_000}, 600, 20, PLAIN),
         ("Steady as it goes", 1, 6, 8, {"score": 780_000, "break_most": 10}, 700, 25, PLAIN))),
-    ("step_up", "STEP UP", "HARD begins here.", 4, 3, (
+    ("step_up", "STEP UP", "HARD begins here.", 4, 6, (
         ("New ground", 2, 3, 5, {"score": 650_000}, 500, 20, PLAIN),
         ("Two hands", 2, 4, 5, {"score": 720_000}, 550, 20, PLAIN),
         ("Between the lines", 2, 5, 6, {"break_most": 25}, 600, 25, PLAIN),
         ("Higher", 2, 5, 6, {"score": 760_000}, 700, 25, PLAIN),
         ("Top of the stairs", 2, 6, 7, {"score": 780_000, "break_most": 15}, 900, 30, PLAIN))),
-    ("sleight", "SLEIGHT OF HAND", "The notes fade, flicker and move. Trust your ears.", 5, 4, (
+    ("sleight", "SLEIGHT OF HAND", "The notes fade, flicker and move. Trust your ears.", 5, 5, (
         ("Now you see it", 1, 3, 5, {"score": 600_000}, 500, 20, [cm.NO_EFFECT, 2, cm.NO_EFFECT, cm.NO_EFFECT]),
         ("Out of nowhere", 1, 3, 5, {"score": 600_000}, 500, 20, [cm.NO_EFFECT, 4, cm.NO_EFFECT, cm.NO_EFFECT]),
         ("Flicker", 1, 4, 6, {"score": 620_000}, 600, 25, [cm.NO_EFFECT, cm.NO_EFFECT, 6, cm.NO_EFFECT]),
         ("Shuffled", 1, 4, 6, {"score": 620_000}, 600, 25, [0, cm.NO_EFFECT, cm.NO_EFFECT, cm.NO_EFFECT]),
         ("All at once", 2, 4, 6, {"score": 600_000}, 900, 35, [0, 2, 6, cm.NO_EFFECT]))),
-    ("hard_line", "HARD LINE", "The upper half of HARD.", 8, 5, (
+    ("hard_line", "HARD LINE", "The upper half of HARD.", 8, 7, (
         ("Dense", 2, 7, 8, {"score": 680_000}, 800, 30, PLAIN),
         ("Grip", 2, 7, 8, {"miss_most": 40}, 800, 30, PLAIN),
         ("Pressure", 2, 8, 9, {"score": 720_000}, 900, 35, PLAIN),
         ("Nerve", 2, 8, 9, {"score": 760_000, "break_most": 20}, 1100, 40, PLAIN),
         ("The hard line", 2, 9, 11, {"score": 760_000}, 1300, 45, PLAIN))),
-    ("maximum", "MAXIMUM", "Every note the song has.", 12, 6, (
+    ("maximum", "MAXIMUM", "Every note the song has.", 12, 10, (
         ("Wide open", 3, 5, 7, {"score": 680_000}, 1000, 35, PLAIN),
         ("Full voice", 3, 7, 8, {"score": 700_000}, 1100, 40, PLAIN),
         ("Overdrive", 3, 8, 9, {"score": 720_000}, 1300, 45, PLAIN),
         ("Red line", 3, 9, 10, {"score": 740_000}, 1500, 50, PLAIN),
         ("The summit", 3, 10, 12, {"score": 760_000}, 2000, 60, PLAIN))),
-    ("flawless", "FLAWLESS", "Nothing missed. Then nothing but MAX.", 6, 7, (
+    ("flawless", "FLAWLESS", "Nothing missed. Then nothing but MAX.", 6, 9, (
         ("Not one lost", 1, 1, 3, {"all_combo": 1}, 800, 30, PLAIN),
         ("Unbroken", 1, 3, 5, {"all_combo": 1}, 1000, 40, PLAIN),
         ("Unbroken, again", 2, 3, 6, {"all_combo": 1}, 1400, 50, PLAIN),
@@ -84,7 +84,7 @@ SETS = (
         ("Flawless", 2, 3, 5, {"perfect": 1}, 2500, 80, PLAIN))),
 )
 # This week's special set, and the crew missions with how many of the crew clear each, in the same form.
-WEEKLY = ("weekly", "THIS WEEK", "Three missions for this week alone.\nNew ones every Monday.", 1, 8, (
+WEEKLY = ("weekly", "THIS WEEK", "Three missions for this week alone. New ones every Monday.", 1, 2, (
     ("For everyone", 1, 2, 4, {"score": 650_000}, 700, 25, PLAIN),
     ("For the steady", 2, 5, 6, {"score": 720_000}, 1000, 35, PLAIN),
     ("For the brave", 3, 7, 9, {"score": 720_000}, 1500, 50, PLAIN)))

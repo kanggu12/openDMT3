@@ -11,18 +11,25 @@ more MAX points until the week ends (CREW_BONUS a mission).
 
 import json
 import time
+import unicodedata
 
 from opendmt3.core.errors import Worded
 from opendmt3.server import crew_messages as cm
 from opendmt3.server import db, grades, messages
 from opendmt3.server.services import mission_sets as made
-from opendmt3.server.services import players
+from opendmt3.server.services import cards, players
 from opendmt3.server.services.records import changed
 
-# What an admin's set may be: its title and words (the game draws the words over a few lines), the level it asks for, one of
-# the game's pictures, the sets and the missions a server keeps at most.
-TITLE_MOST, WORDS_MOST, LINES_MOST = 24, 160, 4
-PICTURES = range(1, 9)
+# What the game's boxes hold, in letters of English: a title on one line, and a set's words over two, which the game breaks at
+# a space (a word longer than a line it leaves out, a third line it does not draw). One of Hangul is as wide as WIDE of them.
+TITLE_MOST, LINE_MOST, LINES = 24, 50, 2
+WIDE = 1.7
+TITLE_WIDE, LINE_WIDE = int(TITLE_MOST / WIDE), int(LINE_MOST / WIDE)
+# The crew missions the game's one page of them holds: past those it lists none.
+CREW_LISTED = 5
+# The game's pictures for a set (cards.MISSION). Every client data has these; an update's has two more, and a client without
+# them closes when a mission of a set with such a number starts. Then the sets and the missions in each a server keeps at most.
+PICTURES = range(1, cards.MISSION_PICTURES + 1)
 SETS_MOST, MISSIONS_MOST = 50, 20
 # What a mission may earn the first time and each time after: far enough below what a login may bring (players.EARNED_MOST,
 # crews.MAX_EARNED_MOST) that the session's own points always fit beside it.
@@ -32,6 +39,8 @@ PEOPLE_MOST, CREW_NEEDS_MOST = 30, 3
 # What each crew mission cleared by enough of a crew adds to its members' MAX points for the rest of the week, in per cent.
 CREW_BONUS = 10
 KINDS = (cm.CHALLENGE, cm.SPECIAL, cm.CREW_MISSION)
+# The last moment a special set may end on: past it a date would have five digits for its year.
+MOMENT_MOST = 1 << 33
 # Where the numbers of the sets and missions an admin makes are counted from (Missions._number): 2026 began then.
 NUMBERS_FROM = 1_767_225_600
 
@@ -40,55 +49,69 @@ class MissionError(Worded, ValueError):
     """A set or a mission the rules refuse, worded for whoever asked (errors.py)."""
 
 
-def _text(value, most, lines=1):
-    """A text as it is kept: its ends trimmed, at most `most` characters over at most `lines` lines; None when it is not."""
-    if not isinstance(value, str):
-        return None
-    rows = [row.strip() for row in value.replace("\r\n", "\n").strip().split("\n")]
-    text = "\n".join(rows)
-    if len(rows) > lines or not all(row.isprintable() for row in rows) or len(text.encode("utf-16-le")) // 2 > most:
-        return None
-    return text
+def _width(text):
+    """How wide the game draws a text, in letters of English."""
+    return sum(WIDE if unicodedata.east_asian_width(letter) in "WF" else 1 for letter in text)
 
 
-def check_set(values):
+def _title(value):
+    """A title as it is kept, its ends trimmed; MissionError for one the game's box does not hold."""
+    title = " ".join(value.split()) if isinstance(value, str) else ""
+    if not title or not title.isprintable() or _width(title) > TITLE_MOST:
+        raise MissionError("a title is one line of at most %d letters, or %d of Hangul" % (TITLE_MOST, TITLE_WIDE),
+                           "error.mission.title", max=TITLE_MOST, wide=TITLE_WIDE)
+    return title
+
+
+def _words(value):
+    """A set's words as they are kept, on one line (a line's end is no letter to the game); MissionError for words it does not
+    show whole."""
+    words = value.split() if isinstance(value, str) else [] if value is None else None
+    lines, room = 1, LINE_MOST
+    for word in words or ():
+        width = _width(word)
+        if width > room and room < LINE_MOST:
+            lines, room = lines + 1, LINE_MOST
+        # A word wider than a line is never drawn.
+        lines, room = lines if width <= LINE_MOST else LINES + 1, room - width - 1
+    if words is None or lines > LINES or not " ".join(words).isprintable():
+        raise MissionError("the game shows %d lines of words, each at most %d letters or %d of Hangul, broken at a space"
+                           % (LINES, LINE_MOST, LINE_WIDE), "error.mission.words", lines=LINES, max=LINE_MOST,
+                           wide=LINE_WIDE)
+    return " ".join(words)
+
+
+def pictures(tables):
+    """The numbers of the pictures a set may have, of those the server has read (cards.load); all of them when it has none."""
+    return [number for number in PICTURES if number in cards.numbers(tables, cards.MISSION)] or list(PICTURES)
+
+
+def check_set(values, tables=None):
     """A set's values as they are kept: {"kind", "title", "words", "level", "picture", "starts", "ends"}; MissionError for
-    one the game cannot show."""
+    one the game cannot show. `tables`: as pictures() takes them."""
     kind = players._whole(values.get("kind"), 0, 99)
     if kind not in KINDS:
         raise MissionError("a set is of challenges, of special missions or of crew missions", "error.mission.kind")
-    title, words = _text(values.get("title"), TITLE_MOST), _text(values.get("words") or "", WORDS_MOST, LINES_MOST)
-    if not title:
-        raise MissionError("a title is 1 to %d characters on one line" % TITLE_MOST, "error.mission.title", max=TITLE_MOST)
-    if words is None:
-        raise MissionError("the words are at most %d characters over %d lines" % (WORDS_MOST, LINES_MOST),
-                           "error.mission.words", max=WORDS_MOST, lines=LINES_MOST)
+    title, words = _title(values.get("title")), _words(values.get("words"))
     level = players._whole(values.get("level", 1), 1, players.LEVEL_MOST)
     if level is None:
         raise MissionError("a level is 1 to %d" % players.LEVEL_MOST, "error.mission.level", top=players.LEVEL_MOST)
-    picture = players._whole(values.get("picture", 1), PICTURES[0], PICTURES[-1])
-    if picture is None:
-        raise MissionError("a picture is %d to %d" % (PICTURES[0], PICTURES[-1]), "error.mission.picture",
-                           top=PICTURES[-1])
+    there = pictures(tables or {})
+    picture = players._whole(values.get("picture", 1), there[0], there[-1])
+    if picture not in there:
+        raise MissionError("a picture is 1 to %d" % there[-1], "error.mission.picture", top=there[-1])
     starts, ends = values.get("starts"), values.get("ends")
-    for moment in (starts, ends):
-        if moment is not None and (isinstance(moment, bool) or not isinstance(moment, int) or not 0 <= moment < 1 << 40):
-            raise MissionError("a moment is a number of seconds, or none", "error.mission.dates")
-    if kind == cm.SPECIAL and (starts is None or ends is None):
-        raise MissionError("a special set has a first and a last day", "error.mission.dates")
     if kind != cm.SPECIAL:
         starts = ends = None
-    if starts is not None and starts >= ends:
-        raise MissionError("a set ends after it starts", "error.mission.dates")
+    elif not all(type(moment) is int and 0 <= moment < MOMENT_MOST for moment in (starts, ends)) or starts >= ends:
+        raise MissionError("a special set has a first and a last day, the last not before the first", "error.mission.dates")
     return {"kind": kind, "title": title, "words": words, "level": level, "picture": picture, "starts": starts, "ends": ends}
 
 
 def check_mission(values, kind, songs):
     """A mission's values as they are kept: {"title", "stages", "needs", "first", "again", "people"}, its stages' speeds from
     the song list; MissionError for one the game cannot play or show."""
-    title = _text(values.get("title"), TITLE_MOST)
-    if not title:
-        raise MissionError("a title is 1 to %d characters on one line" % TITLE_MOST, "error.mission.title", max=TITLE_MOST)
+    title = _title(values.get("title"))
     stages = values.get("stages")
     if not isinstance(stages, (list, tuple)) or len(stages) != cm.STAGES or not all(isinstance(s, dict) for s in stages):
         raise MissionError("a mission has three stages", "error.mission.stages")
@@ -103,7 +126,7 @@ def _stage(values, songs):
     pattern = players._whole(values.get("pattern"), messages.PATTERNS[0], messages.PATTERNS[-1])
     speeds = (songs.get(song) or {}).get("speed") if song is not None and pattern is not None else None
     if not speeds or not speeds[pattern - 1]:
-        raise MissionError("every stage is a song of the list with a chart in POP", "error.mission.song")
+        raise MissionError("every stage is a song of the list with a chart in POP on its pattern", "error.mission.song")
     given, effects = values.get("effects") or [], list(made.PLAIN)
     if not isinstance(given, (list, tuple)):
         given = [given]
@@ -114,7 +137,7 @@ def _stage(values, songs):
             continue
         kind = next((i for i, numbers in enumerate(made.EFFECT_KINDS) if number in numbers), None)
         if kind is None or isinstance(number, bool) or effects[kind] != cm.NO_EFFECT:
-            raise MissionError("an effect is one of the game's, one of each kind", "error.mission.effect")
+            raise MissionError("a stage takes one effect of each kind", "error.mission.effect")
         effects[kind] = number
     return {"song": song, "pattern": pattern, "speed": speeds[pattern - 1], "effects": effects}
 
@@ -130,7 +153,7 @@ def _needs(values, kind):
         if number:
             out[name] = number
     if not out or (kind == cm.CREW_MISSION and len(out) > CREW_NEEDS_MOST):
-        raise MissionError("a mission needs one thing at least, a crew mission %d at most" % CREW_NEEDS_MOST,
+        raise MissionError("a mission needs at least one thing, a crew mission at most %d" % CREW_NEEDS_MOST,
                            "error.mission.needs_count", most=CREW_NEEDS_MOST)
     return out
 
@@ -153,6 +176,21 @@ def _people(value, kind):
     if people is None:
         raise MissionError("a crew mission is for 1 to %d members" % PEOPLE_MOST, "error.mission.people", most=PEOPLE_MOST)
     return people
+
+
+def missions_most(kind):
+    """How many missions a set of this kind holds."""
+    return CREW_LISTED if kind == cm.CREW_MISSION else MISSIONS_MOST
+
+
+def _listed(sets):
+    """The sets with the crew missions the game has room for (CREW_LISTED): an admin's first, then this week's."""
+    room, kept = CREW_LISTED, {}
+    for each in sorted((s for s in sets if s["kind"] == cm.CREW_MISSION), key=lambda s: s["source"] == made.WEEK):
+        kept[each["number"]] = each["missions"][:room]
+        room -= len(kept[each["number"]])
+    out = [dict(s, missions=kept[s["number"]]) if s["kind"] == cm.CREW_MISSION else s for s in sets]
+    return [s for s in out if s["missions"]]
 
 
 class Missions:
@@ -209,10 +247,11 @@ class Missions:
             if each["kind"] == cm.SPECIAL and not each["starts"] <= now < each["ends"]:
                 continue
             out.append(dict(each, missions=[dict(m, place=i + 1) for i, m in enumerate(playable)]))
-        return out
+        return _listed(out)
 
     def show(self, key, shown, who):
-        """A set shown to players or hidden, by its key (the server's own: their name; an admin's: admin_ and its number)."""
+        """A set shown to players or hidden, by its key (the server's own: their name; an admin's: admin_ and its number);
+        its title."""
         with db.immediate(self.db):
             if key.startswith("admin_"):
                 row = self._set(key[6:])
@@ -222,13 +261,14 @@ class Missions:
                 title = {s[0]: s[1] for s in made.SETS + (made.WEEKLY,)}.get(key)
                 title = "CREW MISSION" if key == made.CREW_KEY else title
                 if title is None:
-                    raise MissionError("no set %s" % key, "error.mission.unknown")
+                    raise MissionError("no such set or mission", "error.mission.unknown")
                 self.db.execute("DELETE FROM mission_sets WHERE built_in = ?", (key,))
                 if not shown:
                     self.db.execute("INSERT INTO mission_sets (kind, title, words, built_in, shown, made_by, made_at)"
                                     " VALUES (0, ?, '', ?, 0, ?, ?)", (title, key, who, int(time.time())))
             self._log(who, "%s the mission set %s" % ("showed" if shown else "hid", title))
             changed(self.db)
+        return title
 
     def _log(self, who, what):
         self.db.execute("INSERT INTO changes (at, who, what) VALUES (?, ?, ?)", (int(time.time()), who, what))
@@ -244,28 +284,48 @@ class Missions:
         row = number and self.db.execute("SELECT * FROM mission_sets WHERE id = ? AND built_in IS NULL",
                                          (number,)).fetchone()
         if not row:
-            raise MissionError("no set %s" % number, "error.mission.unknown")
+            raise MissionError("no such set or mission", "error.mission.unknown")
         return row
 
-    def make_set(self, values, who):
+    def make_set(self, values, who, tables=None):
         """A new set of an admin's (check_set's values), hidden until it has a mission and is shown; its number."""
-        values = check_set(values)
+        values = check_set(values, tables)
         with db.immediate(self.db):
-            if self.db.execute("SELECT COUNT(*) FROM mission_sets WHERE built_in IS NULL").fetchone()[0] >= SETS_MOST:
-                raise MissionError("a server has at most %d sets of its own" % SETS_MOST, "error.mission.sets_most",
-                                   most=SETS_MOST)
-            number = self._number("mission_sets")
-            self.db.execute("INSERT INTO mission_sets (id, %s, shown, made_by, made_at) VALUES (?, %s, 0, ?, ?)"
-                            % (", ".join(values), ", ".join("?" * len(values))),
-                            (number,) + tuple(values.values()) + (who, int(time.time())))
-            self._log(who, "made the mission set %s" % values["title"])
+            number = self._make(values, who)
             changed(self.db)
         return number
 
-    def change_set(self, number, values, who):
+    def _make(self, values, who):
+        if self.db.execute("SELECT COUNT(*) FROM mission_sets WHERE built_in IS NULL").fetchone()[0] >= SETS_MOST:
+            raise MissionError("a server has at most %d sets of its own" % SETS_MOST, "error.mission.sets_most",
+                               most=SETS_MOST)
+        number = self._number("mission_sets")
+        self.db.execute("INSERT INTO mission_sets (id, %s, shown, made_by, made_at) VALUES (?, %s, 0, ?, ?)"
+                        % (", ".join(values), ", ".join("?" * len(values))),
+                        (number,) + tuple(values.values()) + (who, int(time.time())))
+        self._log(who, "made the mission set %s" % values["title"])
+        return number
+
+    def copy_set(self, key, songs, who, now=None, tables=None):
+        """A set of an admin's with all another has, hidden at first: the server's own are changed by their copy. Its
+        number."""
+        of = next((each for each in self.sets(songs, now, everything=True) if each["key"] == key), None)
+        if of is None:
+            raise MissionError("no such set or mission", "error.mission.unknown")
+        # A week's crew missions have the week's days; an admin's crew missions have none.
+        values = check_set(dict({name: of[name] for name in ("kind", "title", "words", "level", "starts", "ends")},
+                                picture=of["picture"] or 1), tables)
+        with db.immediate(self.db):
+            number = self._make(values, who)
+            for place, mission in enumerate(of["missions"], 1):
+                self._add(number, place, self._kept(mission))
+            changed(self.db)
+        return number
+
+    def change_set(self, number, values, who, tables=None):
         """A set's values changed, all of them; its kind stays (its missions were made for it)."""
         row = self._set(number)
-        values = check_set(dict(values, kind=row["kind"]))
+        values = check_set(dict(values, kind=row["kind"]), tables)
         with db.immediate(self.db):
             self.db.execute("UPDATE mission_sets SET %s WHERE id = ?" % ", ".join("%s = ?" % name for name in values),
                             tuple(values.values()) + (row["id"],))
@@ -286,7 +346,7 @@ class Missions:
             "SELECT m.*, s.kind, s.title AS set_title FROM missions AS m JOIN mission_sets AS s ON s.id = m.set_id"
             " WHERE m.id = ?", (number,)).fetchone()
         if not row:
-            raise MissionError("no mission %s" % number, "error.mission.unknown")
+            raise MissionError("no such set or mission", "error.mission.unknown")
         return row
 
     def add_mission(self, set_number, values, songs, who):
@@ -296,9 +356,9 @@ class Missions:
         with db.immediate(self.db):
             count, last = self.db.execute("SELECT COUNT(*), COALESCE(MAX(place), 0) FROM missions WHERE set_id = ?",
                                           (of["id"],)).fetchone()
-            if count >= MISSIONS_MOST:
-                raise MissionError("a set has at most %d missions" % MISSIONS_MOST, "error.mission.missions_most",
-                                   most=MISSIONS_MOST)
+            most = missions_most(of["kind"])
+            if count >= most:
+                raise MissionError("a set has at most %d missions" % most, "error.mission.missions_most", most=most)
             number = self._add(of["id"], last + 1, self._kept(values))
             self._log(who, "added the mission %s to the set %s" % (values["title"], of["title"]))
             changed(self.db)
@@ -405,6 +465,22 @@ class Missions:
                                (account_id, int(limit))).fetchall()
 
 
+def met(needs, result):
+    """Whether a mission's end as the game sent it (crew_messages.mission_result) has all the mission needs: the game sends
+    one for every mission whose three stages were cleared, and judges what it needs itself."""
+    none, missed, miss, good, cool, judged_max, fever_max = result["counts"]
+    judged = {"max": judged_max + fever_max, "cool": cool, "good": good, "miss": miss, "break": missed}
+    has = {"score": result["score"], "combo": result["combo"], "all_combo": result["all_combo"] or result["perfect"],
+           "perfect": result["perfect"]}
+    for name, number in needs.items():
+        what, _, side = name.rpartition("_")
+        if side == "most" and judged[what] > number or side == "least" and judged[what] < number:
+            return False
+        if name in has and has[name] < number:
+            return False
+    return True
+
+
 # ------------------------------------------------------------------------------------------------ the messages
 
 
@@ -434,6 +510,10 @@ def list_messages(sets, known=()):
                 new=each["source"] == made.WEEK, start=_day(each["starts"]) if special else "",
                 # The last second of it: the moment it ends is the next one's first.
                 end=_day(each["ends"] - 1) if special else ""))
+    # What all of the week's crew missions together bring, which the game says over their list (the first it is sent).
+    week = [m for each in sets if each["kind"] == cm.CREW_MISSION and each["source"] == made.WEEK for m in each["missions"]]
+    if week and not known:
+        rows.append(cm.crew_bonus(cm.BONUS_POINTS, CREW_BONUS * len(week)))
     return out + rows
 
 

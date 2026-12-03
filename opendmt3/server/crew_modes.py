@@ -8,9 +8,9 @@ The game keeps the missions and the crews while its link lasts: what is new is s
 gone only a new link can show. So a cabinet whose lists are out of date is let go once nobody plays there (renew): it comes
 back by itself a few seconds later, and is sent them anew.
 
-These sessions keep no play: the game sends one result for the whole session (0x73 and 0x72 a race's, 0x82 a cleared
-mission's; a mission that failed has none), and beside it the MAX points, the experience and the crew points it counted, as
-every session does.
+These sessions keep no play: the game sends one result for the whole session (0x73 and 0x72 a race's; 0x82 a mission's whose
+three stages were cleared, with what the mission needs or without it), and beside it the MAX points, the experience and the
+crew points it counted, as every session does.
 """
 
 import base64
@@ -115,11 +115,6 @@ class CrewModes:
                     own.append(cm.race_member_record(member["number"], won, lost, won > lost))
         lists, cleared = self.lists(connection), missions.Missions(connection)
         own.extend(missions.login_messages(cleared, row["id"], mine, lists.sets))
-        if mine is not None:
-            # The game shows the crew's bonus beside its missions; the points themselves are added here (points()).
-            bonus = cleared.bonus(mine, lists.sets)
-            if bonus:
-                own.append(cm.crew_bonus(cm.BONUS_POINTS, bonus))
         return Login(dict(listed), own, members, lists)
 
     def out_of_date(self, connection, conn):
@@ -274,8 +269,8 @@ async def experience(server, conn, msg, not_kept):
 
 
 async def result(server, conn, msg, not_kept):
-    """A race's result (0x73, 0x72) or a cleared mission's (0x82): kept for the player logged in on this cabinet when it
-    names an opponent or a mission this link was sent."""
+    """A race's result (0x73, 0x72) or a mission's (0x82): kept for the player logged in on this cabinet when it names an
+    opponent or a mission this link was sent, a mission's when it has all the mission needs."""
     if msg[0] == 0x82:
         read = cm.mission_result(msg)
         of = conn.missions.missions.get(read["mission"]) if conn.missions is not None else None
@@ -293,6 +288,10 @@ async def result(server, conn, msg, not_kept):
     if name is None or conn.crew_results >= RESULTS_MOST:
         not_kept(conn, "a %s this login was not sent" % what if name is None else "more than %d crew results on one card"
                  " login" % RESULTS_MOST)
+        return
+    if msg[0] == 0x82 and not missions.met(of["needs"], read):
+        log.info("%s %s: %s played, not cleared (%s), score %d", conn.address, conn.player, what, name, read["score"])
+        conn.session = None
         return
     row, kept = await server.database(server.crew_modes.keep_result, conn.player, conn.session, bytes(msg), name)
     conn.crew_results += 1

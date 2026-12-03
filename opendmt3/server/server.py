@@ -1096,6 +1096,11 @@ async def session_experience(server, conn, msg):
     await crew_modes.experience(server, conn, msg, _not_kept)
 
 
+@handles(0x7C)
+def gift(server, conn, msg):
+    """The gift of a cleared mission, which the game sends for one without a gift too: openDMT3's missions have none."""
+
+
 @handles(0x72)
 @handles(0x73)
 @handles(0x82)

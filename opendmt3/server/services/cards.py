@@ -36,8 +36,13 @@ CHOICES = KINDS + (SKIN,)
 # pictures of their own in the same files. Kept beside the DJ cards' (cards.json, cards/<kind>/), offered only when the
 # game's files have them.
 CREW_KINDS = ("crew_plate", "crew_pattern")
+# The pictures the game has for a set of CREW CHALLENGE's missions (services/missions.py), each numbered for both the small
+# one of the list and the large one beside it: the large one is kept. Offered when the game's files have them.
+MISSION = "mission"
+# How many of them every client data has, from 1 on: the ones openDMT3 reads (services/missions.py: PICTURES).
+MISSION_PICTURES = 10
 # Every kind of picture the server keeps and serves.
-PICTURE_KINDS = CHOICES + CREW_KINDS
+PICTURE_KINDS = CHOICES + CREW_KINDS + (MISSION,)
 # A new crew's emblem: the basic plate and the basic pattern of the game's tables. Plate 0 is the game's "no crew"
 # picture, never a crew's choice; pattern 0 is none (the plate alone).
 CREW_PLATE, CREW_PATTERN = 1, 1
@@ -62,9 +67,11 @@ TABLES = {
     "crew_points": "Resource\\Script\\Item\\ResultCrewPoint.csv",
     # And the crews the game itself brings for CREW RACE (services/races.py).
     "races": "Resource\\Script\\DefaultMission\\DefaultMission.csv",
+    # And the pictures of the mission sets.
+    MISSION: "Resource\\Script\\Uidata\\MissionPackEyeCatch.csv",
 }
-# The tables a reading may go without (the crews'); the others it needs.
-OPTIONAL_TABLES = ("crew_plate", "crew_pattern", "crew_points", "races")
+# The tables a reading may go without (the crews' and the missions'); the others it needs.
+OPTIONAL_TABLES = ("crew_plate", "crew_pattern", "crew_points", "races", MISSION)
 # The family of the game's files each kind's pictures are in.
 PICTURES = {"icon": "Icon", "plate": "emblem", "pattern": "emblem", "crew_plate": "emblem", "crew_pattern": "emblem"}
 # The note skins' family and their folders: the notes of STAR and of POP, and the judgements' effects, by the skin's
@@ -77,6 +84,8 @@ SKIN_NOTES = ("note_basic.png", "longnote.png", "noterepeat.png")
 SKIN_EFFECT, SKIN_EFFECT_FRAME = "max\\", 8
 SKIN_UNUSED = "repeat_num"  # files in those folders the client never opens (two skins have other ones)
 SKINS_MOST = 100            # far past the game's thirteen: where the look for the next one stops
+# The family of the mission sets' pictures (1280 x 720, as JPEG).
+MISSIONS = "eyecatch"
 # The game's modes in the order the client reads the crew points' rows (STAR first): a row each, its bonus for a win,
 # a loss and a challenge.
 CREW_POINT_MODES = 5
@@ -131,6 +140,12 @@ def _crew_pictures_table(raw):
         name = path.rsplit("\\", 1)[-1]
         found[int(row[0])] = (path, CREW_GRADES.get(name.split("_", 1)[0].lower(), "") if "_" in name else "")
     return found
+
+
+def _mission_table(raw):
+    """{number: the picture's path} from the mission sets' table (Index, name, path), of the pictures every client has."""
+    return {int(row[0]): row[2].replace("/", "\\") for row in _rows(raw)[1:]
+            if len(row) > 2 and row[0].isdigit() and 0 < int(row[0]) <= MISSION_PICTURES and row[2]}
 
 
 def _crew_points(raw):
@@ -216,9 +231,9 @@ def _read_tables(game):
 
 def _tables(game):
     """The tables parsed: ({kind: the pictures' table}, the experience points, the levels, what is kept of the crews'
-    tables as it is: {"crew_points", "races"}, each only when the game's files have it). The crew emblems' kinds are in the first only when the game's files have their tables. CardError when one of the
-    DJ cards' tables is not there, GameError (damaged) when one is not shaped as the game's (a column missing, a number
-    that is none)."""
+    tables as it is: {"crew_points", "races"}, the mission sets' pictures). The crew emblems' kinds, the crews' and the
+    missions' are there only when the game's files have their tables. CardError when one of the DJ cards' tables is not
+    there, GameError (damaged) when one is not shaped as the game's (a column missing, a number that is none)."""
     raw = _read_tables(game)
     if not all(key in raw for key in TABLES if key not in OPTIONAL_TABLES):
         raise CardError("the game's files have no DJ cards", "error.card.tables")
@@ -228,7 +243,7 @@ def _tables(game):
             if kind in raw:
                 found[kind] = _crew_pictures_table(raw[kind])
         crews = {key: read(raw[key]) for key, read in (("crew_points", _crew_points), ("races", _races)) if key in raw}
-        return found, _points(raw["points"]), _levels(raw["levels"]), crews
+        return found, _points(raw["points"]), _levels(raw["levels"]), crews, _mission_table(raw.get(MISSION, b""))
     except (ValueError, IndexError, UnicodeError):
         # The table is there but not as the game writes it: half-written, or not the game's.
         raise _damaged() from None
@@ -237,7 +252,7 @@ def _tables(game):
 def _each_picture(game, tables):
     """(kind, number, grade, picture bytes) for each number the tables name and the game's files have a picture for,
     kind by kind in KINDS' order, numbers in order. Each picture from the newest file that has it."""
-    for kind in PICTURE_KINDS:
+    for kind in KINDS + CREW_KINDS:
         if kind not in tables:
             # A crew emblem kind the game's files have no table for.
             continue
@@ -299,11 +314,35 @@ def _each_skin(game):
             yield number, parts
 
 
+def _each_mission(game, table):
+    """(number, picture bytes) for each picture of the mission sets the game's files have. None when they cannot be read:
+    the DJ cards are offered all the same."""
+    try:
+        layers = game.layers(MISSIONS)
+    except FileNotFoundError:
+        return
+    except (OSError, g.GameError) as e:
+        log.warning("the mission sets' pictures are left out: %s", e)
+        return
+    with layers:
+        if layers.damaged:
+            log.warning("the mission sets' pictures are left out: %s", "; ".join(sorted(layers.damaged.values())))
+            return
+        for number, path in sorted(table.items()):
+            try:
+                data = layers.read(path)
+            except P.PakError as e:
+                log.warning("the mission sets' picture %d is left out: %s", number, e)
+                continue
+            if data is not None:
+                yield number, data
+
+
 def survey(game):
     """{kind: how many pictures import_from would offer} without saving anything (./dmt3 setup's live check);
     CardError when the tables are missing, OSError when the game's files cannot be opened, GameError when one that
     holds them is damaged."""
-    tables, _, _, _ = _tables(game)
+    tables = _tables(game)[0]
     names = {}
     # Each family opened once (the plates and the patterns share one): opening walks every entry, slow on a network
     # or a Windows drive.
@@ -325,10 +364,10 @@ def import_from(game, data_dir):
     Each picture is kept in the server's one form (pictures.canonical) when Pillow is there, so a song list taken in
     later gives the same bytes; one that does not decode, or is larger than a DJ card's picture may be, is not
     offered. Without Pillow the game's own bytes are kept."""
-    tables, points, levels, crews = _tables(game)
+    tables, points, levels, crews, missions = _tables(game)
     keep = pictures.available()
-    # The kinds this reading offers: the DJ cards' always, the crew emblems' when the game's files have them.
-    kinds = [kind for kind in PICTURE_KINDS if kind in tables or kind == SKIN]
+    # The kinds this reading offers: the DJ cards' always, the others when the game's files have them.
+    kinds = [kind for kind in PICTURE_KINDS if kind in tables or kind in (SKIN, MISSION)]
     saved, offered = 0, {kind: [] for kind in kinds}
     for kind in kinds:
         os.makedirs(os.path.join(data_dir, FOLDER, kind), exist_ok=True)
@@ -336,15 +375,19 @@ def import_from(game, data_dir):
     def read_all():
         for kind, number, grade, data in _each_picture(game, tables):
             yield (kind, number, grade), (kind, data)
-        # A skin's picture is drawn from its sprites: only with Pillow.
+        # A skin's picture is drawn from its sprites, a mission set's made smaller: only with Pillow.
         for number, parts in _each_skin(game) if keep else ():
             yield (SKIN, number, ""), (SKIN, parts)
+        for number, data in _each_mission(game, missions) if keep else ():
+            yield (MISSION, number, ""), (MISSION, data)
 
     def kept(item):
         # In the one form on a picture thread (pictures.in_order); the game's own bytes without Pillow.
         kind, data = item
         if kind == SKIN:
             data = pictures.skin(data)
+        if kind == MISSION:
+            return pictures.canonical(data, kind, shrink=True, formats=("JPEG", "PNG"))
         return pictures.canonical(data, kind) if keep else data
     # Converted side by side, each handed back in the tables' order: the same files and the same tables as one after
     # another (closing: no picture thread outlives the reading, whatever stops it).
@@ -368,8 +411,8 @@ def import_from(game, data_dir):
     for kind in ("pattern", "crew_pattern"):
         if kind in offered and not any(p["number"] == 0 for p in offered[kind]):
             offered[kind].insert(0, {"number": 0, "grade": ""})
-    # The DJ cards' tables in their order, then the note skins and the crews' after them when there are any (songlist.py
-    # rebuilds them in this order, so a song list taken gives the same file).
+    # The DJ cards' tables in their order, then the note skins, the crews' and the missions' after them when there are any
+    # (songlist.py rebuilds them in this order, so a song list taken gives the same file).
     data = dict({kind: offered[kind] for kind in KINDS}, points={str(k): v for k, v in points.items()},
                 levels=levels)
     if offered[SKIN]:
@@ -378,6 +421,8 @@ def import_from(game, data_dir):
         if kind in offered:
             data[kind] = offered[kind]
     data.update(crews)
+    if offered[MISSION]:
+        data[MISSION] = offered[MISSION]
     tmp = os.path.join(data_dir, FILE + ".new")
     with files.open_new(tmp, text=True) as f:
         json.dump(data, f)
@@ -397,7 +442,7 @@ def by_rank(tables):
 
 
 def picture(data_dir, kind, number):
-    """A saved picture's path (a DJ card's or a crew emblem's), or None."""
+    """A saved picture's path (a DJ card's, a crew emblem's or a mission set's), or None."""
     if kind not in PICTURE_KINDS:
         return None
     path = os.path.join(data_dir, FOLDER, kind, "%d.png" % int(number))
@@ -509,7 +554,7 @@ def _kept(tables, kind, value, default):
 
 def counts(tables):
     """How many choices of each kind the saved tables offer, as a reading reports them: the DJ cards' kinds always,
-    the note skins and the crew emblems' when the tables have them."""
+    the others when the tables have them."""
     return {kind: len(tables.get(kind, [])) for kind in PICTURE_KINDS if kind in KINDS or kind in tables}
 
 

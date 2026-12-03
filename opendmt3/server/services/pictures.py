@@ -36,7 +36,9 @@ MOST = {"jacket": (160, 160),
         # A crew emblem's plate and pattern are squares (96 pixels in the game's files).
         "crew_plate": (256, 256), "crew_pattern": (256, 256),
         # A note skin's is drawn here (skin): its three notes and its MAX, side by side.
-        "skin": (320, 80)}
+        "skin": (320, 80),
+        # A mission set's is as wide as the game's screen, as a CLUB set's.
+        "mission": (320, 180)}
 
 
 # What every PNG starts with.
@@ -239,17 +241,18 @@ def skin(parts):
     return out.getvalue()
 
 
-def canonical(data, kind, shrink=False):
+def canonical(data, kind, shrink=False, formats=("PNG",)):
     """The picture's bytes in the server's one form: PNG, RGBA, nothing but its pixels, at most MOST[kind] across and
     down. With shrink a larger picture is made smaller to fit, keeping its shape (a jacket read from a game folder);
-    without it a larger one is refused. PictureError when it is no PNG, too large, or does not decode."""
+    without it a larger one is refused. PictureError when it is in none of `formats` (a song list's are PNG alone), too
+    large, or does not decode."""
     from PIL import Image
     most = MOST[kind]
     try:
         with Image.open(io.BytesIO(data)) as picture:
-            # Only PNG: what the game keeps and what this module writes. Pillow knows many formats; none is wanted.
-            if picture.format != "PNG":
-                raise PictureError("not a PNG picture")
+            # Pillow knows many formats; no other is wanted.
+            if picture.format not in formats:
+                raise PictureError("not a %s picture" % " or ".join(formats))
             width, height = picture.size
             # Checked before a byte of the pixels is decoded: the header alone says the size.
             if width < 1 or height < 1 or width * height > MAX_PIXELS:

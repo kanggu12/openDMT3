@@ -113,6 +113,8 @@ def mission(number, title, stages, needs, first, again):
     struct.pack_into("<II", msg, 620, needs.get("combo", 0), needs.get("score", 0))
     msg[628], msg[629] = bool(needs.get("all_combo")), bool(needs.get("perfect"))
     struct.pack_into("<4I", msg, 632, first[0], first[1], again[0], again[1])
+    # No gift (its kind and number): a 0 is the game's first icon.
+    struct.pack_into("<2i", msg, 648, -1, -1)
     return bytes(msg)
 
 
@@ -129,7 +131,9 @@ def mission_set(number, title, level, icon, picture, words):
 def mission_row(kind, number, first, second, new=False, start="", end=""):
     """A mission's place in the game's lists, by its number: 0x80 a crew mission (`first`: how many of the crew clear it;
     `second` 0), 0x7F a challenge and 0x81 a special one (`first`: its set, `second`: its place in it, from 1; a special
-    one's first and last moment as text)."""
+    one's first and last moment as text, always both: the game closes on an empty one as it opens the special missions)."""
+    if kind == SPECIAL and not (start and end):
+        raise ValueError("a special mission has a first and a last moment")
     msg = blank(ROW_HEADERS[kind])
     msg[8] = bool(new)
     struct.pack_into("<IIII", msg, 9, number, number, first, second)
@@ -139,7 +143,8 @@ def mission_row(kind, number, first, second, new=False, start="", end=""):
 
 
 def crew_bonus(kind, percent):
-    """0x8E: a bonus of the player's crew, in per cent: 1 experience, 2 MAX points, 3 the gauge."""
+    """0x8E: what all of the crew missions together bring, in per cent, as the game says over their list: 1 experience, 2 MAX
+    points, 3 the gauge. Words alone (the server adds the points), and the first one a link is sent stays."""
     msg = blank(0x8E)
     struct.pack_into("<II", msg, 8, kind, percent)
     return bytes(msg)
@@ -171,7 +176,8 @@ def mission_result(msg):
     """0x82 at a mission's end: {"user", "crew", "kind", "mission", "counts" (a play's seven: the fever's MAX are in MAX),
     "all_combo", "perfect", "fever", "bonus", "grade", "score" (with its bonuses), "combo", "raw"}."""
     user, crew, kind, number = struct.unpack_from("<4I", msg, 12)
-    judged_max, cool, good, miss, missed = struct.unpack_from("<5I", msg, 28)
+    # GOOD before COOL here, as in a stage's own count; the needs (0x7D) and an earlier clear (0x8C) have COOL first.
+    judged_max, good, cool, miss, missed = struct.unpack_from("<5I", msg, 28)
     fever, bonus, grade, points, combo = struct.unpack_from("<5I", msg, 52)
     return {"user": user, "crew": crew, "kind": kind, "mission": number,
             "counts": [0, missed, miss, good, cool, judged_max, 0], "perfect": bool(msg[48]), "all_combo": bool(msg[49]),

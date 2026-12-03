@@ -14,7 +14,7 @@ import warnings
 import zipfile
 from unittest import mock
 
-from opendmt3.server.services import cards, catalog, pictures, songlist, sources
+from opendmt3.server.services import cards, catalog, missions, pictures, songlist, sources
 from tests.core.made_up_game import GameCase, png
 
 
@@ -515,6 +515,66 @@ class SkinSongListTest(GameCase):
         self.assertIn("the note skins are left out", said.output[0])
         self.assertNotIn("skin", cards.load(data))
         self.assertNotIn("cards", report["missing"])
+
+
+@unittest.skipUnless(pictures.available(), "needs Pillow")
+class MissionSongListTest(GameCase):
+    """The mission sets' pictures read from the game's files with the DJ cards, and a song list that carries them."""
+
+    def setUp(self):
+        super().setUp()
+        self.add_missions()
+        self.direct = os.path.join(self.tmp, "direct")
+        self.report = catalog.read(self.tmp, self.direct, now=1000)
+
+    def test_the_pictures_the_files_have_are_offered_small(self):
+        from PIL import Image
+        tables = cards.load(self.direct)
+        self.assertEqual(tables["mission"], [{"number": 1, "grade": ""}, {"number": 2, "grade": ""}])
+        self.assertEqual(list(tables), ["icon", "plate", "pattern", "points", "levels", "mission"])
+        self.assertEqual(cards.counts(tables), {"icon": 2, "plate": 2, "pattern": 2, "mission": 2})
+        self.assertIn("2 pictures for mission sets", catalog.line("cards", self.report))
+        self.assertIn("미션 세트 그림 2개", catalog.line("cards", self.report, "ko"))
+        with Image.open(cards.picture(self.direct, "mission", 2)) as picture:
+            self.assertEqual((picture.format, picture.size), ("PNG", (320, 180)))
+            self.assertTrue(all(abs(a - b) < 4 for a, b in zip(picture.getpixel((160, 90)), (40, 200, 40, 255))))
+        self.assertIsNone(cards.picture(self.direct, "mission", 3))
+        # A set may have one of them alone.
+        self.assertEqual(missions.pictures(tables), [1, 2])
+        self.assertEqual(missions.pictures({}), list(missions.PICTURES))
+
+    def test_the_song_list_carries_them_and_takes_in_byte_for_byte(self):
+        out = os.path.join(self.tmp, songlist.NAME)
+        manifest, _ = sources.save(self.tmp, out, now=1000)
+        self.assertEqual(manifest["cards"], {"icon": 2, "plate": 2, "pattern": 2, "mission": 2})
+        data = os.path.join(self.tmp, "taken")
+        songlist.take(out, data, now=2000)
+        taken, read = tree(data), tree(self.direct)
+        for name in (cards.FILE, os.path.join(cards.FOLDER, "mission", "1.png"), os.path.join(cards.FOLDER, "mission", "2.png")):
+            self.assertEqual(taken[name], read[name], name)
+        # Its pictures are PNG as openDMT3 saves them: the game's own file in their place is refused.
+        wrong = os.path.join(self.tmp, "jpeg.zip")
+        with zipfile.ZipFile(out) as src, zipfile.ZipFile(wrong, "w") as dst:
+            for info in src.infolist():
+                dst.writestr(info, b"\xff\xd8\xff\xe0" + bytes(64) if info.filename == "cards/mission/1.png" else src.read(info))
+        with self.assertRaises(songlist.SongListError):
+            songlist.take(wrong, os.path.join(self.tmp, "refused"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "refused", cards.FILE)))
+
+    def test_files_that_cannot_be_read_leave_the_dj_cards_as_they_are(self):
+        path = os.path.join(self.pack, "%s.pak" % cards.MISSIONS)
+        with open(path, "r+b") as f:
+            f.truncate(os.path.getsize(path) // 2)
+        with self.assertLogs("opendmt3.cards", "WARNING") as said:
+            report = catalog.read(self.tmp, self.direct, now=1000)
+        self.assertIn("the mission sets' pictures are left out", said.output[0])
+        self.assertNotIn("mission", cards.load(self.direct))
+        self.assertNotIn("cards", report["missing"])
+        # Nor do files that are gone.
+        os.remove(path)
+        self.game = None
+        catalog.read(self.tmp, self.direct, now=1000)
+        self.assertNotIn("mission", cards.load(self.direct))
 
 
 @unittest.skipUnless(pictures.available(), "needs Pillow")

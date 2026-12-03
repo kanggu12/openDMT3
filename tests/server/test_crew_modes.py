@@ -14,7 +14,7 @@ import time
 import unittest
 
 from opendmt3.server import crew_messages as cm
-from opendmt3.server import crew_modes, db, messages
+from opendmt3.server import crew_modes, db, grades, messages
 from opendmt3.server.server import GameServer
 from opendmt3.server.services import accounts, activity, cards, catalog, crews, mission_sets, missions, players, races
 from opendmt3.server.services import records
@@ -26,6 +26,13 @@ RACE_WON = bytes.fromhex("730000000000000001000000292300005455040095 1c0400b7210
                          .replace(" ", ""))
 MISSION = bytes.fromhex("820000000000000000000000010000004d0000000900000085030000750200000100000001000000240000000100000000"
                         "00cccc00000000875800000300000075860c007c000000")
+# Another, of a mission of openDMT3's own, its judgements all apart.
+MIXED = bytes.fromhex(
+    "82000000000000000000000001000000010000000a00000035425402fb01000030000000"
+    "4e00000023000000000000000000cccc0000000022590000060000009a870b00aa000000")
+
+
+race, cleared = results.race, results.cleared
 
 
 def song_list(count=40):
@@ -41,25 +48,6 @@ def song_list(count=40):
 def write_songs(folder, count=40):
     with open(os.path.join(folder, catalog.FILE), "w") as f:
         json.dump({"songs": [dict(song, number=number) for number, song in song_list(count).items()], "sets": []}, f)
-
-
-def race(user, opponent, kind=cm.CREW_RACE, won=True, scores=(280000, 270000, 260000), theirs=(100, 200, 300), bonus=50):
-    """A race's end as the game sends it."""
-    msg = bytearray(49)
-    msg[0] = 0x73 if kind == cm.CREW_RACE else 0x72
-    struct.pack_into("<II3I3III", msg, 8, user, opponent, *scores, *theirs, bonus, 0)
-    msg[48] = won
-    return bytes(msg)
-
-
-def cleared(user, number, kind=cm.CHALLENGE, points=800000, all_combo=False):
-    """A cleared mission's end as the game sends it."""
-    msg = bytearray(72)
-    msg[0] = 0x82
-    struct.pack_into("<5I", msg, 12, user, 0, kind, number, 600)
-    msg[49] = all_combo
-    struct.pack_into("<3I", msg, 60, 3, points, 99)
-    return bytes(msg)
 
 
 def ended(mode):
@@ -147,6 +135,28 @@ class MessagesTest(unittest.TestCase):
         self.assertEqual((read["user"], read["crew"], read["kind"], read["mission"]), (1, 77, cm.CHALLENGE, 901))
         self.assertEqual(read["counts"], [0, 1, 36, 1, 1, 629, 0])
         self.assertEqual((read["score"], read["combo"], read["perfect"], read["all_combo"]), (843516, 124, False, False))
+        # And MAX 507, COOL 78, GOOD 48, MISS 35, MAX COMBO 170, 778,428 and a B.
+        read = cm.mission_result(MIXED)
+        self.assertEqual(read["counts"], [0, 0, 35, 48, 78, 507, 0])
+        self.assertEqual((read["score"], read["combo"], grades.NAMES[read["grade"]]), (778428, 170, "B"))
+        self.assertEqual([missions.met(needs, read) for needs in (
+            {"cool_most": 78, "good_most": 48}, {"cool_most": 77}, {"good_most": 47})], [True, False, False])
+
+    def test_whether_a_mission_has_what_it_needs(self):
+        # CREWMODE-23: each need at what the real end above has (843,516, MAX COMBO 124, MAX 629, COOL and GOOD 1, MISS 36,
+        # BREAK 1), then one more or one less.
+        read = cm.mission_result(MISSION)
+        for need, number in (("score", 843516), ("combo", 124), ("max_least", 629), ("cool_most", 1), ("good_most", 1),
+                             ("miss_most", 36), ("break_most", 1)):
+            over = number - 1 if need.endswith("_most") else number + 1
+            self.assertEqual([missions.met({need: n}, read) for n in (number, over)], [True, False], need)
+            # All of them, or it is none.
+            self.assertFalse(missions.met({"score": 1, need: over}, read))
+        self.assertEqual([missions.met({need: 1}, read) for need in ("all_combo", "perfect")], [False, False])
+        self.assertEqual([[missions.met({need: 1}, dict(read, **flags)) for need in ("all_combo", "perfect")] for flags in (
+            {"all_combo": True}, {"perfect": True, "all_combo": True})], [[True, False], [True, True]])
+        self.assertEqual({name for name in mission_sets.NEEDS}, {"score", "combo", "max_least", "cool_most", "good_most",
+                                                                 "miss_most", "break_most", "all_combo", "perfect"})
 
     def test_every_list_message_has_its_size_and_its_fields(self):
         # CREWMODE-05: the places each was seen at on the game's screen.
@@ -170,13 +180,18 @@ class MessagesTest(unittest.TestCase):
         self.assertEqual((mission[0], len(mission)), (0x7D, messages.TO_CLIENT[0x7D]))
         self.assertEqual(struct.unpack_from("<3I3I3H", mission, 524), (5, 6, 7, 2, 2, 2, 1, 2, 3))
         self.assertEqual(struct.unpack_from("<10I", mission, 580), (0, 0, 0, 0, 0, 0, 0, 0, 0, 3))
-        self.assertEqual(struct.unpack_from("<II2B2x4I", mission, 620)[1:], (700000, 1, 0, 300, 10, 60, 2))
+        # What it needs and earns, and no gift (0 would be the game's first icon).
+        self.assertEqual(struct.unpack_from("<II2B2x4I2i", mission, 620)[1:], (700000, 1, 0, 300, 10, 60, 2, -1, -1))
         self.assertEqual({header: len(made) for header, made in (
             (0x7E, cm.mission_set(1, "T", 2, 3, 3, "W")), (0x80, cm.mission_row(cm.CREW_MISSION, 5, 2, 0)),
             (0x7F, cm.mission_row(cm.CHALLENGE, 5, 1, 1)), (0x81, cm.mission_row(cm.SPECIAL, 5, 1, 1, start="a", end="b")),
             (0x8E, cm.crew_bonus(cm.BONUS_POINTS, 10)), (0x8D, cm.crew_mission_clear(1, 5, "RIO", "")),
             (0x76, cm.race_crew_record(1, 2, 3, 0.4)), (0x77, cm.race_member_record(1, 2, 3, True)))},
             {header: messages.TO_CLIENT[header] for header in (0x7E, 0x80, 0x7F, 0x81, 0x8E, 0x8D, 0x76, 0x77)})
+        # The game closes on a special one without its first or last moment: none is made.
+        for days in ({}, {"start": "a"}, {"end": "b"}):
+            with self.assertRaises(ValueError):
+                cm.mission_row(cm.SPECIAL, 5, 1, 1, **days)
 
 
 class DatabaseTest(unittest.TestCase):
@@ -281,7 +296,7 @@ class DatabaseTest(unittest.TestCase):
         self.missions.show("admin_%d" % number, True, "BOSS")
         ours = [s for s in self.missions.sets(self.songs) if s["source"] == "admin"][0]
         self.assertEqual((ours["title"], ours["words"], [m["title"] for m in ours["missions"]]),
-                         ("OURS", "Two lines\nof words", ["ONE", "TWO"]))
+                         ("OURS", "Two lines of words", ["ONE", "TWO"]))
         self.assertEqual([(s["speed"], s["effects"]) for s in ours["missions"][0]["stages"]],
                          [(1, [-1, -1, -1, -1]), (2, [-1, 4, 8, -1]), (2, [-1, -1, -1, -1])])
         self.assertEqual(ours["missions"][0]["needs"], {"score": 500000})
@@ -302,11 +317,24 @@ class DatabaseTest(unittest.TestCase):
         # CREWMODE-10
         good_set = {"kind": cm.SPECIAL, "title": "T", "starts": 100, "ends": 200}
         self.assertEqual(missions.check_set(good_set)["starts"], 100)
-        for wrong in ({"kind": 3}, {"title": ""}, {"title": "x" * 25}, {"title": "a\nb"}, {"words": "x" * 161},
-                      {"words": "\n".join("abcde")}, {"level": 0}, {"level": 100}, {"picture": 9}, {"starts": None},
-                      {"ends": 100}, {"ends": "200"}, {"title": 5}):
+        for wrong in ({"kind": 3}, {"title": ""}, {"title": "x" * 25}, {"title": "가" * 15}, {"title": "a\x07b"},
+                      {"words": "x" * 51}, {"words": "x" * 50 + " " + "y" * 50 + " z"}, {"words": "가" * 30}, {"level": 0},
+                      {"level": 100}, {"picture": 11}, {"picture": 0}, {"starts": None}, {"ends": 100}, {"ends": "200"},
+                      {"starts": -1}, {"ends": missions.MOMENT_MOST}, {"title": 5}):
             with self.assertRaises(missions.MissionError, msg=wrong):
                 missions.check_set(dict(good_set, **wrong))
+        # What the game's boxes just hold: a title as wide as its line, words over two of them, broken at a space.
+        for right in ({"title": "x" * 24}, {"title": "가" * 14}, {"words": "x" * 50 + " " + "y" * 50}, {"words": "가" * 29},
+                      {"picture": 10}):
+            missions.check_set(dict(good_set, **right))
+        self.assertEqual(missions.check_set(dict(good_set, title=" a\n b ", words="one\r\ntwo  three"))["words"],
+                         "one two three")
+        # A song list with more pictures than every client has (the game closes on one it lacks), and one with fewer.
+        tables = {cards.MISSION: [{"number": n, "grade": ""} for n in range(1, 13)]}
+        self.assertEqual(missions.pictures(tables), list(range(1, 11)))
+        for picture, there in ((11, tables), (12, tables), (3, {cards.MISSION: [{"number": 1, "grade": ""}]})):
+            with self.assertRaises(missions.MissionError):
+                missions.check_set(dict(good_set, picture=picture), there)
         stage = {"song": 1, "pattern": 1}
         good = {"title": "T", "stages": [stage] * 3, "needs": {"score": 1}, "first": [0, 0], "again": [0, 0], "people": 2}
         self.assertEqual(missions.check_mission(good, cm.CREW_MISSION, self.songs)["people"], 2)
@@ -319,6 +347,44 @@ class DatabaseTest(unittest.TestCase):
                       {"needs": {"score": 1, "combo": 1, "break_most": 1, "miss_most": 1}}):
             with self.assertRaises(missions.MissionError, msg=wrong):
                 missions.check_mission(dict(good, **wrong), cm.CREW_MISSION, self.songs)
+
+    def test_a_copy_of_the_servers_own_set_is_an_admins(self):
+        # CREWMODE-21
+        number = self.missions.copy_set("sleight", self.songs, "BOSS")
+        by_key = {s["key"]: s for s in self.missions.sets(self.songs, everything=True)}
+        own, copy = by_key["sleight"], by_key["admin_%d" % number]
+        self.assertEqual([copy[name] for name in ("title", "words", "level", "picture", "kind", "source", "shown")],
+                         [own["title"], own["words"], own["level"], own["picture"], own["kind"], "admin", False])
+        asked = ("title", "stages", "needs", "first", "again", "place")
+        self.assertEqual([[m[name] for name in asked] for m in copy["missions"]],
+                         [[m[name] for name in asked] for m in own["missions"]])
+        self.assertFalse({m["number"] for m in own["missions"]} & {m["number"] for m in copy["missions"]})
+        # A week's has the week's days; its crew missions have none, and how many of a crew clear each stays.
+        week = self.missions.copy_set("weekly", self.songs, "BOSS")
+        crew = self.missions.copy_set("crew", self.songs, "BOSS")
+        by_key = {s["key"]: s for s in self.missions.sets(self.songs, everything=True)}
+        self.assertEqual([by_key["admin_%d" % week][name] for name in ("starts", "ends")],
+                         [by_key["weekly"][name] for name in ("starts", "ends")])
+        self.assertEqual((by_key["admin_%d" % crew]["starts"], [m["people"] for m in by_key["admin_%d" % crew]["missions"]]),
+                         (None, [2, 3, 4]))
+        with self.assertRaises(missions.MissionError):
+            self.missions.copy_set("no_such", self.songs, "BOSS")
+
+    def test_the_game_lists_five_crew_missions_an_admins_first(self):
+        # CREWMODE-22: its one page of them holds no more.
+        number = self.missions.copy_set("crew", self.songs, "BOSS")
+        self.missions.show("admin_%d" % number, True, "BOSS")
+
+        def listed():
+            return [(s["source"], len(s["missions"])) for s in self.missions.sets(self.songs) if s["kind"] == cm.CREW_MISSION]
+        self.assertEqual(sorted(listed()), [("admin", 3), ("week", 2)])
+        for title in ("FOUR", "FIVE"):
+            self.missions.add_mission(number, {"title": title, "stages": [{"song": 1, "pattern": 1}] * 3, "needs": {"score": 1},
+                                               "first": [0, 0], "again": [0, 0], "people": 1}, self.songs, "BOSS")
+        self.assertEqual(listed(), [("admin", 5)])
+        with self.assertRaises(missions.MissionError):
+            self.missions.add_mission(number, {"title": "SIX", "stages": [{"song": 1, "pattern": 1}] * 3, "needs": {"score": 1},
+                                               "first": [0, 0], "again": [0, 0], "people": 1}, self.songs, "BOSS")
 
     def test_the_servers_own_sets_can_be_hidden_and_shown_again(self):
         # CREWMODE-11
@@ -451,7 +517,10 @@ class GameTest(game.LoopTest):
     async def test_a_cabinet_is_sent_the_missions_as_it_comes_online(self):
         # CREWMODE-14
         kinds = [m[0] for m in self.listed]
-        self.assertEqual({k: kinds.count(k) for k in set(kinds)}, {0x7E: 8, 0x7D: 41, 0x7F: 35, 0x81: 3, 0x80: 3})
+        self.assertEqual({k: kinds.count(k) for k in set(kinds)}, {0x7E: 8, 0x7D: 41, 0x7F: 35, 0x81: 3, 0x80: 3, 0x8E: 1})
+        # What all of this week's crew missions together bring: the first a link is sent is the one the game shows.
+        self.assertEqual([struct.unpack_from("<II", m, 8) for m in self.listed if m[0] == 0x8E],
+                         [(cm.BONUS_POINTS, 3 * missions.CREW_BONUS)])
         # Each row names a mission that was sent before it.
         sent = {struct.unpack_from("<I", m, 8)[0] for m in self.listed if m[0] == 0x7D}
         self.assertEqual({struct.unpack_from("<I", m, 9)[0] for m in self.listed if m[0] in (0x7F, 0x80, 0x81)}, sent)
@@ -548,14 +617,32 @@ class GameTest(game.LoopTest):
         # CREWMODE-17
         await self.login()
         user = self.row["id"]
-        for message in (ended(crew_modes.CHALLENGE), experience(user, 20), cleared(user, 101)):
+        # The gift the game sends first, also of a mission without one.
+        gift = bytes([0x7C]) + bytes(7) + struct.pack("<I2i", user, -1, -1)
+        for message in (ended(crew_modes.CHALLENGE), gift, experience(user, 20), cleared(user, 101)):
             self.client.write(message)
         await self.settled()
+        self.assertEqual(next(iter(self.server.connections)).unhandled, set())
         row = self.db.execute("SELECT * FROM mission_clears").fetchone()
         self.assertEqual((row["mission"], row["title"], row["score"], row["counts"]),
                          (101, "First touch", 800000, "0,0,0,0,0,600,0"))
         answer = await self.login()
         self.assertEqual([struct.unpack_from("<IBI", m, 12) for m in answer[0x8C]], [(user, cm.CHALLENGE, 101)])
+
+    async def test_a_mission_played_without_what_it_needs_is_no_clear(self):
+        # CREWMODE-23: the game sends its three cleared stages all the same.
+        await self.login()
+        user = self.row["id"]
+        for message in (ended(crew_modes.CHALLENGE), experience(user, 20), cleared(user, 101, points=449_999)):
+            self.client.write(message)
+        await self.settled()
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM mission_clears").fetchone()[0], 0)
+        self.assertIsNone(next(iter(self.server.connections)).session)
+        # The experience of the stages is the player's.
+        self.assertEqual(self.db.execute("SELECT crew_exp FROM accounts WHERE id = ?", (user,)).fetchone()[0], 20)
+        self.client.write(cleared(user, 101, points=450_000))
+        await self.settled()
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM mission_clears").fetchone()[0], 1)
 
     async def test_what_this_login_was_not_sent_is_not_kept(self):
         # CREWMODE-18: an opponent or a mission not on its lists, a mission as another kind, another player's number, more
@@ -567,8 +654,8 @@ class GameTest(game.LoopTest):
         # Their own crew, on the lists of this cabinet for a player of another.
         mine = races.CREWS_FROM + self.crews.make(user, "MINE", "NOVA")
         conn.crews[mine] = ("MINE", b"")
-        for message in (race(user, mine), race(user, 5), cleared(user, 999), cleared(user, 101, cm.SPECIAL), cleared(user + 1, 101),
-                        ended(crew_modes.RACE), experience(user, crew_modes.EXP_MOST + 1), experience(user, 5),
+        for message in (race(user, mine), race(user, 5), cleared(user, 999), cleared(user, 101, cm.SPECIAL),
+                        cleared(user + 1, 101), ended(crew_modes.RACE), experience(user, crew_modes.EXP_MOST + 1), experience(user, 5),
                         ended(1), experience(user, 35)):
             self.client.write(message)
         await self.settled()
@@ -606,7 +693,7 @@ class GameTest(game.LoopTest):
             missions.Missions(self.db).keep(row["id"], None, cm.mission_result(
                 cleared(row["id"], side["number"], cm.CREW_MISSION)), side["title"], time.time())
         answer = await self.login()
-        self.assertEqual([struct.unpack_from("<II", m, 8) for m in answer[0x8E]], [(cm.BONUS_POINTS, missions.CREW_BONUS)])
+        self.assertNotIn(0x8E, answer)
         self.assertEqual(sorted(struct.unpack_from("<I", m, 12)[0] for m in answer[0x8D]), [side["number"]] * 2)
         points = bytearray(16)
         points[0] = 0x79

@@ -34,6 +34,20 @@ def older(path, version):
     connection.close()
 
 
+def sessions_before_courses(execute, first, second):
+    """Sessions as openDMT3 up to 0.7.1 kept them, of two players: the first's third is their best of three cleared POP
+    stages (their fourth ties it, the others are of two stages, of four or of STAR); the second's have none."""
+    for number, (player, mode, scores) in enumerate((
+            (first, 1, (200000, 200000, 200000)), (first, 1, (290000, 290000)), (first, 1, (250000, 240000, 260000)),
+            (first, 1, (250000, 250000, 250000)), (first, 0, (299000, 299000, 299000)),
+            (first, 1, (200000, 200000, 200000, 200000)), (second, 1, (299000,)), (second, 0, (1, 2, 3))), 1):
+        execute("INSERT INTO sessions (account_id, cabinet, started_at) VALUES (?, 'x', 5)", (player,))
+        for song, score in enumerate(scores, 1):
+            execute("INSERT INTO plays (account_id, cabinet, mode, song, pattern, score, counts, record, played_at, session_id)"
+                    " VALUES (?, 'x', ?, ?, 1, ?, '0,1,2,3,4,290,0', ?, 9, ?)",
+                    (player, mode, song, score, results.stage(mode, song, 1, score, (1, 2, 3, 4, 290), 60)["raw"], number))
+
+
 def plays_before_results(rng, count=400):
     """Plays as openDMT3 up to 0.7.1 kept them (version 17: the score without its bonuses, nothing of the rest but the
     bytes), each with what this version reads from those bytes: [((mode, song, pattern, score, counts, record),
@@ -256,6 +270,22 @@ class MigrationTest(unittest.TestCase):
         # Every rank and trophy there is was among them.
         self.assertEqual({r[3] for r in found}, {0, 1, 2, 3, 4, 5, 6, 7, None})
         self.assertEqual({r[2] for r in found}, {0, 1, 2, 3, 4, 5})
+
+    def test_older_pop_sessions_come_up_as_the_courses_others_race(self):
+        # CREWMODE-24
+        older(self.path, 17)
+        connection = sqlite3.connect(self.path)
+        connection.execute("INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card, created_at)"
+                           " VALUES ('RIO', 'rio', 'x', 'RIO', 'rio', '12345678901234567891', 1)")
+        sessions_before_courses(connection.execute, 1, 2)
+        connection.commit()
+        connection.close()
+        connection = db.connect(self.path)
+        try:
+            self.assertEqual([tuple(r) for r in connection.execute(
+                "SELECT account_id, session_id, score FROM race_courses ORDER BY account_id")], [(1, 3, 750000)])
+        finally:
+            connection.close()
 
     def test_a_newer_database_is_refused_and_left_alone(self):
         older(self.path, 1)

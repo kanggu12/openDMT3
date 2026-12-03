@@ -521,6 +521,8 @@ def line(part, report, language="en"):
     if any(kind in count for kind in cards.CREW_KINDS):
         said += ("; 크루 엠블럼: 플레이트 %d개, 패턴 %d개" if ko else "; crew emblems: %d plates, %d patterns") \
             % tuple(count.get(k, 0) for k in cards.CREW_KINDS)
+    if cards.MISSION in count:
+        said += ("; 미션 세트 그림 %d개" if ko else "; %d pictures for mission sets") % count[cards.MISSION]
     return said
 
 
