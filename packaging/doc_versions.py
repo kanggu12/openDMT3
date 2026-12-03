@@ -4,8 +4,8 @@
 
 The README and the guides name a release's files by their versioned names (opendmt3-launcher-1.2.3-windows-x64-
 installer.exe, opendmt3-server-1.2.3-linux-x64.tar.gz) and download them from that release's own address
-(releases/download/v1.2.3/), so a line copied from them fetches the file it names; compose.yaml's default image and
-the Helm chart's Chart.yaml are read the same way. Every such version must be `__version__` (opendmt3/__init__.py);
+(releases/download/v1.2.3/), so a line copied from them fetches the file it names; the compose files' default image
+and the Helm chart's Chart.yaml are read the same way. Every such version must be `__version__` (opendmt3/__init__.py);
 so must the bug form's example version. Lists each line that names another and exits 1; --write puts this version in
 their place (a release raises the version, then runs this with --write). The standard library only, as
 .github/release_notes.py.
@@ -37,13 +37,15 @@ PATTERNS = [re.compile(r"(?<=opendmt3-launcher-)" + V + r"(?=-)"),
             re.compile(r"(?<=placeholder: )" + V + r"$", re.M)]
 # The pages people copy download lines from (CHANGELOG.md keeps each release's own names, so it is not one).
 PAGES = ["README.md", "CONTRIBUTING.md", ".github/ISSUE_TEMPLATE/bug.yml",
-         # The image compose.yaml runs by default, and the Helm chart's versions: a release moves them with the guides.
-         "compose.yaml", "deploy/helm/opendmt3/Chart.yaml"]
+         # The Helm chart's versions: a release moves them with the guides.
+         "deploy/helm/opendmt3/Chart.yaml"]
 
 
 def pages(root):
-    """Every page checked, as paths from the tree's top: the fixed ones and every guide in docs/."""
-    return PAGES + sorted("docs/" + p.name for p in (root / "docs").glob("*.md"))
+    """Every page checked, as paths from the tree's top: the fixed ones, every compose file there (compose.yaml and
+    compose.split.yaml, each with the image it runs by default) and every guide in docs/."""
+    return PAGES + sorted(p.name for p in root.glob("compose*.yaml")) + sorted(
+        "docs/" + p.name for p in (root / "docs").glob("*.md"))
 
 
 def code_version(root):

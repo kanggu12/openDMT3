@@ -710,11 +710,15 @@ class DocVersionsTest(unittest.TestCase):
             "tar -xzf opendmt3-server-1.2.3-linux-x64.tar.gz\ncd opendmt3-server-1.2.3-linux-x64\n"
             "opendmt3-server-1.2.3-helm-chart.tgz, opendmt3-1.2.3-sha256sums.txt and "
             "opendmt3-launcher-1.2.3-openal-sources.zip\nopendmt3-launcher-<version>-windows-x64-installer.exe stays\n")
+        # Both compose files' default image: a split left on an older image would run an older server than its clone's.
+        for name in ("compose.yaml", "compose.split.yaml"):
+            (tmp / name).write_text("image: ${OPENDMT3_IMAGE:-ghcr.io/someone/opendmt3-server:1.2.3}\n")
         code, _, err = run(doc_versions, "--root", str(tmp))
         self.assertEqual(code, 1)
         # Each name's version: the address and the installer, the package and its folder, the chart, the sums, the
-        # sources.
-        self.assertEqual(err.count("names 1.2.3"), 7)
+        # sources, and the two images.
+        self.assertEqual(err.count("names 1.2.3"), 9)
+        self.assertIn("compose.split.yaml:1 names 1.2.3", err)
         run(doc_versions, "--root", str(tmp), "--write")
         text = (tmp / "docs" / "install.md").read_text()
         # The version alone changed: the part after it stays (-windows-x64), and a pattern without one stays.
@@ -722,6 +726,8 @@ class DocVersionsTest(unittest.TestCase):
         self.assertIn("opendmt3-server-1.2.4-linux-x64.tar.gz\ncd opendmt3-server-1.2.4-linux-x64\n", text)
         self.assertIn("opendmt3-server-1.2.4-helm-chart.tgz, opendmt3-1.2.4-sha256sums.txt and "
                       "opendmt3-launcher-1.2.4-openal-sources.zip", text)
+        self.assertEqual((tmp / "compose.split.yaml").read_text(),
+                         "image: ${OPENDMT3_IMAGE:-ghcr.io/someone/opendmt3-server:1.2.4}\n")
         self.assertIn("opendmt3-launcher-<version>-windows-x64-installer.exe stays", text)
         self.assertEqual(run(doc_versions, "--root", str(tmp))[0], 0)
 
