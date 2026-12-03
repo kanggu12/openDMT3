@@ -6,7 +6,7 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-02
+## [0.6.0] - 2026-12-03
 
 The server's data on a database server, PostgreSQL, MySQL or MariaDB, beside its own SQLite file and moved there from
 the admin pages; the server's settings as four tiles, each change a step at a time; health, metrics and trusted
