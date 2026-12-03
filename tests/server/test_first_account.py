@@ -190,8 +190,8 @@ class SwitchOnlyTest(unittest.TestCase):
         return code, out.getvalue().strip(), err.getvalue().strip()
 
     def test_the_data_is_moved_waited_for_or_refused(self):
-        from opendmt3.server import switch
-        from opendmt3.server.db import config as dbconfig
+        from opendmt3.server import db, switch
+        from opendmt3.server.db import config as dbconfig, copy as dbcopy
         # No database server named: nothing to move into.
         code, _, err = self.said(settings_mod.Settings(self.data, argv=(), environ={}))
         self.assertEqual(code, 2)
@@ -199,45 +199,74 @@ class SwitchOnlyTest(unittest.TestCase):
         # A data folder no start has served from: nothing to move.
         self.assertEqual(self.said(self.server)[:2], (0, "no data here yet: nothing to move into postgresql://dj@db"
                                                          ":5432/odt3"))
-        # Its SQLite file served from: moved, after two tries the server did not answer (the start's wait).
-        open(switch.sqlite_file(self.data), "w").close()
-        tries, slept = [], []
+        # Its SQLite file served from: moved, once the server answers (the start's wait, said once), in one try.
+        path = switch.sqlite_file(self.data)
+        serving = db.connect(path)
+        tries, slept, asked = [], [], []
         wanted = settings_mod.database_config(self.server)
+
+        async def sleep(seconds):
+            slept.append(seconds)
+
+        def holds(config):
+            asked.append(config.host)
+            if len(asked) < 3:
+                raise db_errors.Gone("connection refused")
+            return {"version": None, "rows": 0, "tables": {}}
 
         def at_start(data, settings):
             tries.append(1)
-            if len(tries) < 3:
-                switch._write(data, switch.FAILED, {"code": "gone", "why": "connection refused"})
-                return dbconfig.Config("sqlite", path=switch.sqlite_file(data)), "Not switched"
             return wanted, "Switched to postgresql://dj@db:5432/odt3: 12 rows copied in 0.1 s (backup b)."
-        with mock.patch.object(server_cli.switch, "at_start", at_start), \
-                self.assertLogs("opendmt3.server", "INFO") as logged:
-            code, out, _ = self.said(self.server, sleep=slept.append)
-        self.assertEqual((code, out, len(tries), slept), (0, "Switched to postgresql://dj@db:5432/odt3: 12 rows "
-                                                             "copied in 0.1 s (backup b).", 3, [2.0, 2.0]))
-        self.assertEqual(len([line for line in logged.output if "does not answer yet" in line]), 1)
+        with mock.patch.object(server_cli.switch, "at_start", at_start), mock.patch.object(dbcopy, "holds", holds):
+            # A server still serves from the file (here its connection): refused, as what it keeps after the copy would
+            # be in neither place; nothing tried.
+            with self.assertLogs("opendmt3.server", "INFO") as logged:
+                code, out, err = self.said(self.server, sleep=sleep)
+            self.assertEqual((code, out, err), (2, "", "refused: a server still serves from %s: stop it, then move the "
+                                                       "data" % path))
+            self.assertEqual((slept, tries), ([2.0, 2.0], []))
+            self.assertEqual(len([line for line in logged.output if "does not answer yet" in line]), 1)
+            serving.close()
+            code, out, _ = self.said(self.server, sleep=sleep)
+        self.assertEqual((code, out, len(tries)), (0, "Switched to postgresql://dj@db:5432/odt3: 12 rows copied in "
+                                                      "0.1 s (backup b).", 1))
+        os.remove(os.path.join(self.data, switch.IN_USE))
 
         # A refusal of the layer's (a target that holds other data): one line with its why, the data where it was.
         def refused(data, settings):
             switch._write(data, switch.FAILED, {"code": "holds_data", "why": "that database holds data"})
-            return dbconfig.Config("sqlite", path=switch.sqlite_file(data)), "Not switched"
-        with mock.patch.object(server_cli.switch, "at_start", refused):
+            return dbconfig.Config("sqlite", path=path), "Not switched"
+        with mock.patch.object(server_cli.switch, "at_start", refused), \
+                mock.patch.object(dbcopy, "holds", lambda config: {"rows": 3}):
             code, out, err = self.said(self.server)
         self.assertEqual((code, out, err), (2, "", "refused: not moved to postgresql://dj@db:5432/odt3: that "
                                                     "database holds data"))
-        # A server that never answered within the wait: plain words with the next step, not the driver's.
-        def gone(data, settings):
-            switch._write(data, switch.FAILED, {"code": "gone", "why": "Can't create a connection (timeout is 10.0)"})
-            return dbconfig.Config("sqlite", path=switch.sqlite_file(data)), "Not switched"
-        with mock.patch.object(server_cli.switch, "at_start", gone):
-            code, _, err = self.said(self.server, wait=0)
-        self.assertEqual((code, err), (2, "refused: the database server at postgresql://dj@db:5432/odt3 did not "
-                                          "answer within 0 s: check that it runs and that this server reaches its "
-                                          "address"))
         # The data there already: nothing to move.
         switch.record(self.data, wanted)
         self.assertEqual(self.said(self.server)[:2], (0, "the data is in postgresql://dj@db:5432/odt3 already: "
                                                          "nothing to move"))
+
+    def test_a_server_that_never_answers_costs_no_backup(self):
+        # SPLIT-28: the address reaches nothing for the whole wait: plain words with the next step, not the driver's,
+        # and the owner's backups as they were. Before, every try in the wait made one and pushed an older one out, and
+        # 90 s of them replaced all seven the owner had.
+        from opendmt3.server import db, switch
+        from opendmt3.server.db import copy as dbcopy
+        from opendmt3.server.services import backups
+        path = switch.sqlite_file(self.data)
+        db.connect(path).close()
+        kept = [backups.make(path, self.data, now=1800000000 + n) for n in range(backups.KEEP)]
+        moments = iter(range(0, 1000, 10))
+
+        async def sleep(seconds):
+            pass
+        with mock.patch.object(dbcopy, "holds", mock.Mock(side_effect=db_errors.Gone("connection refused"))), \
+                self.assertLogs("opendmt3.server", "INFO"):
+            code, out, err = self.said(self.server, sleep=sleep, clock=lambda: next(moments))
+        self.assertEqual((code, out, err), (2, "", "refused: the database server at postgresql://dj@db:5432/odt3 did "
+                                                    "not answer within 90 s: check that it runs and that this server "
+                                                    "reaches its address"))
+        self.assertEqual(sorted(b["name"] for b in backups.all_backups(self.data)), sorted(kept))
 
 
 def _server_case(kind):

@@ -635,12 +635,13 @@ def cache_check_command(settings, url, check=None):
 def switch_command(data, settings, wait=None, clock=None, sleep=None):
     """--switch-only: the switch the next start makes (switch.at_start: a backup of the SQLite file, its rows copied
     into the database server the settings name and counted on both sides), made now and said; nothing served. A
-    database server that does not answer yet is asked again until `wait` seconds have passed (the start's wait). 0 when
-    the data is in that database server now (moved, or there already, or no data to move), 2 with the reason in one
-    line when it is not: the data folder then serves from its SQLite file as before."""
-    import time
+    database server that does not answer yet is waited for first, `wait` seconds at most, as a start waits for it
+    (open_waiting), so the switch is tried once: one backup, whatever the wait. A server that still serves from the
+    SQLite file is refused: what it kept after the copy would be in neither place. 0 when the data is in that database
+    server now (moved, or there already, or no data to move), 2 with the reason in one line when it is not: the data
+    folder then serves from its SQLite file as before."""
+    from opendmt3.server.db import copy as dbcopy
     wait = DATABASE_START_WAIT if wait is None else wait
-    clock, sleep = clock or time.monotonic, sleep or time.sleep
     try:
         wanted = settings_mod.database_config(settings)
     except DatabaseConfigError as e:
@@ -651,41 +652,41 @@ def switch_command(data, settings, wait=None, clock=None, sleep=None):
                  "OPENDMT3_DATABASE)"), file=sys.stderr)
         return 2
     last = switch.in_use(data)
-    if last is not None and last["kind"] == wanted.kind and last["address"] == switch._address(wanted):
+    if last is not None and switch.same(last, wanted):
         print(tr("the data is in %s already: nothing to move") % switch._url(wanted))
         return 0
     if last is None:
         # A data folder no start has served from: its first start makes the tables there.
         print(tr("no data here yet: nothing to move into %s") % switch._url(wanted))
         return 0
-    deadline, said = clock() + wait, False
-    while True:
-        try:
-            opened, words = switch.at_start(data, settings)
-        except switch.SwitchError as e:
-            print(tr("refused: %s") % e, file=sys.stderr)
-            return 2
-        if opened.kind == wanted.kind:
-            # The address as a command takes it (shown()'s note on the password is the page's).
-            print(words.replace(switch._address(wanted), switch._url(wanted)))
-            return 0
-        missed = switch.failed(data) or {}
-        if missed.get("code") == "gone" and clock() < deadline:
-            # Still starting (its container making its files): asked again, said once, as a start says it.
-            if not said:
-                logging.getLogger("opendmt3.server").info("the database server at %s does not answer yet: waiting "
-                                                          "for it, %d s at most", switch._url(wanted), wait)
-                said = True
-            sleep(DATABASE_RETRY)
-            continue
-        if missed.get("code") == "gone":
-            # Never answered within the wait: the one next step in plain words, not the driver's.
-            print(tr("refused: the database server at %s did not answer within %d s: check that it runs and that this "
-                     "server reaches its address") % (switch._url(wanted), wait), file=sys.stderr)
-        else:
-            print(tr("refused: not moved to %s: %s") % (switch._url(wanted), missed.get("why") or words),
-                  file=sys.stderr)
+    try:
+        # Only a look at what it holds: nothing is made there before the switch's own checks.
+        asyncio.run(open_waiting(wanted, wait=wait, clock=clock, sleep=sleep, ask=dbcopy.holds))
+    except db_errors.Gone:
+        # Never answered within the wait: the one next step in plain words, not the driver's.
+        print(tr("refused: the database server at %s did not answer within %d s: check that it runs and that this "
+                 "server reaches its address") % (switch._url(wanted), wait), file=sys.stderr)
         return 2
+    except Exception:  # noqa: BLE001 - any other refusal is the switch's to say, in its own words
+        pass
+    if last["kind"] == "sqlite" and switch.file_in_use(last["address"]):
+        print(tr("refused: a server still serves from %s: stop it, then move the data") % last["address"],
+              file=sys.stderr)
+        return 2
+    try:
+        opened, words = switch.at_start(data, settings)
+    except (switch.SwitchError, db_errors.Error) as e:
+        print(tr("refused: %s") % refusal(e), file=sys.stderr)
+        return 2
+    if opened.kind != wanted.kind:
+        missed = switch.failed(data) or {}
+        print(tr("refused: not moved to %s: %s") % (switch._url(wanted), missed.get("why") or words), file=sys.stderr)
+        return 2
+    # Where it serves from now, also where the owner moved the data there themselves (switch.moved_elsewhere).
+    switch.record(data, wanted)
+    # The address as a command takes it (shown()'s note on the password is the page's).
+    print(words.replace(switch._address(wanted), switch._url(wanted)))
+    return 0
 
 
 def database_command(args, data, settings):

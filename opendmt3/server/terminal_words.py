@@ -227,6 +227,8 @@ KO = {
     "its address":
         "할 수 없습니다. %s의 데이터베이스 서버가 %d초 안에 응답하지 않았습니다. 그 서버가 실행 중인지, 이 서버에서 그 "
         "주소에 닿는지 확인하세요",
+    "refused: a server still serves from %s: stop it, then move the data":
+        "할 수 없습니다. 서버가 아직 %s(으)로 돌고 있습니다. 그 서버를 멈춘 뒤 데이터를 옮기세요",
     "refused: not moved to %s: %s": "할 수 없습니다. %s에 옮기지 못했습니다: %s",
     "%d accounts already; none made": "계정이 이미 %d개 있어 만들지 않았습니다",
     # ---- the cache's checks (--cache-check): the sheet's words beside them.

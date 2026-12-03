@@ -1088,7 +1088,7 @@ openDMT3 makes these files readable by their owner only (on Linux and macOS).
 | `--webhook URL` | The chat webhook for new first places |
 | `--setup-only` | Does `--catalog` and `--add-player`, then exits without serving |
 | `--count-accounts` | Prints how many accounts the database the server serves from has (0 before its first start), and exits |
-| `--switch-only` | Makes the switch the next start would make (the data folder's SQLite file copied into the database server the settings name, waited for while it starts), says it, and exits; a refusal in one line leaves the data where it was |
+| `--switch-only` | Makes the switch the next start would make (the data folder's SQLite file copied into the database server the settings name, waited for while it starts), says it, and exits; a refusal in one line leaves the data where it was. A server that still serves from that file is stopped first |
 | `sign-in COMMAND ...` | The sign-in providers and the players' ways in, as the **Sign-in** tab has them: `providers`, `show`, `add`, `set`, `order`, `remove`, `test`, `test-person`, `find`, `check`, `export`, `invite`, `invitations`, `revoke`, `identities`, `link`, `unlink`, `let-in`, `home`, `admin-from` (`sign-in --help`) |
 | `--verbose` | Logs every message of the game with its first bytes |
 

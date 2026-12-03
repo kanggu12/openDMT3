@@ -22,6 +22,7 @@ import contextlib
 import json
 import logging
 import os
+import sqlite3
 import tempfile
 import time
 
@@ -157,6 +158,24 @@ def moves(data, settings):
     data folder, or SQLite)."""
     wanted, last = settings_mod.database_config(settings), in_use(data)
     return wanted if wanted.kind != "sqlite" and last is not None and not same(last, wanted) else None
+
+
+def file_in_use(path):
+    """Whether another connection has SQLite's file open (a server that serves from it, whichever container or user it
+    runs in): the file asked for alone, which SQLite gives no one while another has it. False for a file not there."""
+    if not os.path.isfile(path):
+        return False
+    probe = sqlite3.connect(path, timeout=0.5, isolation_level=None)
+    try:
+        probe.execute("PRAGMA locking_mode = EXCLUSIVE")
+        probe.execute("BEGIN IMMEDIATE")
+        probe.execute("ROLLBACK")
+        return False
+    except sqlite3.OperationalError as e:
+        # Anything else (a file that cannot be written) is the switch's own to say.
+        return db_errors.retryable(e)
+    finally:
+        probe.close()
 
 
 def moved_elsewhere(last, wanted):
