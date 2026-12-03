@@ -44,7 +44,7 @@ const pages = ['/', '/rankings', '/rankings?by=best30', '/rankings?by=week', '/r
                // NOVA's page, where BOSS, the first crew's leader, may ask NOVA in; the crew BOSS leads (its leader's
                // page, then with the DJs a name finds: one to invite, others already in a crew or invited) and another
                // (a visitor's).
-               '/dj/2', '/crews/1', '/crews/1?find=a', '/crews/2', '/download', '/account', '/licenses'];
+               '/dj/2', '/crews/1', '/crews/1?find=a', '/crews/2', '/crews/missions', '/download', '/account', '/licenses'];
 // Other players' own pages, each signed in on the players' site after the admin's round: NOVA in no crew with two
 // invites (CREW, and a crew that invited them), HANA a member of the first crew (its page, with the way out).
 const players = [['NOVA', ['/crews', '/crews/2']], ['HANA', ['/crews/1']]];
@@ -55,7 +55,13 @@ const adminPages = ['/admin/players', '/admin/cabinets', '/admin/status', '/admi
                     '/admin/players/HANA', '/admin/players/RIO',
                     // The crews, and the first's admin page (a disabled member, invites waiting, its ledger), then its
                     // ledger's second page (Newer and Older either side of the page's number).
-                    '/admin/crews', '/admin/crews/1', '/admin/crews/1?page=2', '/licenses'];
+                    '/admin/crews', '/admin/crews/1', '/admin/crews/1?page=2',
+                    // Every set of missions, a new one, one of the server's own, then an admin's set, a new mission of it
+                    // and one it has ({set} and {mission}: their numbers come of the time they were made).
+                    '/admin/crews/missions', '/admin/crews/missions/new', '/admin/crews/missions/warm_up',
+                    '/admin/crews/missions/{set}', '/admin/crews/missions/{set}/new', '/admin/crews/missions/{set}/{mission}',
+                    '/licenses'];
+const MISSIONS = '/admin/crews/missions';
 // The questions asked first: what each is, on which site, where, and the button of the form that asks it.
 const asking = action => `form[data-ask]:has(input[name=action][value=${action}]) button.danger`;
 // A player's own changes are on their page (the Players list leads there).
@@ -81,6 +87,8 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
                    ['crew make leader', base, '/crews/1', 'form[data-ask]:has(input[name=action][value=leader]) button'],
                    ['admin crew disband', admin, '/admin/crews/1', asking('disband')],
                    ['admin crew remove', admin, '/admin/crews/1', asking('remove')],
+                   ['mission remove', admin, MISSIONS + '/{set}', '.mission-lines form[data-ask] button'],
+                   ['mission set remove', admin, MISSIONS + '/{set}', 'button[form=remove-set]'],
                    ['admin crew make leader', admin, '/admin/crews/1',
                     'form[data-ask]:has(input[name=action][value=leader]) button']];
 
@@ -93,7 +101,7 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
                    message_faults: 0, looks: 0, look_faults: 0, tokens: 0, token_faults: 0, uploads: 0,
                    upload_faults: 0, song_lists: 0, song_list_faults: 0, drops: 0, drop_faults: 0, maintenances: 0,
                    maintenance_faults: 0, form_faults: 0, frame_faults: 0, wrap_faults: 0, gap_faults: 0, shell_pages: 0, bars: 0,
-                   bar_faults: 0,
+                   bar_faults: 0, missions: 0, mission_faults: 0,
                    sheets: 0, copies: 0, copy_faults: 0, pickers: 0, picker_faults: 0};
   // What the layout's measure finds on the page showing (measure.js), and its line and place in the summary.
   // The layout's measure, then the page's floating layers opened one by one (measure.js: layers), together.
@@ -249,6 +257,17 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
       // players' page that is not there.
       await visit(base, 'players', '/admin/status', 'players-port-admin');
       await door(admin, 'console', 'admin-signin');
+      if (round === 1) {
+        // The admin's set and its first mission, put where the lists name them.
+        await page.goto(admin + MISSIONS, {waitUntil: 'networkidle0'});
+        const set = await page.evaluate(() => [...document.querySelectorAll('a.set-name')].map(a => a.getAttribute('href').split('/').pop())
+          .find(key => key.startsWith('admin_')));
+        await page.goto(admin + MISSIONS + '/' + set, {waitUntil: 'networkidle0'});
+        const mission = await page.evaluate(() => document.querySelector('.line-keys a').getAttribute('href').split('/').pop());
+        const named = path => path.replace('{set}', set).replace('{mission}', mission);
+        adminPages.forEach((path, n) => { adminPages[n] = named(path); });
+        questions.forEach(each => { each[2] = named(each[2]); });
+      }
       for (const path of adminPages) {
         await visit(admin, 'console', path, path === '/licenses' ? 'admin-licenses' : path.replace(/[\/?=&]/g, '_'));
         // The admin site's MENU sheet, pictured on its Status page.
@@ -278,6 +297,67 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
       console.log(lang, width, 'card pickers opened', pickersFine ? 'ok' : 'FAULT', JSON.stringify(pickers));
       // Each question asked first (question(), above).
       for (const [what, site, path, button, fill] of questions) await question(what, site, path, button, fill);
+      // A mission made as a person makes one: saved with no song picked, which is said at the first stage and posts
+      // nothing; each stage's song found in the sheet by typing and picked with Enter; what it needs pressed, its number
+      // ready; saved, it is in the set's list and said; then taken away through its question. The sheet and the form as
+      // refused are measured and pictured.
+      const set = adminPages.find(path => /\/admin_\d+$/.test(path));
+      await page.goto(admin + set + '/new', {waitUntil: 'networkidle0'});
+      let sent = 0;
+      const sending = r => { if (r.method() === 'POST') sent += 1; };
+      page.on('request', sending);
+      await page.type('#mission-title', 'Round ' + round);
+      await page.click('.mission-form .form-actions button');
+      await new Promise(r => setTimeout(r, 300));
+      const unpicked = await page.evaluate(() => {
+        const plates = [...document.querySelectorAll('[data-stage]')], said = plates[0].querySelector('.field-error, .form-error');
+        return {said: !!said && said.offsetHeight > 0 && said.textContent.length > 0, key: document.activeElement.matches('[data-pick]'),
+                others: plates.slice(1).some(p => p.querySelector('.field-error, .form-error'))};
+      });
+      page.off('request', sending);
+      record(lang, width, 'admin ' + MISSIONS + '/{set}/new (no song)', await measure('console'));
+      await full(`/out/${lang}-_admin_mission-no-song-${width}.png`);
+      const picked = [];
+      for (const n of [1, 2, 3]) {
+        await page.click(`[data-stage]:nth-of-type(${n}) [data-pick]`);
+        await new Promise(r => setTimeout(r, 300));
+        picked.push(await page.evaluate(() => {
+          const s = document.getElementById('song-sheet'), b = s.getBoundingClientRect();
+          return {open: s.open, find: document.activeElement.type === 'search', all: s.querySelectorAll('.song-key').length,
+                  inside: b.left >= 0 && b.right <= document.documentElement.clientWidth && b.top >= 0 && b.bottom <= innerHeight,
+                  wide: [...s.querySelectorAll('.song-key')].every(k => k.scrollWidth <= k.clientWidth)};
+        }));
+        await page.keyboard.type('made');
+        await new Promise(r => setTimeout(r, 100));
+        picked[n - 1].shown = await page.evaluate(() => [...document.querySelectorAll('.song-key')].filter(k => k.offsetHeight > 0).length);
+        if (n === 1) await page.screenshot({path: `/out/${lang}-song-sheet-${width}.png`});
+        await page.keyboard.press('Enter');
+        await new Promise(r => setTimeout(r, 200));
+        picked[n - 1].song = await page.evaluate(n => !document.getElementById('song-sheet').open &&
+          document.querySelectorAll('[data-stage] [data-title]')[n - 1].textContent.length > 0, n);
+      }
+      // The second thing it may need, and its number typed over.
+      await page.click('.need-plate:nth-child(2) .need-choice');
+      await page.keyboard.type('321');
+      const numbered = await page.evaluate(() => document.querySelector('.need-plate:nth-child(2) .need-value').value);
+      await Promise.all([page.waitForNavigation({waitUntil: 'networkidle0'}), page.click('.mission-form .form-actions button')]);
+      const listed = () => page.evaluate(title => ({
+        rows: document.querySelectorAll('.mission-lines > li').length,
+        there: [...document.querySelectorAll('.mission-lines > li')].some(li => li.textContent.includes(title)),
+        said: (document.querySelector('.toast[data-toast]:not(.bad) .toast-words') || {}).textContent || ''}), 'Round ' + round);
+      const made = await listed();
+      // Taken away again: the last one's question, answered yes.
+      await page.click('.mission-lines > li:last-child form[data-ask] button');
+      await new Promise(r => setTimeout(r, 300));
+      await Promise.all([page.waitForNavigation({waitUntil: 'networkidle0'}), page.click('#ask-yes')]);
+      const gone = await listed();
+      const missionFine = sent === 0 && unpicked.said && unpicked.key && !unpicked.others && numbered === '321' &&
+        picked.every(p => p.open && p.find && p.inside && p.wide && p.all > p.shown && p.shown > 0 && p.song) &&
+        made.there && made.said.length > 0 && !gone.there && gone.rows === made.rows - 1 && gone.said.length > 0;
+      summary.missions += 1;
+      if (!missionFine) summary.mission_faults += 1;
+      console.log(lang, width, 'a mission made and taken away', missionFine ? 'ok' : 'FAULT',
+                  JSON.stringify({sent, unpicked, picked, numbered, made, gone}));
       // The message to send: an account made here (an ID of its own each round), the page measured with the message.
       await page.goto(admin + '/admin/players', {waitUntil: 'networkidle0'});
       await page.type('form:has(input[name=action][value=make]) input[name=login_id]', 'MSG' + round);

@@ -28,34 +28,34 @@ case $PART in
   both|full|empty) ;;
   *) echo "FAIL: OPENDMT3_WEB_PART is full or empty (or unset, for both), not $PART"; exit 2 ;;
 esac
-# 50 pages (the players' site: its sign-in page, 22 pages signed in, and the admin pages' old address on its port; the
-# admin site: its sign-in page, 15 pages signed in with two players' own pages, the crews, a crew's and its ledger's
-# second page, and its Licenses page; then the players page with a message to send, the Status page with a line to look at, the songs page filtered,
+# 58 pages (the players' site: its sign-in page, 23 pages signed in, and the admin pages' old address on its port; the
+# admin site: its sign-in page, 21 pages signed in with two players' own pages, the crews, a crew's and its ledger's
+# second page, the missions' six, and its Licenses page; then a mission's form saved with no song picked, the players page with a message to send, the Status page with a line to look at, the songs page filtered,
 # the account page with a token just made, the backups page after an upload, the Song list tab after a song list's
 # upload, the Status page with maintenance off; then two other players' own pages: NOVA's CREW and a crew that invited
-# them, HANA's crew) x 3 widths (1280, 390, 360) x 2 languages; seventeen
+# them, HANA's crew) x 3 widths (1280, 390, 360) x 2 languages; nineteen
 # questions (a player deleted, a player's plays reset, a new password, every play reset, a backup deleted, a token
 # revoked, a player banned, one's own account deleted, a move to a new card on My account and on a player's page, a crew
 # disbanded, a member removed and a member made the leader on the crew's page and on its admin page, a crew left by a
-# member), one message, one list to look at, one songs filter, one token, one upload of each kind and one maintenance
+# member, a mission and a set of them removed), one mission made and removed, one message, one list to look at, one songs filter, one token, one upload of each kind and one maintenance
 # off and on, and the toast and the phone's menu sheet pressed each round; then every page of both sites at the
-# browser's 150 % on a 1920 px wide screen (39 a language: the two doors, 22 pages and 15) x 2 languages.
-EXPECTED_PAGES=378
-EXPECTED_DIALOGS=102
+# browser's 150 % on a 1920 px wide screen (46 a language: the two doors, 23 pages and 21) x 2 languages.
+EXPECTED_PAGES=440
+EXPECTED_DIALOGS=114
 EXPECTED_ROUNDS=6
 # The empty server (empty.js): the first-run page (the admin site's) in 2 languages x 3 widths and once refused in each
-# language, the admin site's sign-in page after the owner was made, a wrong password in each language, 29 pages (18 of
-# the players' site, 11 of the admin site) x 3 widths x 2 languages, the players page with an account made x 3 x 2, and
+# language, the admin site's sign-in page after the owner was made, a wrong password in each language, 33 pages (19 of
+# the players' site, 14 of the admin site) x 3 widths x 2 languages, the players page with an account made x 3 x 2, and
 # a plain player's 4 pages (3, and the admin site's door refusing them) x 3 x 2; its states that must hold: the
 # first run (6) and refused (2), the owner made (1), a wrong password (2), the Download page and the Status page of
 # the empty server (6 each), the message (6), a plain player (6).
-EXPECTED_EMPTY_PAGES=215
+EXPECTED_EMPTY_PAGES=239
 EXPECTED_EMPTY_STATES=35
 # Then each server's pages again as the headless shell draws them, for the gaps inside numbers alone (shell.js): its
 # two doors and its pages signed in, x 4 sizes (three widths and the browser's 150 %) x 2 languages. The full server's
-# 1 + 22 pages of the players' site and 1 + 15 of the admin site; the empty server's 1 + 18 and 1 + 11.
-EXPECTED_SHELL_PAGES=312
-EXPECTED_EMPTY_SHELL_PAGES=248
+# 1 + 23 pages of the players' site and 1 + 21 of the admin site; the empty server's 1 + 19 and 1 + 14.
+EXPECTED_SHELL_PAGES=368
+EXPECTED_EMPTY_SHELL_PAGES=280
 # Names of this run's own (odt3-*, with its process number), so two runs at once (the self-test's and another's, or
 # CI's) never stop each other's server or use each other's image; each goes when its run ends.
 # (odt3-web-*, or the name OPENDMT3_E2E_NAME gives in its place, so whoever runs several at once tells theirs apart.)
@@ -212,6 +212,9 @@ if full:
         problems.append("the songs filter: %d of %d runs misbehaved" % (s["filter_faults"], s["filters"]))
     if s["messages"] != rounds or s["message_faults"]:
         problems.append("the message to send: %d of %d runs misbehaved" % (s["message_faults"], s["messages"]))
+    if s.get("missions", 0) != rounds or s.get("mission_faults", 0):
+        problems.append("a mission made and removed: %d of %d runs misbehaved" % (s.get("mission_faults", 0),
+                                                                                  s.get("missions", 0)))
     # The phone's MENU sheets pictured: the players' and the admin site's, at two phone widths in two languages.
     if s.get("sheets", 0) != 8:
         problems.append("the MENU sheets pictured: %d, not 8" % s.get("sheets", 0))

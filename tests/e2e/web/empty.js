@@ -32,10 +32,11 @@ const sizes = [[1280, 860], [390, 844], [360, 740]];
 // Every page of the players' site a signed-in owner can open (CREW with no crew yet: making one alone), and four that
 // are not there (a page, a DJ, a song, a crew).
 const pages = ['/', '/rankings', '/rankings?by=best30', '/rankings?by=week', '/rankings?by=month', '/rankings/levels',
-               '/rankings/songs', '/rankings/crews', '/songs', '/songs?kind=sets', '/crews', '/download', '/account', '/licenses',
+               '/rankings/songs', '/rankings/crews', '/songs', '/songs?kind=sets', '/crews', '/crews/missions', '/download', '/account', '/licenses',
                '/nothing-here', '/dj/999', '/songs/9999', '/crews/999'];
-// Every page of the admin site (the crews' with none yet), and one that is not there.
-const adminPages = ['/admin/players', '/admin/crews', '/admin/cabinets', '/admin/status', '/admin/server',
+// Every page of the admin site (the crews' with none yet, the missions' with no song list), and one that is not there.
+const adminPages = ['/admin/players', '/admin/crews', '/admin/crews/missions', '/admin/crews/missions/new',
+                    '/admin/crews/missions/warm_up', '/admin/cabinets', '/admin/status', '/admin/server',
                     '/admin/song_list', '/admin/log', '/admin/log/plays', '/admin/log/requests', '/admin/backups',
                     '/nothing-here'];
 

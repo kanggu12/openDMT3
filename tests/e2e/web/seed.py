@@ -1,6 +1,7 @@
 """Made-up site data for the web layout check (tests/e2e/web/run.sh): five accounts, a catalog of invented songs, backups of
 every kind, a made-up installer, a notice of the longest length, maintenance on, the admin's API tokens with the
-longest names, and three crews with made-up emblems, their members (nine more made-up players), invites and points.
+longest names, three crews with made-up emblems, their members (nine more made-up players), invites and points, and what
+they did in the two crew modes (races, missions) with an admin's own sets.
 
     python tests/e2e/web/seed.py DATA_DIR      (inside the server image: the package is importable there)
 
@@ -18,7 +19,7 @@ import time
 
 import results
 
-from opendmt3.server import db
+from opendmt3.server import crew_messages, db
 from opendmt3.server.services import accounts, activity, records
 
 
@@ -31,7 +32,7 @@ def main(data):
               ("HANA", "가나다라마바사아", False), ("WWWWWWWW", "WWWWWWWW", False)]
     ids = {login: store.create(login, "pass1234", dj, is_admin=admin)["id"] for login, dj, admin in people}
     songs = [{"number": n, "name": "madeup%d" % n, "title": t, "genre": g, "composer": c, "star": [1 + n, 4 + n, 8 + n, 0],
-              "pop": [2 + n, 5 + n, 9 + n, 12]} for n, t, c, g in (
+              "pop": [2 + n, 5 + n, 9 + n, 12], "speed": [1, 2, 2, 0]} for n, t, c, g in (
         (1, "Made-up Opening Track", "Composer A", "Trance"),
         (2, "Another Invented Song", "Composer B", "Pop"),
         (3, "가상의 노래 제목", "작곡가 C", "Ballad"),
@@ -87,6 +88,7 @@ def main(data):
                 draw.rectangle((0, 24 + 4 * i, size[0], 36 + 4 * i), fill=(255, 179, 61, 160))
             picture.save(os.path.join(data, cards.FOLDER, kind, "%d.png" % number))
     choices.update(note_skins(data, Image, ImageDraw, cards))
+    choices.update(set_pictures(data, Image, ImageDraw, cards))
     # Made-up crew emblems (the crews' kinds, 96 x 96): six plates and six patterns, pattern 0 being none, and the
     # crew points a session earns by mode (win, loss, challenge).
     emblems = crew_emblems(data, Image, ImageDraw, cards)
@@ -141,6 +143,7 @@ def main(data):
                 act.end(session, host, at=at + 30)
     # The crews, before RIO's ban (a banned player joins nothing): RIO stays in one, hidden from the players.
     crews(data, connection, ids, now)
+    crew_modes(data, connection, ids, now)
     # What an admin controls of a player and what a player decorates (services/players.py): HANA with a picture of
     # their own (drawn here), MAX points and a level an admin set; RIO banned with a long made-up reason in Korean.
     from opendmt3.server.services import players
@@ -229,6 +232,22 @@ def note_skins(data, Image, ImageDraw, cards):
             draw.arc((1000, 40, 1240, 280), turn, turn + 14, fill=(255, 190, 80, 255), width=26)
         picture.resize((320, 80), Image.LANCZOS).save(os.path.join(data, cards.FOLDER, cards.SKIN, "%d.png" % number))
     return {cards.SKIN: list(range(7))}
+
+
+def set_pictures(data, Image, ImageDraw, cards):
+    """Made-up pictures for the mission sets (cards.py's kind, 320 x 180): ten, each lines and a light of its own colour.
+    {"mission": the numbers}."""
+    os.makedirs(os.path.join(data, cards.FOLDER, cards.MISSION), exist_ok=True)
+    for number in range(1, 11):
+        colour = (40 + 21 * number, 230 - 17 * number, 90 + 60 * (number % 3))
+        picture = Image.new("RGBA", (320, 180), tuple(c // 5 for c in colour) + (255,))
+        draw = ImageDraw.Draw(picture)
+        for line in range(number + 3):
+            left = 320 * line // (number + 3)
+            draw.polygon([(left + 60, 0), (left + 78, 0), (left + 18, 180), (left, 180)], fill=tuple(c // 2 for c in colour) + (255,))
+        draw.ellipse((200 - 8 * number, 40, 300 - 8 * number, 140), fill=colour + (255,))
+        picture.save(os.path.join(data, cards.FOLDER, cards.MISSION, "%d.png" % number))
+    return {cards.MISSION: list(range(1, 11))}
 
 
 def crew_emblems(data, Image, ImageDraw, cards):
@@ -320,6 +339,59 @@ def crews(data, connection, ids, now):
     store.invite(made["가나다라마바사아자차"], ids["NOVA"], ids["WWWWWWWW"], "WWWWWWWW", now=now - 86400)
     store.invite(made["OX"], ids["NOVA"], ids["JUNO"], "JUNO", now=now - 2 * 86400)
     store.invite(made["WWWWWWWWWW"], ids["RENA"], ids["BOSS"], "BOSS", now=now - 3 * 3600)
+
+
+def crew_modes(data, connection, ids, now):
+    """The two crew modes: courses for the first crew and the second, their races against each other and against a crew of
+    the game's own, some of the missions cleared (one of this week's crew missions by enough of the crew), and an admin's
+    sets: a special one with the longest words, and a hidden one without a mission."""
+    from opendmt3.server.services import catalog, missions, races
+    rng = random.Random(23)
+    plays, act = records.Records(connection), activity.Activity(connection)
+    store, mode = missions.Missions(connection), races.Races(connection)
+    songs = catalog.load(data)
+    for login in ("BOSS", "KAI", "SORA"):
+        at = now - rng.randint(2, 20) * 86400
+        session = act.start("198.51.100.7", ids[login], at=at - 600)
+        scores = [rng.randint(240000, 290000) for _ in range(3)]
+        for i, (song, score) in enumerate(zip((4, 1, 3), scores)):
+            notes = 500 + 40 * i
+            plays.add(ids[login], "198.51.100.7:50000", 1,
+                      results.stage(1, song, 1 + i, score, (4, 9, 20, 60, notes - 93), notes - 120), at=at,
+                      session_id=session)
+        act.end(session, "198.51.100.7", at=at + 30)
+        mode.offer(ids[login], session, sum(scores))
+    crew = {row["name"]: row["id"] for row in connection.execute("SELECT id, name FROM crews")}
+    for n, (login, opponent, name, won) in enumerate((
+            ("KAI", races.CREWS_FROM + crew["가나다라마바사아자차"], "가나다라마바사아자차", True),
+            ("BOSS", races.CREWS_FROM + crew["가나다라마바사아자차"], "가나다라마바사아자차", False),
+            ("SORA", races.CREWS_FROM + crew["WWWWWWWWWW"], "WWWWWWWWWW", True),
+            ("ZOE", 230, "MADE UP", True), ("KAI", races.CREWS_FROM + crew["OX"], "OX", False))):
+        mine, theirs = ([rng.randint(255000, 290000) for _ in range(3)], [rng.randint(215000, 254000) for _ in range(3)])
+        mode.keep(ids[login], None, crew_messages.race_result(results.race(
+            ids[login], opponent, won=won, scores=mine if won else theirs, theirs=theirs if won else mine)), name,
+            now - (5 - n) * 86400)
+    sets = store.sets(songs, now)
+    title = {m["number"]: m["title"] for each in sets for m in each["missions"]}
+    for each in sets:
+        for m in each["missions"]:
+            for login in ("BOSS", "KAI", "HANA"):
+                # The first of this week's crew missions by everyone, the rest here and there.
+                if rng.random() < (0.35 if m["place"] > 1 else 0.8):
+                    store.keep(ids[login], None, crew_messages.mission_result(results.cleared(
+                        ids[login], m["number"], each["kind"], rng.randint(600000, 880000), rng.random() < 0.2)),
+                        title[m["number"]], now - rng.randint(0, 6 * 86400))
+    number = store.make_set({"kind": crew_messages.SPECIAL, "title": "MADE-UP NIGHT OF LIGHTS",
+                             "words": "가상의 행사 세트입니다. 사흘 동안만 게임에 나옵니다. Made-up words as wide as two lines take.",
+                             "level": 3,
+                             "picture": 2, "starts": now - 86400, "ends": now + 2 * 86400}, "BOSS")
+    for title, effects, needs in (("Lights out", ("blind",), {"score": 600000}),
+                                  ("가상의 미션 제목", ("random", "fade_out", "blink"), {"combo": 200, "break_most": 20})):
+        store.add_mission(number, {"title": title, "stages": [{"song": song, "pattern": 2, "effects": effects}
+                                                               for song in (4, 2, 3)],
+                                   "needs": needs, "first": [1200, 40], "again": [200, 5]}, songs, "BOSS")
+    store.show("admin_%d" % number, True, "BOSS")
+    store.make_set({"kind": crew_messages.CHALLENGE, "title": "NOT READY"}, "BOSS")
 
 
 def machine_day(data, rng, now):

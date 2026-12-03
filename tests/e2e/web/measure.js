@@ -150,7 +150,7 @@ const layout = page => page.evaluate(() => {
   // (The Sign-in tab's preview is a picture of another page at a smaller scale: its parts are that page's, measured
   // there.)
   const outside = 'dialog, dialog *, .shards, .shards *, .tip, svg, svg *, script, style, option, .visually-hidden, ' +
-    '.toast, .toast *, .menu-sheet, .menu-sheet *, .trend-y, .preview-door, .preview-door *';
+    '.toast, .toast *, .menu-sheet, .menu-sheet *, .trend-y, .preview-door, .preview-door *, [role="img"] *';
   const boxes = [...document.querySelectorAll('body *')].filter(e => !e.matches(outside) && shown(e) && isBox(e) &&
     getComputedStyle(e).position !== 'fixed');
   const steps = new Set([0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 36, 40, 48, 56, 64]);
@@ -213,7 +213,8 @@ const layout = page => page.evaluate(() => {
   // wrong has its words under it.
   const forms = [];
   for (const f of document.querySelectorAll('input:not([type=hidden]):not([type=file]):not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea')) {
-    if (!shown(f) || f.closest('dialog, .preview-door')) continue;
+    // (A list kept see-through for the form alone, a sheet in its place: nothing of it is seen.)
+    if (!shown(f) || f.closest('dialog, .preview-door') || parseFloat(getComputedStyle(f).opacity) === 0) continue;
     const labelled = (f.labels && f.labels.length > 0) || f.getAttribute('aria-label') || f.getAttribute('aria-labelledby');
     if (!labelled) forms.push(name(f) + ' has no label');
     const h = Math.round(f.getBoundingClientRect().height);
