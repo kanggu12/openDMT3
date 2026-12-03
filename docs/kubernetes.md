@@ -286,7 +286,8 @@ helm upgrade dmt3 https://github.com/kanggu12/openDMT3/releases/download/v0.7.1/
 ```
 
 The old pod stops, the new one starts on the same volume, and a newer server takes the database forward on its first
-start (a copy of it is kept first). Then copy the new launcher's installer into `/data/downloads/` as above.
+start (a copy of it is kept first). That takes seconds; with a very long history, about two minutes for each million
+plays, and the chart waits for it up to half an hour. Then copy the new launcher's installer into `/data/downloads/` as above.
 
 ## Removing
 

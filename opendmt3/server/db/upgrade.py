@@ -21,6 +21,8 @@ LOCK_SECONDS = 600
 # MySQL's numbers for a statement that finds its work done: the column, the index, the table already there; a
 # DROP of what is gone.
 DONE_ALREADY = {"1060", "1061", "1050", "1091"}
+# From this version on, the count of a step's done statements names its step (the record's text).
+COUNTS_NAMED = 17
 
 
 class Newer(errors.Unsupported):
@@ -186,16 +188,27 @@ def _prepare_mysql(connection, database, steps, sqlite_steps, version, statement
             raise Newer("the database is from a newer openDMT3 (version %d, this one knows %d)" % (before, version),
                         dialect=kind)
         if before < version:
-            done = meta.get("statement", (0, None))[0]
+            done, of = meta.get("statement", (0, None))
+            if before >= COUNTS_NAMED and of != str(before + 1):
+                # A count of the step before, left by a run cut short between the version and the count's own record
+                # (releases up to 0.7.1 wrote them one after the other): no statement of this step was run.
+                done = 0
             if backup is not None and done == 0:
                 backup(before)
             for number in range(before, version):
                 step = statements(steps[number], kind)
                 for index in range(done, len(step)):
                     _run_once(connection, step[index])
-                    _set(connection, "statement", index + 1)
-                _set(connection, "version", number + 1)
-                _set(connection, "statement", 0)
+                    _set(connection, "statement", index + 1, str(number + 1))
+                # Both or neither: a new version beside the old count would begin the next step in its middle.
+                connection.begin()
+                try:
+                    _set(connection, "version", number + 1)
+                    _set(connection, "statement", 0)
+                    connection.commit()
+                except BaseException:
+                    connection.rollback()
+                    raise
                 done = 0
         return before
     finally:

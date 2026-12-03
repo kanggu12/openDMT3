@@ -258,8 +258,9 @@ spec:
             periodSeconds: 20
             timeoutSeconds: 5
             failureThreshold: 3
-          # The first start makes the database and the site's signing secret; a few seconds, a little more on a
-          # slow volume.
+          # The first start makes the database and the site's signing secret: a few seconds. A newer release's first start
+          # takes the database forward, about 100 seconds a million plays (more on a slow volume), and must not be stopped in
+          # the middle: up to half an hour.
           startupProbe:
             httpGet:
               {{- if eq $role "all" }}
@@ -271,7 +272,7 @@ spec:
               port: ops
               {{- end }}
             periodSeconds: 2
-            failureThreshold: 60
+            failureThreshold: 900
           securityContext:
             allowPrivilegeEscalation: false
             # The server writes into /data alone; the song list's unpacking works there too.

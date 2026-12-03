@@ -29,11 +29,10 @@ def _of_record(dialect, at, size):
             digits = "instr('0123456789ABCDEF', substr(hex(record), %d, 1)) - 1"
             return "((%s) * 16 + %s)" % (digits % (2 * place + 1), digits % (2 * place + 2))
         if dialect == "postgresql":
-            return "get_byte(record, %d)" % place
+            # An INTEGER (32 bits) of its own: every byte as a BIGINT, or a fourth byte of 128 and more is past its end.
+            return "CAST(get_byte(record, %d) AS BIGINT)" % place
         return "ORD(SUBSTRING(record, %d, 1))" % (place + 1)
-    # PostgreSQL's get_byte is an INTEGER (32 bits): the number is made as a BIGINT.
-    first = "CAST(%s AS BIGINT)" % byte(at) if dialect == "postgresql" else byte(at)
-    return "(%s)" % " + ".join([first] + ["%d * %s" % (256 ** i, byte(at + i)) for i in range(1, size)])
+    return "(%s)" % " + ".join([byte(at)] + ["%d * %s" % (256 ** i, byte(at + i)) for i in range(1, size)])
 
 
 def _results_step(dialect):

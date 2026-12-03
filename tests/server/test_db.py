@@ -72,6 +72,10 @@ def plays_before_results(rng, count=400):
     stage = results.stage(0, 9, 1, 200000, (0, 0, 0, 0, 300), 300, 100, 200)
     for score, record in ((4530, b"\x00"), (777, stage["raw"]), (5, bytes(47))):
         out.append(((0, 9, 1, score, "0,0,0,0,0,0,0", record), (score, 0, 0, None)))
+    # Bytes no game sends, which were kept as they came: every one of its numbers at its end.
+    most = messages.NUMBER_MOST
+    stage = results.stage(1, 9, 1, most, (0, 0, 0, 0, 300), most, most, most)
+    out.append(((1, 9, 1, most, ",".join(map(str, stage["counts"])), stage["raw"]), (3 * most, most, 5, 0)))
     return out
 
 

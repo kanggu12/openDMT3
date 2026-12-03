@@ -639,6 +639,9 @@ class MySQLTest(Cases, unittest.TestCase):
     def test_an_upgrade_cut_short_goes_on_from_the_next_statement(self):
         _cut_short(self)
 
+    def test_an_upgrade_of_two_steps_finishes_wherever_it_was_cut(self):
+        _two_steps_cut_short(self)
+
     def test_a_first_start_cut_short_where_it_keeps_its_record_finishes_as_one_made_at_once(self):
         _first_start_cut_short(self)
 
@@ -649,6 +652,9 @@ class MariaDBTest(Cases, unittest.TestCase):
 
     def test_an_upgrade_cut_short_goes_on_from_the_next_statement(self):
         _cut_short(self)
+
+    def test_an_upgrade_of_two_steps_finishes_wherever_it_was_cut(self):
+        _two_steps_cut_short(self)
 
     def test_a_first_start_cut_short_where_it_keeps_its_record_finishes_as_one_made_at_once(self):
         _first_start_cut_short(self)
@@ -673,6 +679,65 @@ def _cut_short(case):
             columns = baseline.read_server(connection, case.kind)["cabinets"]["columns"]
             case.assertEqual(columns[-2:], ("a", "b"))
             case.assertEqual(upgrade.version_of(connection, case.kind), db.VERSION + 1)
+    finally:
+        database.close()
+
+
+def _two_steps_cut_short(case):
+    """DB-29: a v0.7.1 database brought up by two steps, cut at each of the records the upgrade writes; and one the old
+    release left with its last step's count (its version written, the cut before the count's own record): the next open runs
+    every statement that was not done, with a backup asked for first where none was."""
+    later = [{kind: ["ALTER TABLE cabinets ADD COLUMN %s BIGINT" % name for name in names]
+              for kind in ("sqlite", "postgresql", "mysql")} for names in (("a", "b", "c"), ("d", "e"))]
+    steps = db.STEPS[:17] + later
+
+    class Cut(Exception):
+        pass
+
+    def opened(database, at=None):
+        """One upgrade, cut before the `at`th record it would write; the backups it asked for."""
+        backups, written, real = [], [], upgrade._set
+
+        def record(connection, name, value, text=None):
+            if len(written) == at:
+                raise Cut
+            written.append(name)
+            real(connection, name, value, text)
+        with mock.patch.object(upgrade, "_set", record):
+            try:
+                upgrade.prepare(database, steps, 19, db.statements, "test", backup=backups.append)
+            except Cut:
+                return backups, True
+        return backups, False
+
+    def made():
+        database = servers.Database(case.scratch.new(), db.dialect_for(case.kind))
+        upgrade.prepare(database, db.STEPS[:17], 17, db.statements, "test")
+        return database
+
+    def finished(database, what):
+        with database.connect() as connection:
+            columns = baseline.read_server(connection, case.kind)["cabinets"]["columns"]
+            meta = upgrade._meta(connection)
+        case.assertEqual((columns[-5:], meta["version"][0], meta["statement"][0]), (("a", "b", "c", "d", "e"), 19, 0), what)
+
+    at, cut = 0, True
+    while cut:
+        database = made()
+        try:
+            _, cut = opened(database, at)
+            opened(database)
+            finished(database, "cut before record %d" % at)
+        finally:
+            database.close()
+        at += 1
+    case.assertEqual(at - 1, 5 + 2 * 2)
+    database = made()
+    try:
+        with database.connect() as connection:
+            upgrade._set(connection, "statement", 2)
+        case.assertEqual(opened(database), ([17], False))
+        finished(database, "an old count left")
     finally:
         database.close()
 
