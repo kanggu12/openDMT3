@@ -6,6 +6,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-04
+
 The game's online modes play on your server: CREW RACE against other crews' best sessions, and CREW CHALLENGE with its
 missions. What the result screen shows is kept and shown, CLUB's DJ sets with it. The game shows the player's crew and
 plays with the note skin they chose. The picture can be drawn finer than the screen, with the game's own pictures
@@ -694,7 +696,8 @@ and in the game, new ways to run a server, and TECHNIKA 3's look for the launche
 - Updates inside the launcher, signed by the project, and an installer with repair and removal, in English and
   Korean.
 
-[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/kanggu12/openDMT3/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/kanggu12/openDMT3/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/kanggu12/openDMT3/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/kanggu12/openDMT3/compare/v0.5.0...v0.6.0
