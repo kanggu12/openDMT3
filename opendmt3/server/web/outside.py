@@ -102,7 +102,7 @@ class StandingRunner:
     """Each provider's standing check (services/standing.py), every check_minutes, on a thread of its own (a daemon: it
     ends with the server), for the providers whose standing is checked (a directory's search, an OpenID Connect
     provider's offline refresh). The first run of each comes check_minutes after the server starts; the admin's Check
-    now runs one at once (signin_tab.check). In the split this is the lease holder's alone."""
+    now runs one at once (signin_tab.check). In a split the admin service alone runs it (app.Site.wake)."""
 
     # How often the thread looks for a provider whose check is due (seconds); the shortest check it runs (minutes).
     EVERY, SHORTEST = 60, 5

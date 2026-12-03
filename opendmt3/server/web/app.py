@@ -336,9 +336,22 @@ class Site:
         self.launchers = launchers_mod.Rows(connect, unsigned=self._presence.anonymous if role == "admin" else None,
                                             later=later)
         rec.share()
+        # The machine's points count the cabinets of the game service's rows (this process has no game server), in the
+        # admin service; the site service reads that service's day (wake()).
+        self.machine.cabinets = self._cabinets_online
+        self.machine.elsewhere = role != "admin"
         # Its own requests log in the shared data folder (logs/requests.site.log, requests.admin.log): two processes
         # never write and turn over one file.
         self.requests = requestlog.for_dir(self.data_dir, name="requests.%s.log" % role)
+
+    def wake(self):
+        """The site's own threads started, once: the machine's points (services/machine.py) and the providers' standing
+        check (outside.StandingRunner). One process of a server runs them: in a split the admin service alone (two
+        checks at once would both use a provider's one-time refresh token, and it then refuses the player)."""
+        if self.role == "site":
+            return
+        self.machine.start()
+        self.standing.start()
 
     def _cabinets_online(self):
         """How many cabinets are connected now (the machine's points count them)."""
@@ -1121,8 +1134,7 @@ class Logged:
             await self.app(scope, receive, send)
             return
         # The sampler's thread, once per data folder (a look at a flag after that), and the providers' standing check.
-        self.site.machine.start()
-        self.site.standing.start()
+        self.site.wake()
         path = scope["path"]
         if free(path) or path.startswith(UNLOGGED):
             await self.app(scope, receive, send)

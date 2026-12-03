@@ -409,6 +409,9 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         if role != "all":
             # One service of a split: the game read from its rows, the launchers and the change count shared.
             site.split(role)
+            # Its threads now (the admin service's: the machine's points, the providers' standing check), where one
+            # process starts them at its first request: the admin pages may have none for days.
+            site.wake()
         # An address to open on this PC: a server on every address (0.0.0.0, ::) is on the loopback one too,
         # the name the owner's first-run page asks for (web.common._local).
         shown = {"0.0.0.0": "127.0.0.1", "::": "[::1]"}.get(web_host(args), web_host(args))

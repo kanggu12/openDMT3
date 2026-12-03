@@ -129,6 +129,45 @@ class RoleTest(unittest.TestCase):
         self.assertEqual(seen, [["site"]])
         self.assertEqual(self.presence_rows(), [])
 
+    def test_one_service_keeps_the_machines_day_and_checks_the_providers(self):
+        # SPLIT-31: a request to each site service of a split: the admin service alone starts the standing check (run
+        # by two, a provider's one-time refresh token was used twice and the player refused) and the machine's points,
+        # which count the game service's cabinets; the site service reads the day the admin service wrote.
+        try:
+            from starlette.testclient import TestClient
+            from opendmt3.server.web.app import Site, create_app
+        except ImportError:
+            self.skipTest("needs the web libraries")
+        from unittest import mock
+        from opendmt3.server.services import machine, presence, records
+        self.addCleanup(records.share, False)
+        started, sites = [], {}
+        # Each service a process of its own: no sampler shared through this one's.
+        with mock.patch.object(machine.Sampler, "start", lambda sampler: started.append((role, "machine"))):
+            for role in ("site", "admin", "all"):
+                with mock.patch.object(machine, "_samplers", {}):
+                    site = sites[role] = Site(self.data)
+                if role != "all":
+                    site.split(role)
+                with mock.patch.object(site.standing, "start", lambda: started.append((role, "standing"))):
+                    TestClient(create_app(site)).get("/login")
+        # Asked at each request (a look at a flag once they run).
+        self.assertEqual(sorted(set(started)), [("admin", "machine"), ("admin", "standing"), ("all", "machine"),
+                                                ("all", "standing")])
+        # The game service's row of presence says two cabinets: the admin service's points count them.
+        connection = sites["admin"].connect()
+        try:
+            presence.write(connection, "game", "pod-a:1", 1, True, {"links": [{"online": True}, {"online": True}]})
+        finally:
+            connection.close()
+        self.assertEqual(sites["site"].machine.figures()["points"], [])
+        point = sites["admin"].machine.keep()
+        self.assertEqual(point["cabinets"], 2)
+        self.assertEqual(sites["site"].machine.figures()["points"], [point])
+        sites["admin"].machine.keep()
+        self.assertEqual(len([p for p in sites["site"].machine.slots() if p]), 1)
+        self.assertEqual(len(sites["site"].machine.figures()["points"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

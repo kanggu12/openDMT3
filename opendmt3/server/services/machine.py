@@ -177,6 +177,10 @@ class Sampler:
         self._lock = threading.Lock()
         self._thread = None
         self._loaded = False
+        # Another process of this server keeps the points (a split's admin service; this one is its site): each ask
+        # reads the day that one wrote (_follow).
+        self.elsewhere = False
+        self._read_at = None
 
     @property
     def path(self):
@@ -201,6 +205,21 @@ class Sampler:
             if self.points:
                 # The charts' day began at the first point kept.
                 self.since = min(self.since, self.points[0]["at"])
+
+    def _follow(self):
+        """The day another process of this server keeps (elsewhere), read from its file when it wrote a new point."""
+        if not self.elsewhere:
+            return
+        try:
+            written = os.stat(self.path).st_mtime_ns
+        except OSError:
+            return
+        if written == self._read_at:
+            return
+        self._read_at, self._loaded = written, False
+        with self._lock:
+            self.points.clear()
+        self.load()
 
     def start(self):
         """The thread that looks and keeps points, once per sampler (a daemon: it ends with the server)."""
@@ -259,7 +278,7 @@ class Sampler:
 
     def _write(self, points):
         """The day's points written whole, through a file beside it: a restart reads the old day or the new one."""
-        # A file of this process's own (a split's site and admin services each sample their own day).
+        # A file of this process's own beside it: two servers started on one folder never write into one.
         part = "%s.%d.part" % (self.path, os.getpid())
         if not os.path.isdir(self.data_dir):
             return
@@ -275,6 +294,7 @@ class Sampler:
         """The machine now and over the day, as numbers: processors (count), uptime (seconds), cpu (percent now),
         memory and disk ({"total", "used"}, the disk's "free" too), load (1, 5, 15 minutes), since (when the day's
         points began) and the points themselves, oldest first."""
+        self._follow()
         with self._lock:
             points = [dict(p) for p in self.points]
             now = self.now
@@ -287,6 +307,7 @@ class Sampler:
         """The last day as KEEP five-minute slots ending at `end` (now), oldest first, each the point kept in it or
         None: a chart's columns, gaps where the server was not running."""
         end = self.clock() if end is None else end
+        self._follow()
         with self._lock:
             points = list(self.points)
         out = [None] * KEEP
