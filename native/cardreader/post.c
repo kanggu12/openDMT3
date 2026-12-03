@@ -128,7 +128,8 @@ static int g_toned;
 static IDirect3DTexture9 *g_untoned;
 static IDirect3DSurface9 *g_untoned_s;
 /* The bars as the game's picture, blurred: the frame averaged (as the glass's is), and the bars' small picture twice, one
- * read while the other is drawn, in halves so that its slow steps are not lost between 256 levels. The one to show, and
+ * read while the other is drawn, in 16 bits a colour so that its slow steps are not lost between 256 levels (in halves
+ * they would be: at 240 frames a second a step is a 360th of the way left, less than a half's own). The one to show, and
  * when it was drawn (0: not since the textures were made). */
 static IDirect3DTexture9 *g_bars_down, *g_bars_state[2];
 static int g_bars_at;
@@ -558,8 +559,8 @@ int post_client_fits(void)
     return r.right == g_bb_w && r.bottom == g_bb_h;
 }
 
-/* Whether the device reads a texture of four halves with a linear filter (every card of shader model 3 but the oldest). */
-static int filters_halves(IDirect3DDevice9 *dev)
+/* Whether the device reads a texture of `f` with a linear filter. */
+static int filters(IDirect3DDevice9 *dev, D3DFORMAT f)
 {
     IDirect3D9 *d3d = NULL;
     D3DDEVICE_CREATION_PARAMETERS cp;
@@ -568,7 +569,7 @@ static int filters_halves(IDirect3DDevice9 *dev)
              SUCCEEDED(IDirect3DDevice9_GetCreationParameters(dev, &cp)) &&
              SUCCEEDED(IDirect3D9_GetAdapterDisplayMode(d3d, cp.AdapterOrdinal, &mode)) &&
              SUCCEEDED(IDirect3D9_CheckDeviceFormat(d3d, cp.AdapterOrdinal, cp.DeviceType, mode.Format,
-                                                    D3DUSAGE_QUERY_FILTER, D3DRTYPE_TEXTURE, D3DFMT_A16B16G16R16F));
+                                                    D3DUSAGE_QUERY_FILTER, D3DRTYPE_TEXTURE, f));
     DROP(d3d);
     return ok;
 }
@@ -905,13 +906,13 @@ static int make_default_at(IDirect3DDevice9 *dev)
     if (!glass)
         for (int i = 0; i < 4; i++)
             DROP(g_blur[i]);
-    /* The bars' picture; a device that has none of it (or does not filter halves) has the dark bars. */
+    /* The bars' picture; a device that has none of it (or does not filter 16 bits a colour) has the dark bars. */
     g_bars_when = 0;
     if ((g_settings.bars == BARS_BLUR || g_every_pass) &&
-        !(g_code_ps[PASS_BARS] && g_code_ps[PASS_BARS_STATE] && filters_halves(dev) &&
+        !(g_code_ps[PASS_BARS] && g_code_ps[PASS_BARS_STATE] && filters(dev, D3DFMT_A16B16G16R16) &&
           rt_texture(dev, BLUR_W, BLUR_H, D3DFMT_X8R8G8B8, &g_bars_down, "the frame averaged for the bars") &&
-          rt_texture(dev, BARS_W, BARS_H, D3DFMT_A16B16G16R16F, &g_bars_state[0], "the bars' picture") &&
-          rt_texture(dev, BARS_W, BARS_H, D3DFMT_A16B16G16R16F, &g_bars_state[1], "the bars' picture"))) {
+          rt_texture(dev, BARS_W, BARS_H, D3DFMT_A16B16G16R16, &g_bars_state[0], "the bars' picture") &&
+          rt_texture(dev, BARS_W, BARS_H, D3DFMT_A16B16G16R16, &g_bars_state[1], "the bars' picture"))) {
         ingame_log("post: no blurred picture for the bars on this device: they stay dark");
         DROP(g_bars_down);
         DROP(g_bars_state[0]);

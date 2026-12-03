@@ -286,6 +286,14 @@ static void test_bars(void)
     float rest = 1;
     for (int i = 0; i < 240; i++)
         rest *= 1 - bars_follow(1.0f / 240);
+    /* And kept in 16 bits a colour between two frames, as the card keeps it: within a level of 255 of where it goes, from
+     * below and from above, 20 s of 240 frames each. */
+    double kept[2] = {0, 1};
+    for (int side = 0; side < 2; side++)
+        for (int i = 0; i < 20 * 240; i++)
+            kept[side] = floor((kept[side] + (160 / 255.0 - kept[side]) * bars_follow(1.0f / 240)) * 65535 + 0.5) / 65535;
+    check(fabs(kept[0] - 160 / 255.0) < 1 / 255.0 && fabs(kept[1] - 160 / 255.0) < 1 / 255.0,
+          "bars: there at 240 frames a second too, in what is kept of them");
     check(bars_follow(-1) == 1 && bars_follow(0) == 0 && fabsf(1 - rest - bars_follow(1)) < 0.001f &&
               fabsf(bars_follow(BARS_SECONDS) - 0.632f) < 0.001f, "bars: followed by the time gone, whatever the frame rate");
 }
