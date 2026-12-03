@@ -98,10 +98,13 @@ class Races:
         """{account: their course's stages, in the order they were played} for rows of (account_id, session_id)."""
         whose = {row["session_id"]: row["account_id"] for row in rows}
         out = {row["account_id"]: [] for row in rows}
-        for play in self._of("SELECT session_id, account_id, song, pattern, score, counts, record FROM plays"
-                             " WHERE session_id IN (%%s) AND mode = %d ORDER BY id" % POP, whose):
+        # By their sessions alone, the mode looked at here: SQLite would read every play of the mode instead (it takes the
+        # index that begins with it for the better one once two sessions are asked for).
+        for play in self._of("SELECT session_id, account_id, mode, song, pattern, score, counts, record FROM plays"
+                             " WHERE session_id IN (%s) ORDER BY id", whose):
             # A record of another length is one the game did not send (an old test's): no stage to race.
-            if whose[play["session_id"]] == play["account_id"] and len(play["record"] or b"") == messages.RECORD_SIZE:
+            if play["mode"] == POP and whose[play["session_id"]] == play["account_id"] \
+                    and len(play["record"] or b"") == messages.RECORD_SIZE:
                 out[play["account_id"]].append(stage(play))
         return out
 

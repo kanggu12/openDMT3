@@ -72,8 +72,9 @@ enlarged, its colors set and its bars filled.
 - A result is kept once when the connection to the database server goes between its commit and its answer. Before, its
   stages were there twice.
 - A score no stage can have is refused, as a song the game does not have was.
-- On SQLite, a new crew or account never gets the number of one that is gone, whose lines in the change log came with
-  it.
+- A new crew or account never gets the number of one that is gone, whose lines in the change log came with it, on
+  SQLite and on a database server the data was copied to.
+- Crew points the server counts for a session whose results waited for the database are of the week it was played in.
 - The Helm chart gives an upgrade of a very long history up to half an hour. Before, Kubernetes stopped the server
   after two minutes and began again.
 

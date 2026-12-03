@@ -342,6 +342,13 @@ class DatabaseTest(unittest.TestCase):
                           ("ALL", "DJ9", 30)] if crews_found[0]["name"] == "CREW0" else
                          [("ALL", "DJ9", 30)] + [("CREW%d" % n, "DJ%d" % n, 30) for n in range(4)])
         self.assertEqual([(m["dj"], m["score"]) for m in members], [("DJ%d" % n, 600000 + 3 * n) for n in (9, 8, 7, 6)])
+        # The plays of the courses are found by their sessions, however many plays of the mode there are.
+        asked(lambda: self.races.members(self.mika["id"], crew, tables, self.songs))
+        plans = [" ".join(row[3] for row in self.db.execute("EXPLAIN QUERY PLAN " + sql)) for sql in told
+                 if sql.startswith("SELECT session_id, account_id, mode,")]
+        self.assertTrue(plans)
+        for plan in plans:
+            self.assertIn("plays_by_session (session_id=?)", plan)
 
     def test_races_are_counted_for_the_crew_and_the_player(self):
         # CREWMODE-08

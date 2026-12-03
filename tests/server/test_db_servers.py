@@ -491,6 +491,36 @@ class Cases:
 
     # --------------------------------------------------------------------------------------- the session
 
+    def test_a_number_that_is_gone_is_not_given_again_after_a_copy(self):
+        # DB-31: the change log and the races go on naming it.
+        from opendmt3.server.db import copy
+        from opendmt3.server.services import accounts, crews
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        path = os.path.join(folder, "openDMT3.sqlite")
+        own = db.connect(path)
+        rows = [accounts.Accounts(own).create(name, "pass1234", name) for name in ("NOVA", "RIO", "KAI")]
+        made = [crews.Crews(own).make(row["id"], "OF " + row["login_id"], row["login_id"]) for row in rows]
+        crews.Crews(own).disband(made[2], "KAI")
+        accounts.Accounts(own).delete("KAI")
+        own.close()
+        there = self.scratch.new()
+        copy.copy(path, there)
+        database = db.open_database(there, made_by="test")
+        try:
+            connection = database.connect()
+            try:
+                for n in (1, 2):
+                    new = accounts.Accounts(connection).create("MIA%d" % n, "pass1234", "MIA%d" % n)
+                    self.assertEqual(new["id"], rows[2]["id"] + n)
+                    self.assertEqual(crews.Crews(connection).make(new["id"], "NEW %d" % n, new["login_id"]), made[2] + n)
+                    said = connection.execute("SELECT what FROM changes WHERE crew_id = ?", (made[2] + n,)).fetchall()
+                    self.assertEqual([r[0] for r in said], ["made the crew NEW %d" % n])
+            finally:
+                connection.release()
+        finally:
+            database.close()
+
     def test_the_session_is_set_as_the_layer_says(self):
         game = self.database.connect("game")
         try:

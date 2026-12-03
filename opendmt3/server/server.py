@@ -650,7 +650,8 @@ class GameServer:
                 # the player's crew, if they are in one.
                 bonus = self._crew_bonus(mode)
                 if bonus:
-                    crews.Crews(self._db()).credit(row["id"], bonus, "server", session_id=self._session_kept(session))
+                    crews.Crews(self._db()).credit(row["id"], bonus, "server",
+                                                          session_id=self._session_kept(session), now=at)
             if mode == races.POP and len(cleared) == races.STAGES and self._session_kept(session) is not None:
                 # Three stages of POP cleared in one session: what others race, when no session before it was better.
                 races.Races(self._db()).offer(row["id"], session, sum(cleared))
@@ -755,10 +756,12 @@ class GameServer:
 
     async def _forget_marks(self):
         """The marks no write is tried under any more go; none while the spool holds a result (its own may be among them)."""
-        if self.spool is not None and self.spool.counts()["waiting"]:
-            return
+        def forget():
+            # Asked on the database's thread, the one a replay holds the spool on: the game's loop would wait that long.
+            if self.spool is None or not self.spool.counts()["waiting"]:
+                db.forget_marks(self._db(), time.time() - MARKS_KEPT)
         try:
-            await self.database(db.forget_marks, self._db(), time.time() - MARKS_KEPT)
+            await self.database(forget)
         except Exception as e:  # noqa: BLE001 - the database held or away: tomorrow's round
             log.warning("the results' old marks stay another day (%s)", e)
 
@@ -1058,8 +1061,9 @@ def _why_not_kept(mode, record, songs):
 
 
 def _stages_in(record):
-    """How many stages a result is of, for STAGES_PER_LOGIN: one, or those of a CLUB set (which earns each one's experience)."""
-    return len(record.get("stages") or (record,))
+    """How many stages a result is of, for STAGES_PER_LOGIN: one, or a CLUB set's four (which earns the experience of each;
+    a set of one long song stands for four: messages.set_patterns)."""
+    return messages.SET_STAGES if record.get("stages") else 1
 
 
 def _not_kept(conn, why):

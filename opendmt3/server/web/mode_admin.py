@@ -141,7 +141,9 @@ def routes(site):
         """What a set's switch did, in words: shown, it is in the game, or why it is not yet."""
         if not shown:
             return w("admin.missions.done.hidden", set=title)
-        state = _state(views.admin_set(site, key), time.time())
+        found = views.admin_set(site, key)
+        # One of the server's own that the song list has no charts for now (switched on from a page still open) is not there.
+        state = _state(found, time.time()) if found else ("songs", None)
         if state is None or state[0] == "room":
             # A list of crew missions that is full has no room for all of a set's, but it may have some.
             return w("admin.missions.done.shown", set=title)

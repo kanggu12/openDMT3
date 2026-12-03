@@ -1353,14 +1353,15 @@ def insert_id(connection, sql, parameters=()):
 def insert_new(connection, table, logged, values):
     """Insert a row of `values` ({column: value}) into a table whose rows other tables and the change log go on naming by
     their number once they are gone (`logged`, the change log's column for them), and give its number: one no row had.
-    SQLite gives the newest row's number again when that row is gone, and a new crew would come with the last one's lines
-    and races; a server's own counter never goes back."""
-    if isinstance(connection, sqlite3.Connection):
-        last = connection.execute("SELECT MAX(COALESCE((SELECT MAX(id) FROM %s), 0), COALESCE((SELECT MAX(%s) FROM"
-                                  " changes), 0))" % (table, logged)).fetchone()[0]
-        values = dict(values, id=last + 1)
-    return insert_id(connection, "INSERT INTO %s (%s) VALUES (%s)" % (table, ", ".join(values),
-                                                                      ", ".join("?" * len(values))), tuple(values.values()))
+    Inside a write transaction (immediate), the only one there is. SQLite gives the newest row's number again when that row
+    is gone, a server's counter starts after the rows a copy or a restore brought, and a new crew would come with the last
+    one's lines and races."""
+    there, named = (connection.execute("SELECT MAX(%s) FROM %s" % each).fetchone()[0] or 0
+                    for each in (("id", table), (logged, "changes")))
+    values = dict(values, id=max(there, named) + 1)
+    connection.execute("INSERT INTO %s (%s) VALUES (%s)" % (table, ", ".join(values), ", ".join("?" * len(values))),
+                       tuple(values.values()))
+    return values["id"]
 
 
 def dialect_of(connection):

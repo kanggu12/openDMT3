@@ -147,6 +147,15 @@ class KeptResultsTest(game.LoopTest):
         self.client.write(CLUB)
         await self.settle()
         self.assertEqual(len(self.kept()), 3)
+        # One of a single long song stands for four, in its experience and here.
+        await self.card(self.row["card"])
+        await self.login_answer()
+        one = bytearray(CLUB)
+        struct.pack_into("<I", one, 12 + messages.SET_STAGES_AT, 1)
+        for _ in range(5):
+            self.client.write(bytes(one))
+        await self.settle()
+        self.assertEqual(len(self.kept()), 5)
 
     async def test_a_set_the_game_cannot_have_sent_is_not_kept(self):
         # RESULT-06

@@ -2,6 +2,7 @@
 a bounded number; a replay writes each result once and in order, through the layer's mark even after a crash between
 the result's commit and the entry's removal; the checks' refusals kept aside; results put while a replay runs."""
 
+import asyncio
 import os
 import shutil
 import sqlite3
@@ -225,6 +226,59 @@ class GameServerSpoolTest(unittest.TestCase):
         self.assertEqual(plays[0][2], stage(56, 1000)["raw"])
         self.assertTrue(all(sent - 2 <= at <= sent + 1 for (at,) in shared.execute("SELECT played_at FROM plays")))
         self.assertEqual(spool.replay(game._replay_one), {"done": 0, "refused": 0, "left": 0})
+
+    def test_the_old_marks_wait_for_the_spool_on_the_databases_thread(self):
+        # SPOOL-09: a replay holds the spool for as long as it writes; the game answers its cabinets meanwhile.
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data)
+        spool = sp.Spool(sp.path_for(data))
+        self.addCleanup(spool.close)
+
+        async def run():
+            game = srv.GameServer("127.0.0.1", 0, spool=spool)
+            await game.start()
+            try:
+                spool.lock.acquire()
+                looked = asyncio.ensure_future(game._forget_marks())
+                try:
+                    # (Asked on the loop, the spool's lock would never come free here: let go of after a while.)
+                    freed = threading.Timer(5, spool.lock.release)
+                    freed.start()
+                    started = time.monotonic()
+                    await asyncio.sleep(0.05)
+                    waited = time.monotonic() - started
+                    self.assertFalse(looked.done())
+                finally:
+                    freed.cancel()
+                    if spool.lock.locked():
+                        spool.lock.release()
+                await looked
+                return waited
+            finally:
+                await game.close()
+        self.assertLess(asyncio.run(run()), 3)
+
+    def test_crew_points_the_server_counts_are_of_the_moment_of_the_play(self):
+        # SPOOL-10: sent on a Sunday night, written on the Monday after: the week before's.
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data)
+        shared = db.connect(os.path.join(data, "openDMT3.sqlite"))
+        self.addCleanup(shared.close)
+        nova = acc.Accounts(shared).create("NOVA", "pass1234", "NOVA")
+        crews.Crews(shared).make(nova["id"], "ONE", "NOVA")
+        spool = sp.Spool(sp.path_for(data))
+        self.addCleanup(spool.close)
+        game = srv.GameServer(accounts=acc.Accounts(shared), records=rec.Records(shared), spool=spool)
+        monday = act.week_start(time.time())
+        stage = results.stage(0, 56, 1, 1000, (1, 2, 3, 4, 5), 6)
+        with mock.patch.object(game, "tables", return_value={"crew_points": [[12]]}):
+            with mock.patch("time.time", return_value=monday - 60), mock.patch.object(
+                    spool, "counts", return_value={"waiting": 1, "refused": 0}):
+                game.keep_results("NOVA", "198.51.100.7", None, 0, [stage], 0, count_crew=True)
+            with mock.patch("time.time", return_value=monday + 60):
+                self.assertEqual(spool.replay(game._replay_one)["done"], 1)
+        self.assertEqual([tuple(r) for r in shared.execute("SELECT points, source, at FROM crew_points")],
+                         [(12, "server", monday - 60)])
 
     def test_the_points_a_session_earned_wait_with_its_results(self):
         # A session's MAX points and crew points come just before its results: none is lost while the database is held.

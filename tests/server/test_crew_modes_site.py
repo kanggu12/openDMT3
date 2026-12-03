@@ -288,6 +288,15 @@ class MissionsAdminTest(ModesBase):
         self.on(accounts.Accounts, "set_disabled", "MIA", True)
         self.assertEqual(head()[4:8:2], ["1", "1"])
 
+    def test_a_set_the_song_list_has_no_charts_for_is_switched_and_says_why(self):
+        # CREWSITE-23: from a page still open, the song list gone since.
+        token = self.form_token(self.client, LIST)
+        self.client.post(LIST, data={"action": "hide", "key": "warm_up", "csrf": token})
+        os.remove(os.path.join(self.tmp, catalog.FILE))
+        answer = self.client.post(LIST, data={"action": "show", "key": "warm_up", "csrf": token})
+        self.assertEqual(answer.status_code, 200)
+        self.assertIn("is switched on, but not in the game yet (Songs missing from the song list)", self.toast(answer.text))
+
     def test_the_list_shows_and_hides_each_set(self):
         # CREWSITE-08
         page = self.client.get(LIST).text
