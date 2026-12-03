@@ -166,6 +166,10 @@ session of another crew, stage by stage; and clear missions, seven sets that sta
 a crew finishes together. An admin makes more of them on the site ([crew races and
 missions](docs/server.md#crew-races-and-missions)).
 
+<p align="center">
+  <img src="docs/images/crew-modes.webp" alt="The players' site with made-up players, crews and songs, two pages side by side. CREW CHALLENGE's missions: 9 of 38 cleared, 2 of 3 of this week's, 1 of 3 crew missions and a crew bonus of 10 per cent over two sets, THIS WEEK and CREW MISSION, each mission with what it needs, its three songs, and the player's best with its rank, how many members cleared it, or what it gives. A crew's page: its race course, DJ NOVA's 863,550 over three stages with each stage's song, pattern, level and score, and beside it the crew's latest races, won and lost, each with both scores" width="100%">
+</p>
+
 **Not yet:** every finger on a touch screen plays, but no real touch screen has tried it. Motion clarity and the flip model
 are experiments, off by default.
 
