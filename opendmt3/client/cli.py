@@ -33,7 +33,7 @@
                                        brightness, contrast, saturation, gamma=-50..50 (0 the game's own),
                                        frame_pacing=music|even|game, show_fps=on|off,
                                        fps_position=top_left|top_right|bottom_left|bottom_right,
-                                       picture_shape=keep|fill, render_size=game|display (the game
+                                       picture_shape=keep|fill, bars=dark|blur (beside a kept shape), render_size=game|display (the game
                                        drawn at its own 1280x768 or at the screen's size),
                                        pass_times=on|off (the picture's GPU time by pass, into the log
                                        when the game closes), motion_clarity=off|crt|bfi,
@@ -753,6 +753,8 @@ def parse(argv):
                         + ", fps_position " + "|".join(choices.FPS_POSITIONS)
                         # The picture's shape: the game's own kept (the default) or the window filled.
                         + ", picture_shape " + "|".join(choices.PICTURE_SHAPES)
+                        # What the bars beside a kept shape hold.
+                        + ", bars " + "|".join(choices.BARS)
                         # The size the game draws at: its own 1280x768 (the default) or the screen's.
                         + ", render_size " + "|".join(choices.RENDER_SIZES)
                         # The Sound page's Mixer, by the layer's names.

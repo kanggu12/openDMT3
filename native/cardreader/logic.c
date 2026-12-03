@@ -55,7 +55,7 @@ const char *const SETTINGS_NAMES[] = {"OPENDMT3_LANGUAGE", "OPENDMT3_CURSOR", "O
                                       "OPENDMT3_PASS_TIMES", "OPENDMT3_LOW_LATENCY", "OPENDMT3_SOUND_PATH",
                                       "OPENDMT3_RENDER", "OPENDMT3_AUDIO_OFFSET", "OPENDMT3_MOTION_CLARITY",
                                       "OPENDMT3_FLIP_MODEL", "OPENDMT3_BRIGHTNESS", "OPENDMT3_CONTRAST",
-                                      "OPENDMT3_SATURATION", "OPENDMT3_GAMMA",
+                                      "OPENDMT3_SATURATION", "OPENDMT3_GAMMA", "OPENDMT3_BARS",
                                       /* The sound's values, read by soundset.c itself (settings_read passes them). */
                                       "OPENDMT3_SOUND_VALUES"};
 
@@ -124,6 +124,11 @@ void settings_read(Settings *s, const char *name, const char *value)
     } else if (!strcmp(name, "OPENDMT3_PICTURE_SHAPE")) {
         /* "fill" stretches; anything else keeps the game's shape (the default). */
         s->fill = same(value, "fill");
+    } else if (!strcmp(name, "OPENDMT3_BARS")) {
+        /* A known name; anything else leaves the default, dark. */
+        int b = bars_from_name(value);
+        if (b >= 0)
+            s->bars = b;
     } else if (!strcmp(name, "OPENDMT3_AUDIO_OFFSET")) {
         /* Whole milliseconds 0 to AUDIO_OFFSET_MAX only; anything else leaves the default (none). */
         char *end = NULL;

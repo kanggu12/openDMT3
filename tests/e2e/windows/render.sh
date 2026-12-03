@@ -10,8 +10,9 @@
 # reset (as the game makes one when its window turns between full screen and a window). Then the same supersampled, with
 # two and with four pixels drawn for each of the picture's, and stepped down while it runs as the safety net does. Then the
 # picture's tone (brightness, contrast, saturation, gamma) over every upscale filter: the frame with it is the frame
-# without it with the tone's sums on each pixel (ingame/tone_probe.py). The game's own D3DX9_40.dll is put beside the
-# probe, as the game has it, for the chain's shaders. Nothing reaches a real screen.
+# without it with the tone's sums on each pixel (ingame/tone_probe.py). Then the bars beside the picture with the game's
+# own blurred in them (ingame/bars_probe.py). The game's own D3DX9_40.dll is put beside the probe, as the game has it, for
+# the chain's shaders. Nothing reaches a real screen.
 #
 #   [OPENDMT3_WINE_GPU=1] tests/e2e/windows/render.sh GAME_PARENT BUILD_DIR OUT_DIR
 # GAME_PARENT is a folder holding the client data up to four levels down (only its D3DX9_40.dll is read), BUILD_DIR is
@@ -79,7 +80,7 @@ probe ssaa-4x "the game's back buffer made at 3600x2160, its other targets at 18
 # The tone, each of the four moved, over the filters (the game at its own size, so that they run).
 TONE="20 -15 30 -25"
 mkdir -p "$OUT/probe/out-tone"
-echo "the picture's tone ($TONE):"
+echo "the picture's tone ($TONE), then the bars with the picture blurred:"
 docker run --rm --name "$C" --network none --ulimit core=1 -e TONE="$TONE" "${WINE_RUN_ARGS[@]}" -v "$OUT/probe:/p" \
   "$(wine_image opendmt3-wine:local)" bash -c '
   env -u GALLIUM_DRIVER -u LD_LIBRARY_PATH Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
@@ -93,5 +94,8 @@ grep -q "^exit 0" "$OUT/probe/out-tone/probe.txt" || { echo "FAIL: the probe did
 # shellcheck disable=SC2086  (four numbers)
 python3 "$HERE/ingame/tone_probe.py" "$OUT/probe/out-tone" $TONE ||
   { echo "FAIL: the picture's tone is not its sums over the picture"; exit 1; }
+python3 "$HERE/ingame/bars_probe.py" "$OUT/probe/out-tone" ||
+  { echo "FAIL: the bars are not the game's picture blurred, or not steady"; exit 1; }
 echo "PASS: drawn at 1800x1080, and with two and four pixels for each of its, the game is answered its own sizes and its"
 echo "      parts are in their places, after a reset too, and stepped down while it runs; the picture's tone is on it"
+echo "      and the bars are the picture blurred"

@@ -118,7 +118,7 @@ class LayerChoicesTest(unittest.TestCase):
                                "OPENDMT3_RENDER": "game", "OPENDMT3_AUDIO_OFFSET": "0",
                                "OPENDMT3_MOTION_CLARITY": "off", "OPENDMT3_FLIP_MODEL": "off",
                                "OPENDMT3_BRIGHTNESS": "0", "OPENDMT3_CONTRAST": "0", "OPENDMT3_SATURATION": "0",
-                               "OPENDMT3_GAMMA": "0",
+                               "OPENDMT3_GAMMA": "0", "OPENDMT3_BARS": "dark",
                                "OPENDMT3_SOUND_VALUES": "master_volume=100;music_volume=100;key_volume=100;eq_60=0;"
                                                         "eq_250=0;eq_1k=0;eq_4k=0;eq_12k=0"})
         # Who mixes the game's sounds: Windows' DirectSound unless OpenAL Soft is chosen, by the layer's names.
@@ -132,6 +132,10 @@ class LayerChoicesTest(unittest.TestCase):
         with self.assertRaises(values.ChoiceError):
             values.normalize({"low_latency": "lowest"})
         self.assertEqual(values.layer_environment({"picture_shape": "fill"})["OPENDMT3_PICTURE_SHAPE"], "fill")
+        # The bars beside a kept shape, by the layer's words for them.
+        self.assertEqual(values.layer_environment({"bars": "Blur"})["OPENDMT3_BARS"], "blur")
+        with self.assertRaises(values.ChoiceError):
+            values.normalize({"bars": "video"})
         # The game drawn at the screen's size by the layer's word for it; any other value refused, never kept.
         self.assertEqual(values.layer_environment({"render_size": "Display"})["OPENDMT3_RENDER"], "display")
         with self.assertRaises(values.ChoiceError):
@@ -269,11 +273,13 @@ class PictureChoicesTest(unittest.TestCase):
         source = _native("postmath.c")
         # The name lists in native/cardreader/postmath.c, in its order (the enums' order).
         lists = {}
-        for array in ("UPSCALE_NAMES", "AA_NAMES"):
+        for array in ("UPSCALE_NAMES", "AA_NAMES", "BARS_NAMES"):
             body = re.search(array + r"\[[^\]]*\]\s*=\s*\{(.*?)\}", source, re.S).group(1)
             lists[array] = tuple(re.findall(r'"([^"]*)"', body))
         self.assertEqual(lists["UPSCALE_NAMES"], values.UPSCALES)
         self.assertEqual(lists["AA_NAMES"], values.ANTIALIASINGS)
+        # The layer's default is its first (a game started without the launcher).
+        self.assertEqual((lists["BARS_NAMES"], values.BARS_DEFAULT), (values.BARS, values.BARS[0]))
         header = _native("postmath.h")
         define = lambda name: re.search(r"#define\s+%s\s+(\w+)" % name, header).group(1)
         # An enum name to the launcher's: UPSCALE_SMOOTH is smooth, AA_SMAA_LOW is smaa-low.

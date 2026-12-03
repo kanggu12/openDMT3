@@ -182,7 +182,7 @@ PLAY starts the game with (`OPENDMT3_LANGUAGE`, `OPENDMT3_CURSOR`, `OPENDMT3_PAC
 `OPENDMT3_FPS_POSITION`, `OPENDMT3_SOUND_DEVICE`, `OPENDMT3_UPSCALE`, `OPENDMT3_SHARPNESS`, `OPENDMT3_ANTIALIASING`,
 `OPENDMT3_PICTURE_SHAPE`, `OPENDMT3_PASS_TIMES`, `OPENDMT3_LOW_LATENCY`, `OPENDMT3_SOUND_PATH`, `OPENDMT3_RENDER`,
 `OPENDMT3_AUDIO_OFFSET`, `OPENDMT3_MOTION_CLARITY`, `OPENDMT3_FLIP_MODEL`, `OPENDMT3_BRIGHTNESS`, `OPENDMT3_CONTRAST`,
-`OPENDMT3_SATURATION`, `OPENDMT3_GAMMA`, from `core/cabinet/values.py`
+`OPENDMT3_SATURATION`, `OPENDMT3_GAMMA`, `OPENDMT3_BARS`, from `core/cabinet/values.py`
 `layer_environment`) and turns five of the game's imports to its own: the slots of the game's import table that hold
 the real functions get ours, which call the real ones. Beside it, PLAY puts openDMT3's own `multiDLL.dll` in place of
 the cabinet's touch screen library, which hands the game every finger through this one
@@ -209,7 +209,7 @@ the cabinet's touch screen library, which hands the game every finger through th
 | `render.c` | The game drawn at the screen's size and above it: its targets made larger, its own sizes answered when it asks, its screen-space draws and rectangles turned ([the game drawn at the screen's size](#the-game-drawn-at-the-screens-size)) |
 | `postmath.c` | The chain's plan and numbers with no Windows calls: which passes a choice runs, FSR 1's EASU and RCAS constants (as `FsrEasuCon` and `FsrRcasCon` work them out), NIS's (as `NVScalerUpdateConfig`), NIS's filter banks, the supersampled picture's size and how it is brought down, the picture's tone, the back buffer's size |
 | `passtimes.c` | The picture's GPU time by pass (`OPENDMT3_PASS_TIMES=on`): each step's time a frame, kept over a stretch of frames and said as its median, with no Windows calls |
-| `shaders/post.hlsl`, `shaders/smaa.hlsl` | The passes, shader model 3.0: nearest, bilinear, EASU's lengths (once a game texel) and EASU, RCAS, NIS's edge map and its scaler's two passes (the column sums, then across), FXAA, the supersampled picture brought down, the picture's tone, and SMAA's three passes around `third_party/smaa/SMAA.hlsl` |
+| `shaders/post.hlsl`, `shaders/smaa.hlsl` | The passes, shader model 3.0: nearest, bilinear, EASU's lengths (once a game texel) and EASU, RCAS, NIS's edge map and its scaler's two passes (the column sums, then across), FXAA, the supersampled picture brought down, the picture's tone, the bars' blurred picture, and SMAA's three passes around `third_party/smaa/SMAA.hlsl` |
 | `third_party/` | SMAA's shader and its precomputed area and search textures (MIT); Anime4K's CNN x2 (S) as shader model 3.0 passes, `anime4k_x2_s.hlsl`, written by `generate.py` from Anime4K's own mpv shader with its weights as they are there (MIT); and the license texts of AMD FSR 1, NVIDIA NIS and the Blur Busters CRT beam simulator (MIT) and the FXAA 3.11 notice, whose algorithms the shaders follow |
 | `engine.c` | Windows' shared sound engine at the shortest period the game's output offers while the game runs ([the sound engine's period](#the-sound-engines-period)) |
 | `openal.c` | The Sound page's **Mixer** on OpenAL Soft: DSOAL's DirectSound over OpenAL Soft in place of Windows' own, Windows' own when it does not open ([the mixer](#the-mixer)) |
@@ -473,6 +473,11 @@ in-game layer is drawn in it:
 - **The picture's place**: its own 5:3 shape kept, centred, with bars of the launcher's darkest neutral on the two
   other sides (logic.c `picture_rect`; the passes that draw there take its origin, constant c8, off their pixel's
   position), or the whole client with **Fill**.
+- **The bars** are a clear to that neutral, or (`OPENDMT3_BARS=blur`) the game's picture: the frame averaged to 160x96 as
+  the glass's is, blurred over 48 of the game's pixels into 40x24 half floats and mixed there into the picture of the
+  frame before, two thirds of the way in 1.5 s whatever the frame rate (`bars_follow`), then drawn in the bars alone, as
+  if the picture covered the window, with a cubic B-spline, three tenths of its light and half a level of noise that
+  stands still. A picture that stands still has bars that do; a device that does not filter half floats keeps them dark.
 - **The pointer**: the game reads it with `GetCursorPos` through the display fix's helper, which scales from the
   client's size. Its import is turned to one that hands the helper the point whose sums give the game pixel under the
   pointer in the picture as placed (logic.c `pointer_for_game`), only when the fix's call sites are in the client.

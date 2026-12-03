@@ -180,12 +180,23 @@ def build_screen(app, parent):
     def picture(holder):
         v = app.state.values
         made = card(holder, ui, w("screen.picture"))
+
+        def set_and_redo(name):
+            """A choice that brings or takes rows, or changes its line: kept, then this card again."""
+            return lambda value: (app.changed(name, value), sections.redo("picture"))
+
         # The game's 5:3 picture in a screen of another shape: kept with bars beside it, or stretched to fill it.
         _row(made, ui, w("screen.shape"),
              lambda p: widgets.Segmented(p, ui, [(value, w("screen.shape." + value))
                                                  for value in choices.PICTURE_SHAPES],
-                                         v["picture_shape"], lambda value: app.changed("picture_shape", value)),
+                                         v["picture_shape"], set_and_redo("picture_shape")),
              w("screen.shape.hint"), first=True)
+        if v["picture_shape"] == "keep":
+            # What the bars hold, only while there are bars; its line says what the second one is.
+            _row(made, ui, w("screen.bars"),
+                 lambda p: widgets.Segmented(p, ui, [(value, w("screen.bars." + value)) for value in choices.BARS],
+                                             v["bars"], set_and_redo("bars")),
+                 w("screen.bars.hint.blur") if v["bars"] == "blur" else None)
         render, upscale = v["render_size"], v["upscale"]
 
         def set_render(value):

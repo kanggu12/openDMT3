@@ -124,6 +124,12 @@ static float g_tone[4];
 static int g_toned;
 static IDirect3DTexture9 *g_untoned;
 static IDirect3DSurface9 *g_untoned_s;
+/* The bars as the game's picture, blurred: the frame averaged (as the glass's is), and the bars' small picture twice, one
+ * read while the other is drawn, in halves so that its slow steps are not lost between 256 levels. The one to show, and
+ * when it was drawn (0: not since the textures were made). */
+static IDirect3DTexture9 *g_bars_down, *g_bars_state[2];
+static int g_bars_at;
+static LONGLONG g_bars_when;
 static IDirect3DTexture9 *g_smaa_edges, *g_smaa_weights;
 static IDirect3DTexture9 *g_area, *g_search; /* managed */
 static IDirect3DTexture9 *g_nis_edges;
@@ -340,7 +346,7 @@ static const char *const ENTRY[PASS_KINDS] = {"ps_fxaa", "ps_ssaa", NULL, NULL, 
                                               "ps_easu_len", "ps_easu", "ps_rcas", "ps_nis_edges", "ps_nis_rows",
                                               "ps_nis_scale", NULL /* Anime4K's: A4K_ENTRY */,
                                               "ps_ui_down", "ps_ui_blur", "ps_ui_glass", "ps_ui_compose",
-                                              "ps_tone", "ps_ui_down_tone"};
+                                              "ps_tone", "ps_ui_down_tone", "ps_bars_state", "ps_bars"};
 static const char *const SMAA_PRESET[4] = {"SMAA_PRESET_LOW", "SMAA_PRESET_MEDIUM", "SMAA_PRESET_HIGH",
                                            "SMAA_PRESET_ULTRA"};
 static const char *const SMAA_ENTRY[3] = {"ps_smaa_edges", "ps_smaa_weights", "ps_smaa_blend"};
@@ -384,7 +390,9 @@ static int compile_all(void)
          * its blur (the fixed-function look), never the picture without the chain. */
         /* The picture's tone: only when it moves the picture (or when every pass is measured). */
         int tone = (k == PASS_TONE || k == PASS_UI_DOWN_TONE) && g_toned;
-        int layer = tone || k == PASS_UI_DOWN || k == PASS_UI_BLUR || k == PASS_UI_GLASS || k == PASS_UI_COMPOSE;
+        /* The bars' two passes: only when they show the game's picture; without them the bars are dark. */
+        int bars = (k == PASS_BARS_STATE || k == PASS_BARS) && (g_settings.bars == BARS_BLUR || g_every_pass);
+        int layer = tone || bars || k == PASS_UI_DOWN || k == PASS_UI_BLUR || k == PASS_UI_GLASS || k == PASS_UI_COMPOSE;
         if (layer) {
             if (!g_code_ps[k])
                 g_code_ps[k] = compile(fn, post, post_len, NULL, ENTRY[k], "ps_3_0");
@@ -525,6 +533,21 @@ int post_client_fits(void)
     return r.right == g_bb_w && r.bottom == g_bb_h;
 }
 
+/* Whether the device reads a texture of four halves with a linear filter (every card of shader model 3 but the oldest). */
+static int filters_halves(IDirect3DDevice9 *dev)
+{
+    IDirect3D9 *d3d = NULL;
+    D3DDEVICE_CREATION_PARAMETERS cp;
+    D3DDISPLAYMODE mode;
+    int ok = SUCCEEDED(IDirect3DDevice9_GetDirect3D(dev, &d3d)) &&
+             SUCCEEDED(IDirect3DDevice9_GetCreationParameters(dev, &cp)) &&
+             SUCCEEDED(IDirect3D9_GetAdapterDisplayMode(d3d, cp.AdapterOrdinal, &mode)) &&
+             SUCCEEDED(IDirect3D9_CheckDeviceFormat(d3d, cp.AdapterOrdinal, cp.DeviceType, mode.Format,
+                                                    D3DUSAGE_QUERY_FILTER, D3DRTYPE_TEXTURE, D3DFMT_A16B16G16R16F));
+    DROP(d3d);
+    return ok;
+}
+
 /* Make a render-target texture; 0 on failure (logged). */
 static int rt_texture(IDirect3DDevice9 *dev, int w, int h, D3DFORMAT f, IDirect3DTexture9 **out, const char *what)
 {
@@ -662,6 +685,9 @@ static void release_default(void)
     DROP(g_aa_out);
     DROP(g_untoned_s);
     DROP(g_untoned);
+    DROP(g_bars_down);
+    DROP(g_bars_state[0]);
+    DROP(g_bars_state[1]);
     DROP(g_smaa_edges);
     DROP(g_smaa_weights);
     DROP(g_nis_edges);
@@ -852,6 +878,18 @@ static int make_default_at(IDirect3DDevice9 *dev)
     if (!glass)
         for (int i = 0; i < 4; i++)
             DROP(g_blur[i]);
+    /* The bars' picture; a device that has none of it (or does not filter halves) has the dark bars. */
+    g_bars_when = 0;
+    if ((g_settings.bars == BARS_BLUR || g_every_pass) &&
+        !(g_code_ps[PASS_BARS] && g_code_ps[PASS_BARS_STATE] && filters_halves(dev) &&
+          rt_texture(dev, BLUR_W, BLUR_H, D3DFMT_X8R8G8B8, &g_bars_down, "the frame averaged for the bars") &&
+          rt_texture(dev, BARS_W, BARS_H, D3DFMT_A16B16G16R16F, &g_bars_state[0], "the bars' picture") &&
+          rt_texture(dev, BARS_W, BARS_H, D3DFMT_A16B16G16R16F, &g_bars_state[1], "the bars' picture"))) {
+        ingame_log("post: no blurred picture for the bars on this device: they stay dark");
+        DROP(g_bars_down);
+        DROP(g_bars_state[0]);
+        DROP(g_bars_state[1]);
+    }
     g_blur_stage = 0;
     g_panels_before = 0;
     g_blur_live = 0;
@@ -2411,7 +2449,7 @@ static void dump(IDirect3DDevice9 *dev, int w, int h)
             DeleteFileA(tone_path);
         }
         /* Measuring every choice in one run (every pass is made when measuring, so any runs at once): choice.now holds
-         * an upscale filter, a sharpness, an anti-aliasing and a shape (keep or fill), as the launcher names them. */
+         * an upscale filter, a sharpness, an anti-aliasing and a shape (keep, fill or blur), as the launcher names them. */
         char choice_path[MAX_PATH * 2];
         snprintf(choice_path, sizeof choice_path, "%s\\choice.now", g_dump_dir);
         if ((f = fopen(choice_path, "r"))) {
@@ -2429,8 +2467,11 @@ static void dump(IDirect3DDevice9 *dev, int w, int h)
                 g_aa = a;
                 ssaa_use(a);
                 g_sharpness = sharp;
-                if (read_n >= 4)
+                /* "blur": its own shape kept, with the blurred picture in the bars. */
+                if (read_n >= 4) {
                     g_settings.fill = !lstrcmpiA(shape, "fill");
+                    g_settings.bars = !lstrcmpiA(shape, "blur") ? BARS_BLUR : BARS_DARK;
+                }
                 ingame_log("post: choice now upscale %s, sharpness %d, anti-aliasing %s, %s (measuring)",
                            UPSCALE_NAMES[u], sharp, AA_NAMES[a], g_settings.fill ? "fill" : "keep");
             }
@@ -2651,9 +2692,54 @@ static void first_screen_look(IDirect3DDevice9 *dev)
 
 /* ------------------------------------------------------------------------------------------------ each frame */
 
+/* The bars' picture taken a step towards the game's: the frame averaged to an eighth of its size, then its blur mixed into
+ * the picture of the frame before by the time gone since (postmath.c bars_follow). */
+static void follow_picture(IDirect3DDevice9 *dev)
+{
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    float seconds = g_bars_when ? (float)ticks_us(g_bars_when, now.QuadPart) / 1e6f : -1.0f;
+    g_bars_when = now.QuadPart;
+    IDirect3DSurface9 *down = level0(g_bars_down), *next = level0(g_bars_state[!g_bars_at]);
+    bind(dev, 0, g_src, 1);
+    draw(dev, g_ps[PASS_UI_DOWN], down, BLUR_W, BLUR_H, GAME_W, GAME_H);
+    float k[4] = {bars_follow(seconds), 0, 0, 0};
+    bind(dev, 0, g_bars_down, 1);
+    bind(dev, 1, g_bars_state[g_bars_at], 0);
+    IDirect3DDevice9_SetPixelShaderConstantF(dev, 2, k, 1);
+    draw(dev, g_ps[PASS_BARS_STATE], next, BARS_W, BARS_H, BLUR_W, BLUR_H);
+    /* Unbound: the next frame draws into the one read here. */
+    IDirect3DDevice9_SetTexture(dev, 1, NULL);
+    DROP(next);
+    DROP(down);
+    g_bars_at = !g_bars_at;
+}
+
+/* The bars `r` drawn with that picture enlarged to cover the window. */
+static void blurred_bars(IDirect3DDevice9 *dev, const D3DRECT *r, int n)
+{
+    /* c0: the picture's size and a texel of it; c2: a pixel of the window as a place in it; c3.x: its light. */
+    float size[4] = {BARS_W, BARS_H, 1.0f / BARS_W, 1.0f / BARS_H}, k[8] = {0};
+    bars_cover(g_client_w, g_client_h, k);
+    k[4] = BARS_LIGHT;
+    real_set_render_target(dev, 0, g_real_bb);
+    IDirect3DDevice9_SetPixelShader(dev, g_ps[PASS_BARS]);
+    IDirect3DDevice9_SetPixelShaderConstantF(dev, 0, size, 1);
+    IDirect3DDevice9_SetPixelShaderConstantF(dev, 2, k, 2);
+    bind(dev, 0, g_bars_state[g_bars_at], 1);
+    for (int i = 0; i < n; i++) {
+        D3DVIEWPORT9 vp = {(DWORD)r[i].x1, (DWORD)r[i].y1, (DWORD)(r[i].x2 - r[i].x1), (DWORD)(r[i].y2 - r[i].y1),
+                           0.0f, 1.0f};
+        IDirect3DDevice9_SetViewport(dev, &vp);
+        full_triangle(dev);
+        g_pass_count++;
+    }
+    IDirect3DDevice9_SetTexture(dev, 0, NULL);
+}
+
 /* The bars beside the picture (logic.c picture_rect), each frame: the back buffer's content is not kept from one
  * present to the next. */
-static void fill_bars(IDirect3DDevice9 *dev)
+static void fill_bars(IDirect3DDevice9 *dev, int follow)
 {
     RECT bars[2];
     int n = 0;
@@ -2675,6 +2761,12 @@ static void fill_bars(IDirect3DDevice9 *dev)
         }
     if (!k)
         return;
+    if (g_settings.bars == BARS_BLUR && g_bars_state[0] && g_bars_state[1] && g_ps[PASS_UI_DOWN]) {
+        if (follow)
+            follow_picture(dev);
+        blurred_bars(dev, r, k);
+        return;
+    }
     real_set_render_target(dev, 0, g_real_bb);
     IDirect3DDevice9_Clear(dev, (DWORD)k, r, D3DCLEAR_TARGET, BAR_COLOR, 1.0f, 0);
 }
@@ -2781,7 +2873,7 @@ const RECT *post_present_again(IDirect3DDevice9 *dev)
     bring_down(dev);
     /* The bars and the chain's passes as the frame's own (no timestamps, no steps: the frame's own measures stand),
      * then the layer's parts the frame drew (their textures made in it), never a blur of the glass again. */
-    fill_bars(dev);
+    fill_bars(dev, 0);
     float origin[4] = {(float)g_pic.x, (float)g_pic.y, 0, 0};
     IDirect3DDevice9_SetPixelShaderConstantF(dev, 8, origin, 1);
     run_chain(dev, g_upscale, g_aa, w, h);
@@ -2940,9 +3032,9 @@ const RECT *post_present(IDirect3DDevice9 *dev)
     /* The chain's own time on the GPU: its passes alone between these two timestamps (the safety net's measure). */
     if (g_gpu_timing)
         IDirect3DQuery9_Issue(g_q_begin[q], D3DISSUE_END);
-    /* The bars (none when the picture fills the client), in the launcher's darkest neutral; the final passes take the
-     * picture's origin off their pixel's position (c8). */
-    fill_bars(dev);
+    /* The bars (none when the picture fills the client), in the launcher's darkest neutral or with the game's picture
+     * blurred; the final passes take the picture's origin off their pixel's position (c8). */
+    fill_bars(dev, 1);
     if (g_pic.w < cw || g_pic.h < ch)
         step(dev, "bars");
     float origin[4] = {(float)g_pic.x, (float)g_pic.y, 0, 0};

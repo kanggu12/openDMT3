@@ -6,6 +6,7 @@
  * taps the shader reads of each phase; the two after them are zero padding). Both sources are MIT licensed; their
  * licence texts are beside this file in third_party/.
  */
+#include "logic.h"
 #include "postmath.h"
 
 #include <ctype.h>
@@ -103,6 +104,29 @@ void ssaa_reads(float t, float ratio, float last, float b, float c, float at[4],
     }
     for (int i = 0; i < 4; i++)
         weight[i] /= sum;
+}
+
+const char *const BARS_NAMES[BARS_COUNT] = {"dark", "blur"};
+
+int bars_from_name(const char *name)
+{
+    return find(name, BARS_NAMES, BARS_COUNT);
+}
+
+void bars_cover(int client_w, int client_h, float out[4])
+{
+    float w = (float)client_w, h = (float)client_h, shape = (float)GAME_W / (float)GAME_H;
+    /* As wide as the window, or as high where that is the larger picture. */
+    float cover_w = w > h * shape ? w : h * shape, cover_h = cover_w / shape;
+    out[0] = 1 / cover_w;
+    out[1] = 1 / cover_h;
+    out[2] = 0.5f - 0.5f * w / cover_w;
+    out[3] = 0.5f - 0.5f * h / cover_h;
+}
+
+float bars_follow(float seconds)
+{
+    return seconds < 0 ? 1 : 1 - expf(-seconds / BARS_SECONDS);
 }
 
 int tone_set(const Tone *t)

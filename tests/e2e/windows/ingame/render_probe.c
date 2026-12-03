@@ -17,7 +17,8 @@
  * (after-src.bmp). Supersampled (OPENDMT3_ANTIALIASING=ssaa-2x or ssaa-4x), then each lighter choice the safety net steps
  * to, with no target made again: half-src.bmp, one-src.bmp. With PROBE_TONE set, instead: the picture with a ramp of
  * colours in it through every upscale filter, each as it is (NAME-plain-out.bmp) and with that tone (NAME-toned-out.bmp),
- * which tone_probe.py holds to each other.
+ * which tone_probe.py holds to each other; then the bars beside it dark (bars-dark-out.bmp) and twice with the picture
+ * blurred in them (bars-one-out.bmp, bars-two-out.bmp), which bars_probe.py looks at.
  *
  *   wine render_probe.exe       (OPENDMT3_RENDER, OPENDMT3_INGAME_LOG and OPENDMT3_POSTFX_DUMP in the environment)
  * Prints one line a finding; exits 0 when the game is answered its own sizes everywhere, 1 when it is not.
@@ -286,6 +287,12 @@ int main(void)
             snprintf(label, sizeof label, "%s-toned", FILTERS[i]);
             frames(d, bb, t, ts, 40, 20, label);
         }
+        tell("tone.now", "0 0 0 0");
+        tell("choice.now", "smooth 50 off keep");
+        frames(d, bb, t, ts, 40, 20, "bars-dark");
+        tell("choice.now", "smooth 50 off blur");
+        frames(d, bb, t, ts, 40, 20, "bars-one");
+        frames(d, bb, t, ts, 40, 20, "bars-two");
         return g_bad ? 1 : 0;
     }
     sizes(d, bb, t, ts, "");

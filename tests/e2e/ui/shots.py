@@ -3752,6 +3752,30 @@ def main():
     app.changed("render_size", "game")
     if app.state.values["antialiasing"] != "off":
         problems.append("%s_screen-ssaa: the game's own size kept %s" % (tag, app.state.values["antialiasing"]))
+    # ---- the bars: the blurred picture chosen says what it is; with the picture filling the screen the row leaves
+    app.go("screen")
+    settle(app)
+    app.changed("bars", "blur")
+    app.go("screen")
+    settle(app)
+    bars = [x for x in widgets_of(app.root) if x.winfo_class() == "Label" and words_of(x) == app.words("screen.bars")]
+    if not bars or app.words("screen.bars.hint.blur") not in labels(app):
+        problems.append("%s_screen-bars: the bars' row or its line is not there" % tag)
+    else:
+        app.body.show(bars[0], margin=app.ui.px(16), below=app.ui.px(120))
+        wait_out(app, 0.2)
+    shot(app, args.out, tag + "_screen-bars")
+    measure(app, tag + "_screen-bars", problems)
+    shape = next(x for x in widgets_of(app.root) if isinstance(x, widgets.Segmented)
+                 and [value for value, _ in x.options] == list(choices.PICTURE_SHAPES))
+    shape.focus_force()
+    wait_out(app, 0.1)
+    shape.event_generate("<End>")
+    wait_out(app, 0.3)
+    if app.words("screen.bars") in labels(app) or app.state.values["bars"] != "blur":
+        problems.append("%s_screen-bars: filling the screen left the bars' row, or forgot its choice" % tag)
+    app.changed("picture_shape", choices.PICTURE_SHAPE_DEFAULT)
+    app.changed("bars", choices.BARS_DEFAULT)
     # ---- the picture's tone: the Color card's four sliders by the keyboard, up, up by a tenth, all the way down and
     # down by a tenth, each kept; then all neutral again for the screens after this one
     app.go("screen")

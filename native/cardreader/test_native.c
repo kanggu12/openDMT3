@@ -261,6 +261,35 @@ static void test_tone(void)
     check(plain && fabsf(out[0] - out[2]) < 0.001f, "tone: saturation from a colour's own grey");
 }
 
+/* The bars with the game's picture blurred: their name, where a window's pixel falls in it, how they follow it. */
+static void test_bars(void)
+{
+    Settings s;
+    settings_default(&s);
+    check(s.bars == BARS_DARK, "bars: dark unless chosen");
+    settings_read(&s, "OPENDMT3_BARS", "Blur");
+    int blur = s.bars == BARS_BLUR;
+    settings_read(&s, "OPENDMT3_BARS", "video");
+    check(blur && s.bars == BARS_BLUR, "bars: the launcher's names, anything else leaves it");
+    float k[4];
+    /* 1920x1080: the picture as wide as the window (1920x1152), so a bar's outer edge is its edge, and its top is above the
+     * window. */
+    bars_cover(1920, 1080, k);
+    float left = 0 * k[0] + k[2], right = 1920 * k[0] + k[2], top = k[3], middle = 540 * k[1] + k[3];
+    check(fabsf(left) < 0.001f && fabsf(right - 1) < 0.001f && fabsf(top - 36.0f / 1152) < 0.001f &&
+              fabsf(middle - 0.5f) < 0.001f, "bars: the picture as wide as a wide window");
+    /* 1280x1024: taller than the game's shape, so as high as the window, its sides beyond it. */
+    bars_cover(1280, 1024, k);
+    check(fabsf(k[3]) < 0.001f && fabsf(1024 * k[1] - 1) < 0.001f && k[2] > 0.1f && fabsf(640 * k[0] + k[2] - 0.5f) < 0.001f,
+          "bars: the picture as high as a tall window");
+    /* The way there: all of it at first, then by the time gone, the same in one step as in many. */
+    float rest = 1;
+    for (int i = 0; i < 240; i++)
+        rest *= 1 - bars_follow(1.0f / 240);
+    check(bars_follow(-1) == 1 && bars_follow(0) == 0 && fabsf(1 - rest - bars_follow(1)) < 0.001f &&
+              fabsf(bars_follow(BARS_SECONDS) - 0.632f) < 0.001f, "bars: followed by the time gone, whatever the frame rate");
+}
+
 /* Supersampling: the size drawn at, what brings it down, and the texture coordinates its draws are judged by. */
 static void test_ssaa(void)
 {
@@ -4916,6 +4945,7 @@ int main(void)
     test_render_size();
     test_ssaa();
     test_tone();
+    test_bars();
     test_pass_times();
     test_post();
     test_pacer();

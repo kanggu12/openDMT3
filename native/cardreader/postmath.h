@@ -92,6 +92,8 @@ enum {
     PASS_UI_COMPOSE,       /* or a panel composed so into a texture of its own, drawn every frame as that texture */
     PASS_TONE,             /* the picture's tone, put on as the picture goes to the window (never in a plan either) */
     PASS_UI_DOWN_TONE,     /* PASS_UI_DOWN with it, so the glass shows the picture around it */
+    PASS_BARS_STATE,       /* the bars' picture: the game's blurred, followed slowly from frame to frame, */
+    PASS_BARS,             /* and the bars drawn with it, enlarged to the window's width or height and dark */
     PASS_KINDS
 };
 
@@ -107,6 +109,25 @@ int tone_set(const Tone *t);
 void tone_constant(const Tone *t, float out[4]);
 /* post.hlsl's toned(), the same sums: a colour of 0 to 1 with the constant on it. */
 void toned(const float k[4], const float in[3], float out[3]);
+
+/* The bars beside the picture (OPENDMT3_BARS): the launcher's darkest neutral (the default), or the game's own picture
+ * enlarged to cover the window, blurred and dark. The names are the launcher's (values.py's BARS). */
+enum { BARS_DARK = 0, BARS_BLUR = 1, BARS_COUNT = 2 };
+extern const char *const BARS_NAMES[BARS_COUNT];
+int bars_from_name(const char *name);
+/* The bars' blurred picture: its size (one of its texels is 32 of the game's pixels each way) and how much of the light of
+ * the game's own it has. */
+#define BARS_W 40
+#define BARS_H 24
+#define BARS_LIGHT 0.3f
+/* A window's pixel as a place in the game's picture enlarged to cover that window, its middle the window's, its own shape
+ * kept: the place is the pixel's centre times the first two plus the last two. */
+void bars_cover(int client_w, int client_h, float out[4]);
+/* How far the bars' picture goes towards the game's in a frame, `seconds` after the one before: two thirds of the way in
+ * BARS_SECONDS whatever the frame rate, all of it the first time (seconds below 0). What passes quickly (a flash, the line
+ * that sweeps the stage every bar) hardly shows there; a change of screen does, softly. */
+#define BARS_SECONDS 1.5f
+float bars_follow(float seconds);
 
 /* The cubic the supersampled picture is brought down with (its B and C). */
 #define SSAA_B 0.1f

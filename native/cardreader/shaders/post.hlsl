@@ -866,3 +866,42 @@ float4 ps_ui_glass(float2 vpos : VPOS) : COLOR
     float alpha = picture.a + (1.0 - picture.a) * mask;
     return float4(rgb, alpha) * c_p3.x;
 }
+
+/* ------------------------------------------------------------------------------------- the bars as a blurred picture */
+
+/* The bars' small picture of this frame: the frame averaged to 160x96 (s0, linear) blurred with a Gaussian of 48 of the
+ * game's pixels (6 of its texels) into 40x24, each read the average of four texels between which it falls; then c_p2.x of the
+ * way there from the picture of the frame before (s1, point). */
+float4 ps_bars_state(float2 vpos : VPOS) : COLOR
+{
+    float2 middle = (floor(vpos) + 0.5) * 4.0;
+    float3 sum = 0.0;
+    float total = 0.0;
+    for (int y = -5; y <= 6; y++)
+        for (int x = -5; x <= 6; x++) {
+            float2 d = float2(2.0 * x - 1.0, 2.0 * y - 1.0);
+            float w = exp(-dot(d, d) / 72.0);
+            sum += fetch(s0, (middle + d) * c_in.zw).rgb * w;
+            total += w;
+        }
+    float3 before = fetch(s1, centre_uv(vpos, c_out)).rgb;
+    return float4(lerp(before, sum / total, c_p2.x), 1.0);
+}
+
+/* A bar's pixel: its place in the picture enlarged over the window (c_p2), read with a cubic B-spline (four linear reads),
+ * which leaves no corner of the small picture's texels; with the picture's tone, then dark (c_p3.x). Half a level of noise
+ * that stands still keeps so dark a slope from showing its steps. */
+float4 ps_bars(float2 vpos : VPOS) : COLOR
+{
+    float2 p = ((floor(vpos) + 0.5) * c_p2.xy + c_p2.zw) * c_in.xy - 0.5;
+    float2 base = floor(p), f = p - base;
+    float2 f2 = f * f, f3 = f2 * f;
+    float2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0, w3 = f3 / 6.0;
+    float2 near_w = w0 + w1, far_w = 1.0 - near_w;
+    /* The two reads each way, each between two texels by their weights. */
+    float2 near_at = (base - 0.5 + w1 / near_w) * c_in.zw, far_at = (base + 1.5 + w3 / far_w) * c_in.zw;
+    float3 c = (fetch(s0, near_at).rgb * near_w.x + fetch(s0, float2(far_at.x, near_at.y)).rgb * far_w.x) * near_w.y +
+               (fetch(s0, float2(near_at.x, far_at.y)).rgb * near_w.x + fetch(s0, far_at).rgb * far_w.x) * far_w.y;
+    float noise = frac(52.9829189 * frac(dot(floor(vpos), float2(0.06711056, 0.00583715)))) - 0.5;
+    return float4(toned(c) * c_p3.x + noise / 255.0, 1.0);
+}
