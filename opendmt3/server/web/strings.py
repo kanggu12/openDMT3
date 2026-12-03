@@ -1822,6 +1822,11 @@ TEXT = {
     "flow.check.sign_in.yes": ("Signed in", "로그인됨"),
     "flow.check.write.yes": ("A table made and dropped", "표를 만들고 지움"),
     "flow.check.holds.empty": ("Empty", "비어 있음"),
+    "flow.check.holds.moved": ("openDMT3's data: {rows} rows", "openDMT3 데이터: {rows}행"),
+    "flow.check.holds.none": ("None of openDMT3's data. The players and plays are in the database in use now: move them "
+                              "there first, with that database's own tools.",
+                              "openDMT3 데이터가 없습니다. 플레이어와 플레이 기록은 지금 쓰는 데이터베이스에 있습니다. 그 "
+                              "데이터베이스의 도구로 먼저 옮기세요."),
     "flow.check.holds.new": ("A new one: empty", "새 데이터베이스: 비어 있음"),
     # A database not there, and an account that may not make tables: what is missing, and the one command.
     "db.no_database.make": ("the database {name} is not there yet; {user} may make it, and Next makes it",

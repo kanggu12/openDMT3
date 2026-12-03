@@ -247,6 +247,18 @@ TEXT = {
     "error.songlist.no_pillow": ("This server cannot check pictures: it has no Pillow.",
                                  "이 서버는 그림을 확인할 수 없습니다. Pillow가 없습니다."),
     # The database's backups (services.backups.BackupError).
+    # A start whose settings name another database than the server's (server/switch.py).
+    "error.switch.to_file": ("the players and plays are in {was} (the last run), and the settings now name the data "
+                             "folder's SQLite file, which has none made since: set the database back. To leave that "
+                             "database, download a backup, start a server on a new data folder and restore it there",
+                             "플레이어와 플레이 기록은 {was}에 있는데(지난 실행), 설정은 데이터 폴더의 SQLite 파일을 가리킵니다. 그 "
+                             "파일에는 그 뒤의 기록이 없습니다. 데이터베이스 설정을 되돌리세요. 그 데이터베이스를 떠나려면 백업을 "
+                             "내려받고, 새 데이터 폴더로 서버를 시작해 복원하세요."),
+    "error.switch.empty": ("the players and plays are in {was} (the last run), and {to}, which the settings now name, "
+                           "has none: set the database back, or move the data there first with that database's own "
+                           "tools",
+                           "플레이어와 플레이 기록은 {was}에 있는데(지난 실행), 설정이 가리키는 {to}에는 없습니다. 데이터베이스 설정을 "
+                           "되돌리거나, 그 데이터베이스의 도구로 데이터를 먼저 옮기세요."),
     "error.backup.unknown": ("no backup named {name}", "그런 이름의 백업이 없습니다: {name}"),
     "error.backup.newer": ("{name} is from a newer openDMT3", "더 새 openDMT3에서 만든 백업입니다: {name}"),
     # A database file the admin uploads to the Backups tab, or through the API (backups.check_upload, too_large,

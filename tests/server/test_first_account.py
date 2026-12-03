@@ -147,11 +147,18 @@ class SQLiteFirstAccountTest(FirstAccountBase, unittest.TestCase):
                                       "the server's database (the same environment; with Docker Compose, the same -f "
                                       "files as the services)")
         self.assertFalse(os.path.exists(switch.sqlite_file(self.data)))
-        # Another server than the one served from: the same.
-        with environment({"OPENDMT3_DATABASE": "mariadb://dj@other:3306/odt3"}):
-            settings = settings_mod.Settings(self.data, argv=(), environ=os.environ)
-            with self.assertRaisesRegex(ValueError, r"and this command names mariadb://dj@other:3306/odt3"):
-                server_cli.database_now(self.data, settings)
+        # Another server than the one served from, with nothing there: the same. One that holds the data (moved there,
+        # or its address changed) is the one the next start serves from, so a chart's first account's command goes on.
+        from opendmt3.server.db import copy as dbcopy
+        settings = settings_mod.Settings(self.data, argv=(), environ={"OPENDMT3_DATABASE": "mariadb://dj@other/odt3"})
+        for rows in (0, 12):
+            with mock.patch.object(dbcopy, "holds", lambda config: {"rows": rows}), \
+                    mock.patch.object(server_cli.db, "open_database", lambda config, made_by=None: config.host):
+                if rows:
+                    self.assertEqual(server_cli.database_now(self.data, settings), "other")
+                else:
+                    with self.assertRaisesRegex(ValueError, r"and this command names mariadb://dj@other:3306/odt3"):
+                        server_cli.database_now(self.data, settings)
         code, _, err = self.run_command("--backup")
         self.assertEqual(code, 2)
         self.assertIn("this command names SQLite", err)

@@ -10,7 +10,7 @@ import secrets
 import time
 
 from opendmt3.server import settings as settings_mod
-from opendmt3.server import trust
+from opendmt3.server import switch, trust
 from opendmt3.server.db import config as dbconfig
 from opendmt3.server.web import server_tab, wizard
 
@@ -316,15 +316,24 @@ def _run_checks(ctx, again=False):
         except Exception as e:  # noqa: BLE001  (any refusal: said as the row's words)
             holds = {"error": str(e)}
     found = ctx.draft.results["check"] = {"signature": _signature(ctx), "at": time.monotonic(), "tested": tested,
-                                          "holds": holds}
+                                          "holds": holds, "elsewhere": _elsewhere(ctx)}
     return found
 
 
-def check_rows(w, tested, holds, kind, on_server=False, where=None):
+def _elsewhere(ctx):
+    """Running on a database server, the draft naming another place than it: that one must hold the data already, as
+    the start that opens it copies none (switch.moved_elsewhere)."""
+    last = switch.in_use(ctx.site.data_dir)
+    return bool(_on_server(ctx) and last is not None and last["kind"] != "sqlite"
+                and not switch.same(last, _config(ctx)))
+
+
+def check_rows(w, tested, holds, kind, on_server=False, where=None, elsewhere=False):
     """The checks' rows ({key, name, state: on, bad, quiet, words}) of a Test's answer and what the target holds: the
     server reached, its encryption, the sign-in, a table made, what it holds, its version. A check after the first
     that failed is not tried (quiet). where: the server as the words name it (its host and port; the whole address
-    when not given). Shared with the API's answer (its "checks")."""
+    when not given). on_server: the connection changed of a server that runs on one; elsewhere: to another place, which
+    must hold the data. Shared with the API's answer (its "checks")."""
     from opendmt3.server.web import server_tab as tab
     rows = []
     failed = False
@@ -410,6 +419,18 @@ def check_rows(w, tested, holds, kind, on_server=False, where=None):
             row("holds", "wait", w("flow.check.holds.rows", rows="{:,}".format(holds["rows"])))
         else:
             row("holds", "on", w("flow.check.holds.empty"))
+    elif elsewhere:
+        # Another database than the one in use: its data is the owner's to bring, before the address changes.
+        if failed and not missing:
+            row("holds", "quiet", w("flow.check.not_tried"))
+        elif holds and holds.get("error"):
+            row("holds", "bad", holds["error"])
+            failed = True
+        elif holds and holds.get("rows"):
+            row("holds", "on", w("flow.check.holds.moved", rows="{:,}".format(holds["rows"])))
+        else:
+            row("holds", "bad", w("flow.check.holds.none"))
+            failed = True
     refusal = tested.get("refusal") or {}
     if refusal.get("code") in ("too_old", "no_innodb"):
         # The server itself refused as it is: in the reader's words, with the way on.
@@ -424,8 +445,10 @@ def check_rows(w, tested, holds, kind, on_server=False, where=None):
 
 def _checks_passed(found):
     """The checks passed: the server took everything, or it has no database of that name yet and the account may
-    make it (Next makes it)."""
+    make it (Next makes it). Another database than the one in use must hold the data besides (_elsewhere)."""
     tested = found["tested"]
+    if found["elsewhere"] and not (found["holds"] or {}).get("rows"):
+        return False
     if tested.get("sign_in_problem") == "no_database" and tested.get("may_make"):
         return True
     return bool(tested.get("ok")) and not (found["holds"] or {}).get("error")
@@ -436,7 +459,7 @@ def check_content(ctx):
     tested, holds = found["tested"], found["holds"]
     given = _given(ctx)
     where = "%s:%s" % (given.get("host", ""), given.get("port") or dbconfig.PORTS.get(_kind(ctx), ""))
-    rows = check_rows(ctx.w, tested, holds, _kind(ctx), _on_server(ctx), where)
+    rows = check_rows(ctx.w, tested, holds, _kind(ctx), _on_server(ctx), where, found["elsewhere"])
     # A server whose certificate no authority known here signed: its authority can be added on the spot (a file).
     # One that asks for a client certificate: the connection's step, its Advanced open at those fields.
     ask_authority = tested.get("tls_problem") == "unknown_authority"

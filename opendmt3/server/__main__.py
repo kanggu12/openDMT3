@@ -614,11 +614,14 @@ def database_now(data, settings, wait=0.0):
     (open_waiting); none by default (a command run by hand says at once that the server does not answer)."""
     wanted = settings_mod.database_config(settings)
     last = switch.in_use(data)
-    if last is not None and last["kind"] != "sqlite" and not (
-            last["kind"] == wanted.kind and last["address"] == switch._address(wanted)):
-        # The server serves from a database server and this command names another (SQLite when it was given none: a
-        # split's compose file run without the file that names the database): what it made or read there would be
-        # nowhere the server looks, so it is refused, saying how to name the server's.
+    if last is not None and last["kind"] != "sqlite" and not switch.same(last, wanted):
+        # The server serves from a database server and this command names another. One that holds openDMT3's data is
+        # the one the next start serves from (switch.moved_elsewhere: its address changed, the data moved there). None
+        # there, or SQLite (a command given no database: a compose file run without the one that names it): what it
+        # made or read would be nowhere the server looks, so it is refused, saying how to name the server's.
+        from opendmt3.server.db import copy as dbcopy
+        if wanted.kind != "sqlite" and asyncio.run(open_waiting(wanted, wait=wait, ask=dbcopy.holds))["rows"]:
+            return asyncio.run(open_waiting(wanted, wait=wait))
         raise DatabaseConfigError(
             "this data folder's server serves from %s (its last start), and this command names %s: give the command "
             "the server's database (the same environment; with Docker Compose, the same -f files as the services)"

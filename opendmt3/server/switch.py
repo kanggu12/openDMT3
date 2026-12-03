@@ -10,6 +10,12 @@ the next start tries again.
 
 A target that holds openDMT3's data already is replaced only when the owner said so, ticking Replace in the Server
 tab's Copy (a dry run of this same copy: `database-replace.json` names the target it was ticked for).
+
+A database is the same one by its place alone (its server and its name, or the file): another account, other TLS, more
+connections are the same data reached another way, opened with nothing copied. Once the server serves from a database
+server, its data is moved with that server's own tools: a start whose settings name another database server opens it
+when it holds openDMT3's data, and refuses an empty one (a name mistyped, a move not made yet), which would be a server
+with no players.
 """
 
 import contextlib
@@ -18,6 +24,7 @@ import logging
 import os
 import time
 
+from opendmt3.core.errors import Worded
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.db import config as dbconfig
 from opendmt3.server.db import errors as db_errors
@@ -29,9 +36,9 @@ IN_USE, FAILED, REPLACE = "database.json", "database-switch.json", "database-rep
 log = logging.getLogger("opendmt3.server")
 
 
-class SwitchError(Exception):
-    """A switch the start cannot make (from a server database to another one, or back to SQLite), in words: the
-    server does not start on a database whose data it could not bring along."""
+class SwitchError(Worded):
+    """A switch the start cannot make (from a server database to an empty one, or back to SQLite), in words with the
+    way on: the server does not start on a database whose data it could not bring along."""
 
 
 def _path(data, name):
@@ -95,6 +102,20 @@ def bare(address):
     return address
 
 
+def same(last, config):
+    """True when the database recorded (in_use()'s) is the one `config` names: the same server and name, or the same
+    file, whatever the account, the encryption or the connections."""
+    if last["kind"] == "sqlite":
+        recorded = dbconfig.Config("sqlite", path=last["address"])
+    else:
+        try:
+            recorded = dbconfig.parse(bare(last["address"]))
+        except dbconfig.ConfigError:
+            # An address this version cannot read: the same only letter for letter.
+            return last["kind"] == config.kind and last["address"] == _address(config)
+    return recorded.same_place(config)
+
+
 def record(data, config):
     """This run serves from `config`: the next start compares its settings with it."""
     _write(data, IN_USE, {"kind": config.kind, "address": _address(config)})
@@ -113,15 +134,42 @@ def allow_replace(data, config):
 
 
 def _replace_allowed(data, config):
+    """Whether a Replace was ticked for this target, by its place: the start's own settings may reach it another way
+    (more connections, the password apart) than the Copy that asked."""
     found = _read(data, REPLACE)
-    return bool(found) and found.get("to") == _address(config)
+    if not found or not found.get("to"):
+        return False
+    to = found["to"]
+    return same({"kind": "sqlite" if "://" not in to else config.kind, "address": to}, config)
 
 
 def moves(data, settings):
-    """The database server the next start moves the data folder's SQLite file into (a db.config.Config), or None: no
-    such move (the same database as the last run's, a new data folder, or settings at_start refuses)."""
+    """The database server the next start looks at before it opens it (a db.config.Config): the one it moves the data
+    folder's SQLite file into, or another one than the last run's. None: nothing to look at (the same database, a new
+    data folder, or SQLite)."""
     wanted, last = settings_mod.database_config(settings), in_use(data)
-    return wanted if wanted.kind != "sqlite" and last is not None and last["kind"] == "sqlite" else None
+    return wanted if wanted.kind != "sqlite" and last is not None and not same(last, wanted) else None
+
+
+def moved_elsewhere(last, wanted):
+    """The start's words about a database server given in the place of the one the last run served from (`last`), when
+    it holds openDMT3's data: the owner moved it there. SwitchError when it holds none, or when the settings name
+    SQLite's file, whose data is of before the move."""
+    was = bare(last["address"])
+    if wanted.kind == "sqlite":
+        raise SwitchError("the players and plays are in %s (the last run), and the settings now name the data folder's "
+                          "SQLite file, which has none made since: set the database back. To leave that database, "
+                          "download a backup, start a server on a new data folder and restore it there" % was,
+                          "error.switch.to_file", was=was)
+    from opendmt3.server.db import copy as dbcopy
+    rows = dbcopy.holds(wanted)["rows"]
+    if not rows:
+        raise SwitchError("the players and plays are in %s (the last run), and %s, which the settings now name, has "
+                          "none: set the database back, or move the data there first with that database's own tools"
+                          % (was, _url(wanted)), "error.switch.empty", was=was, to=_url(wanted))
+    said = "Serves from %s now, which holds %d rows (the last run: %s)." % (_url(wanted), rows, was)
+    log.info("%s", said)
+    return said
 
 
 def at_start(data, settings, copy=None):
@@ -130,12 +178,10 @@ def at_start(data, settings, copy=None):
     that cannot be made here."""
     wanted = settings_mod.database_config(settings)
     last = in_use(data)
-    if last is None or (last["kind"] == wanted.kind and last["address"] == _address(wanted)):
+    if last is None or same(last, wanted):
         return wanted, None
     if last["kind"] != "sqlite":
-        raise SwitchError("the last run served from %s and the settings now name %s: a start copies only the data "
-                          "folder's SQLite file to a new database; set the database back, or move the data with the "
-                          "database's own tools" % (last["address"], _address(wanted)))
+        return wanted, moved_elsewhere(last, wanted)
     old = dbconfig.Config("sqlite", path=last["address"])
     if copy is None:
         from opendmt3.server.db import copy as dbcopy
@@ -211,7 +257,9 @@ def state(data, settings):
         kind = settings_mod.database_config(settings).kind
     except dbconfig.ConfigError as e:
         wanted, kind = "(none: %s)" % e, None
-    switches = last is not None and kind is not None and not (last["kind"] == kind and last["address"] == wanted)
+    # A copy is made from the SQLite file alone (at_start).
+    switches = (last is not None and kind is not None and last["kind"] == "sqlite"
+                and not same(last, settings_mod.database_config(settings)))
     replace = _read(data, REPLACE)
     return {"in_use": last, "next": {"kind": kind, "address": wanted}, "switches": switches,
             "failed": failed(data), "replace_for": replace.get("to") if replace else None}

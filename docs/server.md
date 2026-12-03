@@ -605,6 +605,14 @@ server makes what it needs:
 A first start cut short (the server stopped, the database lost for a moment) finishes at the next start, from where
 it was; nothing is made twice. The **Server** tab's checks say each of these before a move, in the same words.
 
+Once the server runs on a database server, how it reaches it may change at any time (**Change the connection** in the
+**Server** tab, or the environment): another account, another password, the encryption, the connections it keeps. To
+move that database elsewhere, stop the server, move the data with the database's own tools (`pg_dump` and `pg_restore`,
+`mysqldump`), give the server the new address and start it: it opens a database that holds its data and says how many
+rows it found. One with none is refused at the start, with the address the data is at, so a mistyped name never starts
+a server with no players. To go back to the SQLite file, download a backup in **Backups**, start a server on a new data
+folder and restore it there.
+
 ## Signing in through other services
 
 Beside its own accounts, a server signs people in through **OpenID Connect providers** (Keycloak, Authentik, Entra

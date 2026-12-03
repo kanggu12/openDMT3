@@ -648,6 +648,38 @@ class CopySheetTest(PageHelpers, ApiBase):
             self.assertIn('<button class="btn primary" name="go" value="again">Check again</button>', check)
             self.assertNotIn('value="next"', check)
 
+    def test_a_server_on_a_database_server_goes_to_another_only_once_the_data_is_there(self):
+        # SET-42: the connection's change of a server that runs on a database server: the same database another way
+        # passes as it is; another one must hold openDMT3's data, as the start that opens it copies none. Before, an
+        # empty one passed every check, and the next start refused to run.
+        from unittest import mock
+        from opendmt3.server import switch
+        from opendmt3.server.db import config as dbconfig, copy as dbcopy
+        running = dbconfig.parse("postgresql://opendmt3@db/opendmt3", password="made-up")
+        switch.record(self.tmp, running)
+        self.site.settings = st.Settings(self.tmp, argv=(), environ={})
+        server_tab.change(self.site, {"database.kind": "postgresql", "database.host": "db", "database.name": "opendmt3",
+                                      "database.user": "opendmt3"})
+        self.site.settings.opened = running
+        tried = {"ok": True, "kind": "postgresql", "address": "db", "ms": 3, "version": "17.6", "tls": False,
+                 "tables": True}
+        given = {"database.name": "opendmt3", "database.user": "opendmt3"}
+        with mock.patch.object(server_tab, "test_database", lambda site, given: tried):
+            for host, rows, passes, words in (
+                    ("db", 1234, True, None), ("db.example", 1234, True, "openDMT3&#39;s data: 1,234 rows"),
+                    ("db.example", 0, False, "None of openDMT3&#39;s data. The players and plays are in the database in "
+                                             "use now: move them there first, with that database&#39;s own tools.")):
+                with self.subTest(host=host, rows=rows), \
+                        mock.patch.object(dbcopy, "holds", lambda config: {"version": 14, "rows": rows, "tables": {}}):
+                    check = self.flow("database", dict(given, **{"database.host": host}))[-1]
+                    self.assertEqual(self.at(check), "check")
+                    self.assertEqual('name="go" value="next"' in check, passes)
+                    if words:
+                        self.assertIn('<span class="check-words">%s</span>' % words, check)
+                    # Never a Replace: nothing is copied into it.
+                    self.assertNotIn('name="replace"', check)
+                    self.assertEqual(self.at(self.step(check, {})), "review" if passes else "check")
+
     def test_a_start_that_did_not_switch_says_why_on_the_database_row(self):
         # SET-16
         from opendmt3.server import switch

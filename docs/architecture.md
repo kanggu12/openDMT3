@@ -1452,8 +1452,10 @@ database the last run served from (`database.json`); a start whose settings name
 served from the SQLite file, backs the file up and copies it into the new database before anything listens (nothing
 writes to the file then), and opens the new one only once the counts agree. A final copy that fails leaves the start
 on the file, with why in `database-switch.json` for the Server tab; a target that holds openDMT3's data is replaced
-only for the target the owner ticked Replace for (`database-replace.json`). A switch away from a server database is
-refused at the start, in words: its data is not the start's to move.
+only for the target the owner ticked Replace for (`database-replace.json`). A database is told by its place (its
+server and name, or its file), never by the account or the options it is reached with. From a server database the start
+copies nothing: another one is opened when it holds openDMT3's data (moved with the database's own tools, or the same
+server under a new name) and refused, in words, when it holds none, as SQLite's file is.
 
 ## Health and metrics
 

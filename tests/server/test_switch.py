@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from opendmt3.core import errors
 from opendmt3.server import db, settings as st, switch
 from opendmt3.server.db import config as dbconfig, copy as dbcopy, errors as db_errors
 from opendmt3.server.services import backups
@@ -170,11 +171,56 @@ class SwitchTest(unittest.TestCase):
             seed(self.file)
         self.assertEqual(self.version(self.file), db.VERSION - 1)
 
-    def test_a_switch_from_a_server_database_is_refused(self):
-        # SWITCH-04
-        switch.record(self.data, dbconfig.Config("postgresql", host="db", name="n", user="u"))
-        with self.assertRaises(switch.SwitchError):
+    def test_a_server_database_reached_another_way_is_the_same_one(self):
+        # SWITCH-17: the server serves from a database server and its owner changes how it is reached (the encryption,
+        # the connections kept, the account, the password given apart): the same data, opened with nothing copied.
+        # Before, the start took any of them for another database and refused to run.
+        switch.record(self.data, dbconfig.parse("postgresql://dj@db/odt3", password="made-up"))
+        for address, password in (("postgresql://dj@db/odt3", "another"), ("postgresql://dj@db/odt3", None),
+                                  ("postgresql://dj@db/odt3?tls=verify", "made-up"),
+                                  ("postgresql://dj@db/odt3?pool=20", "made-up"),
+                                  ("postgresql://admin@DB:5432/odt3", "made-up")):
+            with self.subTest(address=address, password=bool(password)):
+                self.target = dbconfig.parse(address, password=password)
+                opened, said = switch.at_start(self.data, self.settings, copy=lambda *a, **k: self.fail("copied"))
+                self.assertEqual((opened, said), (self.target, None))
+                # Nothing to wait for before it either, and no switch said by --database-state.
+                self.assertIsNone(switch.moves(self.data, self.settings))
+                self.assertFalse(switch.state(self.data, self.settings)["switches"])
+
+    def test_a_switch_from_a_server_database_is_the_owners_move(self):
+        # SWITCH-04: the last run served from a database server, the settings name another: one that holds openDMT3's
+        # data is served from (the owner moved it there, or its name changed), an empty one refused, and SQLite's file,
+        # each saying the way on in the terminal's language.
+        switch.record(self.data, dbconfig.parse("postgresql://dj@db/odt3", password="made-up"))
+        self.target = dbconfig.parse("postgresql://dj@db.example/odt3", password="made-up")
+        self.assertEqual(switch.moves(self.data, self.settings), self.target)
+        with mock.patch.object(dbcopy, "holds", lambda config: {"version": db.VERSION, "rows": 12, "tables": {}}), \
+                self.assertLogs("opendmt3.server", "INFO"):
+            opened, said = switch.at_start(self.data, self.settings, copy=lambda *a, **k: self.fail("copied"))
+        self.assertEqual((opened, said), (self.target, "Serves from postgresql://dj@db.example:5432/odt3 now, which "
+                                                       "holds 12 rows (the last run: postgresql://dj@db:5432/odt3)."))
+        with mock.patch.object(dbcopy, "holds", lambda config: {"version": None, "rows": 0, "tables": {}}), \
+                self.assertRaises(switch.SwitchError) as refused:
             switch.at_start(self.data, self.settings)
+        self.assertIn("postgresql://dj@db.example:5432/odt3, which the settings now name, has none",
+                      str(refused.exception))
+        self.assertIn("데이터를 먼저 옮기세요", errors.say(refused.exception, "ko"))
+        self.target = dbconfig.Config("sqlite", path=self.file)
+        self.assertIsNone(switch.moves(self.data, self.settings))
+        with self.assertRaises(switch.SwitchError) as refused:
+            switch.at_start(self.data, self.settings)
+        self.assertIn("set the database back", str(refused.exception))
+        self.assertIn("데이터베이스 설정을 되돌리세요", errors.say(refused.exception, "ko"))
+        # The English a program reads and the words a person reads are the same sentence.
+        self.assertEqual(errors.say(refused.exception, "en").lower().rstrip("."), str(refused.exception).lower())
+
+    def test_a_replace_ticked_holds_for_the_database_however_it_is_reached(self):
+        # SWITCH-18: Replace ticked in the Copy, the start's settings reaching the same database with more connections.
+        switch.allow_replace(self.data, dbconfig.parse("postgresql://dj@db/odt3", password="made-up"))
+        self.assertTrue(switch._replace_allowed(self.data, dbconfig.parse("postgresql://dj@db/odt3?pool=20")))
+        self.assertFalse(switch._replace_allowed(self.data, dbconfig.parse("postgresql://dj@db/other")))
+        self.assertFalse(switch._replace_allowed(self.data, self.target))
 
     def test_a_new_data_folder_opens_what_the_settings_name_with_no_copy(self):
         empty = tempfile.mkdtemp()
@@ -226,7 +272,6 @@ class StartWaitTest(unittest.TestCase):
     def test_a_server_not_answering_yet_is_waited_for_and_anything_else_said_at_once(self):
         import asyncio
         from opendmt3.server import __main__ as server
-        from opendmt3.server.db import errors
         given = dbconfig.Config("postgresql", host="db", name="odt3", user="dj")
         now, slept, tries = [0.0], [], []
 
@@ -238,7 +283,7 @@ class StartWaitTest(unittest.TestCase):
         def opening(config, made_by=None):
             tries.append(1)
             if len(tries) < 4:
-                raise errors.Gone("connection refused", dialect="postgresql")
+                raise db_errors.Gone("connection refused", dialect="postgresql")
             return "opened"
         with mock.patch.object(server.db, "open_database", opening), \
                 self.assertLogs("opendmt3.server", "INFO") as logged:
@@ -250,17 +295,17 @@ class StartWaitTest(unittest.TestCase):
         self.assertIn("postgresql://dj@db:5432/odt3", said[0])
 
         def never(config, made_by=None):
-            raise errors.Gone("connection refused", dialect="postgresql")
+            raise db_errors.Gone("connection refused", dialect="postgresql")
         now[0] = 0.0
         with mock.patch.object(server.db, "open_database", never), self.assertLogs("opendmt3.server", "INFO"), \
-                self.assertRaises(errors.Gone):
+                self.assertRaises(db_errors.Gone):
             # Past the wait: its own refusal, which main() says in one line.
             asyncio.run(server.open_waiting(given, wait=10, clock=lambda: now[0], sleep=sleep))
 
         def refused(config, made_by=None):
-            raise errors.Refused("password authentication failed", code="28P01", dialect="postgresql")
+            raise db_errors.Refused("password authentication failed", code="28P01", dialect="postgresql")
         del slept[:]
-        with mock.patch.object(server.db, "open_database", refused), self.assertRaises(errors.Refused):
+        with mock.patch.object(server.db, "open_database", refused), self.assertRaises(db_errors.Refused):
             # A wrong password, a right missing: said at once, never waited for.
             asyncio.run(server.open_waiting(given, wait=90, clock=lambda: now[0], sleep=sleep))
         self.assertEqual(slept, [])
