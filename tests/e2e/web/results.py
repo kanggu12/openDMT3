@@ -9,6 +9,10 @@ from opendmt3.server import crew_messages as cm
 from opendmt3.server import grades, messages
 
 
+# A chart's speed by its pattern, as every made-up song list here has it (POP's charts; a course of another is raced by nobody).
+SPEEDS = {pattern: min(pattern, 2) for pattern in messages.PATTERNS}
+
+
 def stage(mode, song, pattern, points, counts, combo, fever_bonus=0, combo_bonus=0):
     """A cleared stage as the server keeps it. counts: (break, miss, good, cool, max) notes."""
     missed, judged = counts[:2], counts[2:]
@@ -20,8 +24,8 @@ def stage(mode, song, pattern, points, counts, combo, fever_bonus=0, combo_bonus
     rank = grades.grade(mode, points + fever_bonus + combo_bonus, seven)
     raw = bytearray(messages.RECORD_SIZE)
     struct.pack_into("<IBB", raw, 0, song, pattern, grades.ALL_COMBO if all_combo else grades.trophy(rank))
-    # A speed of the song list's, and no effects on.
-    raw[6] = 1
+    # The speed the made-up song lists give the pattern, and no effects on.
+    raw[6] = SPEEDS[pattern]
     struct.pack_into("<4h", raw, 31, -1, -1, -1, -1)
     struct.pack_into("<II", raw, 7, points, combo)
     struct.pack_into("<7H", raw, 15, *seven)

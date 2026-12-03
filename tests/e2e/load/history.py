@@ -25,6 +25,7 @@ import time
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
 from opendmt3.server import db, grades, messages  # noqa: E402
+from tests.e2e.web.results import SPEEDS  # noqa: E402
 
 SONGS = 180                 # about as many as the game's song list
 CABINETS = 60               # cabinets the history was played on
@@ -34,8 +35,11 @@ SETS = 39                   # about as many as the game's CLUB sets
 CREWS = 120                 # crews, made in the history's first month
 CREW_SHARE = 0.6            # the players in a crew
 CREW_SIZE = 5               # a crew's members from the history (a crew holds 30)
-# What a play's result says, the same of each: its judgements, and its record with a speed (a POP one can be raced).
-COUNTS, RECORD = "0,5,9,20,60,400,0", bytes(6) + b"\1" + bytes(messages.RECORD_SIZE - 7)
+# What a play's result says, the same of each: its judgements, and its record with the speed of its pattern (a POP one can be
+# raced; a CLUB set has none).
+COUNTS = "0,5,9,20,60,400,0"
+RECORDS = {pattern: bytes(6) + bytes([speed]) + bytes(messages.RECORD_SIZE - 7)
+           for pattern, speed in {messages.SET_PATTERN: 0, **SPEEDS}.items()}
 CREW_RACES = 20000          # crew races
 CLEARS = 40000              # missions cleared
 # The made-up DJ card tables (cards.py's form, no pictures): the experience a clear earns by its pattern and rank, 98
@@ -74,7 +78,7 @@ def song_list(data):
     with open(os.path.join(data, "catalog.json"), "w") as f:
         json.dump({"songs": [{"number": n, "title": "Song %d" % n, "composer": "Nobody",
                               "star": [1 + n % 5, 4 + n % 5, 7 + n % 6, 10 + n % 6],
-                              "pop": [2 + n % 5, 5 + n % 5, 8 + n % 6, 11 + n % 5], "speed": [1, 1, 2, 2]}
+                              "pop": [2 + n % 5, 5 + n % 5, 8 + n % 6, 11 + n % 5], "speed": list(SPEEDS.values())}
                              for n in range(1, SONGS + 1)],
                    "sets": [{"number": n, "name": "set%d" % n, "title": "Set %d" % n, "stages": 4}
                             for n in range(1, SETS + 1)]}, f)
@@ -127,7 +131,7 @@ def make(data, plays=300000, players=1000, secret=None, seed=42, crews=CREWS, me
                 else:
                     song, pattern = rng.choices(range(1, SONGS + 1), popularity)[0], rng.randint(1, 4)
                     grade = grades.grade(1, score, (0,) * 7)
-                rows.append((player, hosts[0], mode, song, pattern, score, COUNTS, RECORD,
+                rows.append((player, hosts[0], mode, song, pattern, score, COUNTS, RECORDS[pattern],
                              at + 120 * k, session, score // 1000, grades.trophy(grade), grade))
         connection.executemany("INSERT INTO sessions (id, cabinet, account_id, started_at, ended_at)"
                                " VALUES (?, ?, ?, ?, ?)", sessions)

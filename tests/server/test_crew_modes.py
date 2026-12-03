@@ -281,6 +281,68 @@ class DatabaseTest(unittest.TestCase):
                          [("NAME 231", 1, 810050, 600), ("NAME 230", 0, 810050, 600), ("NAME 230", 1, 810050, 600)])
         self.assertEqual(len(self.races.recent(account_id=self.nova["id"])), 4)
 
+    def test_a_course_no_cabinet_played_is_raced_by_nobody(self):
+        # CREWMODE-27: a stage's bytes as a cabinet sent them go to every other one.
+        self.crews.make(self.nova["id"], "ONE", "NOVA")
+        self.crews.make(self.rio["id"], "TWO", "RIO")
+        self.session(self.rio, 250000)
+        self.session(self.nova, 260000)
+        whole = bytes(self.db.execute("SELECT record FROM plays WHERE account_id = ?", (self.nova["id"],)).fetchone()[0])
+
+        def raced(at, value):
+            record = bytearray(whole)
+            record[at:at + len(value)] = value
+            counts = ",".join(str(n) for n in struct.unpack_from("<7H", record, 15))
+            self.db.execute("UPDATE plays SET record = ?, counts = ? WHERE account_id = ?",
+                            (bytes(record), counts, self.nova["id"]))
+            return {c["name"]: c for c in self.races.crews({}, {}, self.songs)}
+        self.assertEqual(set(raced(0, b"")), {"ONE", "TWO"})
+        # Another speed than the chart's, more notes than a chart has, none at all.
+        for at, value in ((6, b"\xc8"), (6, b"\x02"), (15, b"\xff" * 14), (15, bytes(14))):
+            self.assertEqual(set(raced(at, value)), {"TWO"}, (at, value))
+        # Without a song list, a speed of the game's own.
+        raced(6, b"\x02")
+        self.assertEqual(len(self.races.crews({}, {}, {})), 2)
+        raced(6, b"\xc8")
+        self.assertEqual(len(self.races.crews({}, {}, {})), 1)
+        # An effect of another kind than its place's is left off, one of its own kind stays.
+        found = raced(31, struct.pack("<4h", 4, 4, 99, 10))["ONE"]
+        self.assertEqual([s["effects"] for s in found["stages"]], [[-1, 4, -1, 10]] * 3)
+
+    def test_the_lists_of_opponents_take_as_many_statements_for_many_as_for_few(self):
+        # CREWMODE-28: a database on another machine answers each in its own time.
+        rows = [self.accounts.create("DJ%d" % n, "pass1234", "DJ%d" % n) for n in range(12)]
+        crew = self.crews.make(self.mika["id"], "ALL", "MIKA")
+        told = []
+
+        def asked(work):
+            told.clear()
+            self.db.set_trace_callback(told.append)
+            try:
+                return work(), len(told)
+            finally:
+                self.db.set_trace_callback(None)
+        for n, row in enumerate(rows[:6]):
+            self.crews.make(row["id"], "CREW%d" % n, row["login_id"])
+        for row in rows[6:]:
+            self.db.execute("INSERT INTO crew_members (crew_id, account_id, role, joined_at) VALUES (?, ?, 'member', 0)",
+                            (crew, row["id"]))
+        tables = {"points": {"1": [10] * 9}}
+        counted = []
+        for some in ((0, 6), (1, 2, 3, 7, 8, 9)):
+            for n in some:
+                self.session(rows[n], 200000 + n)
+            found = (asked(lambda: self.races.crews({}, tables, self.songs)),
+                     asked(lambda: self.races.members(self.mika["id"], crew, tables, self.songs)))
+            counted.append([count for _, count in found])
+        self.assertEqual(counted[0], counted[1])
+        crews_found, members = (each[0] for each in found)
+        self.assertEqual([(c["name"], c["dj"], c["exp"]) for c in crews_found],
+                         [("CREW0", "DJ0", 30), ("CREW1", "DJ1", 30), ("CREW2", "DJ2", 30), ("CREW3", "DJ3", 30),
+                          ("ALL", "DJ9", 30)] if crews_found[0]["name"] == "CREW0" else
+                         [("ALL", "DJ9", 30)] + [("CREW%d" % n, "DJ%d" % n, 30) for n in range(4)])
+        self.assertEqual([(m["dj"], m["score"]) for m in members], [("DJ%d" % n, 600000 + 3 * n) for n in (9, 8, 7, 6)])
+
     def test_an_admins_set_is_checked_and_shown_when_they_say(self):
         # CREWMODE-09
         made = {"kind": cm.CHALLENGE, "title": " OURS ", "words": "Two lines\r\n of words", "level": 3, "picture": 2}

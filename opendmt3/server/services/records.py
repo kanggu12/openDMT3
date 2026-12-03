@@ -586,6 +586,14 @@ class Records:
         the game counts them."""
         return self._cleared(" AND account_id = ?", (account_id,)).get(account_id, [])
 
+    def cleared_by(self, accounts, at_once=400):
+        """cleared() of these players: {account id: rows of (pattern, rank, times)}, one without a play left out."""
+        accounts, out = list(accounts), {}
+        for at in range(0, len(accounts), at_once):
+            some = accounts[at:at + at_once]
+            out.update(self._cleared(" AND account_id IN (%s)" % ", ".join("?" * len(some)), tuple(some)))
+        return out
+
     def cleared_by_account(self):
         """cleared() of every player at once: {account id: rows of (pattern, rank, times)}."""
         return self._cleared()

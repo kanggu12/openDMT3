@@ -45,7 +45,8 @@ def race_crew(number, crew):
     whose three stages are raced."""
     msg = blank(0x20)
     struct.pack_into("<II", msg, 8, number, crew["id"])
-    _put_wide(msg, 16, 10, crew["name"])
+    # All ten places may hold letters: the game reads the field by its size.
+    _put_wide(msg, 16, 10, crew["name"], closed=False)
     struct.pack_into("<IIII", msg, 36, crew["emblem"], min(crew["points"], 0x7FFFFFFF), crew["place"], crew["before"])
     struct.pack_into("<II", msg, 52, crew["exp"], crew["wins"])
     _put_wide(msg, 60, 9, crew["dj"])

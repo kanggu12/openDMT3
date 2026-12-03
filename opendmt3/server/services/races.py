@@ -23,27 +23,36 @@ POP, STAGES = 1, cm.STAGES
 MOST = 99
 # The crews of the game's own fill a list of fewer crews than this.
 FILLED_TO = 20
+# How many numbers one statement names.
+AT_ONCE = 400
 # The game's own crews have numbers below 1,000.
 CREWS_FROM = 1_000_000
 # A stage's speed and effects in the bytes the game sent for it (0x6E's record).
 SPEED_AT, EFFECTS_AT = 6, 31
+# More than a chart's speed (1 or 2 in the game's own list) and its notes come to.
+SPEED_MOST, NOTES_MOST = 9, 9999
 
 
 def stage(play):
-    """One play of a course as a race's stage: its song, pattern and speed, its judgements, its effects."""
+    """One play of a course as a race's stage: its song, pattern and speed, its judgements, its effects (each of its own kind:
+    a cabinet's word for it goes to every other cabinet)."""
     raw = bytes(play["record"])
-    effects = [effect if 0 <= effect < len(mission_sets.EFFECTS) else cm.NO_EFFECT
-               for effect in struct.unpack_from("<4h", raw, EFFECTS_AT)]
+    effects = [effect if effect in kind else cm.NO_EFFECT
+               for effect, kind in zip(struct.unpack_from("<4h", raw, EFFECTS_AT), mission_sets.EFFECT_KINDS)]
     return {"song": play["song"], "pattern": play["pattern"], "speed": raw[SPEED_AT],
             "counts": [int(count) for count in play["counts"].split(",")], "effects": effects, "score": play["score"]}
 
 
 def playable(stages, songs):
     """Whether the game can race a course's stages: three of them, each a POP chart the song list has (every one, without a
-    song list)."""
+    song list) at the speed the chart has there, with as many notes judged as a chart may have."""
+    def there(s):
+        if not songs:
+            return True
+        # A list without speeds is one an older openDMT3 read.
+        return s["song"] in songs and (songs[s["song"]].get("speed") or [s["speed"]] * 4)[s["pattern"] - 1] == s["speed"]
     return len(stages) == cm.STAGES and all(
-        s["pattern"] in messages.PATTERNS and s["speed"] and any(s["counts"])
-        and (not songs or (s["song"] in songs and (songs[s["song"]].get("speed") or [1] * 4)[s["pattern"] - 1]))
+        s["pattern"] in messages.PATTERNS and 0 < s["speed"] <= SPEED_MOST and 0 < sum(s["counts"]) <= NOTES_MOST and there(s)
         for s in stages)
 
 
@@ -79,15 +88,21 @@ class Races:
                             (session_id, total, account_id))
         return True
 
+    def _of(self, sql, numbers):
+        """The rows of a statement about these numbers (`%s`: their list), read a few hundred at a time."""
+        numbers = list(numbers)
+        return [row for at in range(0, len(numbers), AT_ONCE) for row in self.db.execute(
+            sql % ", ".join("?" * len(numbers[at:at + AT_ONCE])), numbers[at:at + AT_ONCE])]
+
     def _stages(self, rows):
         """{account: their course's stages, in the order they were played} for rows of (account_id, session_id)."""
-        out = {}
-        for row in rows:
-            plays = self.db.execute(
-                "SELECT song, pattern, score, counts, record FROM plays WHERE account_id = ? AND session_id = ? AND mode = ?"
-                " ORDER BY id", (row["account_id"], row["session_id"], POP)).fetchall()
+        whose = {row["session_id"]: row["account_id"] for row in rows}
+        out = {row["account_id"]: [] for row in rows}
+        for play in self._of("SELECT session_id, account_id, song, pattern, score, counts, record FROM plays"
+                             " WHERE session_id IN (%%s) AND mode = %d ORDER BY id" % POP, whose):
             # A record of another length is one the game did not send (an old test's): no stage to race.
-            out[row["account_id"]] = [stage(play) for play in plays if len(play["record"] or b"") == messages.RECORD_SIZE]
+            if whose[play["session_id"]] == play["account_id"] and len(play["record"] or b"") == messages.RECORD_SIZE:
+                out[play["account_id"]].append(stage(play))
         return out
 
     def course(self, account_id, songs):
@@ -116,14 +131,22 @@ class Races:
 
     # ------------------------------------------------------------------------------------------- whom to race
 
-    def _dj(self, account, tables):
-        """The DJ of a course as the game's list of opponents shows them."""
+    def _djs(self, numbers, tables):
+        """{account: the DJ of a course as the game's list of opponents shows them}, of these accounts, in a few statements
+        however many they are: a database on another machine takes its time for each."""
         from opendmt3.server.services import records
-        icon, plate, pattern = cards.shown(account, tables)
-        earned = cards.experience(tables, records.Records(self.db).cleared(account["id"]))
-        return {"dj": account["dj_name"], "icon": icon, "title": cards.title(plate, pattern), "comment": account["comment"],
-                "exp": players.experience(account, earned),
-                "wins": self.won(account["id"])}
+        wins = {row[0]: row[1] for row in self._of(
+            "SELECT account_id, COUNT(*) FROM race_results WHERE account_id IN (%%s) AND kind = %d AND won = 1"
+            " GROUP BY account_id" % cm.CREW_RACE, numbers)}
+        cleared = records.Records(self.db).cleared_by(numbers)
+        out = {}
+        for account in self._of("SELECT * FROM accounts WHERE id IN (%s)", numbers):
+            icon, plate, pattern = cards.shown(account, tables)
+            earned = cards.experience(tables, cleared.get(account["id"], ()))
+            out[account["id"]] = {"dj": account["dj_name"], "icon": icon, "title": cards.title(plate, pattern),
+                                  "comment": account["comment"], "exp": players.experience(account, earned),
+                                  "wins": wins.get(account["id"], 0)}
+        return out
 
     def won(self, account_id):
         """How many crew races a player won."""
@@ -141,41 +164,44 @@ class Races:
             best.setdefault(row["crew_id"], []).append(row)
         # By their places; a crew without points (place 0) after those that have, the older first.
         order = sorted(best, key=lambda crew: (places.get(crew, (0, 0))[0] or 1 << 60, crew))
-        out = []
-        for crew_id in order:
-            if len(out) > MOST:
+        # Each crew's best course the song list can play ({crew: (its row, its stages)}): the first one of as many crews as the
+        # list has room for, then the next of those whose could not be played, until the list is full or none is left.
+        raced, tried = {}, dict.fromkeys(order, 0)
+        while True:
+            asked = [crew for crew in order if crew not in raced and tried[crew] < len(best[crew])][:MOST + 1 - len(raced)]
+            if not asked:
                 break
-            for row in best[crew_id]:
-                stages = self._stages([row])[row["account_id"]]
-                if playable(stages, songs):
-                    break
-            else:
-                # None of its members' courses can be played with this song list.
-                continue
-            crew = self.db.execute("SELECT * FROM crews WHERE id = ?", (crew_id,)).fetchone()
-            account = self.db.execute("SELECT * FROM accounts WHERE id = ?", (row["account_id"],)).fetchone()
-            place, before = places.get(crew_id, (0, 0))
-            points = self.db.execute("SELECT COALESCE(SUM(points), 0) FROM crew_points WHERE crew_id = ?",
-                                     (crew_id,)).fetchone()[0]
-            out.append(dict(self._dj(account, tables), id=crew_id, number=CREWS_FROM + crew_id, name=crew["name"],
-                            plate=crew["plate"], pattern=crew["pattern"], points=max(0, int(points)), place=place,
+            rows = [best[crew][tried[crew]] for crew in asked]
+            stages = self._stages(rows)
+            for crew, row in zip(asked, rows):
+                tried[crew] += 1
+                if playable(stages[row["account_id"]], songs):
+                    raced[crew] = row, stages[row["account_id"]]
+        djs = self._djs([row["account_id"] for row, _ in raced.values()], tables)
+        named = {crew["id"]: crew for crew in self._of("SELECT * FROM crews WHERE id IN (%s)", raced)}
+        points = {row[0]: int(row[1]) for row in self._of(
+            "SELECT crew_id, SUM(points) FROM crew_points WHERE crew_id IN (%s) GROUP BY crew_id", raced)}
+        out = []
+        # (One disbanded, or whose DJ's account went, between two of the statements is not there.)
+        for crew_id in (crew for crew in order if crew in named and raced[crew][0]["account_id"] in djs):
+            (row, stages), crew, (place, before) = raced[crew_id], named[crew_id], places.get(crew_id, (0, 0))
+            out.append(dict(djs[row["account_id"]], id=crew_id, number=CREWS_FROM + crew_id, name=crew["name"],
+                            plate=crew["plate"], pattern=crew["pattern"], points=max(0, points.get(crew_id, 0)), place=place,
                             before=before, stages=stages, score=row["score"]))
         return out
 
     def members(self, account_id, crew_id, tables, songs):
         """The other members of a player's crew who have a course they can race, the highest first, at most MOST."""
-        out = []
-        for row in self.db.execute(
-                "SELECT r.account_id, r.session_id, r.score FROM race_courses AS r"
-                " JOIN crew_members AS m ON m.account_id = r.account_id JOIN accounts AS a ON a.id = r.account_id"
-                " WHERE m.crew_id = ? AND r.account_id != ? AND a.disabled = 0 ORDER BY r.score DESC, r.account_id LIMIT ?",
-                (crew_id, account_id, MOST)).fetchall():
-            stages = self._stages([row])[row["account_id"]]
-            if not playable(stages, songs):
-                continue
-            account = self.db.execute("SELECT * FROM accounts WHERE id = ?", (row["account_id"],)).fetchone()
-            out.append(dict(self._dj(account, tables), number=row["account_id"], stages=stages, score=row["score"]))
-        return out
+        rows = self.db.execute(
+            "SELECT r.account_id, r.session_id, r.score FROM race_courses AS r"
+            " JOIN crew_members AS m ON m.account_id = r.account_id JOIN accounts AS a ON a.id = r.account_id"
+            " WHERE m.crew_id = ? AND r.account_id != ? AND a.disabled = 0 ORDER BY r.score DESC, r.account_id LIMIT ?",
+            (crew_id, account_id, MOST)).fetchall()
+        stages = self._stages(rows)
+        rows = [row for row in rows if playable(stages[row["account_id"]], songs)]
+        djs = self._djs([row["account_id"] for row in rows], tables)
+        return [dict(djs[row["account_id"]], number=row["account_id"], stages=stages[row["account_id"]], score=row["score"])
+                for row in rows if row["account_id"] in djs]
 
     def crew_records(self, crew_id):
         """{opponent's number: (won, lost)} of every crew race a crew's members raced for it."""
@@ -209,7 +235,7 @@ class Races:
         where, args = ("r.crew_id = ? AND r.kind = ?", [crew_id, cm.CREW_RACE]) if crew_id is not None \
             else ("r.account_id = ?", [account_id])
         return self.db.execute(
-            "SELECT r.id, r.at, r.kind, r.account_id, a.dj_name, r.opponent, r.opponent_name, r.won, r.score,"
+            "SELECT r.id, r.at, r.kind, r.account_id, a.dj_name, a.disabled, r.opponent, r.opponent_name, r.won, r.score,"
             " r.opponent_score FROM race_results AS r JOIN accounts AS a ON a.id = r.account_id WHERE %s"
             " ORDER BY r.id DESC LIMIT ? OFFSET ?" % where, args + [int(limit), int(offset)]).fetchall()
 
