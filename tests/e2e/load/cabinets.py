@@ -82,8 +82,9 @@ BAD_ADDRESS = "127.0.0.200"
 CHECK_ADDRESS = "127.0.0.250"
 # What a card login is answered with, and the crew modes' lists, sent with it and as a cabinet comes online.
 ANSWER_TYPES = {0x1E, 0x5A, 0x65, 0x64, 0x66, 0x5F, 0x20, 0x21, 0x76, 0x77, 0x7D, 0x7E, 0x7F, 0x80, 0x81, 0x8C, 0x8D, 0x8E}
-# Those this reads whole: a login's result, a crew to race and a mission's place in a set of challenges (their numbers).
-READ_WHOLE = (0x64, 0x20, 0x7F)
+# Those this reads further than their kind (the first 16 bytes): a login's result, a crew to race and a mission's place in a
+# set of challenges (their numbers).
+READ_ON = (0x64, 0x20, 0x7F)
 # Every made-up account's password (the cabinets' players, the visitors, the program's admin).
 PASSWORD = "pass1234"
 
@@ -126,14 +127,17 @@ def percentile(values, p):
 async def read_any(client, whole=False):
     """The next message from the server: its kind from its first block (the cipher works block by block, so the
     first 8 bytes decrypt alone), the rest read by the size the table gives. Decrypted whole only when asked
-    (`whole`, or a kind whose body is read): a login's thousands of first places need only their kind, and decrypting
-    them in Python would make this process the slow one."""
+    (`whole`), or its second block too for a kind whose number is read: a login's thousands of first places and its
+    crews to race need no more, and decrypting them in Python would make this process the slow one."""
     head = await client.reader.readexactly(8)
     first = crypto.decrypt(head, client.to_client)
     kind = first[0]
     size = messages.TO_CLIENT[kind]
     rest = await client.reader.readexactly(size - 8) if size > 8 else b""
-    msg = crypto.decrypt(head + rest, client.to_client) if (whole or kind in READ_WHOLE) else first + rest
+    if whole or (kind in READ_ON and size < 16):
+        msg = crypto.decrypt(head + rest, client.to_client)
+    else:
+        msg = (crypto.decrypt(head + rest[:8], client.to_client) if kind in READ_ON else first + rest[:8]) + rest[8:]
     client.to_client = crypto.next_server_state(client.to_client)
     return msg
 

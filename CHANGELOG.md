@@ -52,6 +52,13 @@ plays with the note skin they chose.
 ### Fixed
 
 - The MAX points a session earned are kept, as its plays were, while the database server is away for a moment.
+- A result is kept once when the connection to the database server goes between its commit and its answer. Before, its
+  stages were there twice.
+- A score no stage can have is refused, as a song the game does not have was.
+- On SQLite, a new crew or account never gets the number of one that is gone, whose lines in the change log came with
+  it.
+- The Helm chart gives an upgrade of a very long history up to half an hour. Before, Kubernetes stopped the server
+  after two minutes and began again.
 
 ## [0.7.1] - 2026-12-03
 

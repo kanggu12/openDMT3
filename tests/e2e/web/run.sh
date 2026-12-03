@@ -30,16 +30,17 @@ case $PART in
 esac
 # 58 pages (the players' site: its sign-in page, 23 pages signed in, and the admin pages' old address on its port; the
 # admin site: its sign-in page, 21 pages signed in with two players' own pages, the crews, a crew's and its ledger's
-# second page, the missions' six, and its Licenses page; then a mission's form saved with no song picked, the players page with a message to send, the Status page with a line to look at, the songs page filtered,
-# the account page with a token just made, the backups page after an upload, the Song list tab after a song list's
-# upload, the Status page with maintenance off; then two other players' own pages: NOVA's CREW and a crew that invited
-# them, HANA's crew) x 3 widths (1280, 390, 360) x 2 languages; nineteen
-# questions (a player deleted, a player's plays reset, a new password, every play reset, a backup deleted, a token
-# revoked, a player banned, one's own account deleted, a move to a new card on My account and on a player's page, a crew
-# disbanded, a member removed and a member made the leader on the crew's page and on its admin page, a crew left by a
-# member, a mission and a set of them removed), one mission made and removed, one message, one list to look at, one songs filter, one token, one upload of each kind and one maintenance
-# off and on, and the toast and the phone's menu sheet pressed each round; then every page of both sites at the
-# browser's 150 % on a 1920 px wide screen (46 a language: the two doors, 23 pages and 21) x 2 languages.
+# second page, the missions' six, and its Licenses page; then a mission's form saved with no song picked, the players
+# page with a message to send, the Status page with a line to look at, the songs page filtered, the account page with
+# a token just made, the backups page after an upload, the Song list tab after a song list's upload, the Status page
+# with maintenance off; then two other players' own pages: NOVA's CREW and a crew that invited them, HANA's crew) x 3
+# widths (1280, 390, 360) x 2 languages; nineteen questions (a player deleted, a player's plays reset, a new password,
+# every play reset, a backup deleted, a token revoked, a player banned, one's own account deleted, a move to a new
+# card on My account and on a player's page, a crew disbanded, a member removed and a member made the leader on the
+# crew's page and on its admin page, a crew left by a member, a mission and a set of them removed), one mission made
+# and removed, one message, one list to look at, one songs filter, one token, one upload of each kind and one
+# maintenance off and on, and the toast and the phone's menu sheet pressed each round; then every page of both sites
+# at the browser's 150 % on a 1920 px wide screen (46 a language: the two doors, 23 pages and 21) x 2 languages.
 EXPECTED_PAGES=440
 EXPECTED_DIALOGS=114
 EXPECTED_ROUNDS=6
