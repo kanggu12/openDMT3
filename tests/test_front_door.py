@@ -471,6 +471,23 @@ class EnvFileTest(unittest.TestCase):
             self.assertEqual(dmt3.read_env()["GAME_DIR"], "/srv/game")
             self.assertEqual(dmt3.read_env()["EDGE_NAME"], "dmt3.example.org")
 
+    @unittest.skipIf(os.name == "nt", "a file's rights are not Windows' own")
+    def test_an_env_kept_to_its_owner_stays_so(self):
+        # REPO-120: a password by hand in .env, the file its owner's alone; tidied, then written: the same rights, where
+        # every other user of the PC could read it after either before.
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, folder)
+        path = os.path.join(folder, ".env")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("OPENDMT3_DB_PASSWORD=made-up \n")
+        os.chmod(path, 0o600)
+        with mock.patch.object(dmt3, "ENV_FILE", path):
+            for change in (dmt3.tidy_env, lambda: dmt3.write_env({"SITE_ADDRESS": "http://192.168.0.5:4730/"})):
+                change()
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+                self.assertEqual(os.listdir(folder), [".env"])
+            self.assertEqual(dmt3.read_env()["OPENDMT3_DB_PASSWORD"], "made-up")
+
 
 class PortsTest(unittest.TestCase):
     """./dmt3 ports: kept in .env, read by every command; two parts never on one port."""
@@ -1100,6 +1117,40 @@ class OperationsTest(RecordedDocker):
         if os.name != "nt":
             # Card numbers and password hashes are in it: read and written by its owner alone, as the database is.
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    @unittest.skipIf(os.name == "nt", "the container's own shell")
+    def test_the_last_backup_is_made_of_whatever_database_the_server_serves_from(self):
+        # REPO-121: the container's script run by this system's shell on a made-up /data, its server a stand-in that
+        # makes a backup: SQLite's file there; none, as on a server that began on a database server, whose last start
+        # is recorded; an empty folder (nothing to back up). Before, the second was taken for the third and its data
+        # went with no backup.
+        for files, code in ((["openDMT3.sqlite"], 0), (["database.json"], 0), ([], 3)):
+            with self.subTest(files=files):
+                data = tempfile.mkdtemp()
+                self.addCleanup(__import__("shutil").rmtree, data)
+                for name in files:
+                    open(os.path.join(data, name), "w").close()
+                os.mkdir(os.path.join(data, "bin"))
+                server = os.path.join(data, "bin", "python")
+                with open(server, "w", encoding="utf-8") as f:
+                    f.write("#!/bin/sh\nmkdir -p %s/backups\nprintf 'SQLite format 3 made-up' > %s/backups/b.sqlite\n"
+                            % (data, data))
+                os.chmod(server, 0o755)
+                ran = []
+                real = __import__("subprocess").run
+
+                def run(cmd, **kwargs):
+                    script = __import__("re").sub(r"/data\b", data, cmd[-1])
+                    done = real(["sh", "-c", script], stdout=dmt3.subprocess.PIPE, stderr=dmt3.subprocess.DEVNULL,
+                                env=dict(os.environ, PATH=os.path.join(data, "bin") + os.pathsep + os.environ["PATH"]))
+                    ran.append(done.returncode)
+                    return done
+                with mock.patch.object(dmt3.subprocess, "run", run), mock.patch.object(dmt3, "ROOT", self.folder):
+                    path = dmt3.last_backup_out()
+                self.assertEqual(ran, [code])
+                self.assertEqual(path is None, code == 3)
+                if path:
+                    os.remove(path)
 
     def test_removal_with_the_data_takes_caddys_volumes_after_expose_off(self):
         # Exposed once, then --off: edge.yaml is no longer read, but Caddy's volumes (its certificates and its local

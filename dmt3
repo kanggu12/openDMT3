@@ -567,6 +567,24 @@ def read_env():
     return out
 
 
+def put_env(text):
+    """.env with this text, its rights as they were and never wider on the way: its owner may keep it theirs alone for
+    the passwords in it."""
+    try:
+        mode = os.stat(ENV_FILE).st_mode & 0o777
+    except OSError:
+        mode = None
+    with contextlib.suppress(FileNotFoundError):
+        # A run cut short left one: never written into as it is.
+        os.remove(ENV_FILE + ".new")
+    made = os.open(ENV_FILE + ".new", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666 if mode is None else 0o600)
+    with os.fdopen(made, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    if mode is not None:
+        os.chmod(ENV_FILE + ".new", mode)
+    os.replace(ENV_FILE + ".new", ENV_FILE)
+
+
 def tidy_env():
     """.env as Compose reads it, when an editor saved it otherwise (Notepad: a byte-order mark, a carriage return a
     line, spaces around the names and values): the same variables written back plain, so Compose and ./dmt3 read one
@@ -585,9 +603,7 @@ def tidy_env():
                      else line.strip())
     text = "\n".join(plain) + "\n"
     if text.encode("utf-8") != raw:
-        with open(ENV_FILE + ".new", "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        os.replace(ENV_FILE + ".new", ENV_FILE)
+        put_env(text)
 
 
 def env_value(value):
@@ -624,9 +640,7 @@ def write_env(values):
                 # A new line says what it is, above it.
                 lines.append("# " + ENV_NOTES[name])
             lines.append("%s=%s" % (name, env_value(value)))
-    with open(ENV_FILE + ".new", "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-    os.replace(ENV_FILE + ".new", ENV_FILE)
+    put_env("\n".join(lines) + "\n")
 
 
 def site_address(text):
@@ -1313,8 +1327,10 @@ def ask(question):
 
 def last_backup_out():
     """A backup made now, read out of the data volume into this clone's folder (opendmt3-backup-<time>.sqlite), before
-    the volume goes; its path, or None when there is no database."""
-    script = ("set -e; [ -f /data/openDMT3.sqlite ] || exit 3; python -m opendmt3.server --data /data --backup >&2; "
+    the volume goes; its path, or None when there is no database: neither SQLite's file nor, on a server that began on
+    a database server (which has no such file), the record of the one its last start served from."""
+    script = ("set -e; [ -f /data/openDMT3.sqlite ] || [ -f /data/database.json ] || exit 3; "
+              "python -m opendmt3.server --data /data --backup >&2; "
               "cat \"$(ls -t /data/backups/*.sqlite | head -n 1)\"")
     try:
         done = subprocess.run(compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "sh", SERVICE, "-c", script),

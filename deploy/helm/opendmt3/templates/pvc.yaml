@@ -1,3 +1,4 @@
+{{- include "opendmt3.added" . -}}
 {{- /* The data volume, unless the owner brings a claim (existingClaim) or wants none (persistence.enabled false). */}}
 {{- if and .Values.persistence.enabled (not .Values.persistence.existingClaim) }}
 apiVersion: v1

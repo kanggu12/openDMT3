@@ -27,6 +27,11 @@ EVERYTHING = ["admin.enabled=true", "admin.password=abc12345", "ingress.enabled=
               "siteAddress=https://dmt.example.org/"]
 
 
+# The values the releases before this one were installed with (each release's own values.yaml): `helm upgrade
+# --reuse-values` renders this chart with them.
+EARLIER = os.path.join(ROOT, "tests", "fixtures", "helm")
+
+
 # Two made-up sign-in providers as an owner's values file gives them: a directory with lists of addresses and groups,
 # a number and a yes, and an OpenID Connect provider; their secrets in the chart's own Secret.
 SIGN_IN_VALUES = """signIn:
@@ -108,6 +113,25 @@ class ChartTest(unittest.TestCase):
         for value in EVERYTHING:
             args += ["--set", value]
         helm(*args)
+
+    def test_an_update_that_reuses_an_earlier_releases_values_makes_what_the_defaults_make(self):
+        # REPO-122: `helm upgrade --reuse-values`, as the guide says and the one before it said: this chart with the
+        # earlier release's values, the ones added since missing. Before, a template failed on the first of them
+        # ("nil pointer evaluating interface {}.enabled") and the server could not be updated.
+        earlier = sorted(os.listdir(EARLIER))
+        self.assertIn("values-0.5.0.yaml", earlier)
+        for name in earlier:
+            copy = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, copy)
+            chart = os.path.join(copy, "opendmt3")
+            shutil.copytree(CHART, chart)
+            shutil.copyfile(os.path.join(EARLIER, name), os.path.join(chart, "values.yaml"))
+            for values in ([], EVERYTHING, ["metrics.enabled=true", "metrics.serviceMonitor.enabled=true"],
+                           ["database.url=postgresql://odt3@db/odt3", "database.existingSecret=db"]):
+                args = [word for value in values for word in ("--set", value)]
+                with self.subTest(values=name, given=values):
+                    # The notes are rendered too (not printed): a value they lack fails here as a template's does.
+                    self.assertEqual(helm("template", "dmt3", chart, *args), helm("template", "dmt3", CHART, *args))
 
     def test_the_defaults_make_one_server_its_volume_and_four_services(self):
         text = render()

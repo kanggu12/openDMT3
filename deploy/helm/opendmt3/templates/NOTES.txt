@@ -1,3 +1,4 @@
+{{- include "opendmt3.added" . -}}
 openDMT3 {{ .Chart.AppVersion }} is installed as {{ include "opendmt3.fullname" . }} in {{ .Release.Namespace }}.
 
 The site:

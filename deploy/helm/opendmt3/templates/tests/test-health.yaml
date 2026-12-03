@@ -1,3 +1,4 @@
+{{- include "opendmt3.added" . -}}
 {{- /* helm test: the site answers /health through its Service, as the Ingress and the launchers reach it. */}}
 apiVersion: v1
 kind: Pod
