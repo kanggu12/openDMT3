@@ -663,9 +663,9 @@ card, and the game's draws read that one. Nothing is made beforehand, shipped or
   the texture, and the larger one goes with it; a texture filled again, or unlocked, has its larger one made again. The game
   may do either on a thread of its own while another draws, so nothing is let go of under the list's own lock. All of
   them together have 256 MB of the card's memory (a 1280x768 picture takes 19 MB); past that the one longest not drawn with
-  goes, if that is two seconds or more, and what finds no room is drawn as it is. They are textures of the default pool:
-  none of it is in the game's 32-bit address space, and all of them go before a device's reset and are made again as the
-  game draws.
+  goes, if that is 120 frames or more (two seconds at 60 a second), and what finds no room is drawn as it is. They are
+  textures of the default pool: none of it is in the game's 32-bit address space, and all of them go before a device's
+  reset and are made again as the game draws.
 - **What it shows**: 54 of the game's pictures halved and enlarged back, against the pictures themselves: 25.8 dB for
   bilinear, 27.1 for Catmull-Rom, 27.5 for Lanczos, 29.2 for the network held as above. In the game's frames its words have
   even strokes in place of soft stairs, and a note's ring and a panel's slanted edges are lines; the larger the screen, the

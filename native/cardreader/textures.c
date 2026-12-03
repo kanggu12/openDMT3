@@ -51,7 +51,7 @@ typedef struct Picture {
 /* The pictures by their texture's address; the game has a few hundred at a time. */
 #define SLOTS 1024
 static Picture *g_slots[SLOTS];
-/* Those whose texture went: freed at a frame's end, by the thread that draws. */
+/* Those whose texture went: freed at a frame's end or before a reset, by the thread that draws. */
 static Picture *g_gone;
 /* The textures' thread and the drawing one's may be two. Nothing of Direct3D's is let go of under this lock: a texture
  * the game lets go of on its own thread comes here from inside Direct3D's lock, and the two would wait for each other. */
@@ -299,23 +299,28 @@ static IDirect3DTexture9 *take_oldest(void)
     return oldest && g_frame - oldest->drawn >= TEXTURE_2X_IDLE ? take(oldest) : NULL;
 }
 
+/* Those whose texture went, freed with their larger ones, on the thread that draws. */
+static void free_gone(void)
+{
+    EnterCriticalSection(&g_lock);
+    Picture *gone = g_gone;
+    g_gone = NULL;
+    LeaveCriticalSection(&g_lock);
+    while (gone) {
+        Picture *next = gone->next;
+        IDirect3DTexture9 *big = take(gone);
+        if (big)
+            IDirect3DTexture9_Release(big);
+        free(gone);
+        gone = next;
+    }
+}
+
 int textures_next(TextureJob *job)
 {
-    /* The frame's first question: those whose texture went are freed, on the thread that draws. */
-    if (!job->pixels) {
-        EnterCriticalSection(&g_lock);
-        Picture *gone = g_gone;
-        g_gone = NULL;
-        LeaveCriticalSection(&g_lock);
-        while (gone) {
-            Picture *next = gone->next;
-            IDirect3DTexture9 *big = take(gone);
-            if (big)
-                IDirect3DTexture9_Release(big);
-            free(gone);
-            gone = next;
-        }
-    }
+    /* The frame's first question. */
+    if (!job->pixels)
+        free_gone();
     /* A few a frame: enough pixels for a screen's pictures in a fraction of a second, and no frame that waits for them. */
     if (!g_waiting || job->pixels >= TEXTURE_2X_A_FRAME || g_full_until - g_frame > 0)
         return 0;
@@ -405,6 +410,9 @@ void textures_drop(void)
                 break;
             IDirect3DTexture9_Release(off);
         }
+    /* And of those whose texture went since the last frame, or a moment ago with its last hold: a larger one alive, and the
+     * device is not reset. */
+    free_gone();
     g_full_until = g_frame;
 }
 

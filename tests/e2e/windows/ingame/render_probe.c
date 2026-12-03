@@ -376,7 +376,9 @@ static void two_threads(IDirect3DDevice9 *d, IDirect3DSurface9 *bb)
 {
     g_loading = 1;
     HANDLE both[2] = {CreateThread(NULL, 0, loads, d, 0, NULL), CreateThread(NULL, 0, watches, NULL, 0, NULL)};
-    for (DWORD end = GetTickCount() + 8000; (LONG)(end - GetTickCount()) > 0; InterlockedIncrement(&g_shown)) {
+    /* 8 s, and as long as it takes a busy machine to load and draw enough of them, a minute at most. */
+    for (DWORD start = GetTickCount(), gone = 0; gone < 8000 || ((g_loaded <= 100 || g_shown <= 30) && gone < 60000);
+         InterlockedIncrement(&g_shown), gone = GetTickCount() - start) {
         IDirect3DDevice9_SetRenderTarget(d, 0, bb);
         IDirect3DDevice9_BeginScene(d);
         IDirect3DDevice9_SetTransform(d, D3DTS_PROJECTION, &PROJ);
@@ -518,7 +520,15 @@ int main(void)
     frames(d, bb, t, ts, 40, 20, "probe");
     screenshot(d, bb, "");
     /* A device reset, as the game makes one when its window turns between full screen and a window: its default-pool
-     * objects let go first, the device reset with the same parameters, the objects made again, all of it again. */
+     * objects let go first, the device reset with the same parameters, the objects made again, all of it again. One of its
+     * pictures goes last, with no frame after it: its larger one is not in the reset's way. */
+    if (pictures) {
+        fill_picture(d, 0);
+        frames(d, bb, t, ts, 20, -1, "");
+        IDirect3DDevice9_SetTexture(d, 0, NULL);
+        IDirect3DTexture9_Release(g_picture);
+        g_picture = NULL;
+    }
     IDirect3DSurface9_Release(ts);
     IDirect3DTexture9_Release(t);
     IDirect3DSurface9_Release(bb);
