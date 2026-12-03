@@ -7,12 +7,12 @@ with its site):
 - Stand-in cabinets (tests/server/test_server.StandInClient, the client's side of the link proven against the real
   client) go online and do what a cabinet does all day: keep alive as the real client does (0x0A every 11 seconds,
   0x07 for each of the server's pings), and every minute a player's session (a card login, its answer read whole,
-  then the session's three cleared stages). One cabinet past the server's limit must be refused at once.
+  then what was played: three cleared stages, a crew race and a cleared mission in turn). One cabinet past the server's limit must be refused at once.
 - One bad cabinet among them (from an address of its own): garbage, a login whose answer it never reads, a message
   cut half way, a kind the game does not have, again and again. The others must not notice.
 - Twenty visitors on the site at the same time (each its own player, from an address of its own, a page every half
   second): Home, the rankings (by total, this week's, by level, by song, the crews' in all and this week's), the songs,
-  the most played song, the busiest DJ and a typical one, CREW and the busiest crew's page, while the cabinets'
+  the most played song, the busiest DJ and a typical one, CREW, its missions and the busiest crew's page, while the cabinets'
   players earn their crews points (each crew's points change makes the crews' kept lists again).
 - Halfway, an admin's token disbands a crew whose member plays at a cabinet: the server goes on, its member's next
   sessions earn no crew anything, and nothing fails.
@@ -58,10 +58,11 @@ import time
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
 from opendmt3.server import db  # noqa: E402
-from opendmt3.server import crypto, messages  # noqa: E402
+from opendmt3.server import crew_modes, crypto, messages  # noqa: E402
 from opendmt3.server.server import MAX_CONNECTIONS, PER_ADDRESS  # noqa: E402
 from opendmt3.server.services import accounts  # noqa: E402
 from tests.e2e.load import history  # noqa: E402
+from tests.e2e.web import results as made  # noqa: E402
 from tests.server.test_server import StandInClient  # noqa: E402
 
 KEEP_ALIVE = 11.0      # seconds between the real client's keep-alives
@@ -79,7 +80,10 @@ BAD_ADDRESS = "127.0.0.200"
 # a cabinet's place there (the server counts a link until it reads the link's end, which a busy start reads later
 # than 16 cabinets connect: the 16th refused, measured on PostgreSQL and MariaDB).
 CHECK_ADDRESS = "127.0.0.250"
-ANSWER_TYPES = {0x1E, 0x5A, 0x65, 0x64, 0x66, 0x5F}   # what a card login is answered with
+# What a card login is answered with, and the crew modes' lists, sent with it and as a cabinet comes online.
+ANSWER_TYPES = {0x1E, 0x5A, 0x65, 0x64, 0x66, 0x5F, 0x20, 0x21, 0x76, 0x77, 0x7D, 0x7E, 0x7F, 0x80, 0x81, 0x8C, 0x8D, 0x8E}
+# Those this reads whole: a login's result, a crew to race and a mission's place in a set of challenges (their numbers).
+READ_WHOLE = (0x64, 0x20, 0x7F)
 # Every made-up account's password (the cabinets' players, the visitors, the program's admin).
 PASSWORD = "pass1234"
 
@@ -129,9 +133,17 @@ async def read_any(client, whole=False):
     kind = first[0]
     size = messages.TO_CLIENT[kind]
     rest = await client.reader.readexactly(size - 8) if size > 8 else b""
-    msg = crypto.decrypt(head + rest, client.to_client) if (whole or kind == 0x64) else first + rest
+    msg = crypto.decrypt(head + rest, client.to_client) if (whole or kind in READ_WHOLE) else first + rest
     client.to_client = crypto.next_server_state(client.to_client)
     return msg
+
+
+def mode_played(mode):
+    """The first message of a crew mode's end (0x78), with the mode."""
+    end = bytearray(120)
+    end[0] = 0x78
+    struct.pack_into("<I", end, 24, mode)
+    return bytes(end)
 
 
 def results(user, stages):
@@ -157,6 +169,8 @@ class Cabinet:
         self.online, self.sent_at, self.logins = False, None, 0
         self.answered = asyncio.Event()
         self.answered_at = None
+        # The crews to race and the missions of the challenges this cabinet was sent, by their numbers.
+        self.crews, self.missions = [], []
 
     async def run(self, until):
         try:
@@ -204,6 +218,10 @@ class Cabinet:
                 if msg[8] != messages.AUTH_OK:
                     self.stats["failures"].append("cabinet %d: login refused" % self.number)
                 self.answered.set()
+            elif kind == 0x20:
+                self.crews.append(struct.unpack_from("<I", msg, 8)[0])
+            elif kind == 0x7F:
+                self.missions.append(struct.unpack_from("<I", msg, 9)[0])
             elif kind not in ANSWER_TYPES:
                 self.stats["failures"].append("cabinet %d: unexpected message 0x%02x" % (self.number, kind))
 
@@ -229,7 +247,8 @@ class Cabinet:
             await asyncio.sleep(0.2)
 
     async def session(self):
-        """A player's session: the card, the whole answer, then three cleared stages."""
+        """A player's session: the card, the whole answer, then what was played: three cleared stages, a crew race and a
+        cleared mission in turn."""
         card = bytearray(28)
         card[0] = 0x60
         card[8:8 + len(self.row["card"])] = self.row["card"].encode()
@@ -245,6 +264,20 @@ class Cabinet:
         self.stats["login_ms"].append((self.answered_at - sent) * 1000)
         self.logins += 1
         score = 500000 + self.logins * 997 + self.number
+        turn = (self.logins + self.number) % 3
+        if turn == 1 and self.crews:
+            self.stats["races"] += 1
+            self.client.write(mode_played(crew_modes.RACE))
+            self.client.write(made.race(self.row["id"], self.crews[self.logins % len(self.crews)]))
+            return
+        if turn == 2 and self.missions:
+            self.stats["clears"] += 1
+            self.client.write(mode_played(crew_modes.CHALLENGE))
+            # With all that any mission needs (made.cleared: no note missed).
+            self.client.write(made.cleared(self.row["id"], self.missions[self.logins % len(self.missions)], points=880000,
+                                           all_combo=True, perfect=True, combo=2000))
+            return
+        self.stats["played"] += 1
         self.client.write(results(self.row["id"], [(1 + self.number % 5, 1, score), (7, 2, score // 2),
                                                    (12, 3, score // 3)]))
 
@@ -333,7 +366,7 @@ async def watch(cabinets, stats, server, until, sample, lines):
 
 
 async def drive(args, port, server):
-    stats = {"answers": [], "failures": [], "logins": 0, "slowest": 0.0, "login_ms": [], "seen": 0}
+    stats = {"answers": [], "failures": [], "logins": 0, "played": 0, "races": 0, "clears": 0, "slowest": 0.0, "login_ms": [], "seen": 0}
     until = time.monotonic() + args.minutes * 60
     good = args.cabinets - (1 if args.bad else 0)
     cabinets = [Cabinet(i, args.rows[i], port, stats) for i in range(good)]
@@ -499,7 +532,7 @@ def prepare(data, args):
     finally:
         connection.close()
     pages = ["/", "/rankings", "/rankings?by=week", "/rankings/levels", "/rankings/songs", "/rankings/crews",
-             "/rankings/crews?by=week", "/songs", "/crews"]
+             "/rankings/crews?by=week", "/songs", "/crews", "/crews/missions"]
     if song:
         pages.append("/songs/%d" % song[0])
     if ranked:
@@ -648,10 +681,16 @@ def main():
             served = db.SQLiteDatabase(os.path.join(data, "openDMT3.sqlite"))
         connection = served.connect("site")
         kept = connection.execute("SELECT COUNT(*) FROM plays WHERE id > ?", (newest,)).fetchone()[0]
+        crew_kept = {table: connection.execute("SELECT COUNT(*) FROM %s WHERE session_id IS NOT NULL" % table).fetchone()[0]
+                     for table in ("race_results", "mission_clears")}
         connection.close()
         served.close()
-        if not 3 * (stats["logins"] - good) <= kept <= 3 * stats["logins"]:
-            problems.append("%d stages kept for %d sessions" % (kept, stats["logins"]))
+        if not 3 * (stats["played"] - good) <= kept <= 3 * stats["played"]:
+            problems.append("%d stages kept for %d sessions" % (kept, stats["played"]))
+        # The crew modes' sessions too (the history's races and clears are of no session).
+        for table, sent in (("race_results", stats["races"]), ("mission_clears", stats["clears"])):
+            if not sent - good <= crew_kept[table] <= sent:
+                problems.append("%d %s kept for %d sessions" % (crew_kept[table], table, sent))
         site_line = ""
         # A helper that ended without its file (it failed before writing it) is a failure the run says, the summary
         # still printed.
@@ -695,11 +734,13 @@ def main():
             if failed or hog["statuses"].get("200", 0) < args.minutes:
                 problems.append("the program's calls: %s" % hog["statuses"])
         login_p95 = percentile(stats["login_ms"], 0.95)
-        print("%d cabinets, %.0f minutes on %d plays: %d samples, %d logins (p50 %s ms, p95 %s ms), %d stages kept, "
+        print("%d cabinets, %.0f minutes on %d plays: %d samples, %d logins (p50 %s ms, p95 %s ms), %d stages, %d crew races "
+              "and %d missions kept, "
               "keep-alive p95 %s ms, slowest %.3f s, the one past the limit %s%s"
               % (args.cabinets, args.minutes, newest, len(lines), stats["logins"],
                  "%.0f" % login_p50 if login_p50 is not None else "-",
                  "%.0f" % login_p95 if login_p95 is not None else "-", kept,
+                 crew_kept["race_results"], crew_kept["mission_clears"],
                  "%.1f" % (keep_p95 * 1000) if keep_p95 is not None else "-", stats["slowest"],
                  {True: "refused at once", False: "NOT refused", None: "not tried"}[extra],
                  ", the bad cabinet's rounds %d" % bad.rounds if bad else ""))

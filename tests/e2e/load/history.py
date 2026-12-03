@@ -34,6 +34,10 @@ SETS = 39                   # about as many as the game's CLUB sets
 CREWS = 120                 # crews, made in the history's first month
 CREW_SHARE = 0.6            # the players in a crew
 CREW_SIZE = 5               # a crew's members from the history (a crew holds 30)
+# What a play's result says, the same of each: its judgements, and its record with a speed (a POP one can be raced).
+COUNTS, RECORD = "0,5,9,20,60,400,0", bytes(6) + b"\1" + bytes(messages.RECORD_SIZE - 7)
+CREW_RACES = 20000          # crew races
+CLEARS = 40000              # missions cleared
 # The made-up DJ card tables (cards.py's form, no pictures): the experience a clear earns by its pattern and rank, 98
 # levels' bounds (as the game's 99), and the crew points a session earns by mode, its first five rows' win, loss and
 # challenge bonuses (the server counts the win's).
@@ -65,11 +69,13 @@ def card_tables(data):
 def song_list(data):
     """A song list of SONGS made-up songs (the server's catalog.json form), so the server checks results and sends
     first places as it does with a real one; each chart with a made-up level (STAR's and POP's four patterns, rising
-    with the pattern), so the cards' experience and By song's levels are counted as with a real one."""
+    with the pattern) and speed, so the cards' experience and By song's levels are counted as with a real one, and the
+    server makes its missions."""
     with open(os.path.join(data, "catalog.json"), "w") as f:
         json.dump({"songs": [{"number": n, "title": "Song %d" % n, "composer": "Nobody",
                               "star": [1 + n % 5, 4 + n % 5, 7 + n % 6, 10 + n % 6],
-                              "pop": [2 + n % 5, 5 + n % 5, 8 + n % 6, 11 + n % 5]} for n in range(1, SONGS + 1)],
+                              "pop": [2 + n % 5, 5 + n % 5, 8 + n % 6, 11 + n % 5], "speed": [1, 1, 2, 2]}
+                             for n in range(1, SONGS + 1)],
                    "sets": [{"number": n, "name": "set%d" % n, "title": "Set %d" % n, "stages": 4}
                             for n in range(1, SETS + 1)]}, f)
 
@@ -121,7 +127,7 @@ def make(data, plays=300000, players=1000, secret=None, seed=42, crews=CREWS, me
                 else:
                     song, pattern = rng.choices(range(1, SONGS + 1), popularity)[0], rng.randint(1, 4)
                     grade = grades.grade(1, score, (0,) * 7)
-                rows.append((player, hosts[0], mode, song, pattern, score, "0,0,0,0,0,0,0", bytes(47),
+                rows.append((player, hosts[0], mode, song, pattern, score, COUNTS, RECORD,
                              at + 120 * k, session, score // 1000, grades.trophy(grade), grade))
         connection.executemany("INSERT INTO sessions (id, cabinet, account_id, started_at, ended_at)"
                                " VALUES (?, ?, ?, ?, ?)", sessions)
@@ -130,6 +136,7 @@ def make(data, plays=300000, players=1000, secret=None, seed=42, crews=CREWS, me
                                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
         if crews:
             crew_rows(connection, rng, ids, sessions, start, crews, list(members))
+            mode_rows(connection, rng, data, ids, now)
         connection.execute("COMMIT")
         connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return connection.execute("SELECT COUNT(*) FROM plays").fetchone()[0]
@@ -169,6 +176,33 @@ def crew_rows(connection, rng, ids, sessions, start, crews, members):
         rows.append((crew[0], player, session, CREW_POINTS[mode][0], ended))
     connection.executemany("INSERT INTO crew_points (crew_id, account_id, session_id, points, max_points, source, at)"
                            " VALUES (?, ?, ?, ?, 0, 'server', ?)", rows)
+
+
+def mode_rows(connection, rng, data, ids, now):
+    """The crew modes' part, inside the caller's transaction: each player's best POP session their race course, as the server
+    has them, CREW_RACES races of crews' members against other crews, and CLEARS cleared missions of the server's own sets."""
+    from opendmt3.server.services import catalog, mission_sets, races
+    connection.execute(db._COURSES_FILLED)
+    crew_of = dict(connection.execute("SELECT account_id, crew_id FROM crew_members").fetchall())
+    crews = sorted(set(crew_of.values()))
+    racers = sorted(crew_of)
+    rows = []
+    for _ in range(CREW_RACES):
+        player, other = rng.choice(racers), rng.choice(crews)
+        rows.append((player, crew_of[player], 1, races.CREWS_FROM + other, "Crew %03d" % other, rng.randrange(2),
+                     rng.randint(500000, 880000), rng.randint(500000, 880000), now - rng.randrange(60 * 86400)))
+    connection.executemany("INSERT INTO race_results (account_id, crew_id, kind, opponent, opponent_name, won, score,"
+                           " opponent_score, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    songs = catalog.load(data)
+    made = [(m, each["kind"]) for each in mission_sets.starter(songs) + mission_sets.weekly(songs, now)
+            for m in each["missions"]]
+    rows = []
+    for _ in range(CLEARS):
+        (mission, kind), player = rng.choice(made), rng.choice(ids)
+        rows.append((player, crew_of.get(player), mission["number"], kind, mission["title"], rng.randint(600000, 880000),
+                     rng.randint(50, 900), 0, rng.randint(0, 6), "0,5,9,20,60,600,0", now - rng.randrange(60 * 86400)))
+    connection.executemany("INSERT INTO mission_clears (account_id, crew_id, mission, kind, title, score, combo, trophy,"
+                           " grade, counts, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
 
 
 def main():
