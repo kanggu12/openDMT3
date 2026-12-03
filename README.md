@@ -138,8 +138,10 @@ catches up after a stall.
   </picture>
 </p>
 
-The picture is enlarged with AMD FSR 1, NVIDIA NIS or Anime4K, with FXAA, SMAA or supersampling if you want them, and steps down by
-itself when frames come late. The sound goes in Windows' shortest steps, or through OpenAL Soft on a shorter way
+The picture is enlarged with AMD FSR 1, NVIDIA NIS or Anime4K, or drawn at your screen's own size with the game's art
+redrawn twice as large on your graphics card, with FXAA, SMAA or supersampling if you want them; it steps down by itself
+when frames come late. Its colors have sliders, and the bars beside it can hold the game's own picture, blurred. The sound
+goes in Windows' shortest steps, or through OpenAL Soft on a shorter way
 ([the picture and the sound](docs/install.md#frame-pacing-the-picture-the-fps-counter-and-the-sound-device)).
 
 ### A server for many cabinets
