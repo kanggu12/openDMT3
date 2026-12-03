@@ -8,12 +8,16 @@
 # with its own volume (packaging/docker/postgres.yaml, mariadb.yaml: their heads say what .env holds), named in .env as
 # DATABASE_URL with DB_PASSWORD; the services wait for it at their start:
 #   docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml up -d
-# A data folder that served from its SQLite file moves its data into the database server first (a split moves no
-# data): docker compose -f compose.yaml -f packaging/docker/postgres.yaml run --rm server --switch-only
+# A data folder that served from its SQLite file moves its data into the database server first (a split moves no data),
+# the one process stopped meanwhile, then goes before the three start:
+#   docker compose -f compose.yaml stop server
+#   docker compose -f compose.yaml -f packaging/docker/postgres.yaml up -d --wait db
+#   docker compose -f compose.yaml -f packaging/docker/postgres.yaml run --rm server --switch-only
+#   docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml up -d --remove-orphans
 # The first (owner's) account, made once on any service, with the same files as up (the database is named there):
 #   docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml run --rm admin --add-player BOSS --admin
-# .env as compose.yaml reads it (GAME_PORT, WEB_PORT, ADMIN_PORT, ADMIN_BIND, SITE_ADDRESS, OPENDMT3_IMAGE), and
-# DATABASE_URL (postgresql://USER@HOST/NAME, mysql://..., mariadb://...) with DB_PASSWORD.
+# .env as compose.yaml reads it (GAME_PORT, WEB_PORT, ADMIN_PORT, ADMIN_BIND, SITE_ADDRESS, GAME_DIR, GAME_LINKS,
+# OPENDMT3_IMAGE), and DATABASE_URL (postgresql://USER@HOST/NAME, mysql://..., mariadb://...) with DB_PASSWORD.
 name: opendmt3
 x-service: &service
   image: ${OPENDMT3_IMAGE:-ghcr.io/kanggu12/opendmt3-server:0.7.0}
@@ -21,6 +25,18 @@ x-service: &service
   volumes:
     # One data folder for the three: the song list, the pictures, the backups, the signing secret.
     - data:/data
+# The site's API and the admin pages read the song list again from the client data kept mounted, read-only, as
+# compose.yaml says it (GAME_DIR and GAME_LINKS; without them a folder of this repository stands in, never read).
+x-with-client-data: &with-client-data
+  - data:/data
+  - type: bind
+    source: ${GAME_DIR:-./packaging/docker}
+    target: ${GAME_DIR:-/opt/no-game}
+    read_only: true
+  - type: bind
+    source: ${GAME_LINKS:-./packaging/docker}
+    target: ${GAME_LINKS:-/opt/no-game-links}
+    read_only: true
 x-environment: &environment
   OPENDMT3_RUNNER: docker
   # The database server the services share (an overlay's below names its own); none: each refuses in one line.
@@ -47,17 +63,21 @@ services:
       OPENDMT3_ROLE: game
   site:
     <<: *service
+    volumes: *with-client-data
     ports:
       - "${WEB_PORT:-4730}:${WEB_PORT:-4730}"
     environment:
       <<: *environment
       OPENDMT3_ROLE: site
+      OPENDMT3_GAME: ${GAME_DIR:-}
   admin:
     <<: *service
+    volumes: *with-client-data
     ports:
       - "${ADMIN_BIND:-127.0.0.1}:${ADMIN_PORT:-4731}:${ADMIN_PORT:-4731}"
     environment:
       <<: *environment
       OPENDMT3_ROLE: admin
+      OPENDMT3_GAME: ${GAME_DIR:-}
 volumes:
   data:

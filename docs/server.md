@@ -522,7 +522,7 @@ Everything a server keeps is in its data folder:
 | In the launcher | `%AppData%\openDMT3\server` on that PC |
 | On Windows | `data` beside `opendmt3-server.exe`; after the one-line install, `%LOCALAPPDATA%\Programs\opendmt3-server\data` |
 | On Linux or macOS | `data` beside the program; after the one-line install, `~/.local/share/opendmt3-server/data` |
-| With Docker | The volume `opendmt3_data` |
+| With Docker | The volume `opendmt3_data`; with a database beside the server, the volume `opendmt3_postgresql` or `opendmt3_mariadb` too |
 | With Python | The folder `--data` names (`data` where the server starts) |
 | On Kubernetes | The chart's volume, `dmt3-opendmt3-data` for a release named `dmt3` |
 
@@ -693,26 +693,32 @@ With Docker Compose, one command moves a server apart, a step at a time:
 
     ./dmt3 layout split
 
-1. the database server: a PostgreSQL in a container beside the server (`--database mariadb` for MariaDB), its
-   password made and kept in `.env`, which becomes its owner's alone; or `--database URL` for a server you run
-   (its password in `OPENDMT3_DB_PASSWORD`);
+1. the database server: the one the data is in already (after `./dmt3 layout one`, or one the **Server** tab moved it
+   to); else a PostgreSQL in a container beside the server (`--database mariadb` for MariaDB), its password made and
+   kept in `.env`, which becomes its owner's alone; or `--database URL` for a server you run (its password in
+   `OPENDMT3_DB_PASSWORD`);
 2. the data moved into it by the server's own switch (`--switch-only`), the one process stopped meanwhile: the
    rows counted on both sides, a backup of the SQLite file kept;
 3. game, site and admin, each a container of its own (`compose.split.yaml`), on the same ports;
 4. each waited for until its health check passes.
 
 A step that does not finish says why with the next step and leaves the server as it was: `.env` back, the one
-process started again. From then on every `./dmt3` command acts on the layout `.env` keeps (`LAYOUT=split`): `up`,
+process started again, or, once the data has moved, one process on the database it is in. Ctrl-C and a lost SSH session
+do the same. From then on every `./dmt3` command acts on the layout `.env` keeps (`LAYOUT=split`): `up`,
 `down`, `restart`, `status` and `logs` on the three, the data's commands (`backup`, `restore`, `add-player`,
 `sign-in`, ...) in the admin service. `./dmt3 layout` says how they run; `./dmt3 layout one` goes back to one process
-on the same database. `./dmt3 expose` (Caddy beside the one process) is for one process: apart, put a proxy of your
+on the same database. After `./dmt3 down` the data's commands and `./dmt3 remove --delete-data` start the database
+beside the server for themselves and stop it again. `./dmt3 expose` (Caddy beside the one process) is for one process: apart, put a proxy of your
 own in front of the site's port.
 
 By hand: `.env` names the database server to both layouts (`DATABASE_URL`, `DB_PASSWORD`; the heads of
-`packaging/docker/postgres.yaml` and `mariadb.yaml` say what each needs), `docker compose -f compose.yaml -f
-packaging/docker/postgres.yaml run --rm server --switch-only` moves the data, then:
+`packaging/docker/postgres.yaml` and `mariadb.yaml` say what each needs). The one process stops, the database starts, the
+data moves, and the three take the one process's place:
 
-    docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml up -d
+    docker compose stop server
+    docker compose -f compose.yaml -f packaging/docker/postgres.yaml up -d --wait db
+    docker compose -f compose.yaml -f packaging/docker/postgres.yaml run --rm server --switch-only
+    docker compose -f compose.split.yaml -f packaging/docker/postgres.yaml up -d --remove-orphans
 
 A split on SQLite, or with data left in the SQLite file, is refused in one line with that next step. Started at the
 same moment on an empty database, one service makes the tables and the others wait for them. The first account, with

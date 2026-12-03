@@ -45,8 +45,9 @@ BUILD_FILE = os.path.join(ROOT, "packaging", "docker", "build.yaml")
 SPLIT_FILE = os.path.join(ROOT, "compose.split.yaml")
 LAYOUT_ENV, BESIDE_ENV = "LAYOUT", "DATABASE_BESIDE"
 DATABASE_URL_ENV, DB_PASSWORD_ENV, DB_ROOT_PASSWORD_ENV = "DATABASE_URL", "DB_PASSWORD", "DB_ROOT_PASSWORD"
-# Each database ./dmt3 layout split can start beside the server: its Compose file, its address from the server's
-# containers (the service's name on the project's network), and its name in the steps' words.
+# Each database ./dmt3 layout split can start beside the server: its Compose file (its data in a volume of the kind's
+# own name), its address from the server's containers (the service's name on the project's network), and its name in the
+# steps' words.
 BESIDE = {"postgresql": (os.path.join(ROOT, "packaging", "docker", "postgres.yaml"),
                          "postgresql://opendmt3@db:5432/opendmt3", "PostgreSQL"),
           "mariadb": (os.path.join(ROOT, "packaging", "docker", "mariadb.yaml"),
@@ -65,6 +66,8 @@ ONE_PROCESS_CACHE = "One process keeps its own lists: a cache adds nothing, none
 APART_CACHE = ("Each service in one process: the site keeps its own lists, none is the fastest.",
                "A cache pays after the site restarts, or with several processes of a service.")
 CACHE_BESIDE_ENV, CACHE_URL_ENV, CACHE_PASSWORD_ENV = "CACHE_BESIDE", "CACHE_URL", "CACHE_PASSWORD"
+# The passwords in .env: the file is its owner's alone once it has one.
+SECRETS = (DB_PASSWORD_ENV, DB_ROOT_PASSWORD_ENV, CACHE_PASSWORD_ENV)
 # Where each release's server image is published (for amd64 and arm64, by .github/workflows/release.yml): the one a
 # clone uses unless --build is asked for, at the version the clone carries.
 REGISTRY_IMAGE = "ghcr.io/kanggu12/opendmt3-server"
@@ -153,6 +156,11 @@ ENV_NOTES = {
     "GAME_DIR": "Your client data's folder, kept mounted read-only for the Song list tab (./dmt3 setup --keep-game).",
     "GAME_LINKS": "The folder the client data's links point into, mounted read-only beside it.",
     "OPENDMT3_IMAGE": "The server image this clone runs (./dmt3 image --build or --published chose it).",
+    "LAYOUT": "split: the server's services apart, a container each (./dmt3 layout split; back: ./dmt3 layout one).",
+    "DATABASE_BESIDE": "The database server in a container beside the server, where its data is (./dmt3 layout split).",
+    "DATABASE_URL": "The database server's address as the server reaches it (./dmt3 layout split).",
+    "DB_PASSWORD": "The database's password: this file is its owner's alone.",
+    "DB_ROOT_PASSWORD": "The database root's password (MariaDB beside the server).",
     "CACHE_BESIDE": "valkey: a cache beside the server for its services to share (./dmt3 cache on; off: ./dmt3 cache "
                     "off).",
     "CACHE_URL": "The cache's address as the server reaches it (./dmt3 cache on).",
@@ -416,7 +424,9 @@ def setup_plan(args, accounts):
                               "--entrypoint", "cp", service(), "/in/" + INSTALLER, "/data/downloads/" + INSTALLER)))
     if not args.no_start:
         # Last, the server itself.
-        steps.append(("server", "the server", compose("up", "-d", *([] if split() else [SERVICE]))))
+        # With what runs beside it: a database there answers the server only once it is up too.
+        steps.append(("server", "the server", compose("up", "-d", *([] if split() or beside_file() or cache_beside()
+                                                                    else [SERVICE]))))
     return steps
 
 
@@ -630,13 +640,15 @@ def read_env():
     return out
 
 
-def put_env(text):
+def put_env(text, private=False):
     """.env with this text, its rights as they were and never wider on the way: its owner may keep it theirs alone for
-    the passwords in it."""
+    the passwords in it. private: its owner's alone from now on, and from the moment it is made."""
     try:
         mode = os.stat(ENV_FILE).st_mode & 0o777
     except OSError:
         mode = None
+    if private:
+        mode = 0o600
     with contextlib.suppress(FileNotFoundError):
         # A run cut short left one: never written into as it is.
         os.remove(ENV_FILE + ".new")
@@ -703,7 +715,7 @@ def write_env(values):
                 # A new line says what it is, above it.
                 lines.append("# " + ENV_NOTES[name])
             lines.append("%s=%s" % (name, env_value(value)))
-    put_env("\n".join(lines) + "\n")
+    put_env("\n".join(lines) + "\n", private=any(values.get(name) for name in SECRETS))
 
 
 def site_address(text):
@@ -814,18 +826,20 @@ def sign_in_command(words, running):
 
 def cmd_sign_in(words):
     """sign-in ...: the server's sign-in command in its container, its words as given (sign_in_command)."""
+    running = is_running()
     try:
-        command, stdin = sign_in_command(words, is_running())
+        command, stdin = sign_in_command(words, running)
     except OSError as e:
         say("refused: %s cannot be read (%s)" % (e.filename, e.strerror))
         return 2
-    if stdin is None:
-        return run(command)[0]
-    # The files' text through a file of this process's own, as trust-add hands its PEM file in.
-    with tempfile.TemporaryFile() as given:
-        given.write(stdin.encode("utf-8"))
-        given.seek(0)
-        return run(command, stdin=given)[0]
+    with database_beside(running):
+        if stdin is None:
+            return run(command)[0]
+        # The files' text through a file of this process's own, as trust-add hands its PEM file in.
+        with tempfile.TemporaryFile() as given:
+            given.write(stdin.encode("utf-8"))
+            given.seek(0)
+            return run(command, stdin=given)[0]
 
 
 def simple_command(args, running):
@@ -901,15 +915,63 @@ def published(port_output):
 
 # ------------------------------------------------------------------------------------------------ running them
 
+# True while a move that did not finish is put back (putting_back): its commands then run where no Ctrl-C of this
+# terminal reaches them.
+PUTTING_BACK = False
+
+
+@contextlib.contextmanager
+def stops_heard():
+    """While a move's steps run: the terminal closed (a lost SSH session) or this process asked to end stops them as
+    Ctrl-C does (KeyboardInterrupt), so what was begun is put back, never left half way."""
+    def asked(number, frame):
+        if number == getattr(signal, "SIGHUP", None):
+            # Nobody reads any more, and writing to a terminal that is gone fails: what is said goes nowhere.
+            nowhere = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(nowhere, 1)
+            os.dup2(nowhere, 2)
+        raise KeyboardInterrupt
+    before = {}
+    for name in ("SIGHUP", "SIGTERM"):
+        # Where there are such signals, and from the main thread alone (a test may call from another).
+        with contextlib.suppress(AttributeError, ValueError):
+            number = getattr(signal, name)
+            # One ignored already (nohup) stays so: the move goes on without its terminal.
+            if signal.getsignal(number) is not signal.SIG_IGN:
+                before[number] = signal.signal(number, asked)
+    try:
+        yield
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+
+
+@contextlib.contextmanager
+def putting_back():
+    """While what a move began is put back: another Ctrl-C, a closed terminal or a stop leaves it alone."""
+    global PUTTING_BACK
+    before = {}
+    for name in ("SIGINT", "SIGHUP", "SIGTERM"):
+        with contextlib.suppress(AttributeError, ValueError):
+            before[getattr(signal, name)] = signal.signal(getattr(signal, name), signal.SIG_IGN)
+    PUTTING_BACK = True
+    try:
+        yield
+    finally:
+        PUTTING_BACK = False
+        for number, handler in before.items():
+            signal.signal(number, handler)
+
+
 def run(cmd, capture=False, stdin=None):
     """Run one command from the clone's folder; with capture, return its output instead of showing it; stdin: a file
     it reads as its standard input (a PEM file handed into the container)."""
     try:
         if capture:
             done = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                  stdin=stdin)
+                                  stdin=stdin, start_new_session=PUTTING_BACK)
             return done.returncode, done.stdout
-        return subprocess.run(cmd, cwd=ROOT, stdin=stdin).returncode, ""
+        return subprocess.run(cmd, cwd=ROOT, stdin=stdin, start_new_session=PUTTING_BACK).returncode, ""
     except FileNotFoundError:
         # The program itself is missing (docker, most likely): doctor says how to get it.
         die("%s is not installed; run ./dmt3 doctor" % cmd[0])
@@ -1006,7 +1068,8 @@ def cmd_catalog(args):
         say("== saving the song list")
         return run(catalog_command(path, save=args.save))[0]
     say("== reading it into the server's data folder")
-    code = run(catalog_command(path))[0]
+    with database_beside(is_running()):
+        code = run(catalog_command(path))[0]
     if code == 0 and is_running():
         say("The running server shows the new song list now.")
     return code
@@ -1025,6 +1088,8 @@ def cmd_setup(args):
     say("== the server image")
     if cmd_image(argparse.Namespace(build=getattr(args, "build", False), published=False)):
         die("could not get the server image (see above): ./dmt3 image says why again, ./dmt3 doctor checks Docker")
+    # The accounts are in the database beside the server, when it has one there: up for the steps (and the server).
+    began = start_beside()
     code, out = run(count_accounts(), capture=True)
     if code != 0:
         # Compose's own words (a broken .env, a volume it cannot open), not a guess at Docker's readiness.
@@ -1056,6 +1121,8 @@ def cmd_setup(args):
     if not args.game:
         say("No song list yet: ./dmt3 catalog PATH reads it (your client data in a folder or an archive, or a song "
             "list).")
+    if began and args.no_start:
+        stop_beside()
     if not args.no_start:
         # The address players reach it at first (the one to open and to send), then this PC's own.
         say(site_lines() or "The site: http://127.0.0.1:%d/ (this PC only)." % web_port())
@@ -1086,35 +1153,68 @@ def has_image(name):
     return run(["docker", "image", "inspect", name], capture=True)[0] == 0
 
 
-def edge_image():
-    """Caddy's image as edge.yaml names it, the one place it is written (the docs name the same release)."""
-    with open(EDGE_FILE, encoding="utf-8") as f:
+def image_in(path):
+    """The image a Compose file of one container beside the server names, the one place it is written (the docs name the
+    same release)."""
+    with open(path, encoding="utf-8") as f:
         for line in f:
-            # Its one image line: the server's part there changes only how the server starts, not its image.
+            # Its one image line: the server's part in edge.yaml changes only how the server starts, not its image.
             match = re.match(r"\s+image:\s*(\S+)\s*$", line)
             if match:
                 return match.group(1)
     return None
 
 
-def ensure_edge_image():
-    """Caddy's image on this PC before Compose starts it while the site is exposed: every start here says --pull never
-    (for the server's image, never an older release's), so a server PC that never ran Caddy would refuse at once.
-    0 when it is here or pulled now, or the site is not exposed; 1, with the way to load it, when it cannot be pulled."""
-    # Not exposed: Compose does not read edge.yaml, so no Caddy starts.
-    if not exposed():
-        return 0
-    image = edge_image()
-    # Already here (Caddy ran before, or the image was loaded from a file): nothing to get.
-    if not image or has_image(image):
-        return 0
-    say("pulling Caddy's image %s" % image)
-    if run(["docker", "pull", image])[0] == 0:
-        return 0
-    # No network (a closed one): the image comes from a file, as docs/closed-network.md says.
-    problem("Caddy's image %s is not on this PC and could not be pulled" % image,
-            "docker load -i caddy.tar (docs/closed-network.md)")
-    return 1
+def ensure_beside_images():
+    """The images of what runs beside the server (Caddy while the site is exposed, the database, the cache), on this PC
+    before Compose starts them: every start here says --pull never (for the server's image, never an older release's),
+    so a server PC that does not have one would refuse at once. 0 when each is here or pulled now; 1, with the way to
+    load it, when one cannot be pulled."""
+    beside = BESIDE.get(read_env().get(BESIDE_ENV) or "")
+    for path, name in ((EDGE_FILE if exposed() else None, "Caddy"), (beside and beside[0], beside and beside[2]),
+                       (VALKEY_FILE if cache_beside() else None, "Valkey")):
+        image = image_in(path) if path else None
+        # Not used here, or already here (it ran before, or the image was loaded from a file): nothing to get.
+        if not image or has_image(image):
+            continue
+        say("pulling %s's image %s" % (name, image))
+        if run(["docker", "pull", image])[0] != 0:
+            # No network (a closed one): the image comes from a file, as docs/closed-network.md says.
+            problem("%s's image %s is not on this PC and could not be pulled" % (name, image),
+                    "docker load -i %s.tar (docs/closed-network.md)" % name.lower())
+            return 1
+    return 0
+
+
+def start_beside():
+    """The database beside the server started and answering, for a command run on the stopped server's data (./dmt3 down
+    takes its container too). True when it was started here; False when there is none beside it, or it runs."""
+    if not beside_file() or compose_states().get("db", ("", ""))[0] == "running":
+        return False
+    name = BESIDE[read_env()[BESIDE_ENV]][2]
+    if ensure_beside_images():
+        die("the server's data is in %s beside it, which could not be started (see above)" % name)
+    code, out = run(compose("up", "-d", "--no-build", "--pull", "never", "db"), capture=True)
+    if code != 0 or not wait_healthy(["db"], 180):
+        last_lines(out if code else run(compose("logs", "--tail", "20", "db"), capture=True)[1])
+        die("the server's data is in %s beside it, which did not come up (see above)" % name)
+    return True
+
+
+def stop_beside():
+    """The database's container gone again after such a command; its volume keeps the data."""
+    run(compose("rm", "--stop", "--force", "db"), capture=True)
+
+
+@contextlib.contextmanager
+def database_beside(running):
+    """The database beside the server there for a command, the server running or not (start_beside)."""
+    began = not running and start_beside()
+    try:
+        yield
+    finally:
+        if began:
+            stop_beside()
 
 
 def build_image():
@@ -1307,7 +1407,7 @@ def cmd_expose(args):
     if is_running():
         # The server again with the site on this PC only, and Caddy beside it: its image first (a server PC that never
         # ran Caddy has none, and Compose here never pulls).
-        code = ensure_edge_image() or run(compose("up", "-d", "--no-build", "--pull", "never"))[0]
+        code = ensure_beside_images() or run(compose("up", "-d", "--no-build", "--pull", "never"))[0]
         # Caddy reads its Caddyfile when it starts: a running one (another name, another authority) starts again.
         code = code or run(compose("restart", EDGE_SERVICE))[0]
         if code:
@@ -1381,7 +1481,7 @@ def cmd_ports(args):
         say("Caddy: HTTP %s, HTTPS %s." % (env.get("HTTP_PORT") or 80, env.get("HTTPS_PORT") or 443))
     if changes and is_running():
         # The server again on the new ports (and Caddy, which reads its Caddyfile when it starts), Caddy's image first.
-        code = ensure_edge_image() or run(compose("up", "-d", "--no-build", "--pull", "never"))[0]
+        code = ensure_beside_images() or run(compose("up", "-d", "--no-build", "--pull", "never"))[0]
         if exposed():
             code = code or run(compose("restart", EDGE_SERVICE))[0]
         return code
@@ -1421,6 +1521,18 @@ def last_backup_out():
     return path
 
 
+def project():
+    """The Compose project's name, as Compose itself takes it."""
+    return os.environ.get("COMPOSE_PROJECT_NAME") or PROJECT
+
+
+def volumes():
+    """The volumes Docker has of this server's project."""
+    code, out = run(["docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project=%s" % project()],
+                    capture=True)
+    return out.split() if code == 0 else []
+
+
 def cmd_remove(args):
     """./dmt3 remove: the server's containers, network and images go; with --delete-data its data volume too, after a
     backup read out into this folder. What is left is this clone's folder, which is deleted like any other."""
@@ -1428,13 +1540,17 @@ def cmd_remove(args):
                                                   "kept in this folder first.")):
         say("Nothing was removed.")
         return 1
-    kept = last_backup_out() if args.delete_data else None
+    kept, elsewhere = None, None
+    if args.delete_data:
+        with database_beside(is_running()):
+            kept = last_backup_out()
+        env = read_env()
+        # A database server of the owner's is theirs: what the server kept there stays, and is said.
+        elsewhere = None if env.get(BESIDE_ENV) else env.get(DATABASE_URL_ENV)
     if kept:
         say("the last backup, kept: %s" % kept)
-    # With edge.yaml while exposed, so Caddy goes too; with the data, edge.yaml in any case, so Caddy's volumes (its
-    # certificates, its local authority's key) go even after expose --off. -v takes the volumes only when asked.
-    code = run(compose("down", "--remove-orphans", *(["-v"] if args.delete_data else []),
-                       files=[EDGE_FILE] if args.delete_data else []))[0]
+    # With edge.yaml while exposed, so Caddy goes too. -v takes the volumes only when asked.
+    code = run(compose("down", "--remove-orphans", *(["-v"] if args.delete_data else [])))[0]
     if code:
         return code
     # The image this server runs (another clone's or another version's is not this one's to take).
@@ -1446,17 +1562,20 @@ def cmd_remove(args):
             with contextlib.suppress(FileNotFoundError):
                 os.remove(path)
         # Whatever of the project Docker still has is named, not said gone.
-        project = os.environ.get("COMPOSE_PROJECT_NAME") or PROJECT
-        code, out = run(["docker", "volume", "ls", "-q", "--filter", "label=com.docker.compose.project=%s" % project],
-                        capture=True)
-        left = out.split() if code == 0 else []
+        if elsewhere:
+            say("What the server kept in %s stays there: that database is yours to delete." % elsewhere)
+        # The volumes no file read now names: Caddy's after expose --off (its certificates, its local authority's key),
+        # a database's that was beside the server before.
+        if volumes():
+            run(["docker", "volume", "rm"] + volumes(), capture=True)
+        left = volumes()
         if left:
             say("Still on Docker: %s (docker volume rm %s takes it)." % (", ".join(left), " ".join(left)))
             return 1
         say("The server and its data are removed. This folder is all that is left: delete it to finish.")
     else:
         say("The server is removed; its data stays in the volume %s_data (./dmt3 setup starts it again on it, "
-            "./dmt3 remove --delete-data deletes it)." % PROJECT)
+            "./dmt3 remove --delete-data deletes it)." % project())
     return 0
 
 
@@ -1470,8 +1589,9 @@ def cmd_repair(args):
     else:
         say("pulling the server image %s again" % chosen_image())
         code = run(["docker", "pull", chosen_image()])[0]
-    # Caddy's image too while the site is exposed: a release that moves Caddy on names one this PC has not had.
-    code = code or ensure_edge_image()
+    # What runs beside it too (Caddy, the database, the cache): a release that moves one on names an image this PC has
+    # not had.
+    code = code or ensure_beside_images()
     if code:
         return code
     code = run(compose("up", "-d", "--no-build", "--pull", "never", "--force-recreate"))[0]
@@ -1557,7 +1677,7 @@ def cmd_layout(args):
         return layout_now()
     if not docker_ready():
         die("Docker is not ready; run ./dmt3 doctor")
-    return layout_split(args.database or "postgresql") if args.to == "split" else layout_one()
+    return layout_split(args.database) if args.to == "split" else layout_one()
 
 
 def layout_now():
@@ -1576,100 +1696,215 @@ def layout_now():
     return 0
 
 
-def layout_split(database):
-    """./dmt3 layout split: the database server (one beside the server, made with its password, or the owner's at the
-    address given), the data moved into it with the server's own --switch-only (the one process stopped for it), the
-    three services started on it, each waited for. A step that fails puts .env back and the one process as it was."""
+def last_lines(out, most=6):
+    """The last lines of a command's output or of a container's log, under a step, each within a terminal's 80 columns,
+    its own spaces kept."""
+    for line in [line for line in out.strip().splitlines() if line.strip()][-most:]:
+        say(textwrap.fill(line.rstrip(), 80, initial_indent="    | ", subsequent_indent="    |   ",
+                          drop_whitespace=False, break_on_hyphens=False, break_long_words=False).rstrip())
+
+
+def served_from():
+    """The database the server's last start served from, as its data folder records it: {"kind", "address"} (a database
+    server's address, no password), or None (no start yet)."""
+    import json
+    code, out = run(compose("run", "--rm", "-T", "--no-deps", "--entrypoint", "cat", service(), "/data/database.json"),
+                    capture=True)
+    for line in out.splitlines() if code == 0 else ():
+        if line.startswith("{"):
+            with contextlib.suppress(ValueError):
+                return json.loads(line)
+    return None
+
+
+def layout_split(database=None):
+    """./dmt3 layout split: the database server (the one the data is in already; else one beside the server, made with
+    its password, or the owner's at the address given), the data moved into it with the server's own --switch-only (the
+    one process stopped for it), the three services started on it, each waited for. A step that does not finish, or a
+    Ctrl-C or a closed terminal on the way, puts .env back and the one process as it was; once the data has moved, the
+    one process on the database it is in."""
     if split():
         say("The services run apart already: ./dmt3 layout says how they run.")
         return 0
     if exposed():
         die("the site is open over HTTPS through Caddy, which runs beside the one process alone: ./dmt3 expose --off "
             "first, then ./dmt3 layout split")
-    if database not in BESIDE and not database.startswith(("postgresql://", "mysql://", "mariadb://")):
+    before = read_env()
+    kept = before.get(BESIDE_ENV)
+    if database is not None and database not in BESIDE and not database.startswith(("postgresql://", "mysql://",
+                                                                                     "mariadb://")):
         die("--database is postgresql, mariadb, or a database server's address (postgresql://USER@HOST/NAME, "
             "mysql://..., mariadb://...; its password in OPENDMT3_DB_PASSWORD)")
+    if kept in BESIDE and database in BESIDE and database != kept:
+        die_wrapped("the server's data is in %s beside it already, and %s would start empty: ./dmt3 layout split goes "
+                    "on with the one the data is in" % (BESIDE[kept][2], BESIDE[database][2]))
+    given = os.environ.get("OPENDMT3_DB_PASSWORD")
+    if database not in BESIDE and any("'" in text or "\n" in text for text in (database or "", given or "")):
+        die_wrapped("the database's address or password has a ' or a line break in it, which .env cannot keep: give "
+                    "the account another password")
     code = refuse_old_image(chosen_image())
     if code:
         return code
-    before = read_env()
+    if database is None:
+        # The one the data is in (after ./dmt3 layout one, or the one the admin pages' Server tab moved it to: "" for
+        # the settings' own); none yet: a PostgreSQL beside the server.
+        last = None if kept or before.get(DATABASE_URL_ENV) else served_from()
+        theirs = "" if last and last.get("kind") != "sqlite" else "postgresql"
+        # One beside the server that .env no longer names: that one (its password is asked for below).
+        theirs = next((kind for kind in BESIDE if in_database(BESIDE[kind][1], last)), theirs)
+        database = kept or before.get(DATABASE_URL_ENV) or theirs
+    if database in BESIDE and database != kept and not before.get(DB_PASSWORD_ENV) and \
+            "%s_%s" % (project(), database) in volumes():
+        # Its data is there with a password nothing here knows: the new one would be refused at every try.
+        die_wrapped("a %s from before is still on Docker (the volume %s_%s) and .env no longer has its password: "
+                    "docker volume rm %s_%s takes it away with its data, or put DB_PASSWORD back in .env" % (
+                        (BESIDE[database][2],) + (project(), database) * 2))
     was_running = is_running()
-    started = time.monotonic()
     say("openDMT3 server: game, site and admin apart, in 4 steps")
+    # The step it is at, for the words of one that does not finish, and whether the database's volume is this command's.
+    at = {"step": 1, "fresh": database in BESIDE and "%s_%s" % (project(), database) not in volumes()}
+    try:
+        with stops_heard():
+            return split_steps(database, before, was_running, at)
+    except KeyboardInterrupt:
+        split_undone(at["step"], "it was stopped", "", before, was_running, at["fresh"])
 
-    def undo(step, why, out=""):
-        # The one process as it was: .env as it was (the database's lines gone), its container started again if it ran,
-        # a database container made here stopped (its volume kept for the next try).
-        tail = [line for line in out.strip().splitlines() if line.strip()][-6:]
-        for line in tail:
-            say("    | %s" % line)
-        made = BESIDE.get(read_env().get(BESIDE_ENV) or "")
-        if made and not before.get(BESIDE_ENV):
-            run(compose("rm", "--stop", "--force", "db"), capture=True)
-        write_env({key: before.get(key) for key in (LAYOUT_ENV, BESIDE_ENV, DATABASE_URL_ENV, DB_PASSWORD_ENV,
-                                                     DB_ROOT_PASSWORD_ENV)})
+
+def in_database(url, last):
+    """Whether the database the last start served from (served_from()) is the one at `url`, told as the server tells it
+    (its kind, host, port and name)."""
+    if not url or not last or last.get("kind") == "sqlite":
+        return False
+    library()
+    from opendmt3.server.db import config
+    try:
+        return config.parse(last.get("address", "").split(" ")[0]).same_place(config.parse(url))
+    except config.ConfigError:
+        return False
+
+
+def split_undone(step, why, out, before, was_running, fresh):
+    """A split that did not finish at `step`, put back: the one process as it was (.env as it was, a database container
+    made here gone with its volume, the server started again if it ran), or, once the data has moved, the one process on
+    the database server the data is in. fresh: the database's volume was made by this command. Ends the command, saying
+    why."""
+    with putting_back():
+        last_lines(out)
+        env = read_env()
+        if step == 2:
+            # A move still running in its container (the command that ran it was stopped) ends before anything else.
+            code, ids = run(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=%s" % project(),
+                             "--filter", "label=com.docker.compose.oneoff=True"], capture=True)
+            if code == 0 and ids.split():
+                run(["docker", "rm", "-f"] + ids.split(), capture=True)
+        if split():
+            run(compose("rm", "--stop", "--force", *SPLIT_SERVICES), capture=True)
+            write_env({LAYOUT_ENV: None})
+        # What the data folder's own record says, whatever the command that moved it did last: the data is in the
+        # database this command named, or the server serves from where it did.
+        moved = step > 1 and env.get(DATABASE_URL_ENV) != before.get(DATABASE_URL_ENV) and in_database(
+            env.get(DATABASE_URL_ENV), served_from())
+        if not moved:
+            if env.get(BESIDE_ENV) and not before.get(BESIDE_ENV):
+                run(compose("rm", "--stop", "--force", "db"), capture=True)
+                if fresh:
+                    # Made here, with nothing in it the server ever served from: the next try makes its own, with its
+                    # own password.
+                    run(["docker", "volume", "rm", "%s_%s" % (project(), env[BESIDE_ENV])], capture=True)
+            write_env({key: before.get(key) for key in (LAYOUT_ENV, BESIDE_ENV, DATABASE_URL_ENV, DB_PASSWORD_ENV,
+                                                         DB_ROOT_PASSWORD_ENV)})
         if was_running:
-            run(compose("up", "-d", "--no-build", "--pull", "never", SERVICE), capture=True)
-        die_wrapped("step %d did not finish: %s. The server runs as before, one process%s." % (
-            step, why.rstrip(". "), "" if was_running else " (stopped, as it was)"))
+            one = [] if beside_file() or cache_beside() else [SERVICE]
+            code, said = run(compose("up", "-d", "--no-build", "--pull", "never", *one), capture=True)
+            if code != 0 or not wait_healthy([SERVICE], 180):
+                last_lines(said)
+                die_wrapped("step %d did not finish: %s. The one process did not come up again: ./dmt3 logs says why, "
+                            "./dmt3 up starts it" % (step, why.rstrip(". ")))
+        now = ("The data is in the database server by now, and the server runs on it as one process" if moved else
+               "The server runs as before, one process")
+        die_wrapped("step %d did not finish: %s. %s%s." % (step, why.rstrip(". "), now, "" if was_running else
+                                                           " (stopped, as it was)"))
+
+
+def split_steps(database, before, was_running, at):
+    """layout_split's steps (at: the one it is at)."""
+    started = time.monotonic()
+
+    def undo(why, out=""):
+        split_undone(at["step"], why, out, before, was_running, at["fresh"])
 
     # 1. The database server.
     if database in BESIDE:
         file, url, name = BESIDE[database]
         made = {BESIDE_ENV: database, DATABASE_URL_ENV: url}
-        if not before.get(DB_PASSWORD_ENV):
+        fresh = not before.get(DB_PASSWORD_ENV)
+        if fresh:
             # Made here, of letters and digits a URL and a shell take as they are; kept in .env, its owner's alone.
             made[DB_PASSWORD_ENV] = secrets.token_hex(16)
         if database == "mariadb" and not before.get(DB_ROOT_PASSWORD_ENV):
             made[DB_ROOT_PASSWORD_ENV] = secrets.token_hex(16)
-        say("1/4 Database: %s beside the server, its password made and kept in .env" % name)
+        say("1/4 Database: %s beside the server%s" % (name, ", its password made and kept in .env" if fresh else ""))
         write_env(made)
-        # The database's passwords in it: .env its owner's alone from now on.
-        os.chmod(ENV_FILE, 0o600)
         code, out = run(compose("up", "-d", "--no-build", "--pull", "missing", "db"), capture=True)
         if code != 0:
-            undo(1, "%s did not start" % name, out)
+            undo("%s did not start" % name, out)
         if not wait_healthy(["db"], 180):
-            undo(1, "%s did not answer within 3 minutes" % name, run(compose("logs", "--tail", "20", "db"),
-                                                                       capture=True)[1])
+            undo("%s did not answer within 3 minutes" % name, run(compose("logs", "--tail", "20", "db"),
+                                                                 capture=True)[1])
     else:
-        say("1/4 Database: %s" % database)
-        # Its password from this shell (OPENDMT3_DB_PASSWORD, never on a command line), else the one .env kept.
-        password = os.environ.get("OPENDMT3_DB_PASSWORD") or before.get(DB_PASSWORD_ENV)
-        write_env({DATABASE_URL_ENV: database, DB_PASSWORD_ENV: password, BESIDE_ENV: None})
-        if password:
-            os.chmod(ENV_FILE, 0o600)
+        say("1/4 Database: %s" % (database or "the one the data is in (the admin pages' Server tab chose it)"))
+        if database:
+            # Its password from this shell (OPENDMT3_DB_PASSWORD, never on a command line), else the one .env kept.
+            write_env({DATABASE_URL_ENV: database, BESIDE_ENV: None,
+                       DB_PASSWORD_ENV: os.environ.get("OPENDMT3_DB_PASSWORD") or before.get(DB_PASSWORD_ENV)})
     # 2. The data moved, by the server's own switch, the one process stopped meanwhile (nothing written behind it).
-    say("2/4 Data: moved into it by the server's own switch (one process stopped)")
+    at["step"] = 2
+    if database:
+        say("2/4 Data: moved into it by the server's own switch (one process stopped)")
+    else:
+        say("2/4 Data: there already (one process stopped)")
     if was_running:
         run(compose("stop", SERVICE), capture=True)
-    code, out = run(compose("run", "--rm", "-T", "--no-deps", SERVICE, "--switch-only"), capture=True)
-    if code != 0:
-        why = [line for line in out.strip().splitlines() if line.startswith("refused:")]
-        undo(2, why[-1][len("refused:"):].strip() if why else "the switch failed", "" if why else out)
-    # The switch's own words (its stdout), not its log's lines (each led by the moment it was written).
-    moved = [line for line in out.strip().splitlines()
-             if line.strip() and not re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", line)]
-    # The switch's own words, under the step, in a terminal's 80 columns: its backup on a line of its own, and a
-    # number never parted from its unit (a no-break space while wrapping, a plain one when said).
-    for part in (moved[-1] if moved else "moved").replace(" (backup ", "\n(backup ").splitlines():
-        filled = textwrap.fill(re.sub(r"(\d) s\b", "\\1\u00a0s", part), 80, initial_indent="    ",
-                               subsequent_indent="    ", break_on_hyphens=False, break_long_words=False)
-        say(filled.replace("\u00a0", " "))
+    if database:
+        code, out = run(compose("run", "--rm", "-T", "--no-deps", SERVICE, "--switch-only"), capture=True)
+        if code != 0:
+            why = [line for line in out.strip().splitlines() if line.startswith("refused:")]
+            undo(why[-1][len("refused:"):].strip() if why else "the switch failed", "" if why else out)
+        # The switch's own words (its stdout), not its log's lines (each led by the moment it was written).
+        moved = [line for line in out.strip().splitlines()
+                 if line.strip() and not re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", line)]
+        # The switch's own words, under the step, in a terminal's 80 columns: its backup on a line of its own, and a
+        # number never parted from its unit (a no-break space while wrapping, a plain one when said).
+        for part in (moved[-1] if moved else "moved").replace(" (backup ", "\n(backup ").splitlines():
+            filled = textwrap.fill(re.sub(r"(\d) s\b", "\\1\u00a0s", part), 80, initial_indent="    ",
+                                   subsequent_indent="    ", break_on_hyphens=False, break_long_words=False)
+            say(filled.replace("\u00a0", " "))
     # 3. The three services on it, the one process's container gone.
+    at["step"] = 3
     say("3/4 Services: game, site and admin, each a container of its own")
     run(compose("rm", "--stop", "--force", SERVICE), capture=True)
     write_env({LAYOUT_ENV: "split"})
     code, out = run(compose("up", "-d", "--no-build", "--pull", "never"), capture=True)
     # 4. Each ready (the image's own health check); the data is in the database server by now, so a service that
     # does not come up leaves the one process on it.
+    at["step"] = 4
     if code != 0 or not wait_healthy(SPLIT_SERVICES, 240):
         states = compose_states()
-        late = [n for n in SPLIT_SERVICES if states.get(n, ("", ""))[1] not in ("healthy", "")]
+        late = [n for n in SPLIT_SERVICES if states.get(n, ("", ""))[1] not in ("healthy", "") or
+                states.get(n, ("", ""))[0] != "running"]
         say("4/4 Ready: %s did not come up" % ", ".join(late or SPLIT_SERVICES))
-        for line in [line for line in out.strip().splitlines() if line.strip()][-6:]:
-            say("    | %s" % line)
-        return layout_one(failed=True)
+        last_lines(out)
+        for name in late:
+            # Why, from its own log, before its container goes.
+            say("    %s:" % name)
+            last_lines(run(compose("logs", "--no-log-prefix", "--tail", "12", name), capture=True)[1], 12)
+        undo("%s did not come up apart" % ", ".join(late or SPLIT_SERVICES))
+    if before.get(BESIDE_ENV) and database not in BESIDE:
+        # The data went on to a database of the owner's: the one beside the server before is left with no server on it.
+        file, _, name = BESIDE[before[BESIDE_ENV]]
+        run(compose("rm", "--stop", "--force", "db", files=(file,)), capture=True)
+        say("%s beside the server is stopped; what it had is in the volume %s_%s." % (name, project(),
+                                                                                      before[BESIDE_ENV]))
     say("4/4 Ready: game, site and admin healthy (%d s)" % (time.monotonic() - started))
     where = site_lines()
     if where:
@@ -1678,25 +1913,29 @@ def layout_split(database):
     return 0
 
 
-def layout_one(failed=False):
+def layout_one():
     """./dmt3 layout one: the three services stopped and gone, the one process started on the same database server
-    (.env keeps it), waited for. failed: a split that did not come up, put back to one process."""
+    (.env keeps it), waited for."""
     if not split():
         say("The services run as one process already: ./dmt3 layout says how they run.")
         return 0
-    if not failed:
-        say("openDMT3 server: one process again, on the same database, in 2 steps")
-        say("1/2 Services: game, site and admin stopped")
-    run(compose("rm", "--stop", "--force", *SPLIT_SERVICES), capture=True)
-    write_env({LAYOUT_ENV: None})
-    code, out = run(compose("up", "-d", "--no-build", "--pull", "never"), capture=True)
-    if code != 0 or not wait_healthy([SERVICE], 180):
-        for line in [line for line in out.strip().splitlines() if line.strip()][-6:]:
-            say("    | %s" % line)
-        die_wrapped("the one process did not come up: ./dmt3 logs says why, ./dmt3 doctor checks the rest")
-    if failed:
-        die_wrapped("the services did not come up apart: the server runs as one process again, on the database "
-                    "server (./dmt3 logs says why they did not)")
+    say("openDMT3 server: one process again, on the same database, in 2 steps")
+    say("1/2 Services: game, site and admin stopped")
+    try:
+        with stops_heard():
+            # .env first: whatever stops this command now, ./dmt3 up starts the one process.
+            gone = compose("rm", "--stop", "--force", *SPLIT_SERVICES)
+            write_env({LAYOUT_ENV: None})
+            run(gone, capture=True)
+            code, out = run(compose("up", "-d", "--no-build", "--pull", "never", "--remove-orphans"), capture=True)
+            if code != 0 or not wait_healthy([SERVICE], 180):
+                last_lines(out)
+                die_wrapped("the one process did not come up: ./dmt3 logs says why, ./dmt3 doctor checks the rest")
+    except KeyboardInterrupt:
+        with putting_back():
+            run(compose("up", "-d", "--no-build", "--pull", "never", "--remove-orphans"), capture=True)
+        die_wrapped("stopped on the way: the server starts as one process, on the same database (./dmt3 status says "
+                    "how it runs)")
     say("2/2 Ready: one process, healthy")
     where = site_lines()
     if where:
@@ -1800,17 +2039,26 @@ def cache_on():
 
     def undo(step, why, out=""):
         # As it was: the Valkey made here gone, .env without it, the server's services as they ran (without a cache).
-        for line in [line for line in out.strip().splitlines() if line.strip()][-6:]:
-            # Each within a terminal's 80 columns, its own spaces kept (a usage's columns).
-            say(textwrap.fill(line, 80, initial_indent="    | ", subsequent_indent="    |   ", drop_whitespace=False,
-                              break_on_hyphens=False, break_long_words=False).rstrip())
-        run(compose("rm", "--stop", "--force", CACHE_SERVICE, files=(VALKEY_FILE,)), capture=True)
-        write_env({key: before.get(key) for key in (CACHE_BESIDE_ENV, CACHE_URL_ENV, CACHE_PASSWORD_ENV)})
-        if step == 3 and was_running:
-            run(compose("up", "-d", "--no-build", "--pull", "never"), capture=True)
-        die_wrapped("step %d did not finish: %s. The server runs as before, without a cache%s." % (
-            step, why.rstrip(". "), "" if was_running else " (stopped, as it was)"))
+        with putting_back():
+            last_lines(out)
+            run(compose("rm", "--stop", "--force", CACHE_SERVICE, files=(VALKEY_FILE,)), capture=True)
+            write_env({key: before.get(key) for key in (CACHE_BESIDE_ENV, CACHE_URL_ENV, CACHE_PASSWORD_ENV)})
+            if step == 3 and was_running:
+                run(compose("up", "-d", "--no-build", "--pull", "never"), capture=True)
+            die_wrapped("step %d did not finish: %s. The server runs as before, without a cache%s." % (
+                step, why.rstrip(". "), "" if was_running else " (stopped, as it was)"))
 
+    at = {"step": 1}
+    try:
+        with stops_heard():
+            return cache_steps(undo, at, password, services, was_running, started)
+    except KeyboardInterrupt:
+        # A Ctrl-C, or the terminal closed on the way.
+        undo(at["step"], "it was stopped")
+
+
+def cache_steps(undo, at, password, services, was_running, started):
+    """cache_on's steps (at: the one it is at, undo: what puts everything back)."""
     # 1. Valkey beside the server.
     say("1/3 Cache: Valkey beside the server, its password made here")
     code, out = run(compose("up", "-d", "--no-build", "--pull", "missing", CACHE_SERVICE, files=(VALKEY_FILE,)),
@@ -1821,6 +2069,7 @@ def cache_on():
         undo(1, "Valkey did not answer within a minute", run(compose("logs", "--tail", "20", CACHE_SERVICE,
                                                                      files=(VALKEY_FILE,)), capture=True)[1])
     # 2. The server's own checks of it, as its Server tab's sheet makes them, from a container of its image beside it.
+    at["step"] = 2
     say("2/3 Check: the server's own checks of it")
     code, out = run(compose("run", "--rm", "-T", "--no-deps", "-e", "OPENDMT3_CACHE_PASSWORD", service(),
                             "--cache-check", CACHE_URL_BESIDE, files=(VALKEY_FILE,)), capture=True)
@@ -1834,8 +2083,8 @@ def cache_on():
                     "./dmt3 cache on")
         undo(2, why[-1][len("refused:"):].strip() if why else "the server's check did not pass", "" if why else out)
     # 3. Kept: .env names it to the server (its owner's alone from now on), and the services start again with it.
+    at["step"] = 3
     write_env({CACHE_BESIDE_ENV: "valkey", CACHE_URL_ENV: CACHE_URL_BESIDE, CACHE_PASSWORD_ENV: password})
-    os.chmod(ENV_FILE, 0o600)
     if not was_running:
         say("3/3 Server: stopped, as it was; its next start takes the cache (./dmt3 up)")
         if not split():
@@ -1878,8 +2127,7 @@ def cache_off():
                                                                  "the one process"))
         code, out = run(compose("up", "-d", "--no-build", "--pull", "never"), capture=True)
         if code != 0 or not wait_healthy(services, 180):
-            for line in [line for line in out.strip().splitlines() if line.strip()][-6:]:
-                say("    | %s" % line)
+            last_lines(out)
             die_wrapped("the server did not come up without its cache: ./dmt3 logs says why, ./dmt3 doctor checks "
                         "the rest")
     else:
@@ -1896,8 +2144,8 @@ def cmd_up(args):
     from it; then where the site and the admin pages are."""
     settle_admin_port()
     code = refuse_old_image(chosen_image()) if args.no_build else cmd_image(args)
-    # Then Caddy's, while the site is exposed (--no-build is about the server's image only).
-    code = code or ensure_edge_image()
+    # Then those of what runs beside it (--no-build is about the server's image only).
+    code = code or ensure_beside_images()
     if code:
         return code
     code = run(simple_command(args, False))[0]
@@ -2074,7 +2322,7 @@ def doctor_checks():
         out.append(("port", False, clash_words(port, whose, tr),
                     tr("./dmt3 up gives the admin pages the next free port") if moves_itself else
                     tr("./dmt3 ports --game N, --web N, --admin N, --http N or --https N gives one of them another")))
-    volume = "%s_data" % PROJECT
+    volume = "%s_data" % project()
     if run(["docker", "volume", "inspect", volume], capture=True)[0] != 0:
         # Not a problem: setup makes it. Nothing is made here, so doctor changes nothing.
         out.append(("volume", True, tr("no data folder yet (the volume %s): ./dmt3 setup makes it") % volume, None))
@@ -2234,11 +2482,13 @@ class FrontDoor:
         """How many accounts the database has: 0 without a data volume, None when it cannot be told yet."""
         # The wizard asks right after its image step, which ran as a process of its own: its image first.
         follow_image()
-        if run(["docker", "volume", "inspect", "%s_data" % PROJECT], capture=True)[0] != 0:
+        if run(["docker", "volume", "inspect", "%s_data" % project()], capture=True)[0] != 0:
             return 0
         if run(["docker", "image", "inspect", chosen_image()], capture=True)[0] != 0:
             # Counted in the image, which is not built yet; the setup counts again before it makes one.
             return None
+        # Left running where the accounts are in the database beside the server: the setup's steps use it next.
+        start_beside()
         code, out = run(count_accounts(), capture=True)
         return int(out.strip().splitlines()[-1]) if code == 0 and out.strip() else None
 
@@ -2588,9 +2838,11 @@ def main(argv=None):
     if args.command in special:
         return special[args.command](args)
     # Only the commands that reach the database need to know whether the container is up.
-    running = is_running() if args.command in ("backup", "backups", "restore", "copy-database", "database-state",
-                                                "trust", "trust-remove", "add-player") else False
-    code = run(simple_command(args, running))[0]
+    data = args.command in ("backup", "backups", "restore", "copy-database", "database-state", "trust",
+                            "trust-remove", "add-player")
+    running = is_running() if data else False
+    with database_beside(running) if data else contextlib.nullcontext():
+        code = run(simple_command(args, running))[0]
     if args.command == "status" and code == 0:
         # The health beside the container's state, then where the site is (the address to open and to send).
         code = cmd_check(args)
@@ -2607,4 +2859,9 @@ if __name__ == "__main__":
     if hasattr(signal, "SIGPIPE"):
         # Where there is such a signal: Windows' Python has none (there a closed pipe is an error of its own).
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        # Ctrl-C at any other command: what it ran ended with it; no traceback.
+        print(file=sys.stderr)
+        sys.exit(130)

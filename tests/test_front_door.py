@@ -309,7 +309,7 @@ class ExposeTest(unittest.TestCase):
         self.edge = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, self.edge)
         # The images Docker has here: Caddy's, as on a server PC that ran it before, unless a test takes it away.
-        self.here = {dmt3.edge_image()}
+        self.here = {dmt3.image_in(dmt3.EDGE_FILE)}
         # Whether a docker pull works (no network: it does not).
         self.pull_works = True
         patches = [mock.patch.object(dmt3, "write_env", side_effect=self.write),
@@ -338,7 +338,7 @@ class ExposeTest(unittest.TestCase):
         return 0, ""
 
     def test_caddys_image_is_the_one_edge_yaml_names_and_the_docs_say(self):
-        image = dmt3.edge_image()
+        image = dmt3.image_in(dmt3.EDGE_FILE)
         self.assertRegex(image, r"^caddy:\d+\.\d+\.\d+-alpine$")
         # The closed network's guide has its owner save and load this same release.
         with open(os.path.join(ROOT, "docs", "closed-network.md"), encoding="utf-8") as f:
@@ -350,7 +350,7 @@ class ExposeTest(unittest.TestCase):
         self.here.clear()
         self.assertEqual(dmt3.cmd_expose(args_of("expose", "dmt3.example.org")), 0)
         edge_compose = ["docker", "compose", "-f", dmt3.COMPOSE_FILE, "-f", dmt3.EDGE_FILE]
-        self.assertEqual(self.ran, [["docker", "pull", dmt3.edge_image()],
+        self.assertEqual(self.ran, [["docker", "pull", dmt3.image_in(dmt3.EDGE_FILE)],
                                     edge_compose + ["up", "-d", "--no-build", "--pull", "never"],
                                     edge_compose + ["restart", "edge"]])
 
@@ -359,7 +359,7 @@ class ExposeTest(unittest.TestCase):
         self.pull_works = False
         self.assertEqual(dmt3.cmd_expose(args_of("expose", "dmt3.lan", "--local-ca")), 1)
         # Nothing started: Compose would refuse at once without the image.
-        self.assertEqual(self.ran, [["docker", "pull", dmt3.edge_image()]])
+        self.assertEqual(self.ran, [["docker", "pull", dmt3.image_in(dmt3.EDGE_FILE)]])
         self.assertIn("docker load -i caddy.tar", dmt3.problem.call_args[0][1])
 
     def test_up_while_exposed_gets_caddys_image_after_the_servers(self):
@@ -369,7 +369,7 @@ class ExposeTest(unittest.TestCase):
                 mock.patch.object(dmt3, "refuse_old_image", return_value=0), \
                 mock.patch.object(dmt3, "site_lines", return_value=""):
             self.assertEqual(dmt3.cmd_up(args_of("up", "--no-build")), 0)
-        self.assertEqual(self.ran[0], ["docker", "pull", dmt3.edge_image()])
+        self.assertEqual(self.ran[0], ["docker", "pull", dmt3.image_in(dmt3.EDGE_FILE)])
         self.assertEqual(self.ran[1][-5:], ["up", "-d", "--no-build", "--pull", "never"])
 
     def test_up_with_the_site_not_exposed_never_asks_for_caddy(self):
@@ -539,11 +539,10 @@ class PortsTest(unittest.TestCase):
             with mock.patch.object(dmt3, "last_backup_out", return_value="/clone/opendmt3-backup.sqlite") as backup:
                 self.assertEqual(dmt3.cmd_remove(args_of("remove", "--delete-data", "--yes")), 0)
             backup.assert_called_once()
-            # edge.yaml too, so Caddy's volumes go with the data; then what Docker still has of the project is looked
-            # at.
-            self.assertEqual(self.ran, [COMPOSE + ["-f", dmt3.EDGE_FILE, "down", "--remove-orphans", "-v"],
-                                        ["docker", "volume", "ls", "-q", "--filter",
-                                         "label=com.docker.compose.project=opendmt3"]])
+            # Then what Docker still has of the project is looked at.
+            self.assertEqual(self.ran, [COMPOSE + ["down", "--remove-orphans", "-v"]] +
+                             2 * [["docker", "volume", "ls", "-q", "--filter",
+                                   "label=com.docker.compose.project=opendmt3"]])
 
 
 class SetupTest(unittest.TestCase):
@@ -1156,13 +1155,17 @@ class OperationsTest(RecordedDocker):
         # Exposed once, then --off: edge.yaml is no longer read, but Caddy's volumes (its certificates and its local
         # authority's key) are still there to go with the data.
         dmt3.write_env({"SITE_ADDRESS": "http://192.168.0.5:4730/"})
-        with mock.patch.object(dmt3, "last_backup_out", return_value=None):
+        left = ["opendmt3_edge-config\nopendmt3_edge-data\n"]
+
+        def volumes(cmd, capture=False, stdin=None):
+            if cmd[:3] == ["docker", "volume", "rm"]:
+                left[0] = ""
+            return (0, left[0]) if cmd[:3] == ["docker", "volume", "ls"] else self.fake_run(cmd, capture)
+        with mock.patch.object(dmt3, "last_backup_out", return_value=None), mock.patch.object(dmt3, "run", volumes):
             self.assertEqual(dmt3.cmd_remove(args_of("remove", "--delete-data", "--yes")), 0)
         down = [cmd for cmd in self.ran if "down" in cmd][0]
-        self.assertEqual(down, ["docker", "compose", "-f", dmt3.COMPOSE_FILE, "-f", dmt3.EDGE_FILE, "down",
-                                "--remove-orphans", "-v"])
-        # It looks for what is left of the project before it says everything went.
-        self.assertTrue([cmd for cmd in self.ran if cmd[:3] == ["docker", "volume", "ls"]], self.ran)
+        self.assertEqual(down, ["docker", "compose", "-f", dmt3.COMPOSE_FILE, "down", "--remove-orphans", "-v"])
+        self.assertEqual(left, [""])
         self.assertIn("The server and its data are removed", " ".join(self.said))
         # A volume left behind is named, not said gone.
         self.ran.clear()
@@ -1625,6 +1628,222 @@ class LayoutTest(RecordedDocker):
         up = [cmd for cmd in self.ran if "up" in cmd and "never" in cmd][-1]
         self.assertEqual(self.files(up), [os.path.join(ROOT, "compose.yaml"), beside])
 
+    def split(self, *words):
+        """./dmt3 layout split with the one process running: (its words on standard error, its exit code)."""
+        err = io.StringIO()
+        with mock.patch.object(dmt3, "is_running", return_value=True), contextlib.redirect_stderr(err):
+            try:
+                code = dmt3.main(["layout", "split"] + list(words))
+            except SystemExit as e:
+                code = e.code
+        return " ".join(err.getvalue().split()), code
+
+    def test_a_split_again_goes_on_with_the_database_the_data_is_in(self):
+        # REPO-123: apart on a MariaDB, one process again, apart again without naming it. Before, the second made a
+        # PostgreSQL on MariaDB's volume, which never started, and undoing it left the one process without its database.
+        self.healthy("db", "server", "game", "site", "admin")
+        self.assertEqual(self.split("--database", "mariadb"), ("", 0))
+        first = self.env()
+        self.assertEqual(dmt3.main(["layout", "one"]), 0)
+        said, code = self.split("--database", "postgresql")
+        self.assertIn("the server's data is in MariaDB beside it already, and PostgreSQL would start empty", said)
+        self.assertEqual((code, self.env()["DATABASE_BESIDE"]), (1, "mariadb"))
+        self.assertEqual(self.split(), ("", 0))
+        self.assertEqual(self.env(), first)
+        # Each kind's data in a volume of its own.
+        for kind in dmt3.BESIDE:
+            with open(dmt3.BESIDE[kind][0], encoding="utf-8") as f:
+                self.assertIn("\nvolumes:\n  %s:\n" % kind, f.read())
+        # The one the Server tab moved the data to: followed, nothing made beside it, .env naming none.
+        dmt3.main(["layout", "one"])
+        os.remove(dmt3.ENV_FILE)
+        self.answers["/data/database.json"] = (0, '{"kind": "postgresql", "address": "postgresql://dj@db.lan/odt3"}\n')
+        del self.ran[:]
+        self.assertEqual(self.split(), ("", 0))
+        self.assertEqual({k for k in self.env() if k.startswith("DATABASE")}, set())
+        self.assertFalse([cmd for cmd in self.ran if cmd[-1] in ("db", "--switch-only")])
+
+    def test_a_first_step_that_fails_leaves_nothing_the_next_try_trips_over(self):
+        # REPO-124: the database's container does not come up: its volume, made here with a password .env forgets, goes
+        # too. Before, the volume stayed with the first password and every later try was refused its own.
+        self.healthy("server")
+        self.answers["up -d --no-build --pull missing db"] = (1, "Error: no space left on device\n")
+        said, code = self.split()
+        self.assertIn("step 1 did not finish: PostgreSQL did not start. The server runs as before, one process.", said)
+        self.assertEqual(self.env(), {})
+        self.assertIn(["docker", "volume", "rm", "opendmt3_postgresql"], self.ran)
+        # One that was there before this command is never taken: with its password in .env it is used again, and
+        # without it said before anything is touched.
+        self.answers["docker volume ls"] = (0, "opendmt3_data\nopendmt3_postgresql\n")
+        del self.ran[:]
+        said, code = self.split()
+        self.assertIn("a PostgreSQL from before is still on Docker (the volume opendmt3_postgresql)", said)
+        self.assertFalse([cmd for cmd in self.ran if "up" in cmd or "rm" in cmd])
+        dmt3.write_env({"DB_PASSWORD": "kept"})
+        self.split()
+        self.assertEqual(self.env(), {"DB_PASSWORD": "kept"})
+        self.assertNotIn(["docker", "volume", "rm", "opendmt3_postgresql"], self.ran)
+
+    def test_a_stop_on_the_way_is_put_back_like_a_step_that_fails(self):
+        # REPO-125: Ctrl-C (or the terminal closed) in the data's move. Before, a traceback with the server stopped and
+        # .env half written. The record in the data folder says where the data is by then.
+        self.healthy("db", "server")
+
+        def stopped(cmd, capture=False, stdin=None):
+            if "--switch-only" in cmd:
+                raise KeyboardInterrupt
+            return self.fake_run(cmd, capture)
+        # The move's own container, left by the command that was stopped.
+        self.answers["docker ps -aq"] = (0, "1f2e3d\n")
+        at = {"kind": "sqlite", "address": "/data/openDMT3.sqlite"}
+        self.answers["/data/database.json"] = (0, "Container made\n%s\n" % __import__("json").dumps(at))
+        with mock.patch.object(dmt3, "run", stopped):
+            said, code = self.split()
+        self.assertEqual((code, self.env()), (1, {}))
+        self.assertIn("step 2 did not finish: it was stopped. The server runs as before, one process.", said)
+        ran = [" ".join(cmd) for cmd in self.ran]
+        ran = ran[ran.index("docker rm -f 1f2e3d"):]
+        order = [next(i for i, c in enumerate(ran) if part in c) for part in
+                 ("docker rm -f 1f2e3d", "cat server /data/database.json", "rm --stop --force db",
+                  "volume rm opendmt3_postgresql", "up -d --no-build --pull never server")]
+        self.assertEqual(order, sorted(order))
+        self.assertFalse(dmt3.PUTTING_BACK)
+        # Stopped just after the data moved: the one process starts on the database it is in now, which stays.
+        at = {"kind": "postgresql", "address": "postgresql://opendmt3@db:5432/opendmt3 (password set)"}
+        self.answers["/data/database.json"] = (0, __import__("json").dumps(at) + "\n")
+        del self.ran[:]
+        with mock.patch.object(dmt3, "run", stopped):
+            said, code = self.split("--database", "postgresql")
+        self.assertIn("The data is in the database server by now, and the server runs on it as one process.", said)
+        self.assertEqual(self.env()["DATABASE_URL"], "postgresql://opendmt3@db:5432/opendmt3")
+        self.assertNotIn("LAYOUT", self.env())
+        self.assertFalse([cmd for cmd in self.ran if cmd[:3] == ["docker", "volume", "rm"]])
+        # Started with its database (no service named: both).
+        self.assertEqual([cmd for cmd in self.ran if "never" in cmd][-1][-1], "never")
+
+    @unittest.skipIf(os.name == "nt", "no SIGHUP there")
+    def test_a_closed_terminal_stops_a_move_as_ctrl_c_does(self):
+        # REPO-125: in a process of its own, whose terminal's going away (SIGHUP) it must outlive to put things back.
+        import subprocess
+        import sys
+        code = ("import importlib.machinery, importlib.util, os, signal, sys\n"
+                "loader = importlib.machinery.SourceFileLoader('dmt3', %r)\n"
+                "dmt3 = importlib.util.module_from_spec(importlib.util.spec_from_loader('dmt3', loader))\n"
+                "loader.exec_module(dmt3)\n"
+                "try:\n"
+                "    with dmt3.stops_heard():\n"
+                "        os.kill(os.getpid(), signal.SIGHUP)\n"
+                "except KeyboardInterrupt:\n"
+                "    with dmt3.putting_back():\n"
+                "        os.kill(os.getpid(), signal.SIGHUP)\n"
+                "        os.kill(os.getpid(), signal.SIGINT)\n"
+                "        print('to nowhere')\n"
+                "        dmt3.run(['true'])\n"
+                "    open(sys.argv[1], 'w').close()\n" % os.path.join(ROOT, "dmt3"))
+        done = os.path.join(self.folder, "put-back")
+        ended = subprocess.run([sys.executable, "-c", code, done], capture_output=True, text=True, timeout=60)
+        self.assertEqual((ended.returncode, ended.stdout), (0, ""), ended.stderr)
+        self.assertTrue(os.path.exists(done))
+
+    def test_services_that_do_not_come_up_say_why_before_they_go(self):
+        # REPO-126: their own last lines, read before their containers are taken away. Before, "./dmt3 logs says why"
+        # pointed to containers that were gone.
+        self.healthy("db", "server", "game", "admin")
+        self.answers["/data/database.json"] = (0, '{"kind": "postgresql", "address": "postgresql://opendmt3@db:5432/'
+                                                  'opendmt3"}\n')
+        self.answers["logs --no-log-prefix --tail 12 site"] = (0, "refused: the site's port 4730 is taken\n")
+        real = dmt3.wait_healthy
+        # The waits' own clock, a minute and a half a look.
+        clock = iter(range(0, 100000, 90))
+        with mock.patch.object(dmt3, "wait_healthy", lambda services, seconds, files=(): real(
+                services, seconds, clock=lambda: next(clock), nap=lambda s: None, files=files)):
+            said, code = self.split("--database", "postgresql")
+        self.assertEqual(code, 1)
+        self.assertIn("step 4 did not finish: site did not come up apart. The data is in the database server by now", said)
+        self.assertIn("    | refused: the site's port 4730 is taken", self.said)
+        ran = [" ".join(cmd) for cmd in self.ran]
+        logs, gone = (next(i for i, c in enumerate(ran) if part in c) for part in (
+            "logs --no-log-prefix", "rm --stop --force game site admin"))
+        self.assertLess(logs, gone)
+
+    def test_a_password_env_cannot_keep_is_refused_before_anything_is_touched(self):
+        # REPO-127: a quote in the owner's database's password: one line, not a traceback with .env half written.
+        with mock.patch.dict(os.environ, {"OPENDMT3_DB_PASSWORD": "it's"}):
+            said, code = self.split("--database", "postgresql://dj@db.lan/odt3")
+        self.assertIn("has a ' or a line break in it, which .env cannot keep", said)
+        self.assertEqual((code, self.env()), (1, {}))
+        self.assertNotIn("it's", said)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such rights")
+    def test_an_env_with_a_password_is_its_owners_from_the_moment_it_is_made(self):
+        # REPO-128
+        made = []
+        real = os.open
+
+        def opened(path, flags, mode=0o777, **more):
+            made.append(mode)
+            return real(path, flags, mode, **more)
+        with mock.patch.object(dmt3.os, "open", opened):
+            dmt3.write_env({"DB_PASSWORD": "made-up"})
+        self.assertEqual((made, os.stat(dmt3.ENV_FILE).st_mode & 0o777), ([0o600], 0o600))
+        with open(dmt3.ENV_FILE, encoding="utf-8") as f:
+            self.assertIn("# The database's password: this file is its owner's alone.\n", f.read())
+
+    def test_a_stopped_server_s_database_is_started_for_its_data_s_commands(self):
+        # REPO-129: after ./dmt3 down, with the database beside the server: started, waited for, stopped again. Before,
+        # the backup, the setup and the removal with the data failed on a database that was not there.
+        dmt3.write_env({"LAYOUT": "split", "DATABASE_BESIDE": "postgresql", "DB_PASSWORD": "made-up",
+                        "DATABASE_URL": "postgresql://opendmt3@db:5432/opendmt3"})
+        self.images.add(dmt3.published_image())
+        started = []
+
+        def running(cmd, capture=False, stdin=None):
+            words = " ".join(cmd)
+            if words.endswith("up -d --no-build --pull never db"):
+                started.append(1)
+                self.healthy("db")
+            elif words.endswith("rm --stop --force db"):
+                del started[:]
+                self.healthy()
+            if "--backup" in words or "--count-accounts" in words:
+                self.assertTrue(started, "its database is not up")
+            return self.fake_run(cmd, capture)
+        self.healthy()
+        with mock.patch.object(dmt3, "run", running):
+            self.assertEqual(dmt3.main(["backup"]), 0)
+            # PostgreSQL's image is not on this PC: got first.
+            self.assertIn(["docker", "pull", "postgres:17"], self.ran)
+            self.assertEqual(started, [])
+            self.assertEqual(dmt3.main(["setup", "--no-start", "--address", "192.0.2.5"]), 0)
+            self.assertEqual(started, [])
+            with mock.patch.object(dmt3, "last_backup_out", side_effect=lambda: self.assertTrue(started) or "/b"):
+                self.assertEqual(dmt3.main(["remove", "--delete-data", "--yes"]), 0)
+        # Apart, no edge.yaml: its server service has no image there, and Compose refused the removal.
+        down = next(cmd for cmd in self.ran if "down" in cmd)
+        self.assertEqual(self.files(down), [os.path.join(ROOT, "compose.split.yaml"), dmt3.BESIDE["postgresql"][0]])
+        self.assertIn("The server and its data are removed", " ".join(self.said))
+
+    def test_up_gets_the_images_of_what_runs_beside_the_server(self):
+        # REPO-130: the database's and the cache's, as Caddy's: every start says --pull never. One that cannot be pulled
+        # says the file to load it from.
+        dmt3.write_env({"LAYOUT": "split", "DATABASE_BESIDE": "mariadb", "DATABASE_URL": dmt3.BESIDE["mariadb"][1],
+                        "CACHE_BESIDE": "valkey"})
+        self.images.add(dmt3.published_image())
+        self.assertEqual(dmt3.main(["up"]), 0)
+        pulled = [cmd[2] for cmd in self.ran if cmd[:2] == ["docker", "pull"]]
+        self.assertEqual([name.split(":")[0] for name in pulled], ["mariadb", "valkey/valkey"])
+        self.images -= set(pulled)
+        self.answers["docker pull"] = (1, "")
+        with mock.patch.object(dmt3, "run", lambda cmd, capture=False, stdin=None: (1, "") if cmd[:2] == [
+                "docker", "pull"] else self.fake_run(cmd, capture)):
+            self.assertEqual(dmt3.main(["up"]), 1)
+        self.assertIn("docker load -i mariadb.tar (docs/closed-network.md)", " ".join(self.said))
+        # The closed network's guide saves each under that name, at the release its file names.
+        with open(os.path.join(ROOT, "docs", "closed-network.md"), encoding="utf-8") as f:
+            guide = f.read()
+        for kind in dmt3.BESIDE:
+            self.assertIn("`%s` into `%s.tar`" % (dmt3.image_in(dmt3.BESIDE[kind][0]), kind), " ".join(guide.split()))
+
     def test_a_move_that_fails_puts_the_one_process_back_as_it_was(self):
         dmt3.write_env({"SITE_ADDRESS": "http://192.0.2.5:4730/"})
         self.healthy("db", "server")
@@ -1638,7 +1857,7 @@ class LayoutTest(RecordedDocker):
         self.assertEqual(self.env(), {"SITE_ADDRESS": "http://192.0.2.5:4730/"})
         ran = [" ".join(cmd) for cmd in self.ran]
         self.assertTrue(any("rm --stop --force db" in c for c in ran))
-        self.assertTrue(ran[-1].endswith("up -d --no-build --pull never server"))
+        self.assertTrue([c for c in ran if "up -d" in c][-1].endswith("up -d --no-build --pull never server"))
         # Wrapped in a terminal's 80 columns under its name.
         self.assertEqual(err.getvalue(), "dmt3: step 2 did not finish: not moved to\n"
                                          "      postgresql://opendmt3@db:5432/opendmt3: that database holds data. The\n"

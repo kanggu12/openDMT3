@@ -1,4 +1,4 @@
-# A MariaDB beside the server, its data in a volume of its own: with the one process (compose.yaml) or the services
+# A MariaDB beside the server, its data in a volume of its own (opendmt3_mariadb): with the one process (compose.yaml) or the services
 # apart (compose.split.yaml), which ./dmt3 layout split chooses and names for you:
 #   ./dmt3 layout split --database mariadb
 # By hand, .env names it to the server (the services wait for it at their start) and gives it its passwords:
@@ -16,7 +16,7 @@ services:
       MARIADB_DATABASE: opendmt3
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD is the database root's password}
     volumes:
-      - database:/var/lib/mysql
+      - mariadb:/var/lib/mysql
     # Ready once it takes connections with its tables' engine up (./dmt3 layout waits for it before the data moves).
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
@@ -24,4 +24,4 @@ services:
       timeout: 5s
       retries: 60
 volumes:
-  database:
+  mariadb:

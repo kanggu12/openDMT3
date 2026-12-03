@@ -1,4 +1,4 @@
-# A PostgreSQL beside the server, its data in a volume of its own: with the one process (compose.yaml) or the services
+# A PostgreSQL beside the server, its data in a volume of its own (opendmt3_postgresql): with the one process (compose.yaml) or the services
 # apart (compose.split.yaml), which ./dmt3 layout split chooses and names for you:
 #   ./dmt3 layout split --database postgresql
 # By hand, .env names it to the server (the services wait for it at their start) and gives it its password:
@@ -14,7 +14,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is the database's password, one of your own making}
       POSTGRES_DB: opendmt3
     volumes:
-      - database:/var/lib/postgresql/data
+      - postgresql:/var/lib/postgresql/data
     # Ready once it takes connections (./dmt3 layout waits for it before the data is moved).
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U opendmt3 -d opendmt3"]
@@ -22,4 +22,4 @@ services:
       timeout: 5s
       retries: 60
 volumes:
-  database:
+  postgresql:
