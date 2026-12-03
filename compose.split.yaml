@@ -20,7 +20,7 @@
 # OPENDMT3_IMAGE), and DATABASE_URL (postgresql://USER@HOST/NAME, mysql://..., mariadb://...) with DB_PASSWORD.
 name: opendmt3
 x-service: &service
-  image: ${OPENDMT3_IMAGE:-ghcr.io/kanggu12/opendmt3-server:0.7.0}
+  image: ${OPENDMT3_IMAGE:-ghcr.io/kanggu12/opendmt3-server:0.7.1}
   restart: unless-stopped
   volumes:
     # One data folder for the three: the song list, the pictures, the backups, the signing secret.

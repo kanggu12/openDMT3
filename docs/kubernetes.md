@@ -27,10 +27,10 @@ listening); its first start's probe asks the site's `/health`.
 
 ## Install
 
-Each release has the chart as `opendmt3-server-0.7.0-helm-chart.tgz`:
+Each release has the chart as `opendmt3-server-0.7.1-helm-chart.tgz`:
 
 ```sh
-helm install dmt3 https://github.com/kanggu12/openDMT3/releases/download/v0.7.0/opendmt3-server-0.7.0-helm-chart.tgz \
+helm install dmt3 https://github.com/kanggu12/openDMT3/releases/download/v0.7.1/opendmt3-server-0.7.1-helm-chart.tgz \
   -n opendmt3 --create-namespace \
   --set admin.enabled=true --set admin.password=CHANGE1234
 ```
@@ -86,7 +86,7 @@ downloads folder the same way:
 
 ```sh
 kubectl -n opendmt3 exec -i deploy/dmt3-opendmt3 -c server -- \
-  sh -c 'cat > /data/downloads/openDMT3-win-Setup.exe' < opendmt3-launcher-0.7.0-windows-x64-installer.exe
+  sh -c 'cat > /data/downloads/openDMT3-win-Setup.exe' < opendmt3-launcher-0.7.1-windows-x64-installer.exe
 ```
 
 ## The game's port
@@ -281,7 +281,7 @@ kubectl -n opendmt3 exec deploy/dmt3-opendmt3 -c server -- cat /data/backups/NAM
 Install the new release's chart over the old one:
 
 ```sh
-helm upgrade dmt3 https://github.com/kanggu12/openDMT3/releases/download/v0.7.0/opendmt3-server-0.7.0-helm-chart.tgz \
+helm upgrade dmt3 https://github.com/kanggu12/openDMT3/releases/download/v0.7.1/opendmt3-server-0.7.1-helm-chart.tgz \
   -n opendmt3 --reuse-values
 ```
 

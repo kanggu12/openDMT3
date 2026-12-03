@@ -304,7 +304,7 @@ def use_server(state, base, found):
     state.server_url = base
     state.remote = dict(state.remote or {}, game=found["game"], version=found.get("version"),
                         updates=bool(found.get("updates")),
-                        # The ways in the server offers a launcher (0.7.0 and later; an older one's none).
+                        # The ways in the server offers a launcher (0.6.0 and later; an older one's none).
                         sign_in=found.get("sign_in") if isinstance(found.get("sign_in"), dict) else None)
 
 

@@ -6,6 +6,21 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-03
+
+The server's Docker image, which 0.7.0 did not have: a server on Docker or Kubernetes goes from 0.6.0 to this one.
+
+### Fixed
+
+- The server's image is on ghcr.io again (`ghcr.io/kanggu12/opendmt3-server:0.7.1`): 0.7.0's was never put there, as a
+  test failed on its way, so `./dmt3 up` and the chart of 0.7.0 found nothing to download.
+- With the services apart, the site service shows a new point of the day's charts also when it was written within the
+  same tick of the file system's clock as the one before.
+
+### Changed
+
+- The README says what the game's modes do not keep yet: CLUB's results, the crew in the game, crew races and missions.
+
 ## [0.7.0] - 2026-12-03
 
 The server's parts apart: the cabinets' game, the players' site and the admin pages each in a process, a container or a
@@ -610,7 +625,8 @@ and in the game, new ways to run a server, and TECHNIKA 3's look for the launche
 - Updates inside the launcher, signed by the project, and an installer with repair and removal, in English and
   Korean.
 
-[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/kanggu12/openDMT3/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/kanggu12/openDMT3/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/kanggu12/openDMT3/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kanggu12/openDMT3/compare/v0.4.2...v0.5.0
