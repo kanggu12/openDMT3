@@ -219,7 +219,9 @@ def play_line(parent, ui, w, play, left, top=0):
     # more than a stage's) whatever it is.
     place = tk.Frame(line, bg=bg, width=ui.fonts.figures.measure("8,888,888") + ui.px(4))
     place.pack(side="right", fill="y")
-    score = tk.Label(place, text="{:,}".format(play["score"]), font=ui.fonts.figures, fg=theme.SCORE, bg=bg, bd=0, padx=0)
+    # Some room at its ends: ClearType draws a pixel or two past a figure's own width, cut off without it.
+    score = tk.Label(place, text="{:,}".format(play["score"]), font=ui.fonts.figures, fg=theme.SCORE, bg=bg, bd=0,
+                     padx=1 + ui.px(1))
     score.pack(side="right")
     place.configure(height=score.winfo_reqheight())
     place.pack_propagate(False)
