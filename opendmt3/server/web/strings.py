@@ -1577,12 +1577,13 @@ TEXT = {
     "settings.cache.asking": ("Asking the cache at {address}.", "{address}의 캐시에 묻는 중입니다."),
     "settings.cache.rights": ("Its user may not do what openDMT3 needs with its keys.",
                               "캐시 사용자에게 openDMT3에 필요한 권한이 없습니다."),
-    "settings.cache.rights_note": ("The cache's admin gives the user its rights with it, the password put in place of "
-                                   "PASSWORD.",
-                                   "캐시 관리자가 PASSWORD 자리에 비밀번호를 넣어 실행하면 필요한 권한이 생깁니다."),
-    "settings.cache.refused": ("{server} answers, but refuses what the server gives it. {why} Until then the server "
+    "settings.cache.rights_note": ("The cache's admin gives the user its rights with this command, the password put in "
+                                   "place of PASSWORD.",
+                                   "캐시 관리자가 이 명령을 PASSWORD 자리에 비밀번호를 넣어 실행하면 필요한 권한이 "
+                                   "생깁니다."),
+    "settings.cache.refused": ("{server} answers, but refuses what the server gives it. {why} Meanwhile the server "
                                "reads from the database.",
-                               "{server}가 답은 하지만 서버가 넣는 것을 거절합니다. {why} 그때까지 서버는 "
+                               "{server}가 답은 하지만 서버가 넣는 것을 거절합니다. {why} 그동안 서버는 "
                                "데이터베이스에서 읽습니다."),
     "settings.cache.old": ("{server} {version} is older than openDMT3 takes ({needed}): the server runs without it.",
                            "{server} {version}은 openDMT3가 받는 것보다 오래되었습니다({needed} 필요). 서버는 캐시 "

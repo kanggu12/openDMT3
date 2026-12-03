@@ -348,9 +348,9 @@ class Cache:
 # prefix, and pass events on (publish and subscribe on the prefix's channels).
 CHECKS = ("reach", "sign_in", "version", "keys", "events")
 # The ACL rule a user needs (the commands this module sends, its keys and channels alone), for the refusal's command.
-# redis-py's incr() is INCRBY on the wire.
-RIGHTS = ("+ping", "+info", "+get", "+set", "+incrby", "+multi", "+exec", "+scan", "+unlink", "+publish", "+subscribe",
-          "+unsubscribe")
+# redis-py's incr() is INCRBY on the wire; SELECT is for an address with a database's number (/2).
+RIGHTS = ("+select", "+ping", "+info", "+get", "+set", "+incrby", "+multi", "+exec", "+scan", "+unlink", "+publish",
+          "+subscribe", "+unsubscribe")
 
 
 def acl_command(user, prefix="opendmt3:"):

@@ -592,7 +592,7 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         client.set = set_
         with self.assertLogs("opendmt3.server", "WARNING"):
             self.assertTrue(running.ask())
-        command = "ACL SETUSER dj on &gt;PASSWORD resetchannels ~opendmt3:* &amp;opendmt3:* +ping"
+        command = "ACL SETUSER dj on &gt;PASSWORD resetchannels ~opendmt3:* &amp;opendmt3:* +select"
         page = self.page("/admin/server")
         self.assertIn("answers, but refuses what the server gives it. Its user may not do what openDMT3 needs", page)
         self.assertIn(command, page)
@@ -652,7 +652,7 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         self.site.runner = runners.Runner("docker")
         token = self.token("BOSS")
         page = self.page("/admin/server?more=data")
-        self.assertIn('<textarea id="cache-code" class="code" readonly rows="1" spellcheck="false">./dmt3 cache on'
+        self.assertIn('<textarea id="cache-code" class="code wrap" readonly rows="1" spellcheck="false">./dmt3 cache on'
                       '</textarea>', page)
         self.assertIn("Or a Valkey beside the server, its password made and kept in .env, on the server PC:", page)
         self.assertIn('href="/admin/server?flow=cache#sheet">Set up a cache</a>', page)

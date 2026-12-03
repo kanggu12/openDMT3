@@ -34,7 +34,8 @@ def main():
     p.add_argument("--ca")
     a = p.parse_args()
     cadata = open(a.ca, encoding="ascii").read() if a.ca else None
-    config = cache.Config(a.host, a.port, 0, a.user, a.password, a.tls, cadata)
+    # The narrow user's cache at a numbered database, which asks for a right of its own (SELECT).
+    config = cache.Config(a.host, a.port, 2 if a.user else 0, a.user, a.password, a.tls, cadata)
     prefix = "opendmt3:%d:" % os.getpid()
     out = {"what": a.what, "ok": False}
     if a.what == "check":

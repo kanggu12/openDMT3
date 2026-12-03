@@ -1883,6 +1883,10 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 @media (min-width: 900px) {
   .tile-rows > .rows { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
   .tile-rows > .rows > .row:nth-child(2) { border-top: 0; padding-top: 12px; }
+  /* The Data tile's cache, however long its words and its command, is the second column: the files' row stays right
+     under the database's. */
+  .tile-rows > .rows:has(> .cache-row) { grid-template-rows: auto 1fr; }
+  .tile-rows > .rows > .row.cache-row { grid-row: span 2; }
 }
 /* The Data tile's Cache row's other way (Docker Compose's ./dmt3 cache): a line of its own under the facts and the
    sheet's key, its words then its command, past a lit fact's lamp as the fact's notes are. */
@@ -2086,9 +2090,9 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
                             font: 400 13px/1.55 ui-monospace, Consolas, monospace; color: var(--chalk); }
 /* Lines that are each one long address (code_wrap) break where the box ends, never past it; the copy is whole. */
 .code-box > textarea.code.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
-/* In the sheet a wrapped box is as tall as its lines as they break, where the browser sizes a field to its words (else
+/* In the sheet and in the Cache row a wrapped box is as tall as its lines as they break, where the browser sizes a field to its words (else
    the rows the step counted for a phone's width): never a box of half a command with its own scroll. */
-.wizard-sheet .code-box > textarea.code.wrap { field-sizing: content; }
+.wizard-sheet .code-box > textarea.code.wrap, .cache-beside .code-box > textarea.code.wrap { field-sizing: content; }
 
 @media (max-width: 760px) {
   .wizard-sheet { width: 100vw; }

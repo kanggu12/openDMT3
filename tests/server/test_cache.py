@@ -436,6 +436,8 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((row["key"], row["code"]), ("events", "rights"))
         self.assertEqual(row["command"], "ACL SETUSER dj on >PASSWORD resetchannels ~opendmt3:* &opendmt3:* " +
                          " ".join(cache.RIGHTS))
+        # An address with a database's number signs in with a SELECT too.
+        self.assertIn(" +select ", row["command"])
         self.assertNotIn("secret", row["command"])
         # What a failed connection says, by its error.
         import socket

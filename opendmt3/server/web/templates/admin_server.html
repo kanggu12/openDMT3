@@ -76,7 +76,7 @@
         </div>
         {# The cache the services share (none by default): its state, the key that opens its sheet, and under Docker
            Compose ./dmt3 cache's command to copy whole (a Valkey beside the server, or the way back from it). #}
-        <div class="row acts">
+        <div class="row acts cache-row">
           <p class="row-label">{{ w("settings.cache") }}</p>
           <div class="row-body">
             <div class="row-value">
@@ -92,7 +92,9 @@
               <p class="row-note">{{ p.cache.command_note }}</p>
               <div class="code-box">
                 <div class="code-head"><label class="label" for="cache-code">{{ w("settings.layout.command") }}</label><button type="button" class="btn small" data-copy="cache-code" data-word="{{ w('wizard.copy') }}" data-done="{{ w('wizard.copied') }}" hidden>{{ w("wizard.copy") }}</button></div>
-                <textarea id="cache-code" class="code" readonly rows="1" spellcheck="false">{{ p.cache.command }}</textarea>
+                {# Whole, its lines broken where the box ends: one command, the copy one line. Its rows, for a browser that does
+                   not size the box to its words: 34 of the code's letters in one on a phone. #}
+                <textarea id="cache-code" class="code wrap" readonly rows="{{ (p.cache.command|length / 34)|round(0, 'ceil')|int }}" spellcheck="false">{{ p.cache.command }}</textarea>
               </div>
             </div>
             {% endif %}
