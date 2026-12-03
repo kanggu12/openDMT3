@@ -6,6 +6,44 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
+The server's parts apart: the cabinets' game, the players' site and the admin pages each in a process, a container or a
+pod of its own on one database server, moved there and back with one command; and a cache they can share, Redis or
+Valkey. One process stays the default, and the simple way.
+
+### Added
+
+- The server's services apart, on a database server: `--role game`, `site` or `admin` (or `OPENDMT3_ROLE`), each a
+  process, a container or a pod of its own with its own listener and operations port, one data folder for the three;
+  `compose.split.yaml` with a PostgreSQL or a MariaDB beside it, and the chart's `layout: split` (the Server tab's
+  cluster commands then name its three Deployments). They meet in the database (each service's presence, the count of
+  changes the lists are kept by, the launchers heard), never call one another, and start together on an empty
+  database; the admin service's **Network** tile shows each with its lamp, out at once when that service stops, and
+  the Grafana dashboard each service's processes ([The services apart](docs/server.md#the-services-apart)).
+- `./dmt3 layout split` moves a server run by Docker Compose apart a step at a time: a PostgreSQL beside it (or
+  MariaDB, or a database server of yours), its data moved by the server's own switch (`--switch-only`), the three
+  started and waited for; a step that fails says why and leaves the server as it was. `./dmt3 layout one` goes back
+  on the same database, `./dmt3 layout` says how it runs, and every `./dmt3` command follows the layout. The admin's
+  Server tab says the layout on its Network tile and gives the command to the other under its Details (`GET
+  /api/v1/server/services`).
+- A cache the server's services share: Redis 6.2 or later, or Valkey 7.2 or later, at one address; none by default. The
+  admin's **Server** tab sets one from the Data tile's Details a step at a time (what to use, its address and its
+  account, then a check that must pass: it answers, signs in, is a release openDMT3 takes, writes, reads and deletes its
+  keys, passes events on; a user without the rights gets the ACL command its admin runs) and says whether it answers;
+  `OPENDMT3_CACHE` is the deployment's way, `GET /api/v1/server/cache` and `POST /api/v1/server/cache/test` the API's.
+- What the cache is for, said as measured: apart, the site's lists made from everyone's plays go through it, so a site
+  started again reads them instead of making them again; one process keeps its own, and with one process a service none
+  is the fastest. The Server tab, `./dmt3 cache` and [the guide](docs/server.md#a-cache) say when a cache pays. One that
+  is away, slow or restarted never stops the server: every read is made from the database meanwhile, the tile says so,
+  and `opendmt3_cache_up` with the dashboard's cache panels shows it.
+- With Docker Compose, `./dmt3 cache on` puts a Valkey beside the server with either layout (its password made and kept
+  in `.env`, the server's own checks passed before it is kept; a step that does not pass leaves the server as it was),
+  `./dmt3 cache` says how it answers, `./dmt3 cache off` takes it away, and the Server tab gives the command. On
+  Kubernetes the chart runs a Valkey of its own beside the server (`cache.valkey.enabled`) or names yours. The image and
+  the packages carry the cache's driver (redis-py 8.1.0).
+- On the server's command line, in the terminal's language: `--count-accounts`, `--switch-only` and `--cache-check`.
+
 ## [0.6.0] - 2026-12-03
 
 The server's data on a database server, PostgreSQL, MySQL or MariaDB, beside its own SQLite file and moved there from
@@ -73,34 +111,6 @@ directories, on the sites, the admin pages and the launcher.
 - All of it in the API ([api.md](docs/api.md#the-admins-sign-in)) and on the command line (`sign-in`, the tab's twin);
   on Kubernetes, providers in the chart's values
   ([On Kubernetes](docs/kubernetes.md#signing-in-through-other-services)).
-- The server's services apart, on a database server: `--role game`, `site` or `admin` (or `OPENDMT3_ROLE`), each a
-  process, a container or a pod of its own with its own listener and operations port, one data folder for the three;
-  `compose.split.yaml` with a PostgreSQL or a MariaDB beside it, and the chart's `layout: split` (the Server tab's
-  cluster commands then name its three Deployments). They meet in the database (each service's presence, the count of
-  changes the lists are kept by, the launchers heard), never call one another, and start together on an empty
-  database; the admin service's **Network** tile shows each with its lamp, out at once when that service stops, and
-  the Grafana dashboard each service's processes. One process stays the default
-  ([The services apart](docs/server.md#the-services-apart)).
-- `./dmt3 layout split` moves a server run by Docker Compose apart a step at a time: a PostgreSQL beside it (or
-  MariaDB, or a database server of yours), its data moved by the server's own switch (`--switch-only`), the three
-  started and waited for; a step that fails says why and leaves the server as it was. `./dmt3 layout one` goes back
-  on the same database, `./dmt3 layout` says how it runs, and every `./dmt3` command follows the layout. The admin's
-  Server tab says the layout on its Network tile and gives the command to the other under its Details (`GET
-  /api/v1/server/services`).
-- A cache the server's services share: Redis 6.2 or later, or Valkey 7.2 or later, at one address; none by default. The
-  admin's **Server** tab sets one from the Data tile's Details a step at a time (what to use, its address and its
-  account, then a check that must pass: it answers, signs in, is a release openDMT3 takes, writes, reads and deletes its
-  keys, passes events on; a user without the rights gets the ACL command its admin runs) and says whether it answers;
-  `OPENDMT3_CACHE` is the deployment's way, `GET /api/v1/server/cache` and `POST /api/v1/server/cache/test` the API's.
-  Apart, the site's lists made from everyone's plays go through it, so a site started again reads them instead of making
-  them again; one process keeps its own. With one process a service none is the fastest, as measured, and the Server
-  tab, `./dmt3 cache` and the guide say when a cache pays. A cache that is away, slow or restarted never stops the
-  server: every read is made from the database meanwhile, the tile says so, and `opendmt3_cache_up` with the dashboard's
-  cache panels shows it. The image and the packages carry its driver (redis-py 8.1.0). With Docker Compose, `./dmt3
-  cache on` puts a Valkey beside the server with either layout (its password made and kept in `.env`, the server's own
-  checks passed before it is kept; a step that does not pass leaves the server as it was), `./dmt3 cache` says how it
-  answers, `./dmt3 cache off` takes it away, and the Server tab gives the command; on Kubernetes the chart runs a Valkey
-  of its own beside the server (`cache.valkey.enabled`) or names yours ([A cache](docs/server.md#a-cache)).
 
 ### Changed
 
