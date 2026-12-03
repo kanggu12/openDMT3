@@ -221,6 +221,35 @@ class MigrationTest(unittest.TestCase):
             self.assertEqual(f.read(), before)
 
 
+class KeptThenTest(unittest.TestCase):
+
+    def test_a_change_is_counted_once_it_is_kept(self):
+        # DB-28: the count the site's lists are kept by moves once the change's transaction is kept, whoever called it
+        # and however deep (an account made inside a sign-in's own transaction), and never for one undone. Before, it
+        # moved as it was called: a list made by another thread before the change was kept held the old rows under the
+        # new count, until the next change.
+        from opendmt3.server.services import records
+        path = os.path.join(tempfile.mkdtemp(), "openDMT3.sqlite")
+        self.addCleanup(shutil.rmtree, os.path.dirname(path))
+        connection = db.connect(path)
+        self.addCleanup(connection.close)
+        before, seen = records.changes(), []
+        with db.immediate(connection):
+            with db.immediate(connection):
+                records.changed(connection)
+                seen.append(records.changes())
+            seen.append(records.changes())
+        self.assertEqual((seen, records.changes()), ([before] * 2, before + 1))
+        with self.assertRaises(ValueError), db.immediate(connection):
+            records.changed(connection)
+            raise ValueError("undone")
+        self.assertEqual(records.changes(), before + 1)
+        # Outside a transaction, and with no connection named: at once.
+        records.changed(connection)
+        records.changed()
+        self.assertEqual((records.changes(), db._then), (before + 3, {}))
+
+
 class FullDiskTest(unittest.TestCase):
     """A write that finds the disk full fails with SQLite's own error ("database or disk is full"), which the log and
     the caller then name: SQLite has already rolled the transaction back by then, so a ROLLBACK of its own raised

@@ -146,8 +146,10 @@ class Dialect:
     def empty(self, tables):
         """The statements that take every row out of `tables` (in the order of their references: a table after the
         ones it refers to) inside one transaction: PostgreSQL's TRUNCATE of them all at once, where a DELETE checks
-        each row's references one by one (300,000 plays ran past the connection's 10 s, measured)."""
-        return ["TRUNCATE TABLE %s" % ", ".join(tables)]
+        each row's references one by one (300,000 plays ran past the connection's 10 s, measured). It locks them in the
+        order named, each before the tables it refers to, as an INSERT beside it does (a launcher's row, then its
+        account): the other way round the two waited for each other, and the server ended the restore as a deadlock."""
+        return ["TRUNCATE TABLE %s" % ", ".join(reversed(tables))]
 
     def analyze(self, tables):
         """The statements that count the rows and values of `tables` again for the server's planner: after a copy
@@ -381,6 +383,15 @@ class Connection:
             raise
 
     def commit(self):
+        """Keep the transaction. Under this thread's hold on the writes, only while the hold is still there (errors.
+        HoldLost, and nothing is kept): another service's write may have come in between once it was lost."""
+        held = _held_here(self.database.config)
+        if held is not None and held is not self:
+            try:
+                held.still_holds()
+            except BaseException:
+                self.rollback()
+                raise
         try:
             self.execute("COMMIT")
         finally:
@@ -402,16 +413,16 @@ class Connection:
 
     def still_holds(self):
         """Raise when the server ended this connection's transaction (a hold on the writes: Database.writes_held), so
-        nothing is written as if the others were still held off. errors.Refused: never tried again by db.write, as the
+        nothing is written as if the others were still held off. errors.HoldLost: never tried again by db.write, as the
         hold does not come back."""
         try:
             self.execute("SELECT 1").fetchone()
         except errors.Error as e:
-            raise errors.Refused("the hold on the database's writes was lost (%s): nothing was changed" % e,
-                                 dialect=self.dialect.name) from e
+            raise errors.HoldLost("the hold on the database's writes was lost (%s): nothing was changed" % e,
+                                  dialect=self.dialect.name) from e
         if not self._transaction:
-            raise errors.Refused("the hold on the database's writes was lost: nothing was changed",
-                                 dialect=self.dialect.name)
+            raise errors.HoldLost("the hold on the database's writes was lost: nothing was changed",
+                                  dialect=self.dialect.name)
 
     # -------------------------------------------------------------------------------------------- the end
 

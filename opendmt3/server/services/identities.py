@@ -231,7 +231,7 @@ class Identities:
             self.db.execute("UPDATE sign_in_identities SET standing = 'ended', standing_note = ? WHERE account_id = ?"
                             " AND provider_key = ?", (why, account_id, provider_key))
             self._log(who, "blocked %s: %s" % (row["login_id"], why), account_id)
-        changed(self.db)
+            changed(self.db)
         return "blocked"
 
     def lift(self, account_id, provider_key, who=None):
@@ -244,7 +244,7 @@ class Identities:
             self.db.execute("UPDATE accounts SET disabled = 0, blocked_by = NULL WHERE id = ? AND blocked_by = ?",
                             (account_id, provider_key))
             self._log(who or provider_key, "lifted the block of %s" % row["login_id"], account_id)
-        changed(self.db)
+            changed(self.db)
         return True
 
     def _log(self, who, what, account_id):

@@ -114,7 +114,9 @@ class Invitations:
 
     def revoke(self, invitation_id):
         """Take an open invitation back. InvitationError error.invitation.unknown when there is none of that id."""
-        cursor = self.db.execute("DELETE FROM sign_in_invitations WHERE id = ? AND used_at IS NULL", (invitation_id,))
+        with db.immediate(self.db):
+            cursor = self.db.execute("DELETE FROM sign_in_invitations WHERE id = ? AND used_at IS NULL",
+                                     (invitation_id,))
         if cursor.rowcount != 1:
             raise InvitationError("no open invitation %s" % invitation_id, "error.invitation.unknown", id=invitation_id)
 

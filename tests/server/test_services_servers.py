@@ -329,10 +329,15 @@ class Cases:
         play(2)
         self.assertEqual(scores(), [1, 2, 777777])
 
+    def end_the_hold(self):
+        """The database server ends the connection that holds the writes (an admin, a proxy's idle limit)."""
+        number = servers._held.connections[0].execute(
+            "SELECT pg_backend_pid()" if self.kind == "postgresql" else "SELECT CONNECTION_ID()").fetchone()[0]
+        self.scratch.run(("SELECT pg_terminate_backend(%d)" if self.kind == "postgresql" else "KILL %d") % number)
+
     def test_a_hold_the_server_ended_changes_nothing(self):
-        # SERVICES-08: the server ends the connection that holds the writes (an admin, a proxy) between the backup and
-        # the change: refused in words at once, the plays as they were, and the next reset works.
-        from opendmt3.server.db import errors
+        # SERVICES-08: the server ends the connection that holds the writes between the backup and the change: refused
+        # in words at once, the plays as they were, and the next reset works.
         from opendmt3.server.web import common
         site, play, scores = self.two_services()
         play(1)
@@ -340,15 +345,146 @@ class Cases:
 
         def make(*args, **kwargs):
             name = real(*args, **kwargs)
-            number = servers._held.connections[0].execute(
-                "SELECT pg_backend_pid()" if self.kind == "postgresql" else "SELECT CONNECTION_ID()").fetchone()[0]
-            self.scratch.run(("SELECT pg_terminate_backend(%d)" if self.kind == "postgresql" else "KILL %d") % number)
+            self.end_the_hold()
             return name
-        with mock.patch.object(backups, "make", make), self.assertRaisesRegex(
-                errors.Refused, "the hold on the database's writes was lost .*: nothing was changed"):
+        with mock.patch.object(backups, "make", make), self.assertLogs("opendmt3", "WARNING") as logged, \
+                self.assertRaisesRegex(backups.BackupError, "nothing was changed: try again"):
             common._reset_plays(site, "BOSS")
+        self.assertIn("the hold on the database's writes was lost", "".join(logged.output))
         self.assertEqual(scores(), [1])
         self.assertEqual(common._reset_plays(site, "BOSS")[0], 1)
+
+    def test_a_hold_ended_while_the_change_runs_changes_nothing(self):
+        # SERVICES-09: the hold ends once the change's own transaction runs, and the game service keeps a play then.
+        # Before, the hold was looked at only as that transaction began: the reset (the restore) was kept, the play
+        # gone with it and in no backup, and the page said that nothing was changed.
+        from opendmt3.server.web import common
+        site, play, scores = self.two_services()
+        play(1)
+        real, ended = servers.Connection.execute, []
+
+        def execute(connection, sql, parameters=()):
+            if sql.startswith(("DELETE FROM plays", "TRUNCATE", "DELETE FROM launchers_seen")) and not ended and \
+                    getattr(servers._held, "connections", None):
+                ended.append(sql)
+                self.end_the_hold()
+                late = threading.Thread(target=play, args=(777777,))
+                late.start()
+                late.join(10)
+                self.assertFalse(late.is_alive())
+            return real(connection, sql, parameters)
+        with mock.patch.object(servers.Connection, "execute", execute):
+            for change in (lambda: common._reset_plays(site, "BOSS"), lambda: common._restore(site, kept)):
+                del ended[:]
+                with self.assertLogs("opendmt3", "WARNING"), self.assertRaises(backups.BackupError) as refused:
+                    change()
+                self.assertEqual((refused.exception.key, len(ended)), ("error.backup.hold_lost", 1))
+                self.assertIn(777777, scores())
+                self.assertIn(1, scores())
+                kept = backups.all_backups(site.data_dir)[0]["name"]
+        self.assertEqual(common._reset_plays(site, "BOSS")[0], 3)
+
+    def test_a_players_changes_wait_for_a_restore_and_come_after_it(self):
+        # SERVICES-10: what a player and an admin change on the site while a restore runs (a DJ name, a DJ card's
+        # comment, a sign-out, MAX points) waits for it as a play does and is there after it with its line in the
+        # change log. Before, each was a statement of its own that the hold did not hold: made between the backup and
+        # the copy it was in neither, while the log said it was made.
+        from opendmt3.server.services import players
+        from opendmt3.server.web import common
+        site, play, scores = self.two_services()
+        name, late, waited = backups.make(site.database, site.data_dir, "manual"), [], []
+
+        def changed(change):
+            connection = site.database.connect("site")
+            try:
+                change(connection)
+            finally:
+                connection.close()
+        changes = (lambda c: accounts.Accounts(c).set_dj_name("P1", "NOVA"),
+                   lambda c: accounts.Accounts(c).set_card("P1", {}, comment="hello"),
+                   lambda c: accounts.Accounts(c).end_sign_ins(accounts.Accounts(c).by_login("P1")["id"]),
+                   lambda c: players.Players(c).set_points("P1", 1234))
+        real = backups.make
+
+        def make(*args, **kwargs):
+            made = real(*args, **kwargs)
+            late.extend(threading.Thread(target=changed, args=(change,)) for change in changes)
+            for thread in late:
+                thread.start()
+            late[0].join(1.0)
+            waited.extend(thread.is_alive() for thread in late)
+            return made
+        with mock.patch.object(backups, "make", make):
+            common._restore(site, name)
+        for thread in late:
+            thread.join(30)
+        self.assertEqual(waited, [True] * 4)
+        connection = site.database.connect("site")
+        try:
+            row = accounts.Accounts(connection).by_login("P1")
+            said = [r[0] for r in connection.execute("SELECT what FROM changes").fetchall()]
+        finally:
+            connection.close()
+        self.assertEqual((row["dj_name"], row["comment"], row["session_generation"], row["max_points"]),
+                         ("NOVA", "hello", 1, 1234))
+        for line in ("named P1 NOVA", "changed the DJ card of P1 (comment)", "set the MAX points of P1 to 1,234"):
+            self.assertIn(line, said)
+
+    def test_a_launchers_first_call_never_ends_a_restore_that_waits(self):
+        # SERVICES-11: a restore waits for a page's read of the plays while a launcher calls for the first time: its row
+        # names its account. Before, PostgreSQL's TRUNCATE held the accounts and went for the launchers' rows, the
+        # launcher's INSERT held its own table and went for the accounts, and the server ended the restore (a deadlock).
+        from opendmt3.server.web import common
+        site, play, scores = self.two_services()
+        play(1)
+        name = backups.make(site.database, site.data_dir, "manual")
+        connection = site.database.connect("site")
+        player = accounts.Accounts(connection).by_login("P1")
+        connection.close()
+        page = site.database.connect("game")
+        page.begin()
+        page.execute("SELECT COUNT(*) FROM plays").fetchone()
+        # Once the restore waits for the page: the launcher's call, then, past the second after which PostgreSQL looks
+        # for a deadlock (the launcher's look finds none yet), the page's end.
+        calls = [threading.Timer(0.3, site.launchers.heard, ("198.51.100.7", "0.8.0", player)),
+                 threading.Timer(2.0, page.rollback)]
+        real, begun = servers.Connection.execute, []
+
+        def execute(connection, sql, parameters=()):
+            if sql.startswith(("TRUNCATE", "DELETE FROM launchers_seen")) and not begun:
+                begun.append(sql)
+                for call in calls:
+                    call.start()
+            return real(connection, sql, parameters)
+        with mock.patch.object(servers.Connection, "execute", execute):
+            self.assertIsNotNone(common._restore(site, name))
+        for call in calls:
+            call.join(30)
+        page.release()
+        self.assertEqual(scores(), [1])
+
+    def test_no_idle_limit_of_the_server_ends_the_hold(self):
+        # SERVICES-12: every limit on an idle transaction this server has, set low for the connection as the server's
+        # admin may set it for all: the hold turns each off. Before, MariaDB's for a transaction that only reads was
+        # left, and it counts the hold as one (it has locked a row and written nothing).
+        database = db.open_database(self.scratch.new(), made_by="test")
+        self.addCleanup(database.close)
+        connection = database.connect("game")
+        self.addCleanup(connection.discard)
+        if self.kind == "postgresql":
+            limits = {"idle_in_transaction_session_timeout": "0"}
+            read, low = "SHOW %s", "SET %s = 100000"
+        else:
+            rows = connection.execute("SHOW SESSION VARIABLES LIKE 'idle%transaction_timeout'").fetchall()
+            limits = {row[0]: "0" for row in rows}
+            limits["wait_timeout"] = "86400"
+            self.assertEqual(len(limits), 4 if self.kind == "mariadb" else 1)
+            read, low = "SELECT @@SESSION.%s", "SET SESSION %s = 100"
+        for limit in limits:
+            connection.execute(low % limit)
+        for statement in database.dialect.stay_open():
+            connection.execute(statement)
+        self.assertEqual({limit: str(connection.execute(read % limit).fetchone()[0]) for limit in limits}, limits)
 
 
 @on_server("postgresql")

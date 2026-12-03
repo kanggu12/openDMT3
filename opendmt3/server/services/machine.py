@@ -193,22 +193,29 @@ class Sampler:
         if self._loaded:
             return
         self._loaded = True
+        fresh = self._kept()
+        with self._lock:
+            self.points.extend(fresh)
+            self._began()
+
+    def _kept(self):
+        """The points of the last day in the file: none without one, or with one cut short (the day starts now)."""
         try:
             kept = json.loads(files.read(self.path).decode("utf-8")).get("points", [])
         except (OSError, ValueError, AttributeError):
-            # No file yet, or one cut short: the day starts now.
-            return
+            return []
         now = self.clock()
-        fresh = [p for p in kept if isinstance(p, dict) and isinstance(p.get("at"), (int, float))
-                 and now - p["at"] < KEEP * POINT]
-        with self._lock:
-            self.points.extend(fresh)
-            if self.points:
-                # The charts' day began at the first point kept.
-                self.since = min(self.since, self.points[0]["at"])
+        return [p for p in kept if isinstance(p, dict) and isinstance(p.get("at"), (int, float))
+                and now - p["at"] < KEEP * POINT]
+
+    def _began(self):
+        """The charts' day began at the first point kept (with the lock held)."""
+        if self.points:
+            self.since = min(self.since, self.points[0]["at"])
 
     def _follow(self):
-        """The day another process of this server keeps (elsewhere), read from its file when it wrote a new point."""
+        """The day another process of this server keeps (elsewhere), read from its file when it wrote a new point: read
+        first, then put in the old day's place at once, so no page at the same moment finds none."""
         if not self.elsewhere:
             return
         try:
@@ -217,10 +224,14 @@ class Sampler:
             return
         if written == self._read_at:
             return
-        self._read_at, self._loaded = written, False
+        fresh = self._kept()
         with self._lock:
+            self._read_at = written
             self.points.clear()
-        self.load()
+            self.points.extend(fresh)
+            self._began()
+            # How busy the processors were at its last point: this process measures none of its own.
+            self.now = self.points[-1].get("cpu") if self.points else None
 
     def start(self):
         """The thread that looks and keeps points, once per sampler (a daemon: it ends with the server)."""

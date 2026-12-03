@@ -1574,6 +1574,12 @@ TEXT = {
                             "as before, and uses the cache again once it answers.",
                             "캐시 서버가 답하지 않아 데이터베이스에서 바로 읽고 있습니다. 서버는 그대로 돌고, 캐시가 "
                             "다시 답하면 저절로 씁니다."),
+    "settings.cache.asking": ("Asking the cache at {address}.", "{address}의 캐시에 묻는 중입니다."),
+    "settings.cache.rights": ("Its user may not do what openDMT3 needs with its keys.",
+                              "캐시 사용자에게 openDMT3에 필요한 권한이 없습니다."),
+    "settings.cache.rights_note": ("The cache's admin gives the user its rights with it, the password put in place of "
+                                   "PASSWORD.",
+                                   "캐시 관리자가 PASSWORD 자리에 비밀번호를 넣어 실행하면 필요한 권한이 생깁니다."),
     "settings.cache.refused": ("{server} answers, but refuses what the server gives it. {why} Until then the server "
                                "reads from the database.",
                                "{server}가 답은 하지만 서버가 넣는 것을 거절합니다. {why} 그때까지 서버는 "

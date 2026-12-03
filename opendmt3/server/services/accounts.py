@@ -242,8 +242,8 @@ class Accounts:
                 " card_since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (login_id, fold(login_id), secret, name, fold(name), self._new_card(), int(bool(is_admin)), now, now))
             self._log(who, "made the account %s" % login_id, login_id)
-        # A new player in the lists of every player (the API's players with their cards).
-        changed(self.db)
+            # A new player in the lists of every player (the API's players with their cards).
+            changed(self.db)
         return self.by_login(login_id)
 
     def create_outside(self, login_id, dj_name, provider_key, is_admin=False, admin_from=None, held=False,
@@ -267,41 +267,44 @@ class Accounts:
                  int(bool(held)), int(bool(held)), now, now, provider_key, admin_from))
             self._log(who, ("made the account %s for a person of %s, held for an admin" if held else
                             "made the account %s for a person of %s") % (login_id, provider_key), login_id)
-        changed(self.db)
+            changed(self.db)
         return self.by_login(login_id)
 
     def let_in(self, login_id, who="system"):
         """An admin lets in a person their provider's first sign-in made held: the account enabled. True when it was
         held."""
-        # By the ID's key, as every lookup of an account (fold).
-        cursor = self.db.execute("UPDATE accounts SET disabled = 0, held = 0 WHERE login_key = ? AND held = 1",
-                                 (fold(login_id),))
-        if cursor.rowcount != 1:
-            return False
-        self._log(who, "let %s in" % login_id, login_id)
-        changed(self.db)
+        with db.immediate(self.db):
+            # By the ID's key, as every lookup of an account (fold).
+            cursor = self.db.execute("UPDATE accounts SET disabled = 0, held = 0 WHERE login_key = ? AND held = 1",
+                                     (fold(login_id),))
+            if cursor.rowcount != 1:
+                return False
+            self._log(who, "let %s in" % login_id, login_id)
+            changed(self.db)
         return True
 
     def set_home_provider(self, login_id, provider_key, who="system"):
         """The provider whose standing the account lives by (its blocks disable the account), or none. False for an
         ID no account has."""
-        cursor = self.db.execute("UPDATE accounts SET home_provider = ? WHERE login_key = ?",
-                                 (provider_key, fold(login_id)))
-        if not cursor.rowcount:
-            return False
-        self._log(who, ("made %s the home provider of %s" % (provider_key, login_id)) if provider_key else
-                  "took the home provider of %s away" % login_id, login_id)
+        with db.immediate(self.db):
+            cursor = self.db.execute("UPDATE accounts SET home_provider = ? WHERE login_key = ?",
+                                     (provider_key, fold(login_id)))
+            if not cursor.rowcount:
+                return False
+            self._log(who, ("made %s the home provider of %s" % (provider_key, login_id)) if provider_key else
+                      "took the home provider of %s away" % login_id, login_id)
         return True
 
     def set_admin_from(self, login_id, provider_key, who="system"):
         """Where the account's admin right comes from: a provider's admin groups (read again at each sign-in through
         it and each standing check), or none (the admin pages'). False for an ID no account has."""
-        cursor = self.db.execute("UPDATE accounts SET admin_from = ? WHERE login_key = ?",
-                                 (provider_key, fold(login_id)))
-        if not cursor.rowcount:
-            return False
-        self._log(who, ("made the admin rights of %s follow %s" % (login_id, provider_key)) if provider_key else
-                  "made the admin rights of %s the admin pages' own" % login_id, login_id)
+        with db.immediate(self.db):
+            cursor = self.db.execute("UPDATE accounts SET admin_from = ? WHERE login_key = ?",
+                                     (provider_key, fold(login_id)))
+            if not cursor.rowcount:
+                return False
+            self._log(who, ("made the admin rights of %s follow %s" % (login_id, provider_key)) if provider_key else
+                      "made the admin rights of %s the admin pages' own" % login_id, login_id)
         return True
 
     def new_card(self, login_id, who="system"):
@@ -386,27 +389,32 @@ class Accounts:
                 self._retire(row, "password", who, now)
             self.db.execute("UPDATE accounts SET password = ?, card = ?, card_since = ? WHERE login_key = ?",
                             (secret, self._new_card(), now, fold(login_id)))
-        # The account's named API tokens end with it too, as its sign-ins and sign-in tokens do (services/tokens.py):
-        # whoever made one with the old password keeps nothing.
-        self.db.execute("DELETE FROM api_tokens WHERE account_id IN (SELECT id FROM accounts WHERE login_key = ?)",
-                        (fold(login_id),))
-        self._log(who, "set a new password (and card) for %s" % login_id, login_id)
+            # The account's named API tokens end with it too, as its sign-ins and sign-in tokens do (services/
+            # tokens.py): whoever made one with the old password keeps nothing.
+            self.db.execute("DELETE FROM api_tokens WHERE account_id IN (SELECT id FROM accounts WHERE login_key = ?)",
+                            (fold(login_id),))
+            self._log(who, "set a new password (and card) for %s" % login_id, login_id)
 
     def end_sign_ins(self, account_id):
         """End the account's sign-ins on the site (a sign-out): each sign-in cookie carries the account's round of
         sign-ins when it was made, and this starts the next round. The launcher's tokens do not carry it."""
-        self.db.execute("UPDATE accounts SET session_generation = session_generation + 1 WHERE id = ?", (account_id,))
+        # A write transaction of its own, as every change here: held off with the others while a restore or a reset
+        # runs (Database.writes_held), never gone with it.
+        with db.immediate(self.db):
+            self.db.execute("UPDATE accounts SET session_generation = session_generation + 1 WHERE id = ?",
+                            (account_id,))
 
     def end_all_sign_ins(self, login_id):
         """End every sign-in the account has, at once (a ban): its sign-ins on the site (their next round, as a
         sign-out starts it), the sign-in tokens of POST /api/v1/session (their own next round: each token carries the
         round it was made in) and its named API tokens. Its password and its card stay, and nothing of what ended comes
         back once the ban is lifted: the player signs in anew."""
-        self.db.execute("UPDATE accounts SET session_generation = session_generation + 1,"
-                        " token_generation = token_generation + 1 WHERE login_key = ?", (fold(login_id),))
-        # The named tokens go for good, as a new password takes them (set_password).
-        self.db.execute("DELETE FROM api_tokens WHERE account_id IN (SELECT id FROM accounts WHERE login_key = ?)",
-                        (fold(login_id),))
+        with db.immediate(self.db):
+            self.db.execute("UPDATE accounts SET session_generation = session_generation + 1,"
+                            " token_generation = token_generation + 1 WHERE login_key = ?", (fold(login_id),))
+            # The named tokens go for good, as a new password takes them (set_password).
+            self.db.execute("DELETE FROM api_tokens WHERE account_id IN (SELECT id FROM accounts WHERE login_key = ?)",
+                            (fold(login_id),))
 
     def end_token(self, token_id, account_id, expires, now=None):
         """End one API token before its time (DELETE /api/v1/session: the launcher's Sign out), and no other: the
@@ -414,14 +422,15 @@ class Accounts:
         `expires`, the moment the token would have stopped working by itself; ids past theirs go now, so the table
         holds only the last 30 days' sign-outs."""
         now = int(now if now is not None else time.time())
-        # Pruned as it goes: a token past its moment is refused for its age, so its id is no longer needed. Strictly
-        # past it: within its last second the token's age still lets it through, so its id stays until then.
-        self.db.execute("DELETE FROM revoked_tokens WHERE expires < ?", (now,))
-        # The same token ended twice (a sign-out sent again) keeps its one row.
-        # Ended once is enough: a second ending of the same token leaves its row (db.dialect_of's words).
-        self.db.execute(db.dialect_of(self.db).insert_new(
-            "INSERT INTO revoked_tokens (id, account_id, expires) VALUES (?, ?, ?)", "id"),
-            (token_id, account_id, int(expires)))
+        with db.immediate(self.db):
+            # Pruned as it goes: a token past its moment is refused for its age, so its id is no longer needed. Strictly
+            # past it: within its last second the token's age still lets it through, so its id stays until then.
+            self.db.execute("DELETE FROM revoked_tokens WHERE expires < ?", (now,))
+            # The same token ended twice (a sign-out sent again) keeps its one row: ended once is enough
+            # (db.dialect_of's words).
+            self.db.execute(db.dialect_of(self.db).insert_new(
+                "INSERT INTO revoked_tokens (id, account_id, expires) VALUES (?, ?, ?)", "id"),
+                (token_id, account_id, int(expires)))
 
     def token_ended(self, token_id):
         """True when the API token of this id was ended before its time (end_token)."""
@@ -430,12 +439,13 @@ class Accounts:
     def set_dj_name(self, login_id, dj_name, who="system"):
         """The name the game shows on the DJ card and the site shows everywhere."""
         check_dj_name(dj_name)
-        # The name and its key together (fold).
-        self.db.execute("UPDATE accounts SET dj_name = ?, dj_key = ? WHERE login_key = ?",
-                        (dj_name, fold(dj_name), fold(login_id)))
-        # The rankings and the boards show the name.
-        changed(self.db)
-        self._log(who, "named %s %s" % (login_id, dj_name), login_id)
+        with db.immediate(self.db):
+            # The name and its key together (fold).
+            self.db.execute("UPDATE accounts SET dj_name = ?, dj_key = ? WHERE login_key = ?",
+                            (dj_name, fold(dj_name), fold(login_id)))
+            # The rankings and the boards show the name.
+            changed(self.db)
+            self._log(who, "named %s %s" % (login_id, dj_name), login_id)
 
     def set_card(self, login_id, tables, icon=None, plate=None, pattern=None, comment=None, who="system"):
         """The DJ card's icon, title plate, pattern and comment (cards.py); what is None stays. `tables` are the
@@ -447,12 +457,13 @@ class Accounts:
                   if v is not None}
         if not fields:
             return
-        # Column names from the fixed list above, values as parameters.
-        self.db.execute("UPDATE accounts SET %s WHERE login_key = ?" % ", ".join("%s = ?" % k for k in fields),
-                        list(fields.values()) + [fold(login_id)])
-        # The DJ page shows the card.
-        changed(self.db)
-        self._log(who, "changed the DJ card of %s (%s)" % (login_id, ", ".join(sorted(fields))), login_id)
+        with db.immediate(self.db):
+            # Column names from the fixed list above, values as parameters.
+            self.db.execute("UPDATE accounts SET %s WHERE login_key = ?" % ", ".join("%s = ?" % k for k in fields),
+                            list(fields.values()) + [fold(login_id)])
+            # The DJ page shows the card.
+            changed(self.db)
+            self._log(who, "changed the DJ card of %s (%s)" % (login_id, ", ".join(sorted(fields))), login_id)
 
     def leaves_no_admin(self, login_id):
         """True when the account is the server's only enabled admin: taking its admin rights, or disabling it, would
@@ -480,13 +491,14 @@ class Accounts:
                 " OR is_admin = 0 OR"
                 " EXISTS (SELECT 1 FROM (SELECT id FROM accounts WHERE is_admin = 1 AND disabled = 0) AS other"
                 " WHERE other.id != accounts.id))", (int(bool(is_admin)), fold(login_id), int(bool(is_admin))))
-        if not cursor.rowcount:
-            if self.by_login(login_id) is not None:
-                # The account is there: the other admin's change took the last other rights in the meantime.
-                raise _last_admin(login_id)
-            # No such account: nothing changed.
-            return False
-        self._log(who, ("gave admin rights to %s" if is_admin else "took admin rights from %s") % login_id, login_id)
+            if not cursor.rowcount:
+                if self.by_login(login_id) is not None:
+                    # The account is there: the other admin's change took the last other rights in the meantime.
+                    raise _last_admin(login_id)
+                # No such account: nothing changed.
+                return False
+            self._log(who, ("gave admin rights to %s" if is_admin else "took admin rights from %s") % login_id,
+                      login_id)
         return True
 
     def set_disabled(self, login_id, disabled, who="system"):
@@ -504,15 +516,15 @@ class Accounts:
                 " WHERE login_key = ? AND (? = 0 OR is_admin = 0 OR disabled = 1 OR EXISTS (SELECT 1 FROM"
                 " (SELECT id FROM accounts WHERE is_admin = 1 AND disabled = 0) AS other WHERE other.id != accounts.id))",
                 (int(bool(disabled)), int(bool(disabled)), fold(login_id), int(bool(disabled))))
-        if not cursor.rowcount:
-            if self.by_login(login_id) is not None:
-                # The account is there: it became the last enabled admin in the meantime.
-                raise _last_admin(login_id)
-            # No such account: nothing changed, so nothing goes into the change log either.
-            return
-        # A disabled player leaves everything that shows other players (and comes back when enabled).
-        changed(self.db)
-        self._log(who, "%s the account %s" % ("disabled" if disabled else "enabled", login_id), login_id)
+            if not cursor.rowcount:
+                if self.by_login(login_id) is not None:
+                    # The account is there: it became the last enabled admin in the meantime.
+                    raise _last_admin(login_id)
+                # No such account: nothing changed, so nothing goes into the change log either.
+                return
+            # A disabled player leaves everything that shows other players (and comes back when enabled).
+            changed(self.db)
+            self._log(who, "%s the account %s" % ("disabled" if disabled else "enabled", login_id), login_id)
 
     def delete(self, login_id, who="system"):
         # The crew it leads passes to its longest member, or goes with it (services/crews.py), in one transaction with
@@ -525,5 +537,5 @@ class Accounts:
             # Logged first, while the account is there to name: its page's history keeps the line under its number.
             self._log(who, "deleted the account %s" % login_id, login_id)
             self.db.execute("DELETE FROM accounts WHERE login_key = ?", (fold(login_id),))
-        # Its plays go with it (ON DELETE CASCADE).
-        changed(self.db)
+            # Its plays go with it (ON DELETE CASCADE).
+            changed(self.db)

@@ -167,10 +167,27 @@ def file_in_use(path):
         probe.close()
 
 
+def _was_empty(last, wanted):
+    """Whether the database the last run served from holds nothing: a first start on a database named by mistake, say.
+    Asked of it as it was recorded, with the password the settings have now (none is recorded); False when it does not
+    answer, or not to that."""
+    from opendmt3.server.db import copy as dbcopy
+    try:
+        config = dbconfig.parse(bare(last["address"]), password=wanted.password)
+        # Its certificate is checked by the authorities the settings have now, as the new one's.
+        config.tls_cadata = wanted.tls_cadata
+        found = dbcopy.holds(config)
+    except (dbconfig.ConfigError, db_errors.Error, OSError, ValueError) as e:
+        log.info("the last run's database (%s) was not looked at: %s", bare(last["address"]), e)
+        return False
+    return not found["rows"]
+
+
 def moved_elsewhere(last, wanted):
     """The start's words about a database server given in the place of the one the last run served from (`last`), when
-    it holds openDMT3's data: the owner moved it there. SwitchError when it holds none, or when the settings name
-    SQLite's file, whose data is of before the move."""
+    it holds openDMT3's data: the owner moved it there. Nothing to say when neither holds any: the server starts anew on
+    the one named now. SwitchError when that one alone holds none, or when the settings name SQLite's file, whose data
+    is of before the move."""
     was = bare(last["address"])
     if wanted.kind == "sqlite":
         raise SwitchError("the players and plays are in %s (the last run), and the settings now name the data folder's "
@@ -180,9 +197,12 @@ def moved_elsewhere(last, wanted):
     from opendmt3.server.db import copy as dbcopy
     rows = dbcopy.holds(wanted)["rows"]
     if not rows:
+        if _was_empty(last, wanted):
+            return None
         raise SwitchError("the players and plays are in %s (the last run), and %s, which the settings now name, has "
-                          "none: set the database back, or move the data there first with that database's own tools"
-                          % (was, _url(wanted)), "error.switch.empty", was=was, to=_url(wanted))
+                          "none: set the database back, or move the data there first with that database's own tools. "
+                          "To start anew there without them, remove %s from the data folder"
+                          % (was, _url(wanted), IN_USE), "error.switch.empty", was=was, to=_url(wanted), file=IN_USE)
     said = "Serves from %s now, which holds %d rows (the last run: %s)." % (_url(wanted), rows, was)
     log.info("%s", said)
     return said

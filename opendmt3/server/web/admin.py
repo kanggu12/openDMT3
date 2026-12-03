@@ -96,7 +96,8 @@ def routes(site):
                             # Nothing was done (one's own account, an ID with no account, a change this page does not
                             # make): said, as the player's page and the API say it.
                             error = _players_nothing(w, user, action, login_id)
-                except acc.AccountError as e:
+                except (acc.AccountError, bak.BackupError) as e:
+                    # The rules' refusal, or a reset the database server ended before it was kept.
                     error = w.error(e)
                     # The new account's field the refusal is about, under which it is said.
                     field = ACCOUNT_FIELDS.get(getattr(e, "key", "")) if action == "make" else None

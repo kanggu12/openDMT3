@@ -108,12 +108,14 @@ class Tokens:
     def revoke(self, account, token_id, who="system"):
         """End one of the account's tokens for good; returns its name. TokenError when the account has no token of
         that id (revoked already, never made, or another account's)."""
-        row = self.db.execute("SELECT name FROM api_tokens WHERE id = ? AND account_id = ?",
-                              (str(token_id), account["id"])).fetchone()
-        if row is None:
-            raise TokenError("no token %s on this account" % token_id, "error.token.unknown", id=token_id)
-        self.db.execute("DELETE FROM api_tokens WHERE id = ?", (str(token_id),))
-        self._log(who, "revoked the API token %s of %s" % (row["name"], account["login_id"]), account["id"])
+        # Its end and its line in the log together (revoked twice at once: one line).
+        with db.immediate(self.db):
+            row = self.db.execute("SELECT name FROM api_tokens WHERE id = ? AND account_id = ?",
+                                  (str(token_id), account["id"])).fetchone()
+            if row is None:
+                raise TokenError("no token %s on this account" % token_id, "error.token.unknown", id=token_id)
+            self.db.execute("DELETE FROM api_tokens WHERE id = ?", (str(token_id),))
+            self._log(who, "revoked the API token %s of %s" % (row["name"], account["login_id"]), account["id"])
         return row["name"]
 
     def check(self, sent):

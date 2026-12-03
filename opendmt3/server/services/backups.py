@@ -28,6 +28,7 @@ import time
 
 from opendmt3.server import db
 from opendmt3.core.errors import Worded
+from opendmt3.server.db import errors as db_errors
 # How far the work has come, for the admin page's job (nothing without one).
 from opendmt3.server.services import progress, records
 
@@ -193,14 +194,9 @@ def _restore_server(database, data_dir, name, path, safety):
     the rows copied). Called within restore's folder lock."""
     from opendmt3.server.db import copy as dbcopy
     with at_this_version(data_dir, name) as work:
-        dbcopy.copy(work, database.config, replace=True, made_by="restore")
-    # Everything the lists were made of may differ now, in every service of a split too: the count of changes moves
-    # on the server's own row (its state, which the restore left as it was: copy.LIVE_TABLES).
-    connection = database.connect("site")
-    try:
-        records.changed(connection)
-    finally:
-        connection.close()
+        # Everything the lists were made of may differ now, in every service of a split too: the count of changes moves
+        # with the restore, on the server's own row (its state, which a restore leaves as it was: copy.LIVE_TABLES).
+        dbcopy.copy(work, database.config, replace=True, made_by="restore", then=records.changed)
     prune(data_dir)
     log.info("restored the database from %s (it was kept as %s)", name, safety)
     return safety
@@ -240,11 +236,22 @@ def delete(data_dir, name):
     log.info("deleted the backup %s", name)
 
 
+@contextlib.contextmanager
 def writes_held(database):
     """A server database's writes held off in every process that shares it for a `with` block (a restore's or a
     reset's, from its backup to its change: a play kept between the two would be in neither). Nothing for SQLite's
-    file: the one process that serves from it holds its own game server (GameServer.paused)."""
-    return database.writes_held() if _server(database) else contextlib.nullcontext()
+    file: the one process that serves from it holds its own game server (GameServer.paused). BackupError when the
+    database server ended the hold before the change was kept: nothing was changed."""
+    if not _server(database):
+        yield
+        return
+    try:
+        with database.writes_held():
+            yield
+    except db_errors.HoldLost as e:
+        log.warning("%s", e)
+        raise BackupError("the database server ended the connection that held the other changes off, so nothing was "
+                          "changed: try again", "error.backup.hold_lost") from e
 
 
 def restore(db_path, data_dir, name):

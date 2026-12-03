@@ -180,7 +180,7 @@ class Crews:
             # Invites to other crews are moot now: a player in a crew is invited by none.
             self.db.execute("DELETE FROM crew_invites WHERE account_id = ?", (account_id,))
             self._log(who, "made the crew %s" % name, crew_id, account_id)
-        changed(self.db)
+            changed(self.db)
         return crew_id
 
     def rename(self, crew_id, name, who, leader=None):
@@ -198,7 +198,7 @@ class Crews:
             # The key beside the name, always.
             self.db.execute("UPDATE crews SET name = ?, name_key = ? WHERE id = ?", (name, name_key(name), crew_id))
             self._log(who, "renamed the crew %s to %s" % (row["name"], name), crew_id)
-        changed(self.db)
+            changed(self.db)
 
     def set_emblem(self, crew_id, plate, pattern, tables, who, leader=None):
         """The crew's emblem: a plate and the pattern over it, each a number the game's tables have a picture for
@@ -215,7 +215,7 @@ class Crews:
             self.db.execute("UPDATE crews SET %s WHERE id = ?" % ", ".join("%s = ?" % k for k in fields),
                             list(fields.values()) + [crew_id])
             self._log(who, "changed the emblem of the crew %s" % row["name"], crew_id)
-        changed(self.db)
+            changed(self.db)
 
     def set_most(self, crew_id, most, who):
         """How many members the crew holds (an admin's change): 1 to MEMBERS_MOST_MAX, never fewer than it has now.
@@ -229,7 +229,7 @@ class Crews:
                                 "error.crew.most", most=MEMBERS_MOST_MAX)
             self.db.execute("UPDATE crews SET members_most = ? WHERE id = ?", (value, crew_id))
             self._log(who, "let the crew %s hold %d members" % (row["name"], value), crew_id)
-        changed(self.db)
+            changed(self.db)
         return value
 
     # ------------------------------------------------------------------------------------------- invites
@@ -345,7 +345,7 @@ class Crews:
             # Every invite of the player goes: it is in a crew now.
             self.db.execute("DELETE FROM crew_invites WHERE account_id = ?", (account_id,))
             self._log(who, "%s joined the crew %s" % (dj["login_id"], crew["name"]), crew_id, account_id)
-        changed(self.db)
+            changed(self.db)
 
     def decline(self, crew_id, account_id, who, now=None):
         """A player declines a crew's waiting invite: kept as declined, so the crew does not invite them again for
@@ -381,7 +381,7 @@ class Crews:
                 raise CrewError("the leader hands the crew over before leaving", "error.crew.leader_leaves")
             self.db.execute("DELETE FROM crew_members WHERE account_id = ?", (account_id,))
             self._log(who, "%s left the crew %s" % (self._login(account_id), mine["name"]), mine["id"], account_id)
-        changed(self.db)
+            changed(self.db)
         return mine["id"]
 
     def remove(self, crew_id, account_id, who, leader=None):
@@ -399,7 +399,7 @@ class Crews:
                 raise CrewError("the leader cannot be removed", "error.crew.leader_removed")
             self.db.execute("DELETE FROM crew_members WHERE account_id = ?", (account_id,))
             self._log(who, "took %s out of the crew %s" % (self._login(account_id), crew["name"]), crew_id, account_id)
-        changed(self.db)
+            changed(self.db)
 
     def hand_over(self, crew_id, account_id, who, leader=None):
         """A member becomes the crew's leader: the leader's change (`leader`, checked) or an admin's; the leader before
@@ -417,7 +417,7 @@ class Crews:
                             (LEADER, crew_id, account_id))
             self._log(who, "made %s the leader of the crew %s" % (self._login(account_id), crew["name"]), crew_id,
                       account_id)
-        changed(self.db)
+            changed(self.db)
 
     def disband(self, crew_id, who, leader=None):
         """The crew gone with its members, invites and points (as the service had it): the leader's change (`leader`,
@@ -430,7 +430,7 @@ class Crews:
             self._log(who, "disbanded the crew %s" % crew["name"], crew_id)
             # Its members, invites and points go with it (ON DELETE CASCADE).
             self.db.execute("DELETE FROM crews WHERE id = ?", (crew_id,))
-        changed(self.db)
+            changed(self.db)
         return crew["name"]
 
     def on_account_deleted(self, account_id, who):

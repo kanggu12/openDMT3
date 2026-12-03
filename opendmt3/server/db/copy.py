@@ -12,6 +12,7 @@ dry run does all of it and keeps none of it: what the Server tab's Copy shows be
 (services/progress.py): "prepare", then "rows" with done of total, then "check".
 """
 
+import logging
 import sqlite3
 
 from opendmt3.server import db
@@ -20,6 +21,7 @@ from opendmt3.server.services import progress
 
 # Rows a statement inserts at once (a multi-row executemany: MySQL's driver sends them as one INSERT).
 BATCH = 1000
+log = logging.getLogger("opendmt3.server")
 
 
 def export(database, path, batch=BATCH):
@@ -186,10 +188,11 @@ class _DryRun(Exception):
     """Raised inside a dry run's transaction once its rows are in and counted, so none of them is kept."""
 
 
-def copy(backup_path, config, replace=False, made_by="copy", batch=BATCH, dry_run=False):
+def copy(backup_path, config, replace=False, made_by="copy", batch=BATCH, dry_run=False, then=None):
     """The backup's rows into the target (see the module's words). dry_run: the whole copy made and counted in its
-    transaction, then rolled back (the target keeps only the tables an empty one was given). {"rows": total, "tables":
-    [{"name", "source", "target"}], "dry_run"}."""
+    transaction, then rolled back (the target keeps only the tables an empty one was given). then: called with the
+    target's connection before the copy is kept, for what goes with it (a restore's count of changes). {"rows": total,
+    "tables": [{"name", "source", "target"}], "dry_run"}."""
     source = sqlite3.connect("file:%s?mode=ro" % backup_path, uri=True)
     try:
         version = source.execute("PRAGMA user_version").fetchone()[0]
@@ -247,11 +250,18 @@ def copy(backup_path, config, replace=False, made_by="copy", batch=BATCH, dry_ru
                     if dry_run:
                         # The whole copy made and counted, then none of it kept.
                         raise _DryRun()
+                    if then is not None:
+                        then(target)
                 # The copied tables counted for the server's planner now, outside the copy's transaction (MySQL's
                 # ANALYZE TABLE ends one): until its own counting comes round their statistics say empty, and a
                 # page's statement took 8.9 s on MySQL where it takes 46 ms once counted (measured).
-                for statement in db.dialect_of(target).analyze([t.name for t in tables]):
-                    target.execute(statement).fetchall()
+                try:
+                    for statement in db.dialect_of(target).analyze([t.name for t in tables]):
+                        target.execute(statement).fetchall()
+                except errors.DATABASE as e:
+                    # The rows are kept already: slower pages until the server counts them itself, never a copy said to
+                    # have failed.
+                    log.warning("the copied tables were not counted for the server's planner: %s", e)
             except _DryRun:
                 pass
             return {"rows": total, "tables": out, "dry_run": bool(dry_run)}

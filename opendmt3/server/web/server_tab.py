@@ -256,6 +256,8 @@ def cache_view(site, w, settings=None):
     running = getattr(site, "shared_cache", None)
     out = {"configured": False, "address": None, "up": None, "server": None, "since": None, "error": None,
            "lamp": None, "text": w("settings.cache.none"), "notes": [], "away": False}
+    # The command that gives the cache's user the rights it lacks, when that is what it refuses.
+    grant = None
     try:
         # What runs: the running server's cache (its own config), else what its settings named at the start.
         config = running.config if running is not None else cache_mod.config_of(settings)
@@ -290,12 +292,20 @@ def cache_view(site, w, settings=None):
             # its name's server takes.
             state = running.state()
             out.update(up=state["up"], server=state["server"], since=state["since"], error=state["error"])
-            if state["up"] and state["refused"]:
+            if not state["asked"]:
+                # The first ask's answer is on its way (its name's server may take its time).
+                out.update(lamp="wait", text=w("settings.cache.asking", address=said(config)))
+            elif state["up"] and state["refused"]:
                 # It answers, but not to what the server asks of it: why, in the sheet's words.
                 refused = state["refused"]
+                rights = refused["code"] == "rights"
                 out.update(lamp="bad", away=True, text=w(
                     "settings.cache.refused", server=state["server"] or w("settings.cache.unnamed"),
-                    why=w("cache.refusal." + refused["code"], **dict({"why": ""}, **refused["values"]))))
+                    why=w("settings.cache.rights" if rights else "cache.refusal." + refused["code"],
+                          **dict({"why": ""}, **refused["values"]))))
+                if rights:
+                    # The command that gives them, in the tile's box to copy, as the sheet's check shows it.
+                    grant = cache_mod.acl_command(config.user)
             elif state["up"]:
                 # Named by the release that answered; "the cache" until one has (never Redis for a Valkey).
                 out.update(lamp="on", text=w("settings.cache.up", server=state["server"] or w("settings.cache.unnamed"),
@@ -307,8 +317,8 @@ def cache_view(site, w, settings=None):
                                     wizard.address("/admin/server", "cache"))
     # Under Docker Compose, ./dmt3 cache's command to copy (server_tab's code box): a Valkey beside the server where
     # there is no cache, and the way back from the one ./dmt3 cache on set (the deployment's, at its address there).
-    out["command"] = out["command_note"] = None
-    if getattr(getattr(site, "runner", None), "kind", None) == "docker":
+    out["command"], out["command_note"] = grant, (w("settings.cache.rights_note") if grant else None)
+    if grant is None and getattr(getattr(site, "runner", None), "kind", None) == "docker":
         if config is None and coming is None:
             out["command"], out["command_note"] = "./dmt3 cache on", w("settings.cache.beside_on")
         elif fixed and config is not None and config.host == "cache":

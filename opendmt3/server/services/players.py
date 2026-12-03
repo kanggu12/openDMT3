@@ -138,9 +138,10 @@ class Players:
         amount = _whole(amount, 0, POINTS_MOST)
         if amount is None:
             raise PlayerError("MAX points are 0 to %d" % POINTS_MOST, "error.player.points", most=POINTS_MOST)
-        self.db.execute("UPDATE accounts SET max_points = ? WHERE id = ?", (amount, row["id"]))
-        # The figure with its thousands' separators, as every MAX figure the pages show.
-        self.accounts._log(who, "set the MAX points of %s to %s" % (login_id, "{:,}".format(amount)), login_id)
+        with db.immediate(self.db):
+            self.db.execute("UPDATE accounts SET max_points = ? WHERE id = ?", (amount, row["id"]))
+            # The figure with its thousands' separators, as every MAX figure the pages show.
+            self.accounts._log(who, "set the MAX points of %s to %s" % (login_id, "{:,}".format(amount)), login_id)
         return amount
 
     def add_points(self, login_ids, amount, who="system"):
@@ -156,20 +157,25 @@ class Players:
             rows = [self._row(login_id) for login_id in login_ids]
         # MAX and MIN of two values in each backend's words (SQLite's scalar MAX/MIN, the servers' GREATEST/LEAST).
         words = db.dialect_of(self.db)
-        for row in rows:
-            # Kept within the range in the change itself, so two changes at once cannot pass it.
-            self.db.execute("UPDATE accounts SET max_points = %s WHERE id = ?"
-                            % words.greatest("0", words.least("?", "max_points + ?")), (POINTS_MOST, amount, row["id"]))
-            self.accounts._log(who, "%s %s MAX points %s %s" % ("gave" if amount >= 0 else "took", "{:,}".format(abs(amount)),
-                                                                  "to" if amount >= 0 else "from", row["login_id"]),
-                               row["login_id"])
+        # Every account named, or none of them.
+        with db.immediate(self.db):
+            for row in rows:
+                # Kept within the range in the change itself, so two changes at once cannot pass it.
+                self.db.execute("UPDATE accounts SET max_points = %s WHERE id = ?"
+                                % words.greatest("0", words.least("?", "max_points + ?")),
+                                (POINTS_MOST, amount, row["id"]))
+                self.accounts._log(who, "%s %s MAX points %s %s" % (
+                    "gave" if amount >= 0 else "took", "{:,}".format(abs(amount)), "to" if amount >= 0 else "from",
+                    row["login_id"]), row["login_id"])
         return len(rows)
 
     def set_unlimited(self, login_id, on, who="system"):
         """Unlimited MAX points on (the game shows the most) or off (the balance again, which kept growing)."""
         row = self._row(login_id)
-        self.db.execute("UPDATE accounts SET unlimited_points = ? WHERE id = ?", (int(bool(on)), row["id"]))
-        self.accounts._log(who, "turned unlimited MAX points %s for %s" % ("on" if on else "off", login_id), login_id)
+        with db.immediate(self.db):
+            self.db.execute("UPDATE accounts SET unlimited_points = ? WHERE id = ?", (int(bool(on)), row["id"]))
+            self.accounts._log(who, "turned unlimited MAX points %s for %s" % ("on" if on else "off", login_id),
+                               login_id)
 
     def earned(self, account_id, points):
         """What a session earned by the game's own count (0x79), added to the balance; False when the claim is more
@@ -196,18 +202,20 @@ class Players:
         if level is None:
             raise PlayerError("a level is 1 to %d" % top, "error.player.level", top=top)
         extra = level_start(tables, level) - earned
-        self.db.execute("UPDATE accounts SET exp_extra = ? WHERE id = ?", (extra, row["id"]))
-        # The DJ page and the lists show the level.
-        changed(self.db)
-        self.accounts._log(who, "set the level of %s to %d" % (login_id, level), login_id)
+        with db.immediate(self.db):
+            self.db.execute("UPDATE accounts SET exp_extra = ? WHERE id = ?", (extra, row["id"]))
+            # The DJ page and the lists show the level.
+            changed(self.db)
+            self.accounts._log(who, "set the level of %s to %d" % (login_id, level), login_id)
         return extra
 
     def clear_level(self, login_id, who="system"):
         """The admin's change taken away: the level is the stages cleared's again."""
         row = self._row(login_id)
-        self.db.execute("UPDATE accounts SET exp_extra = 0 WHERE id = ?", (row["id"],))
-        changed(self.db)
-        self.accounts._log(who, "gave %s the level of their plays again" % login_id, login_id)
+        with db.immediate(self.db):
+            self.db.execute("UPDATE accounts SET exp_extra = 0 WHERE id = ?", (row["id"],))
+            changed(self.db)
+            self.accounts._log(who, "gave %s the level of their plays again" % login_id, login_id)
 
     # ------------------------------------------------------------------------------ bans
 
@@ -218,13 +226,15 @@ class Players:
         the only enabled admin (AccountError)."""
         self._row(login_id)
         reason = check_reason(reason)
-        # The account rules first (the last enabled admin stays): nothing changes when they refuse.
-        self.accounts.set_disabled(login_id, True, who=who)
-        # Whoever shares the account's sign-ins (a card passed round, a token copied) keeps nothing of them.
-        self.accounts.end_all_sign_ins(login_id)
-        # By the ID's key, as every lookup of an account (accounts.fold).
-        self.db.execute("UPDATE accounts SET ban_reason = ? WHERE login_key = ?", (reason, acc.fold(login_id)))
-        self.accounts._log(who, "banned %s: %s" % (login_id, reason), login_id)
+        # The whole ban or none of it: never an account disabled without its reason, or with its sign-ins left.
+        with db.immediate(self.db):
+            # The account rules first (the last enabled admin stays): nothing changes when they refuse.
+            self.accounts.set_disabled(login_id, True, who=who)
+            # Whoever shares the account's sign-ins (a card passed round, a token copied) keeps nothing of them.
+            self.accounts.end_all_sign_ins(login_id)
+            # By the ID's key, as every lookup of an account (accounts.fold).
+            self.db.execute("UPDATE accounts SET ban_reason = ? WHERE login_key = ?", (reason, acc.fold(login_id)))
+            self.accounts._log(who, "banned %s: %s" % (login_id, reason), login_id)
         return reason
 
     def unban(self, login_id, who="system"):
@@ -245,20 +255,23 @@ class Players:
     def set_picture(self, login_id, who="system"):
         """A new picture kept for the account (save_picture): its count goes up, so its address is new."""
         row = self._row(login_id)
-        self.db.execute("UPDATE accounts SET picture = picture + 1 WHERE id = ?", (row["id"],))
-        changed(self.db)
-        self.accounts._log(who, "changed the picture of %s" % login_id, login_id)
+        with db.immediate(self.db):
+            self.db.execute("UPDATE accounts SET picture = picture + 1 WHERE id = ?", (row["id"],))
+            changed(self.db)
+            self.accounts._log(who, "changed the picture of %s" % login_id, login_id)
         return self._row(login_id)["picture"]
 
     def clear_picture(self, login_id, data_dir, who="system"):
         """The account's picture taken away (its file too)."""
         row = self._row(login_id)
-        self.db.execute("UPDATE accounts SET picture = 0 WHERE id = ?", (row["id"],))
+        with db.immediate(self.db):
+            self.db.execute("UPDATE accounts SET picture = 0 WHERE id = ?", (row["id"],))
+            changed(self.db)
+            self.accounts._log(who, "removed the picture of %s" % login_id, login_id)
+        # Its file once nothing shows it any more.
         path = picture_path(data_dir, row["id"])
         if os.path.exists(path):
             os.remove(path)
-        changed(self.db)
-        self.accounts._log(who, "removed the picture of %s" % login_id, login_id)
 
 
 # ------------------------------------------------------------------------------------------ the picture's file

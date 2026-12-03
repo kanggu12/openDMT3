@@ -256,11 +256,17 @@ TEXT = {
                              "내려받고, 새 데이터 폴더로 서버를 시작해 복원하세요."),
     "error.switch.empty": ("the players and plays are in {was} (the last run), and {to}, which the settings now name, "
                            "has none: set the database back, or move the data there first with that database's own "
-                           "tools",
+                           "tools. To start anew there without them, remove {file} from the data folder",
                            "플레이어와 플레이 기록은 {was}에 있는데(지난 실행), 설정이 가리키는 {to}에는 없습니다. 데이터베이스 설정을 "
-                           "되돌리거나, 그 데이터베이스의 도구로 데이터를 먼저 옮기세요."),
+                           "되돌리거나, 그 데이터베이스의 도구로 데이터를 먼저 옮기세요. 데이터 없이 거기서 새로 시작하려면 데이터 폴더의 "
+                           "{file} 파일을 지우세요."),
     "error.backup.unknown": ("no backup named {name}", "그런 이름의 백업이 없습니다: {name}"),
     "error.backup.newer": ("{name} is from a newer openDMT3", "더 새 openDMT3에서 만든 백업입니다: {name}"),
+    # A restore's or a reset's hold on the other services' writes, ended before the change was kept (backups.writes_held).
+    "error.backup.hold_lost": ("the database server ended the connection that held the other changes off, so nothing "
+                               "was changed: try again",
+                               "다른 변경을 멈춰 두던 연결을 데이터베이스 서버가 끊어서 아무것도 바꾸지 않았습니다. "
+                               "다시 시도하세요."),
     # A database file the admin uploads to the Backups tab, or through the API (backups.check_upload, too_large,
     # no_file).
     "error.backup.not_sqlite": ("the file is not an SQLite database", "SQLite 데이터베이스 파일이 아닙니다."),

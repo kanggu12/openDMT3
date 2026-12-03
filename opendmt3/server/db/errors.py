@@ -55,6 +55,11 @@ class Refused(Error):
     user lacks, a TLS the server cannot give. Trying again changes nothing; the settings do."""
 
 
+class HoldLost(Refused):
+    """The hold on every other write (Database.writes_held: a restore's, a reset's) ended before the change under it was
+    kept: nothing of it was. Not tried again within the hold, which does not come back; a new restore or reset works."""
+
+
 class Unsupported(Error):
     """The server is one this program cannot use as it is (too old, the wrong encoding, a missing feature)."""
 

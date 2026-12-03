@@ -1549,13 +1549,13 @@ every read the cache cannot answer is made from the database. So a cache that is
 server: each call waits 0.2 s at most (the driver's own retries off: they made a call while away take 4 s), and the first that
 fails marks it away, every call answered `None` without asking it from then on
 (`opendmt3_cache_requests_total{result="skipped"}`), said once in the log and on the Data tile. Only each process's own
-ask on a worker thread (`keep`) brings it back: every 5 s while it is away or has not answered since the start, for its
-release, so a cache not up at the server's start is named and its release checked within seconds of its coming up; a
-ping every 15 s else. No page's call tries it again, since finding a host that is gone can take its name's server many
-seconds, which no wait of a call bounds. So the lamp and `opendmt3_cache_up` say how the cache is now even where no page
+ask on a thread of its own (`keep`) brings it into use, at the start and after it was away: every 5 s until it answers,
+for its release, so a cache not up at the server's start is named and its release checked within seconds of its coming
+up; a ping every 15 s else, then the two calls the lists make, on a key of its own. No page's call tries it before, since
+finding a host that is gone can take its name's server many seconds, which no wait of a call bounds. So the lamp and `opendmt3_cache_up` say how the cache is now even where no page
 asks it (a game service's never do). A cache that answers but refuses a call (its memory full under `noeviction`, a
 replica that takes no writes) stays up: that kind of call is left alone for a minute at a time, and the Data tile says
-what it refuses and what to do. It signs in with RESP2's `AUTH` and sends no `CLIENT SETINFO`, so a narrow ACL user needs only
+what it refuses and what to do, whichever service met it (the keeper's calls find it in each). It signs in with RESP2's `AUTH` and sends no `CLIENT SETINFO`, so a narrow ACL user needs only
 the commands the module sends (`RIGHTS`, and the `ACL SETUSER` line `acl_command()` gives its admin).
 
 Every key is under `opendmt3:<identity>:`, the identity a random number the database keeps in `server_state` at its

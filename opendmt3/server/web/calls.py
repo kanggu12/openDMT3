@@ -464,10 +464,10 @@ CALLS = [
     Call("DELETE", "/api/v1/players/{login_id}/plays", "admin", PLAYERS,
          "The player's plays reset after a backup; the account, its DJ card and its settings stay.",
          params=(LOGIN_ID,), answer={"login_id": "string", "plays": "integer", "kept_as": "string"},
-         errors=((404, "unknown_player"),)),
+         errors=((404, "unknown_player"), (503, "interrupted"))),
     Call("DELETE", "/api/v1/plays", "admin", PLAYERS,
          "Every player's plays reset after a backup; accounts, DJ cards and settings stay.",
-         answer={"plays": "integer", "kept_as": "string"}),
+         answer={"plays": "integer", "kept_as": "string"}, errors=((503, "interrupted"),)),
     Call("GET", "/api/v1/players/{login_id}", "admin", PLAYERS,
          "One player as their admin page shows them: the account, the DJ card, the level, the MAX points, the ban, "
          "the crew, the newest plays and changes.", params=(LOGIN_ID,), answer=PLAYER_FIELDS,
@@ -814,7 +814,8 @@ CALLS = [
          answer={"deleted": "string"}, errors=((404, "unknown_backup"),)),
     Call("POST", "/api/v1/backups/{name}/restore", "admin", BACKUPS,
          "The database put back to a backup, the current one backed up first.", params=(BACKUP, WAIT),
-         answer={"restored": "string", "kept_as": "string"}, errors=((400, "refused"), (404, "unknown_backup"))),
+         answer={"restored": "string", "kept_as": "string"},
+         errors=((400, "refused"), (404, "unknown_backup"), (503, "interrupted"))),
 ]
 
 

@@ -276,7 +276,7 @@ class CallsTest(unittest.TestCase):
         with self.assertLogs("opendmt3.server", "INFO"):
             with self.assertRaises(asyncio.CancelledError):
                 asyncio.run(cache.keep(self.cache, sleep=sleep, ask=ask))
-        self.assertEqual(said, [0, 0, 1])
+        self.assertEqual(said, [1, 0, 0, 1])
         self.assertEqual(waits, [cache.KEEP_SECONDS, cache.AWAY_SECONDS, cache.AWAY_SECONDS, cache.KEEP_SECONDS])
         # Another release answers now than before it went: named by it.
         self.assertEqual(self.cache.server, "Redis 7.4.2")
@@ -292,7 +292,7 @@ class CallsTest(unittest.TestCase):
 
         async def sleep(seconds):
             waits.append(seconds)
-            if len(waits) == 2:
+            if len(waits) == 1:
                 # The cache up by the second ask.
                 self.client.down = False
             if len(waits) > 4:
@@ -305,9 +305,67 @@ class CallsTest(unittest.TestCase):
         with self.assertLogs("opendmt3.server", "INFO"):
             with self.assertRaises(asyncio.CancelledError):
                 asyncio.run(cache.keep(self.cache, sleep=sleep, ask=ask))
-        self.assertEqual(said, [0, 1, 1, 1])
+        self.assertEqual(said, [0, 1, 1, 1, 1])
         self.assertEqual(self.cache.server, "Redis 7.4.2")
-        self.assertEqual(waits, [cache.AWAY_SECONDS] * 2 + [cache.KEEP_SECONDS] * 3)
+        self.assertEqual(waits, [cache.AWAY_SECONDS] + [cache.KEEP_SECONDS] * 4)
+
+    def test_every_service_knows_what_the_cache_refuses_and_that_it_takes_it_again(self):
+        # CACHE-27: the keeper's ask makes the lists' calls too, on a key of its own. Before, each service knew only
+        # what its own pages had met: in a split the Data tile (the admin service's) said "answering" while the site's
+        # writes were refused, and "its memory is full" for as long as no list was made there after the owner had
+        # given it more.
+        self.assertTrue(self.cache.ask())
+        self.assertIsNone(self.cache.state()["refused"])
+        self.client.full = True
+        with self.assertLogs("opendmt3.server", "WARNING") as logged:
+            self.assertTrue(self.cache.ask())
+        self.assertIn("answers but refuses set", logged.output[0])
+        self.assertEqual((self.cache.up, self.cache.state()["refused"]["code"]), (True, "full"))
+        self.client.full = False
+        # Left alone for its minute as any call's, then taken again.
+        self.assertTrue(self.cache.ask())
+        self.assertIsNotNone(self.cache.state()["refused"])
+        self.clock.now += cache.REFUSED
+        with self.assertLogs("opendmt3.server", "INFO"):
+            self.assertTrue(self.cache.ask())
+        self.assertIsNone(self.cache.state()["refused"])
+        self.assertEqual(self.client.expiry["opendmt3:42:asked"], int(cache.KEEP_SECONDS))
+
+    def test_no_page_asks_a_running_servers_cache_before_its_keeper_has_and_a_stop_waits_for_neither(self):
+        # CACHE-28: a running server's cache (start()) is not used until the keeper's first ask is answered, and a stop
+        # leaves an ask in flight behind. Before, a page at the start looked its host's name up itself (8 s where its
+        # name's server took 8), and a stop waited for the keeper's lookup (17 s of 20).
+        import asyncio
+        import threading
+        import time
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        settings = settings_mod.Settings(data, argv=(), environ={"OPENDMT3_CACHE": "redis://cache.example:6379/0"})
+        running = cache.start(settings, lambda: db.connect(os.path.join(data, "openDMT3.sqlite")))
+        running._client = self.client
+        self.assertEqual((running.get("lists:home"), running.up, running.state()["asked"], cache.UP.value()),
+                         (None, False, False, 0))
+        self.assertTrue(running.ask())
+        self.assertEqual((running.up, running.state()["asked"], cache.UP.value()), (True, True, 1))
+        # A cache that does not answer the first ask is away, said once.
+        late = cache.start(settings, lambda: db.connect(os.path.join(data, "openDMT3.sqlite")))
+        late._client = self.client
+        self.client.down = True
+        with self.assertLogs("opendmt3.server", "WARNING"):
+            self.assertFalse(late.ask())
+        self.assertEqual((late.state()["asked"], late.up), (True, False))
+        # The ask of a name that takes its time, as the server stops.
+        asked, go = threading.Event(), threading.Event()
+        self.addCleanup(go.set)
+        late.ask = lambda: (asked.set(), go.wait(30))
+
+        async def run():
+            keeper = asyncio.ensure_future(cache.keep(late))
+            await asyncio.to_thread(asked.wait, 10)
+            keeper.cancel()
+        started = time.monotonic()
+        asyncio.run(run())
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_a_cache_not_up_at_the_start_is_named_and_checked_once_it_answers(self):
         # CACHE-21: the start's own ask of its release (hello) meets a cache that is not up yet (a pod starting beside

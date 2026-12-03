@@ -93,7 +93,8 @@ class Activity:
         """Give a cabinet a name the admin pages show (empty: back to its address), NAME_MOST characters at most (the
         API refuses a longer one in words; the page's field takes no more); False if there is none."""
         name = (name or "").strip()[:NAME_MOST] or None
-        cursor = self.db.execute("UPDATE cabinets SET name = ? WHERE id = ?", (name, cabinet_id))
+        with db.immediate(self.db):
+            cursor = self.db.execute("UPDATE cabinets SET name = ? WHERE id = ?", (name, cabinet_id))
         return cursor.rowcount > 0
 
     def status(self, now=None):

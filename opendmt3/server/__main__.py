@@ -350,17 +350,15 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         # close; the handler goes with the run.
         off_terminate()
         return
-    # The cache the services share (services/cache.py), none by default: its first ask (its release) made off the
-    # start's path, so a cache away never holds a start up.
+    # The cache the services share (services/cache.py), none by default: first asked by its keeper, below.
     shared = shared_cache.start(settings, lambda: database.connect("site")) if settings is not None else None
-    if shared is not None:
-        asyncio.get_running_loop().run_in_executor(None, shared.hello)
     connection = database.connect("game")
     switch.record(data, opened)
     game, held, tasks = None, None, []
     if shared is not None:
-        # The cache asked every few seconds whatever this service's pages ask of it, so its lamp and its gauge say how
-        # the cache is now (a game service's pages never ask it).
+        # The cache asked now and every few seconds, whatever this service's pages ask of it and off the start's path (a
+        # cache away never holds a start up), so its lamp and its gauge say how the cache is now (a game service's pages
+        # never ask it).
         tasks.append(asyncio.ensure_future(shared_cache.keep(shared)))
     # A split service's presence keeper (None in one process): let finish at a stop, its row taken away.
     keeper = None

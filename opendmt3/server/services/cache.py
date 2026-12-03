@@ -163,8 +163,11 @@ class Cache:
     away, the database answering instead, until an ask in the background (ask, which keep makes) is answered. Its state
     for the Server tab and its API (state())."""
 
-    def __init__(self, config, prefix, client=None, clock=time.monotonic):
+    def __init__(self, config, prefix, client=None, clock=time.monotonic, asked=True):
         self.config, self.prefix, self.clock = config, prefix, clock
+        # False: not used before the first ask in the background (keep) is answered (a running server's, from start):
+        # a page at the start would else be the first to look its host's name up.
+        self.asked = asked
         self._client = client
         self._lock = threading.Lock()
         # Away since a call failed, with the failure's words; when it came back last, and (one that fails again soon
@@ -175,7 +178,7 @@ class Cache:
         self._refused = {}
         self.since = time.time()
         self.server = None
-        UP.set(1)
+        UP.set(1 if asked else 0)
 
     def client(self):
         """The driver's client, made at its first use."""
@@ -185,8 +188,9 @@ class Cache:
 
     @property
     def up(self):
-        """True unless it is away (its last call failed and no ask has been answered since) or too old to be used."""
-        return not self._away and self.old is None
+        """True unless it is away (its last call failed and no ask has been answered since), was not asked yet, or is
+        too old to be used."""
+        return self.asked and not self._away and self.old is None
 
     def key(self, name):
         """A key of this server's under the prefix."""
@@ -214,12 +218,15 @@ class Cache:
                     self.since = time.time()
                     if self._back_at is not None and self.clock() - self._back_at < REFUSED:
                         self._left_until = self.clock() + REFUSED
-                self._away, self.error = True, str(e) or type(e).__name__
+                self._away, self.error, self.asked = True, str(e) or type(e).__name__, True
             UP.set(0)
             CALLS.inc(op=op, result="error")
             return None
         SECONDS.observe(self.clock() - started)
         CALLS.inc(op=op, result="ok")
+        if asking and not self.asked:
+            self.asked = True
+            UP.set(1)
         if asking and self._away:
             with self._lock:
                 log.info("the cache at %s answers again", self.config.shown())
@@ -281,12 +288,12 @@ class Cache:
 
     def state(self):
         """The cache as the Server tab shows it: its address (no password), whether it answers, since when, why not,
-        the server and release that answered last (None before any), and what it refuses while answering: {"code",
-        "values"} (the sheet's words, strings cache.refusal.<code>) or None."""
+        the server and release that answered last (None before any), whether its first ask has ended ("asked"), and what
+        it refuses while answering: {"code", "values"} (the sheet's words, strings cache.refusal.<code>) or None."""
         with self._lock:
             refused = next(iter(self._refused.values()), None)
         return {"address": self.config.shown(), "up": self.up, "since": self.since,
-                "error": self.error or (refused[1] if refused else None), "server": self.server,
+                "error": self.error or (refused[1] if refused else None), "server": self.server, "asked": self.asked,
                 "refused": {"code": refused[2], "values": refused[3]} if refused else None}
 
     def alive(self):
@@ -296,11 +303,17 @@ class Cache:
     def ask(self):
         """The cache asked now, in the background (it may take longer than WAIT: its name looked up): its release
         (hello) until it has answered it, at the start and after each time it was away (another release may be there
-        now), a ping else. True when it answered. One too old is never asked again, and one that went away again soon
-        after it came back is left alone a while."""
+        now), a ping else, then the calls the lists make, on a key of its own: what it refuses is known in every
+        service (and that it takes it again), whether or not its pages ask it. True when it answered. One too old is
+        never asked again, and one that went away again soon after it came back is left alone a while."""
         if self.old is not None or self.clock() < self._left_until:
             return False
-        return self.hello() if self._away or self.server is None else self.alive()
+        answered = self.hello() if self._away or self.server is None else self.alive()
+        if answered and self.up:
+            # One refused lately is left alone as any call's (REFUSED), then tried again here.
+            self.set("asked", b"1", KEEP_SECONDS)
+            self.get("asked")
+        return answered
 
     def hello(self):
         """The server and release that answer (INFO), kept for the page; one older than openDMT3 takes is never used
@@ -482,17 +495,37 @@ AWAY_SECONDS = 5.0
 
 
 async def keep(cache, every=KEEP_SECONDS, sleep=None, ask=None, away=AWAY_SECONDS):
-    """`cache` asked until cancelled (on a worker thread, never on the loop): every `away` seconds while it is away or
-    has not answered its release (INFO) since the start, a ping every `every` seconds else. A failure marks it away as
-    any call's does, and the first answer brings it back. sleep and ask are the tests' (asyncio.sleep and cache.ask on
-    a thread by default)."""
+    """`cache` asked until cancelled (on a thread of its own, never on the loop): now, every `away` seconds while it is
+    away or has not answered its release (INFO) since the start, a ping every `every` seconds else. A failure marks it
+    away as any call's does, and the first answer brings it back. sleep and ask are the tests' (asyncio.sleep and
+    cache.ask on a thread by default)."""
     import asyncio
     sleep = sleep or asyncio.sleep
-    ask = ask or (lambda: asyncio.to_thread(cache.ask))
+    ask = ask or (lambda: _aside(cache.ask))
     while True:
+        await ask()
         # Answering and named, or one too old (refused for good): the steady pace.
         await sleep(every if cache.old is not None or (cache.up and cache.server is not None) else away)
-        await ask()
+
+
+async def _aside(work):
+    """work() on a daemon thread of its own, waited for: a stop leaves it behind, where it waits for every thread of the
+    loop's pool (an ask whose host's name takes its name's server 20 s held a stop as long)."""
+    import asyncio
+    loop, done = asyncio.get_running_loop(), asyncio.Event()
+
+    def run():
+        try:
+            work()
+        except Exception:  # noqa: BLE001 - the keeper goes on: what a failure of the cache means is ask's own to say
+            log.exception("the cache could not be asked")
+        try:
+            loop.call_soon_threadsafe(done.set)
+        except RuntimeError:
+            # The loop closed meanwhile: nobody waits any more.
+            pass
+    threading.Thread(target=run, name="opendmt3-cache", daemon=True).start()
+    await done.wait()
 
 
 def start(settings, connect):
@@ -512,7 +545,7 @@ def start(settings, connect):
         prefix = "opendmt3:%d:" % state.identity(connection)
     finally:
         connection.close()
-    return Cache(config, prefix)
+    return Cache(config, prefix, asked=False)
 
 
 # A list's value as the cache keeps it (encode, decode): JSON, its tuples, its dicts keyed by anything but text and its

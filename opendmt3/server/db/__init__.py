@@ -744,6 +744,20 @@ class Lent(sqlite3.Connection):
         super().close()
 
 
+# What each write transaction open now does once it is kept, by its connection (kept_then).
+_then = {}
+
+
+def kept_then(connection, work):
+    """work() once the write transaction open on `connection` (immediate) is kept, and never when it is not: a count of
+    this process that a change moves, which another thread must not see before the change itself. At once outside one."""
+    waiting = _then.get(id(connection))
+    if waiting is None:
+        work()
+    else:
+        waiting.append(work)
+
+
 @contextlib.contextmanager
 def immediate(connection):
     """One write transaction on `connection`, its write lock taken at once (BEGIN IMMEDIATE, waiting up to
@@ -759,16 +773,22 @@ def immediate(connection):
         # A server's connection (servers.Connection): BEGIN and the database-wide write lock, waited for up to its
         # lock_timeout (BUSY_SECONDS), then errors.Busy as SQLite's "database is locked".
         connection.begin_write()
+    # The connection is this block's as long as it runs, so its number names it alone.
+    then = _then[id(connection)] = []
     try:
         yield
+        if isinstance(connection, sqlite3.Connection):
+            connection.execute("COMMIT")
+        else:
+            connection.commit()
     except BaseException:
         # Nothing of it kept (SQLite may have ended it already: roll_back).
         roll_back(connection)
         raise
-    if isinstance(connection, sqlite3.Connection):
-        connection.execute("COMMIT")
-    else:
-        connection.commit()
+    finally:
+        del _then[id(connection)]
+    for work in then:
+        work()
 
 
 def roll_back(connection):

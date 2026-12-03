@@ -572,6 +572,33 @@ class ServerTabPageTest(PageHelpers, ApiBase):
         answer = self.call("GET", "/api/v1/server/cache", self.token("BOSS")).json()
         self.assertEqual((answer["up"], answer["away"], "maxmemory" in answer["error"]), (True, True, True))
 
+    def test_the_cache_row_gives_the_command_for_rights_it_lacks_and_waits_for_its_first_answer(self):
+        # CACHE-29: a cache whose user may not write what the server keeps there: why, and the command its admin runs
+        # in the row's box to copy. Before, the row said "the command below" and had none. A cache not asked yet is
+        # said to be asked, not away.
+        from opendmt3.server.services import cache
+        from tests.server.test_cache import FakeClient, ResponseError
+        client = FakeClient()
+        running = cache.Cache(cache.Config("cache.example.lan", user="dj", password="pw"), "opendmt3:1:", client=client,
+                              asked=False)
+        self.site.shared_cache = running
+        self.addCleanup(setattr, self.site, "shared_cache", None)
+        page = self.page("/admin/server")
+        self.assertIn("Asking the cache at redis://dj@cache.example.lan:6379/0 (password set).", page)
+        self.assertNotIn("The cache does not answer", page)
+
+        def set_(*args, **kwargs):
+            raise ResponseError("NOPERM this user has no permissions to run the 'set' command")
+        client.set = set_
+        with self.assertLogs("opendmt3.server", "WARNING"):
+            self.assertTrue(running.ask())
+        command = "ACL SETUSER dj on &gt;PASSWORD resetchannels ~opendmt3:* &amp;opendmt3:* +ping"
+        page = self.page("/admin/server")
+        self.assertIn("answers, but refuses what the server gives it. Its user may not do what openDMT3 needs", page)
+        self.assertIn(command, page)
+        answer = self.call("GET", "/api/v1/server/cache", self.token("BOSS")).json()
+        self.assertTrue(answer["command"].startswith("ACL SETUSER dj on >PASSWORD "))
+
     def test_the_cache_row_says_what_a_cache_is_worth_with_each_layout(self):
         # CACHE-23: what a cache is worth, as measured (docs/testing.md), on the Cache row and among
         # GET /api/v1/server/cache's notes, with no cache and with one answering, in either language: one process puts

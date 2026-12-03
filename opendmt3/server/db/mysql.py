@@ -272,10 +272,12 @@ class Dialect(servers.Dialect):
 
     def stay_open(self):
         # A day: past any backup's time, whatever the server's own wait_timeout is. MariaDB ends an idle transaction
-        # by limits of its own besides, when its admin set them.
+        # by limits of its own besides, when its admin set them: the hold has only locked a row (WRITE_LOCK), which it
+        # counts as a transaction that reads.
         settings = ["SESSION wait_timeout = 86400"]
         if self.flavor == "mariadb":
-            settings += ["SESSION idle_transaction_timeout = 0", "SESSION idle_write_transaction_timeout = 0"]
+            settings += ["SESSION idle_transaction_timeout = 0", "SESSION idle_write_transaction_timeout = 0",
+                         "SESSION idle_readonly_transaction_timeout = 0"]
         return ["SET " + ", ".join(settings)]
 
     def lastrowid(self, raw_cursor):

@@ -20,7 +20,7 @@ import time
 from opendmt3.server import db
 from opendmt3.server.db import errors as db_errors
 # Senders as the limits count them: an IPv6 /64 is one (a home's or a server's whole network).
-from opendmt3.server.services import limits
+from opendmt3.server.services import limits, presence
 
 # How many launchers are kept at once (the oldest heard goes first) and for how long after they were last heard.
 MOST = 256
@@ -120,6 +120,9 @@ class Rows(Launchers):
 
     def __init__(self, connect, clock=time.time, unsigned=None, later=None):
         super().__init__(clock)
+        # A row's times are the database's own, as presence's are: the site and the admin service may run on hosts whose
+        # clocks are apart, and a row judged by the other's would never be heard now. A test's clock stands in for it.
+        self._row_clock = presence.database_now if clock is time.time else (lambda connection: int(clock()))
         self._connect = connect
         self._later = later
         # The admin service's count of unsigned calls: the site services', from their rows of presence (it hears
@@ -152,7 +155,7 @@ class Rows(Launchers):
             try:
                 connection = self._connect()
                 try:
-                    self._keep(connection, key, str(address), str(version), int(now), calls)
+                    self._keep(connection, key, str(address), str(version), self._row_clock(connection), calls)
                 finally:
                     connection.close()
             except db_errors.DATABASE as e:
@@ -185,9 +188,9 @@ class Rows(Launchers):
     def view(self):
         """Every launcher that signed in and was heard within KEPT, MOST at most, the one heard last first: the same
         fields as Launchers.view (address, version, first_seen, last_seen, calls, now, login_id, dj_name, player)."""
-        now = self._clock()
         connection = self._connect()
         try:
+            now = self._row_clock(connection)
             rows = connection.execute(
                 "SELECT l.address, l.version, l.first_seen, l.last_seen, l.calls, a.login_id, a.dj_name, a.id"
                 " FROM launchers_seen AS l JOIN accounts AS a ON a.id = l.account_id WHERE l.last_seen >= ?"

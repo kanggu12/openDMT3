@@ -188,6 +188,26 @@ class SwitchTest(unittest.TestCase):
                 self.assertIsNone(switch.moves(self.data, self.settings))
                 self.assertFalse(switch.state(self.data, self.settings)["switches"])
 
+    def test_a_first_start_on_a_database_named_by_mistake_is_left_for_the_right_one(self):
+        # SWITCH-19: the last run served from an empty database (its name mistyped, say) and the settings name another
+        # empty one: the server starts anew there, with nothing said. Before, it was refused as if the players were in
+        # the first. One that does not answer, or not to the password of now, may hold some: refused.
+        from opendmt3.server.db import errors as db_errors
+        switch.record(self.data, dbconfig.parse("postgresql://dj@db/odt", password="made-up"))
+        self.target = dbconfig.parse("postgresql://dj@db/odt3", password="made-up")
+        asked = []
+        with mock.patch.object(dbcopy, "holds", lambda config: asked.append((config.name, config.password)) or
+                               {"rows": 0}):
+            self.assertEqual(switch.at_start(self.data, self.settings), (self.target, None))
+        self.assertEqual(asked, [("odt3", "made-up"), ("odt", "made-up")])
+
+        def holds(config):
+            if config.name == "odt":
+                raise db_errors.Refused("password authentication failed")
+            return {"rows": 0}
+        with mock.patch.object(dbcopy, "holds", holds), self.assertRaises(switch.SwitchError):
+            switch.at_start(self.data, self.settings)
+
     def test_a_switch_from_a_server_database_is_the_owners_move(self):
         # SWITCH-04: the last run served from a database server, the settings name another: one that holds openDMT3's
         # data is served from (the owner moved it there, or its name changed), an empty one refused, and SQLite's file,
@@ -200,11 +220,12 @@ class SwitchTest(unittest.TestCase):
             opened, said = switch.at_start(self.data, self.settings, copy=lambda *a, **k: self.fail("copied"))
         self.assertEqual((opened, said), (self.target, "Serves from postgresql://dj@db.example:5432/odt3 now, which "
                                                        "holds 12 rows (the last run: postgresql://dj@db:5432/odt3)."))
-        with mock.patch.object(dbcopy, "holds", lambda config: {"version": None, "rows": 0, "tables": {}}), \
+        with mock.patch.object(dbcopy, "holds", lambda config: {"rows": 12 if config.host == "db" else 0}), \
                 self.assertRaises(switch.SwitchError) as refused:
             switch.at_start(self.data, self.settings)
         self.assertIn("postgresql://dj@db.example:5432/odt3, which the settings now name, has none",
                       str(refused.exception))
+        self.assertIn("remove database.json from the data folder", str(refused.exception))
         self.assertIn("데이터를 먼저 옮기세요", errors.say(refused.exception, "ko"))
         self.target = dbconfig.Config("sqlite", path=self.file)
         self.assertIsNone(switch.moves(self.data, self.settings))

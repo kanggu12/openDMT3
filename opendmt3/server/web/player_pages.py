@@ -15,6 +15,7 @@ from starlette.responses import FileResponse, PlainTextResponse
 from starlette.routing import Route
 
 from opendmt3.server.services import accounts as acc
+from opendmt3.server.services import backups as bak
 from opendmt3.server.services import cards
 from opendmt3.server.services import pictures
 from opendmt3.server.services import players as pl
@@ -85,7 +86,8 @@ def routes(site):
                         notice, back = await threaded(_change, w, user, login_id, action, dict(form))
                         if back:
                             return _redirect(back)
-                except (pl.PlayerError, acc.AccountError, cards.CardError) as e:
+                except (pl.PlayerError, acc.AccountError, cards.CardError, bak.BackupError) as e:
+                    # A rule's refusal, or a reset the database server ended before it was kept.
                     error = w.error(e)
         return await threaded(_shown, request, user, login_id, notice, error, message)
 

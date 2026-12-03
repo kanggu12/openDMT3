@@ -749,7 +749,10 @@ def routes(site):
         row, refused = _caller(request, admin=True)
         if refused:
             return refused
-        gone, kept = _reset_plays(site, row["who"])
+        try:
+            gone, kept = _reset_plays(site, row["who"])
+        except bak.BackupError as e:
+            return _backup_refused(e)
         return JSONResponse({"plays": gone, "kept_as": kept})
 
     def api_rankings(request):
@@ -1000,7 +1003,10 @@ def routes(site):
         account, its DJ card and its settings stay. On a thread of the long work's own (the backup copies the
         database)."""
         def change(store, login_id, admin):
-            gone, kept = _reset_plays(site, admin["who"], store.by_login(login_id))
+            try:
+                gone, kept = _reset_plays(site, admin["who"], store.by_login(login_id))
+            except bak.BackupError as e:
+                return _backup_refused(e)
             return JSONResponse({"login_id": login_id, "plays": gone, "kept_as": kept})
         return await long(_on_player, request, change)
 
@@ -1821,9 +1827,12 @@ def routes(site):
         return JSONResponse({"backups": bak.all_backups(site.data_dir), "keep": bak.KEEP})
 
     def _backup_refused(e):
-        """A backup's BackupError as an answer: no such backup (404), or one this server cannot put back (400)."""
+        """A backup's BackupError as an answer: no such backup (404), a change the database server ended before it was
+        kept (503: the same call again works), or one this server cannot put back (400)."""
         if e.key == "error.backup.unknown":
             return _error(404, "unknown_backup", str(e))
+        if e.key == "error.backup.hold_lost":
+            return _error(503, "interrupted", str(e))
         return _error(400, "refused", str(e))
 
     def api_backup(request):

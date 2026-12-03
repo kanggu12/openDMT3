@@ -92,7 +92,7 @@ class RoleTest(unittest.TestCase):
             opened, said = server_cli.split_database(self.data, moved)
         self.assertEqual(opened.host, "new.example")
         self.assertIn("which holds 12 rows", said)
-        with mock.patch.object(dbcopy, "holds", return_value={"rows": 0}), \
+        with mock.patch.object(dbcopy, "holds", lambda config: {"rows": 0 if config.host == "new.example" else 12}), \
                 self.assertRaisesRegex(switch.SwitchError, "has none: set the database back"):
             server_cli.split_database(self.data, moved)
 
@@ -184,9 +184,24 @@ class RoleTest(unittest.TestCase):
         point = sites["admin"].machine.keep()
         self.assertEqual(point["cabinets"], 2)
         self.assertEqual(sites["site"].machine.figures()["points"], [point])
+        sites["admin"].machine._busy = [40.0, 60.0]
         sites["admin"].machine.keep()
         self.assertEqual(len([p for p in sites["site"].machine.slots() if p]), 1)
         self.assertEqual(len(sites["site"].machine.figures()["points"]), 2)
+        # How busy the processors were at the last point: this service measures none (before, none was said).
+        self.assertEqual(sites["site"].machine.figures()["cpu"], 50.0)
+        # A new point read by one request while another asks: the day as it was or as it is, never none.
+        day, seen = sites["site"].machine, []
+        sites["admin"].machine.keep()
+        real = day._kept
+
+        def kept():
+            with mock.patch.object(day, "_follow", lambda: None):
+                seen.append(len(day.figures()["points"]))
+            return real()
+        with mock.patch.object(day, "_kept", kept):
+            seen.append(len(day.figures()["points"]))
+        self.assertEqual(seen, [2, 3])
 
 
 if __name__ == "__main__":

@@ -101,6 +101,18 @@ class RowsBase:
         jobs.pop()()
         self.assertEqual([row["calls"] for row in seen.view()], [2])
 
+    def test_a_row_goes_by_the_databases_clock(self):
+        # SPLIT-37: the site's host 20 minutes behind the database's: the launcher it hears is here now. Before, a row
+        # had the site's host's time, and the admin service's page on another host said it was gone.
+        import time
+        from unittest import mock
+        seen = launchers.Rows(self.connect)
+        with mock.patch.object(seen, "_clock", lambda: time.time() - 1200):
+            seen.heard("198.51.100.7", "0.8.0", self.player)
+        [row] = launchers.Rows(self.connect).view()
+        self.assertTrue(row["now"])
+        self.assertLess(abs(row["last_seen"] - time.time()), 60)
+
     def test_calls_without_a_sign_in_are_counted_here_and_never_a_row(self):
         clock = Clock()
         seen = self.rows(clock)

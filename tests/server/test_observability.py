@@ -467,6 +467,31 @@ class AdminPagesTest(ApiBase):
         self.refused(self.call("GET", "/api/v1/jobs/nothing", self.token("BOSS")), 404, "unknown_job")
         self.assertIn("restored the database from " + name, self.changes())
 
+    def test_a_change_the_database_server_ended_is_said_in_words(self):
+        # SERVICES-13: the hold on the other writes lost under a reset or a restore: the pages say it in the reader's
+        # language with the way on, the API 503 interrupted. Before, a reset gave the plain page of an unavailable
+        # server and 500, a restore's card the log's English on a Korean page.
+        from unittest import mock
+        from opendmt3.server.services import backups
+
+        def lost(database):
+            raise backups.BackupError("the database server ended the connection that held the other changes off, so "
+                                      "nothing was changed: try again", "error.backup.hold_lost")
+        self.admin()
+        name = backups.make(self.site.db_path, self.tmp, "manual")
+        token = self.token("BOSS")
+        with mock.patch.object(backups, "writes_held", lost):
+            for method, path in (("DELETE", "/api/v1/plays"), ("DELETE", "/api/v1/players/BOSS/plays"),
+                                 ("POST", "/api/v1/backups/%s/restore" % name)):
+                self.refused(self.call(method, path, token), 503, "interrupted")
+            self.client.get("/lang/ko?next=/admin/players")
+            for path, form in (("/admin/players", {"action": "reset_all"}),
+                               ("/admin/players/BOSS", {"action": "reset_plays"}),
+                               ("/admin/backups", {"action": "restore", "name": name})):
+                csrf = self.client.get(path).text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+                page = self.client.post(path, data=dict(form, csrf=csrf, confirm="on"))
+                self.assertIn("아무것도 바꾸지 않았습니다. 다시 시도하세요.", page.text, path)
+
     def test_a_running_job_shows_its_progress_card(self):
         from opendmt3.server.web import jobs
         self.admin()

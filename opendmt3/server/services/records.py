@@ -62,13 +62,19 @@ _changes_lock = threading.Lock()
 
 
 def changed(connection=None):
-    """Count one change of what the lists are made of (see _changes): the lists made before it are made again. On a
-    server database, also its row of state (services/state.py: CHANGES), in the transaction of `connection`, the one
-    the change was made on: the other services of a split read it (their lists, the game's logins). SQLite, which a
-    split never runs on, keeps the count of this process alone, as before."""
-    with _changes_lock:
-        _changes[0] += 1
-    if connection is not None and db.dialect_of(connection) is not db.SQLITE:
+    """Count one change of what the lists are made of (see _changes): the lists made before it are made again. Called in
+    the write transaction of the change, with its `connection`: on a server database its row of state (services/
+    state.py: CHANGES) moves with it, which the other services of a split read (their lists, the game's logins), and
+    this process's own count once the change is kept (before, a list made meanwhile would hold the old rows under the
+    new count). SQLite, which a split never runs on, keeps the count of this process alone."""
+    def count():
+        with _changes_lock:
+            _changes[0] += 1
+    if connection is None:
+        count()
+        return
+    db.kept_then(connection, count)
+    if db.dialect_of(connection) is not db.SQLITE:
         # Imported here: services/state.py reads the layer this module does, and nothing of it is needed on SQLite.
         from opendmt3.server.services import state
         state.bump(connection, state.CHANGES)
@@ -339,8 +345,9 @@ class Records:
                 cursor = self.db.execute("DELETE FROM plays WHERE account_id = ?", (account_id,))
             # The crew points those plays earned go with them; an admin's change of a crew's points stays.
             crews.forget_earned(self.db, account_id)
-        # The site's lists of everyone's plays are made again (a reset can leave the newest play's number as it was).
-        changed(self.db)
+            # The site's lists of everyone's plays are made again (a reset can leave the newest play's number as it
+            # was).
+            changed(self.db)
         # How many went, for the change log and the answer.
         return cursor.rowcount
 

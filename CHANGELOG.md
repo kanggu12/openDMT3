@@ -50,6 +50,9 @@ Valkey. One process stays the default, and the simple way.
 - On Windows, a change made on the admin pages (the notice, maintenance, a setting, a picture) no longer fails when the
   server reads that file at the same moment: the system refuses to replace a file being read, and the write now waits
   that moment out.
+- A server started first on an empty database named by mistake starts on the right one, empty too, once the settings
+  name it; it was refused as if the players were in the first.
+- A ban, a new password and a change of MAX points are each kept whole with their line in the change log, or not at all.
 
 ## [0.6.0] - 2026-12-03
 
