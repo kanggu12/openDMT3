@@ -596,7 +596,8 @@ and in the game, new ways to run a server, and TECHNIKA 3's look for the launche
 - Updates inside the launcher, signed by the project, and an installer with repair and removal, in English and
   Korean.
 
-[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/kanggu12/openDMT3/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/kanggu12/openDMT3/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kanggu12/openDMT3/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/kanggu12/openDMT3/compare/v0.4.1...v0.4.2
