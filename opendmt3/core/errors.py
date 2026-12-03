@@ -110,6 +110,7 @@ TEXT = {
     # The DJ card's choices (services.cards.CardError).
     "error.card.tables": ("the game's files have no DJ cards", "게임 파일에 DJ 카드가 없습니다."),
     "error.card.icon": ("there is no icon {number}", "그런 아이콘이 없습니다: {number}"),
+    "error.card.skin": ("there is no note skin {number}", "그런 노트 스킨이 없습니다: {number}"),
     "error.card.plate": ("there is no plate {number}", "그런 플레이트가 없습니다: {number}"),
     "error.card.pattern": ("there is no plate pattern {number}", "그런 플레이트 패턴이 없습니다: {number}"),
     "error.card.comment": ("a comment is up to {max} characters", "코멘트는 {max}자까지 씁니다."),

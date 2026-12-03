@@ -21,6 +21,15 @@ def _day_start(now):
     return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1)))
 
 
+def week_start(now, back=0):
+    """The first moment of the week `back` weeks before the one `now` is in: its Monday at midnight on the server's
+    clock (-1: the next week's)."""
+    t = time.localtime(_day_start(now))
+    # Back to the week's Monday (Monday is weekday 0), then whole weeks; mktime takes a day before the month's first
+    # or past its last and moves the month (and the year) with it, and finds the clock's change of the day itself.
+    return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday - t.tm_wday - 7 * back, 0, 0, 0, 0, 0, -1)))
+
+
 # A cabinet's name the admin pages show, at most this many characters.
 NAME_MOST = 32
 

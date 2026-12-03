@@ -1,6 +1,7 @@
 {# The DJ card's editor, inside its form: a preview drawn as the game draws the card (the icon, the plate with its
    pattern over it and the comment over both, the level and the name), which follows every choice as it is made
-   (static/profile.js), then the comment and one group of pictures per choice, the chosen one ringed.
+   (static/profile.js), then the comment and one group of pictures per choice, the chosen one ringed; and the note skin
+   the player plays with, when the server has their pictures.
    Needs: card (cards.view), name, choices (cards.load), comment_max, comment (the comment now). #}
 <div class="card-preview" aria-live="polite">
   {% if card.pictures %}
@@ -33,4 +34,16 @@
   </div>
 </details>
 {% endfor %}
+{% if choices.skin %}
+{# Not on the card: the notes of a song and the light of a hit, as the chosen skin draws them, on a panel's dark. #}
+<div class="field skin-field">
+  <span class="label" id="skin-label">{{ w("me.card.skin") }}</span>
+  <span class="skin-now"><img data-kind="skin" src="/cards/skin/{{ card.skin }}.png" alt="{{ w('me.card.skin') }} {{ w('me.card.number', n=card.skin) }}" width="320" height="80"></span>
+  <details class="picker"><summary>{{ w("me.card.count.skin", n=choices.skin|length) }}</summary>
+    <div class="choices choices-skin" role="radiogroup" aria-labelledby="skin-label">
+      {% for c in choices.skin %}<label class="choice" title="{{ w('me.card.number', n=c.number) }}"><input type="radio" name="skin" value="{{ c.number }}"{{ " checked" if c.number == card.skin }}><img src="/cards/skin/{{ c.number }}.png" alt="{{ w('me.card.number', n=c.number) }}" loading="lazy" width="320" height="80"></label>{% endfor %}
+    </div>
+  </details>
+</div>
+{% endif %}
 {% else %}<p class="muted small">{{ w("me.card.no_pictures") }}</p>{% endif %}

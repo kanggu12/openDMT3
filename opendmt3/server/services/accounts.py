@@ -447,14 +447,14 @@ class Accounts:
             changed(self.db)
             self._log(who, "named %s %s" % (login_id, dj_name), login_id)
 
-    def set_card(self, login_id, tables, icon=None, plate=None, pattern=None, comment=None, who="system"):
-        """The DJ card's icon, title plate, pattern and comment (cards.py); what is None stays. `tables` are the
+    def set_card(self, login_id, tables, icon=None, plate=None, pattern=None, comment=None, skin=None, who="system"):
+        """The DJ card's icon, title plate, pattern, comment and note skin (cards.py); what is None stays. `tables` are the
         game's card tables as read (cards.load): a number they lack is refused before anything changes."""
         from opendmt3.server.services import cards
         comment = comment.strip() if comment is not None else None
-        cards.check(tables, icon=icon, plate=plate, pattern=pattern, comment=comment)
-        fields = {k: v for k, v in (("icon", icon), ("plate", plate), ("pattern", pattern), ("comment", comment))
-                  if v is not None}
+        cards.check(tables, icon=icon, plate=plate, pattern=pattern, comment=comment, skin=skin)
+        fields = {k: v for k, v in (("icon", icon), ("plate", plate), ("pattern", pattern), ("comment", comment),
+                                    ("skin", skin)) if v is not None}
         if not fields:
             return
         with db.immediate(self.db):

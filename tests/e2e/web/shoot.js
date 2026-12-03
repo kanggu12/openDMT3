@@ -271,8 +271,8 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
                 whole: item.top >= frame.top - 0.5 && item.bottom <= frame.bottom + 0.5,
                 well: getComputedStyle(box).clipPath === 'none'};
       }));
-      // Three pickers (icon, plate, pattern), every one opened, its chosen one whole, its box a well.
-      const pickersFine = pickers.length === 3 && pickers.every(p => p.open && p.whole && p.well);
+      // Four pickers (icon, plate, pattern, note skin), every one opened, its chosen one whole, its box a well.
+      const pickersFine = pickers.length === 4 && pickers.every(p => p.open && p.whole && p.well);
       summary.pickers += 1;
       if (!pickersFine) summary.picker_faults += 1;
       console.log(lang, width, 'card pickers opened', pickersFine ? 'ok' : 'FAULT', JSON.stringify(pickers));

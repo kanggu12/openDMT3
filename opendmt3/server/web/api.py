@@ -175,9 +175,9 @@ def _whole(body, key, required=True):
 
 
 def _card_fields(body):
-    """The DJ card's fields a call sent (POST /api/v1/me/dj_card and the admin's twin): icon, plate and pattern whole
-    numbers, comment text, each left out (or null) to stay as it is; anything else is a BadField."""
-    card = {key: _whole(body, key, required=False) for key in ("icon", "plate", "pattern")}
+    """The DJ card's fields a call sent (POST /api/v1/me/dj_card and the admin's twin): icon, plate, pattern and skin
+    whole numbers, comment text, each left out (or null) to stay as it is; anything else is a BadField."""
+    card = {key: _whole(body, key, required=False) for key in cards.CHOICES}
     card["comment"] = _optional_text(body, "comment")
     return card
 
@@ -610,7 +610,7 @@ def routes(site):
         return JSONResponse(_me(fresh))
 
     async def api_me_dj_card(request):
-        """POST {"icon", "plate", "pattern", "comment"} (any of them): the DJ card the game shows from the next
+        """POST {"icon", "plate", "pattern", "comment", "skin"} (any of them): the DJ card the game shows from the next
         login. Numbers come from GET /api/v1/dj_cards."""
         body = await _json_object(request)
         return await threaded(_me_dj_card, request, body)
@@ -621,7 +621,8 @@ def routes(site):
         if refused:
             return refused
         if body is None:
-            return _error(400, "bad_request", "send JSON: {\"icon\": ..., \"plate\": ..., \"pattern\": ..., \"comment\": ...}")
+            return _error(400, "bad_request", "send JSON: {\"icon\": ..., \"plate\": ..., \"pattern\": ..., \"comment\": ..., "
+                                              "\"skin\": ...}")
         # Each of its own kind (BadField otherwise); one left out (or null) stays as it is.
         card = _card_fields(body)
         store = site.accounts()
@@ -681,12 +682,12 @@ def routes(site):
 
     def api_dj_cards(request):
         """The DJ card's choices this server has pictures for (read from the owner's game files), each with the
-        grade the game gives it, and the comment's length."""
+        grade the game gives it, the note skins, and the comment's length."""
         _, refused = _caller(request)
         if refused:
             return refused
         tables = cards.load(site.data_dir)
-        return JSONResponse({kind: tables.get(kind, []) for kind in cards.KINDS} | {"comment_max": cards.COMMENT_MAX})
+        return JSONResponse({kind: tables.get(kind, []) for kind in cards.CHOICES} | {"comment_max": cards.COMMENT_MAX})
 
     def api_card_picture(request):
         """A choice's picture, for programs signed in with a token (the site's own pages use /cards/)."""
@@ -695,7 +696,7 @@ def routes(site):
             return refused
         # A DJ card's kinds only (a crew emblem's picture has its own call).
         kind = request.path_params["kind"]
-        path = cards.picture(site.data_dir, kind, request.path_params["number"]) if kind in cards.KINDS else None
+        path = cards.picture(site.data_dir, kind, request.path_params["number"]) if kind in cards.CHOICES else None
         if path is None:
             return _error(404, "not_found", "no such picture")
         return FileResponse(path, media_type="image/png")
@@ -1083,7 +1084,7 @@ def routes(site):
                               else ("unban", {}))
 
     async def api_player_dj_card(request):
-        """POST any of {"icon", "plate", "pattern", "comment"}: the player's DJ card, by their own rules."""
+        """POST any of {"icon", "plate", "pattern", "comment", "skin"}: the player's DJ card, by their own rules."""
         body = await _json_object(request)
         # Each field of its own kind (BadField otherwise), as the player's own call takes them.
         return await threaded(_controlled, request, body,

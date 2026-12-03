@@ -68,6 +68,8 @@ def _results_step(dialect):
         # Every player's experience counts their plays by pattern and rank (records.cleared_by_account): on 1,000,000
         # plays 46 ms from this index alone, 1.5 s without it.
         "CREATE INDEX plays_by_rank ON plays (account_id, pattern, grade, mode)",
+        # The note skin a player plays with (services/cards.py); 0 is the game's first, everyone's until they choose.
+        "ALTER TABLE accounts ADD COLUMN skin %s NOT NULL DEFAULT 0" % number,
     ]
 
 
@@ -726,7 +728,7 @@ STEPS = [
     # on): its max combo, its trophy (0 none, 1 bronze, 2 silver, 3 gold, 4 all combo, 5 perfect play) and its rank
     # (grades.NAMES' place; NULL when the bytes do not say). And its score with the FEVER BONUS and the MAX COMBO BONUS,
     # the total the game shows and compares with the player's record; the points before the bonuses were kept until this
-    # step. From here a CLUB session's set is kept as a play too (messages.set_record).
+    # step. From here a CLUB session's set is kept as a play too (messages.set_record). And each account's note skin.
     {dialect: _results_step(dialect) for dialect in ("sqlite", "postgresql", "mysql")},
 ]
 VERSION = len(STEPS)

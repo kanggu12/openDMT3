@@ -596,13 +596,8 @@ def _podiums(site, mode, pattern):
             for s in songs if boards.get(s["number"])]
 
 
-def _week_start(now, back=0):
-    """The first moment of the week `back` weeks before the one `now` is in: its Monday at midnight on the server's
-    clock (-1: the next week's), as the month is the calendar month (_month_start)."""
-    t = time.localtime(act._day_start(now))
-    # Back to the week's Monday (Monday is weekday 0), then whole weeks; mktime takes a day before the month's first
-    # or past its last and moves the month (and the year) with it, and finds the clock's change of the day itself.
-    return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday - t.tm_wday - 7 * back, 0, 0, 0, 0, 0, -1)))
+# The week's first moment (activity.week_start), as the month is the calendar month (_month_start).
+_week_start = act.week_start
 
 
 def _week_rankings(site, mode, now=None):

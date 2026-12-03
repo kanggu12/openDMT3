@@ -106,6 +106,7 @@ def change(site, who, login_id, action, values):
             store.accounts.set_card(login_id, cards.load(site.data_dir), icon=_number(values.get("icon")),
                                     plate=_number(values.get("plate")), pattern=_number(values.get("pattern")),
                                     comment=None if values.get("comment") is None else str(values.get("comment")),
+                                    skin=_number(values.get("skin")),
                                     who=who)
             return "player.done.card", {}
         if action == "picture_clear":

@@ -171,9 +171,15 @@ DJ_NAME_AT = 20             # where the game reads the DJ name in 0x65 (9 UTF-16
 ICON_AT = 42                # the icon's number in the game's icon table (0: the no-card silhouette)
 TITLE_AT = 46               # the DJ card's title plate: a u32, (pattern number << 16) | plate number
 COMMENT_STYLE_AT = 50       # the comment's letters: 1 white with an outline (0 draws them clear: no comment shows)
-COMMENT_AT = 54             # one line over the plate, 12 UTF-16 units up to the note skin at 78 (always 0 here)
+COMMENT_AT = 54             # one line over the plate, 12 UTF-16 units up to the note skin at 78
 COMMENT_CHARS = 12
+SKIN_AT = 78                # the note skin: the number of the folder the notes and their judgements are drawn from
 POINTS_AT = 82              # MAX points, the game's currency: shown beside the DJ name on the song select
+# The player's crew: its number (0: none, and the game reads nothing of the rest), its name, its emblem (the pattern high,
+# the plate low), its points, its place in the crews' ranking and its place before (1 is the first; 0 is none).
+CREW_AT, CREW_NAME_AT, CREW_NAME_CHARS = 86, 90, 10
+CREW_EMBLEM_AT, CREW_POINTS_AT = 114, 118
+CREW_PLACE_AT, CREW_BEFORE_AT = 126, 130
 ICON = 1                    # the basic DJ icon, a new player's
 # The Platinum Crew plate with no pattern over it: what the game's own login screen calls the player (a Platinum
 # Crew member), and the value proven on screen. Plate and pattern numbers come from the game's title tables;
@@ -181,12 +187,13 @@ ICON = 1                    # the basic DJ icon, a new player's
 TITLE = 0x00008001
 
 
-def user_info(user_number, dj_name, title=TITLE, exp=0, icon=ICON, comment="", points=0):
+def user_info(user_number, dj_name, title=TITLE, exp=0, icon=ICON, comment="", points=0, skin=0, crew=None):
     """0x65: the player as the game shows them on the DJ card: their number, the DJ name, the level (from the
-    experience), the icon, the title plate and the comment over it, and the MAX points the song select shows beside
-    the name (seen there as 432098). The other fields (the note skin, the crew, the boosts) stay zero. Each field here was seen on the game's screen with these values; a number
-    outside the game's own tables crashed it once (a note skin it has no folder for), so the callers send only
-    numbers the tables have (services/cards.py).
+    experience), the icon, the title plate and the comment over it, the MAX points the song select shows beside the name
+    (seen there as 432098), the note skin they play with, and their crew ({"id", "name", "emblem", "points", "place",
+    "before"}; None: in none). The other fields (the boosts, a gift) stay zero. Each field here was seen on the game's
+    screen; a number outside the game's own tables crashed it once (a note skin it has no folder for), so the callers
+    send only numbers the tables have (services/cards.py).
 
     The client reads the fields from the body (the message after its 8-byte head). The DJ name sits at 20: a name
     written at 12 showed only from its fifth character. The title plate at 46 replaces the card's "NEED IDCARD"
@@ -201,9 +208,17 @@ def user_info(user_number, dj_name, title=TITLE, exp=0, icon=ICON, comment="", p
     # The balance the server keeps; the game adds what this session earns to it on its own screen.
     struct.pack_into("<I", msg, POINTS_AT, points)
     if comment:
-        # White letters with an outline; all 12 places may hold letters (the note skin after them is zero).
+        # White letters with an outline; all 12 places may hold letters (the game reads no more of them).
         struct.pack_into("<I", msg, COMMENT_STYLE_AT, 1)
         _put_wide(msg, COMMENT_AT, COMMENT_CHARS, comment, closed=False)
+    struct.pack_into("<I", msg, SKIN_AT, skin)
+    if crew:
+        struct.pack_into("<I", msg, CREW_AT, crew["id"])
+        _put_wide(msg, CREW_NAME_AT, CREW_NAME_CHARS, crew["name"], closed=False)
+        struct.pack_into("<I", msg, CREW_EMBLEM_AT, crew["emblem"])
+        # A count past the field's most (no crew earns it) is the most it holds.
+        struct.pack_into("<I", msg, CREW_POINTS_AT, min(crew["points"], 0x7FFFFFFF))
+        struct.pack_into("<II", msg, CREW_PLACE_AT, crew["place"], crew["before"])
     return bytes(msg)
 
 
@@ -345,6 +360,6 @@ def session_crew_points(msg):
     """0x7B at the end of a session: (user number, the crew points the session earned, the crew MAX points it earned).
     The client sends it with the results; its builder (0x480a00) hands the sender (CNetLayer 0x713d40) the player
     (uiGSN), then the crew points (iAddCrewPoint), then the crew MAX points (iAddCrewMaxpoint), which it writes at 8,
-    12 and 16. The client counts crew points only for a player its login named a crew member (0x65 at 86 not 0), so
-    with every login naming none it sends (player, 0, 0)."""
+    12 and 16. The client counts crew points only for a player its login named a crew (0x65 at 86 not 0); for any other it
+    sends (player, 0, 0)."""
     return struct.unpack_from("<III", msg, 8)

@@ -497,6 +497,8 @@ def line(part, report, language="en"):
     # The DJ cards' pictures by kind, in the card's own order; the crew emblems' after them when there are any.
     said = ("DJ 카드: 아이콘 %d개, 플레이트 %d개, 플레이트 패턴 %d개" if ko else "DJ cards: %d icons, %d plates, %d patterns") \
         % tuple(count.get(k, 0) for k in cards.KINDS)
+    if cards.SKIN in count:
+        said += (", 노트 스킨 %d개" if ko else ", %d note skins") % count[cards.SKIN]
     if any(kind in count for kind in cards.CREW_KINDS):
         said += ("; 크루 엠블럼: 플레이트 %d개, 패턴 %d개" if ko else "; crew emblems: %d plates, %d patterns") \
             % tuple(count.get(k, 0) for k in cards.CREW_KINDS)

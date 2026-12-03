@@ -140,9 +140,9 @@ caller's ID, as the same change on the site does.
 | `POST /api/v1/me/dj_name` | signed in | `{"dj_name"}` | the account, renamed | `400 bad_request`, `400 refused` (1 to 8 characters) | My account, DJ name |
 | `POST /api/v1/me/password` | signed in | `{"password": <current>, "new_password"}` | the account and a new token: a new password gives a new card, and the old tokens end | `400 bad_request`, `400 refused` (6 to 16 letters and digits), `403 wrong_password`, `429 too_many_tries` | My account, password |
 | `POST /api/v1/me/card` | signed in | `{"password"}` | the account with its new card: the account moves to a new card number (the Platinum Crew service's card transfer); the old one stops logging in at once and is never dealt again, the account's tokens go on, and the launcher takes the new card at its next PLAY | `400 bad_request`, `403 wrong_password`, `429 too_many_tries` | My account, Security, member card |
-| `POST /api/v1/me/dj_card` | signed in | any of `{"icon", "plate", "pattern", "comment"}` | the account with its card: numbers from `GET /api/v1/dj_cards`, a comment of up to 12 characters | `400 bad_request`, `400 refused` (a number without a picture, a longer comment) | My account, DJ card |
-| `GET /api/v1/dj_cards` | signed in | | the choices this server has pictures for: `{"icon": [{"number", "grade"}], "plate": [...], "pattern": [...], "comment_max": 12}`; empty lists before it read them from its owner's game files | | My account, DJ card |
-| `GET /api/v1/dj_cards/{kind}/{number}.png` | signed in | `kind`: `icon`, `plate` or `pattern` | one choice's picture (PNG) | `404 not_found` | My account, DJ card |
+| `POST /api/v1/me/dj_card` | signed in | any of `{"icon", "plate", "pattern", "comment", "skin"}` | the account with its card: numbers from `GET /api/v1/dj_cards`, a comment of up to 12 characters | `400 bad_request`, `400 refused` (a number without a picture, a longer comment) | My account, DJ card |
+| `GET /api/v1/dj_cards` | signed in | | the choices this server has pictures for: `{"icon": [{"number", "grade"}], "plate": [...], "pattern": [...], "skin": [...], "comment_max": 12}` (`skin`: the note skins, the notes a song is drawn with); empty lists before it read them from its owner's game files | | My account, DJ card |
+| `GET /api/v1/dj_cards/{kind}/{number}.png` | signed in | `kind`: `icon`, `plate`, `pattern` or `skin` | one choice's picture (PNG) | `404 not_found` | My account, DJ card |
 | `GET /api/v1/tokens` | signed in | | `{"tokens": [{"id", "name", "scope", "created_at", "used_at"}]}`: your named tokens, newest first, with when each was made and last used (null: never); never the tokens themselves | | My account, API tokens |
 | `POST /api/v1/tokens` | signed in | `{"name", "scope"}`, `scope` `read` or `write` | `201` with the token's `id`, `name`, `scope`, `created_at`, `used_at` and `token`, the token itself, which this answer alone has | `400 bad_request`, `400 refused` (a name of 1 to 40 characters on one line, a scope of `read` or `write`, 20 tokens at most) | My account, make a token |
 | `DELETE /api/v1/tokens/{id}` | signed in | | `{"revoked": id, "name"}`: the token ends for good (it may be the one calling: a read-only token may end itself, not another) | `404 unknown_token` | My account, revoke a token |
@@ -231,7 +231,7 @@ caller's ID, as the same change on the site does.
 | `DELETE /api/v1/players/{login_id}/level` | admin | | the player, the level of their cleared stages again | `404 unknown_player` | Admin, a player, back to the level of their plays |
 | `POST /api/v1/players/{login_id}/ban` | admin | `{"reason"}`, one line of 1 to 120 characters | the player, banned: the game refuses their card, the site and the launcher their sign-in (telling them the reason), and they leave the rankings. Their sign-ins on the site, their sign-in tokens and their named tokens end at once, as a new password ends them; the card number stays. A ban is a disable with a reason: `POST .../enable` lifts it too | `400 bad_request`, `400 refused` (a reason's rules, the only enabled admin), `404 unknown_player` | Admin, a player, ban |
 | `DELETE /api/v1/players/{login_id}/ban` | admin | | the player, enabled again (one disabled before the ban too): their card logs in again, and they sign in anew (what the ban ended stays ended) | `404 unknown_player` | Admin, a player, lift the ban |
-| `POST /api/v1/players/{login_id}/dj_card` | admin | any of `{"icon", "plate", "pattern", "comment"}` | the player with their card, by the rules of `POST /api/v1/me/dj_card` | `400 bad_request`, `400 refused`, `404 unknown_player` | Admin, a player, DJ card |
+| `POST /api/v1/players/{login_id}/dj_card` | admin | any of `{"icon", "plate", "pattern", "comment", "skin"}` | the player with their card, by the rules of `POST /api/v1/me/dj_card` | `400 bad_request`, `400 refused`, `404 unknown_player` | Admin, a player, DJ card |
 | `DELETE /api/v1/players/{login_id}/picture` | admin | | the player, without their picture | `404 unknown_player` | Admin, a player, remove the picture |
 | `POST /api/v1/players/{login_id}/card` | admin | | the player, moved to a new card as `POST /api/v1/me/card` moves one (their old card in `old_cards`) | `404 unknown_player` | Admin, a player, new card |
 
@@ -416,7 +416,7 @@ A player's records:
 A DJ card, as `dj_card` in the account and a player's records:
 
 ```json
-{"icon": 6, "plate": 32768, "pattern": 7, "comment": "HELLO", "exp": 1000, "level": 10, "level_start": 811,
+{"icon": 6, "plate": 32768, "pattern": 7, "comment": "HELLO", "skin": 3, "exp": 1000, "level": 10, "level_start": 811,
  "next_level": 1001, "pictures": true, "max_points": 4200}
 ```
 
@@ -439,7 +439,7 @@ null outside one):
  "ban_reason": null, "created_at": 1762560000, "last_login": 1762560600, "card_end": "0417", "card_since": 1762560300,
  "old_cards": [{"card_end": "8812", "since": null, "retired_at": 1762560300, "why": "moved", "who": "NOVA",
                 "tried": 2, "tried_at": 1762560500, "tried_from": "198.51.100.7"}],
- "dj_card": {"icon": 6, "plate": 32768, "pattern": 7, "comment": "HELLO", "exp": 1013, "level": 11,
+ "dj_card": {"icon": 6, "plate": 32768, "pattern": 7, "comment": "HELLO", "skin": 0, "exp": 1013, "level": 11,
              "pictures": true, "max_points": 4200},
  "exp_plays": 13, "exp_extra": 1000, "max_points": 4200, "unlimited_points": false, "points_shown": 4200,
  "levels": 99, "picture": 1, "summary": {"plays": 1, "songs": 1, "charts": 1, "last": 1762560600},

@@ -653,7 +653,8 @@ def routes(site):
                     # The choices as the form sends them (a radio button's number); a box left alone sends none.
                     store.set_card(user["login_id"], cards.load(site.data_dir), icon=_number(form.get("icon")),
                                    plate=_number(form.get("plate")), pattern=_number(form.get("pattern")),
-                                   comment=form.get("comment", ""), who=user["login_id"])
+                                   comment=form.get("comment", ""), skin=_number(form.get("skin")),
+                                   who=user["login_id"])
                     return None, None, None, "/account?done=card"
                 except cards.CardError as e:
                     return w.error(e), None, None, None

@@ -245,16 +245,19 @@ class WebTest(WebBase):
         self.assertEqual(self.client.get("/api/v1/me", headers={"Authorization": "Bearer " + api}).status_code, 401)
         self.assertIsNotNone(self.site.accounts().check_web("NOVA", "fresh567"))
 
-    def card_tables(self):
-        """The DJ card's tables and pictures as --catalog leaves them, made up: two icons, two plates, a pattern."""
+    def card_tables(self, skins=0):
+        """The DJ card's tables and pictures as --catalog leaves them, made up: two icons, two plates, a pattern, and
+        `skins` note skins."""
         from opendmt3.server.services import cards
         tables = {"icon": [{"number": 1, "grade": ""}, {"number": 6, "grade": "S"}],
                   "plate": [{"number": 32768, "grade": ""}, {"number": 32769, "grade": ""}],
                   "pattern": [{"number": 0, "grade": ""}, {"number": 7, "grade": "A"}],
                   "points": {"1": 9}, "levels": [12, 42, 92]}
+        if skins:
+            tables["skin"] = [{"number": n, "grade": ""} for n in range(skins)]
         with open(os.path.join(self.tmp, cards.FILE), "w") as f:
             json.dump(tables, f)
-        for kind in cards.KINDS:
+        for kind in (k for k in cards.CHOICES if k in tables):
             os.makedirs(os.path.join(self.tmp, cards.FOLDER, kind), exist_ok=True)
             for item in tables[kind]:
                 with open(os.path.join(self.tmp, cards.FOLDER, kind, "%d.png" % item["number"]), "wb") as f:
@@ -324,6 +327,41 @@ class WebTest(WebBase):
         self.assertEqual(self.client.get("/api/v1/dj_cards/plate/32768.png", headers=headers).status_code, 200)
         self.assertEqual(self.client.get("/api/v1/dj_cards/plate/32768.png").status_code, 401)
         self.assertEqual(self.client.get("/api/v1/dj_cards", headers={}).status_code, 401)
+
+    def test_the_note_skin_is_chosen_with_the_card(self):
+        nova = self.make()
+        self.card_tables()
+        self.sign_in(self.client)
+        # Without the skins in the song list there is nothing to choose, and the rest of the card is as it was.
+        self.assertNotIn('name="skin"', self.client.get("/account").text)
+        self.card_tables(skins=3)
+        page = self.client.get("/account").text
+        self.assertIn('name="skin" value="0" checked', page)
+        self.assertIn("3 note skins", page)
+        token = self._account_form(self.client)
+        r = self.client.post("/account", data={"csrf": token, "action": "card", "icon": "6", "skin": "2"},
+                             follow_redirects=False)
+        self.assertEqual(r.headers["location"], "/account?done=card")
+        row = self.site.accounts().by_login("NOVA")
+        self.assertEqual((row["icon"], row["skin"]), (6, 2))
+        page = self.client.get("/account").text
+        self.assertIn('name="skin" value="2" checked', page)
+        self.assertIn('data-kind="skin" src="/cards/skin/2.png"', page)
+        token = self._account_form(self.client)
+        self.assertIn("There is no note skin 3",
+                      self.client.post("/account", data={"csrf": token, "action": "card", "skin": "3"}).text)
+        # The API's twins: the choices, a picture, the card with it, the player's and the admin's change.
+        headers = {"Authorization": "Bearer " + self.client.post(
+            "/api/v1/session", json={"login_id": "NOVA", "password": "pass1234"}).json()["token"]}
+        self.assertEqual([c["number"] for c in self.client.get("/api/v1/dj_cards", headers=headers).json()["skin"]],
+                         [0, 1, 2])
+        self.assertEqual(self.client.get("/api/v1/dj_cards/skin/1.png", headers=headers).status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/dj_cards/skin/3.png", headers=headers).status_code, 404)
+        card = self.client.post("/api/v1/me/dj_card", json={"skin": 1}, headers=headers).json()["dj_card"]
+        self.assertEqual((card["icon"], card["skin"]), (6, 1))
+        self.assertEqual(self.client.get("/api/v1/djs/%d" % nova["id"], headers=headers).json()["dj_card"], card)
+        for wrong in (3, "1", 1.5):
+            self.assertEqual(self.client.post("/api/v1/me/dj_card", json={"skin": wrong}, headers=headers).status_code, 400)
 
     def test_a_wrong_current_password_or_two_different_new_ones_change_nothing(self):
         from opendmt3.server.services import accounts

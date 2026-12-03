@@ -34,7 +34,9 @@ MOST = {"jacket": (160, 160),
         # A CLUB set's picture is as wide as the game's screen (16 by 9).
         "set": (320, 180), "icon": (512, 256), "plate": (512, 256), "pattern": (512, 256),
         # A crew emblem's plate and pattern are squares (96 pixels in the game's files).
-        "crew_plate": (256, 256), "crew_pattern": (256, 256)}
+        "crew_plate": (256, 256), "crew_pattern": (256, 256),
+        # A note skin's is drawn here (skin): its three notes and its MAX, side by side.
+        "skin": (320, 80)}
 
 
 # What every PNG starts with.
@@ -209,6 +211,32 @@ def available():
         return False
     # Imported: the module is there to use.
     return Image is not None
+
+
+def skin(parts):
+    """A note skin's picture, drawn from the game's own: the first frame of each of its notes (a strip of square frames,
+    one after another), then a frame of its MAX, side by side. PictureError when one of them is no picture."""
+    from PIL import Image
+    width, height = MOST["skin"]
+    side = width // len(parts)
+    drawn = Image.new("RGBA", (side * len(parts), height))
+    for place, data in enumerate(parts):
+        try:
+            with Image.open(io.BytesIO(data)) as picture:
+                if picture.format != "PNG" or picture.width * picture.height > MAX_PIXELS:
+                    raise PictureError("not a picture of a note")
+                picture.load()
+                # The strip's first frame is as wide as the strip is high; a picture of one frame is whole.
+                frame = picture.convert("RGBA").crop((0, 0, min(picture.width, picture.height), picture.height))
+        except PictureError:
+            raise
+        except Exception as e:  # noqa: BLE001  (Pillow raises many kinds for a broken picture; each is one refusal)
+            raise PictureError("it does not decode (%s)" % type(e).__name__) from e
+        frame.thumbnail((side, height), Image.LANCZOS)
+        drawn.paste(frame, (side * place + (side - frame.width) // 2, (height - frame.height) // 2))
+    out = io.BytesIO()
+    drawn.save(out, "PNG")
+    return out.getvalue()
 
 
 def canonical(data, kind, shrink=False):

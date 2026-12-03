@@ -1,7 +1,7 @@
 """The DJ card: what the game shows for a player beside their name, and the choices a player has for it.
 
 The game draws the card from the player's details (0x65): a level, an icon, a title plate with a pattern drawn over
-it, and a one-line comment over the plate. The pictures, and the tables that number them, are in the player's own
+it, and a one-line comment over the plate; and it draws the notes in the skin the details name. The pictures, and the tables that number them, are in the player's own
 game files. Whoever runs the server reads them from there with the song list (catalog.py): the tables go in
 cards.json and the pictures, small as they are, in cards/<kind>/<number>.png, so the site can offer them. Nothing of
 it ships with openDMT3; without it, every card keeps the defaults below.
@@ -27,18 +27,24 @@ log = logging.getLogger("opendmt3.cards")
 FILE = "cards.json"
 FOLDER = "cards"
 KINDS = ("icon", "plate", "pattern")
+# The note skins: how the game draws a player's notes and their judgements. No table numbers them: each is a folder of
+# the game's files, with the notes' own sprites. Offered when the game's files have them.
+SKIN = "skin"
+# What a player chooses for their card.
+CHOICES = KINDS + (SKIN,)
 # A crew's emblem (services/crews.py): a plate with a pattern drawn over it, as the DJ card's title, from tables and
 # pictures of their own in the same files. Kept beside the DJ cards' (cards.json, cards/<kind>/), offered only when the
 # game's files have them.
 CREW_KINDS = ("crew_plate", "crew_pattern")
 # Every kind of picture the server keeps and serves.
-PICTURE_KINDS = KINDS + CREW_KINDS
+PICTURE_KINDS = CHOICES + CREW_KINDS
 # A new crew's emblem: the basic plate and the basic pattern of the game's tables. Plate 0 is the game's "no crew"
 # picture, never a crew's choice; pattern 0 is none (the plate alone).
 CREW_PLATE, CREW_PATTERN = 1, 1
 
 # A new card (each value seen on the game's screen): the basic DJ icon, the Platinum Crew plate, no pattern.
 ICON, PLATE, PATTERN = 1, 0x8001, 0
+NOTES = 0                   # the first note skin, the game's own for a guest
 COMMENT_MAX = 12            # the game sizes the comment's letters for 1 to 12 characters (UserTitleCommentSize)
 RANK = grades.NAMES.index("A")  # the rank a play counts as when its own is not known (a play its bytes do not tell)
 
@@ -59,6 +65,16 @@ TABLES = {
 OPTIONAL_TABLES = ("crew_plate", "crew_pattern", "crew_points")
 # The family of the game's files each kind's pictures are in.
 PICTURES = {"icon": "Icon", "plate": "emblem", "pattern": "emblem", "crew_plate": "emblem", "crew_pattern": "emblem"}
+# The note skins' family and their folders: the notes of STAR and of POP, and the judgements' effects, by the skin's
+# number; and what a skin's picture is made of (pictures.skin): the first frame of its note, its long note and its repeat
+# note, and one frame of its MAX.
+SKINS = "MainGame"
+SKIN_FOLDERS = ("resource\\maingame\\note\\star\\%d\\", "resource\\maingame\\note\\pop\\%d\\",
+                "resource\\maingame\\coolbomb\\%d\\")
+SKIN_NOTES = ("note_basic.png", "longnote.png", "noterepeat.png")
+SKIN_EFFECT, SKIN_EFFECT_FRAME = "max\\", 8
+SKIN_UNUSED = "repeat_num"  # files in those folders the client never opens (two skins have other ones)
+SKINS_MOST = 100            # far past the game's thirteen: where the look for the next one stops
 # The game's modes in the order the client reads the crew points' rows (STAR first): a row each, its bonus for a win,
 # a loss and a challenge.
 CREW_POINT_MODES = 5
@@ -216,6 +232,47 @@ def _each_picture(game, tables):
                 yield kind, number, grade, data
 
 
+def _each_skin(game):
+    """(number, the pictures its own is made of) for each note skin of the game's files, from 0 on. A skin is there when
+    its folders have every file the first one's notes have, for STAR and for POP, and its judgements' effects: the game
+    stops when it loads one that has not. None when the game's files have none of this (another build's), or when they
+    cannot be read: the DJ cards are offered all the same."""
+    try:
+        layers = game.layers(SKINS)
+    except FileNotFoundError:
+        return
+    except (OSError, g.GameError) as e:
+        log.warning("the note skins are left out: %s", e)
+        return
+    with layers:
+        if layers.damaged:
+            log.warning("the note skins are left out: %s", "; ".join(sorted(layers.damaged.values())))
+            return
+        files_of = {}
+        for name in layers.names():
+            folder, _, file_name = name.lower().rpartition("\\")
+            files_of.setdefault(folder + "\\", set()).add(file_name)
+        star, pop, bomb = SKIN_FOLDERS
+        # What the client opens for a skin, by the first one's folders.
+        wanted = {folder: {n for n in files_of.get(folder % 0, ()) if not n.startswith(SKIN_UNUSED)}
+                  for folder in (star, pop)}
+        if not wanted[star] or not wanted[pop]:
+            return
+        for number in range(SKINS_MOST):
+            effects = sorted(n for n in files_of.get(bomb % number + SKIN_EFFECT, ()) if n.endswith(".png"))
+            if not effects or any(not wanted[folder] <= files_of.get(folder % number, set()) for folder in (star, pop)):
+                # The folders are numbered one after another: the first that is not whole ends them.
+                return
+            names = [star % number + name for name in SKIN_NOTES]
+            names.append(bomb % number + SKIN_EFFECT + effects[min(SKIN_EFFECT_FRAME, len(effects) - 1)])
+            try:
+                parts = [layers.read(name) for name in names]
+            except P.PakError as e:
+                log.warning("the note skins from %d on are left out: %s", number, e)
+                return
+            yield number, parts
+
+
 def survey(game):
     """{kind: how many pictures import_from would offer} without saving anything (./dmt3 setup's live check);
     CardError when the tables are missing, OSError when the game's files cannot be opened, GameError when one that
@@ -245,20 +302,27 @@ def import_from(game, data_dir):
     tables, points, levels, crew_points = _tables(game)
     keep = pictures.available()
     # The kinds this reading offers: the DJ cards' always, the crew emblems' when the game's files have them.
-    kinds = [kind for kind in PICTURE_KINDS if kind in tables]
+    kinds = [kind for kind in PICTURE_KINDS if kind in tables or kind == SKIN]
     saved, offered = 0, {kind: [] for kind in kinds}
     for kind in kinds:
         os.makedirs(os.path.join(data_dir, FOLDER, kind), exist_ok=True)
     # Each picture tagged with what it is, its kind riding along with its bytes to its thread.
-    read = (((kind, number, grade), (kind, data)) for kind, number, grade, data in _each_picture(game, tables))
+    def read_all():
+        for kind, number, grade, data in _each_picture(game, tables):
+            yield (kind, number, grade), (kind, data)
+        # A skin's picture is drawn from its sprites: only with Pillow.
+        for number, parts in _each_skin(game) if keep else ():
+            yield (SKIN, number, ""), (SKIN, parts)
 
     def kept(item):
         # In the one form on a picture thread (pictures.in_order); the game's own bytes without Pillow.
         kind, data = item
+        if kind == SKIN:
+            data = pictures.skin(data)
         return pictures.canonical(data, kind) if keep else data
     # Converted side by side, each handed back in the tables' order: the same files and the same tables as one after
     # another (closing: no picture thread outlives the reading, whatever stops it).
-    with contextlib.closing(pictures.in_order(read, kept, None if keep else 1)) as converted:
+    with contextlib.closing(pictures.in_order(read_all(), kept, None if keep else 1)) as converted:
         for (kind, number, grade), data in converted:
             if isinstance(data, pictures.PictureError):
                 # Not offered, as a number without a picture is not: the game would show nothing for it either.
@@ -278,10 +342,12 @@ def import_from(game, data_dir):
     for kind in ("pattern", "crew_pattern"):
         if kind in offered and not any(p["number"] == 0 for p in offered[kind]):
             offered[kind].insert(0, {"number": 0, "grade": ""})
-    # The DJ cards' tables in their order, then the crews' after them when there are any (songlist.py rebuilds them
-    # in this order, so a song list taken gives the same file).
+    # The DJ cards' tables in their order, then the note skins and the crews' after them when there are any (songlist.py
+    # rebuilds them in this order, so a song list taken gives the same file).
     data = dict({kind: offered[kind] for kind in KINDS}, points={str(k): v for k, v in points.items()},
                 levels=levels)
+    if offered[SKIN]:
+        data[SKIN] = offered[SKIN]
     for kind in CREW_KINDS:
         if kind in offered:
             data[kind] = offered[kind]
@@ -390,7 +456,7 @@ def numbers(tables, kind):
     return {item["number"] for item in tables.get(kind, [])}
 
 
-def check(tables, icon=None, plate=None, pattern=None, comment=None):
+def check(tables, icon=None, plate=None, pattern=None, comment=None, skin=None):
     """Refuse a choice the game has no picture for, or a comment it cannot show; values left as None are not checked.
 
     Before the tables are read only the defaults are taken: a number the game does not have may crash it."""
@@ -403,6 +469,8 @@ def check(tables, icon=None, plate=None, pattern=None, comment=None):
         raise CardError("there is no plate %s" % plate, "error.card.plate", number=plate)
     if missing("pattern", pattern, PATTERN):
         raise CardError("there is no plate pattern %s" % pattern, "error.card.pattern", number=pattern)
+    if missing(SKIN, skin, NOTES):
+        raise CardError("there is no note skin %s" % skin, "error.card.skin", number=skin)
     # Counted as the game stores it (UTF-16 places); only printable letters (no line breaks).
     if comment is not None and (len(comment.encode("utf-16-le")) // 2 > COMMENT_MAX or not comment.isprintable()):
         raise CardError("a comment is up to %d characters" % COMMENT_MAX, "error.card.comment", max=COMMENT_MAX)
@@ -416,7 +484,7 @@ def _kept(tables, kind, value, default):
 
 def counts(tables):
     """How many choices of each kind the saved tables offer, as a reading reports them: the DJ cards' kinds always,
-    the crew emblems' when the tables have them."""
+    the note skins and the crew emblems' when the tables have them."""
     return {kind: len(tables.get(kind, [])) for kind in PICTURE_KINDS if kind in KINDS or kind in tables}
 
 
@@ -448,14 +516,25 @@ def shown(row, tables):
             _kept(tables, "pattern", row["pattern"], PATTERN))
 
 
-def of(row, tables, records):
+def skin_shown(row, tables):
+    """The note skin an account plays with: its choice while the tables have it (the game stops at a number it has no
+    folder for), else the game's first."""
+    return _kept(tables, SKIN, row["skin"], NOTES)
+
+
+def of(row, tables, records, crew=None):
     """What the game's 0x65 needs for an account row: experience (the stages cleared's, with an admin's change:
-    players.py), icon, title, comment and the MAX points the song select shows."""
+    players.py), icon, title, comment, note skin, the MAX points the song select shows and the player's crew (as
+    crews.Crews.shown gives it, None: in none), its emblem as the tables have it."""
     from opendmt3.server.services import players
     cleared = records.cleared(row["id"]) if records is not None else []
     icon, plate, pattern = shown(row, tables)
     return {"exp": players.experience(row, experience(tables, cleared)), "icon": icon,
-            "title": title(plate, pattern), "comment": row["comment"], "points": players.points_shown(row)}
+            "title": title(plate, pattern), "comment": row["comment"], "points": players.points_shown(row),
+            "skin": skin_shown(row, tables),
+            "crew": crew and {"id": crew["id"], "name": crew["name"], "points": crew["points"], "place": crew["place"],
+                              "before": crew["before"],
+                              "emblem": emblem(*emblem_shown(crew["plate"], crew["pattern"], tables))}}
 
 
 def view(row, tables, cleared):
@@ -468,6 +547,7 @@ def view(row, tables, cleared):
     shown_level = level(tables, exp)
     # Where that level starts and where the next one does: the gauge of the way to the next level (share()).
     start, next_level = bounds(tables, shown_level)
-    return {"icon": icon, "plate": plate, "pattern": pattern, "comment": row["comment"], "exp": exp,
+    return {"icon": icon, "plate": plate, "pattern": pattern, "comment": row["comment"],
+            "skin": skin_shown(row, tables), "exp": exp,
             "level": shown_level, "level_start": start, "next_level": next_level, "pictures": bool(tables.get("icon")),
             "max_points": players.points_shown(row)}

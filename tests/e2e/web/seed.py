@@ -86,6 +86,7 @@ def main(data):
                 # alone, so its picture is empty).
                 draw.rectangle((0, 24 + 4 * i, size[0], 36 + 4 * i), fill=(255, 179, 61, 160))
             picture.save(os.path.join(data, cards.FOLDER, kind, "%d.png" % number))
+    choices.update(note_skins(data, Image, ImageDraw, cards))
     # Made-up crew emblems (the crews' kinds, 96 x 96): six plates and six patterns, pattern 0 being none, and the
     # crew points a session earns by mode (win, loss, challenge).
     emblems = crew_emblems(data, Image, ImageDraw, cards)
@@ -96,7 +97,7 @@ def main(data):
                        levels=[12, 42, 92, 162, 252, 362, 492, 642, 812, 1002],
                        crew_points=[[12, 0, 0], [12, 0, 0], [10, 0, 0], [20, 13, 5], [15, 0, 0]]), f)
     for login, card in (("BOSS", (3, 32770, 2, "가나다라마바사아자차카타")), ("HANA", (6, 32772, 3, "WWWWWWWWWWWW"))):
-        store.set_card(login, cards.load(data), icon=card[0], plate=card[1], pattern=card[2], comment=card[3])
+        store.set_card(login, cards.load(data), icon=card[0], plate=card[1], pattern=card[2], comment=card[3], skin=card[0])
     # A song list as the launcher saves it, from this made-up data: the Song list tab's upload takes it (run.sh hands
     # it to the browser).
     from opendmt3.server.services import songlist
@@ -206,6 +207,28 @@ def played(rng, mode, song, pattern):
     combo = notes if not any(counts[:2]) else rng.randint(notes // 5, notes - 1)
     return results.stage(mode, song, pattern, rng.randint(215000, 290000), counts, combo, rng.randint(0, 3000),
                          rng.randint(0, 7000))
+
+
+def note_skins(data, Image, ImageDraw, cards):
+    """Made-up note skins (cards.py's kind, 320 x 80): seven, each three round notes of its own colours and shape and a
+    burst after them. {"skin": the numbers}."""
+    os.makedirs(os.path.join(data, cards.FOLDER, cards.SKIN), exist_ok=True)
+    for number in range(7):
+        # Drawn four times as large, then made smaller: round edges.
+        picture = Image.new("RGBA", (1280, 320), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(picture)
+        for place, colour in enumerate(((240, 70, 110), (120, 220, 70), (170, 100, 240))):
+            left = 320 * place
+            rim = (225 - 25 * number, 228 - 18 * number, 235 - 8 * number, 255)
+            draw.ellipse((left + 20, 20, left + 300, 300), fill=rim)
+            draw.ellipse((left + 50, 50, left + 270, 270), fill=tuple(c * (10 - number) // 10 for c in colour) + (255,))
+            # A sign with as many sides as its skin's number and three.
+            draw.regular_polygon((left + 160, 160, 70), 3 + number, rotation=30 * place, fill=(255, 255, 255, 225))
+        for ray in range(6 + 2 * number):
+            turn = 360 * ray // (6 + 2 * number)
+            draw.arc((1000, 40, 1240, 280), turn, turn + 14, fill=(255, 190, 80, 255), width=26)
+        picture.resize((320, 80), Image.LANCZOS).save(os.path.join(data, cards.FOLDER, cards.SKIN, "%d.png" % number))
+    return {cards.SKIN: list(range(7))}
 
 
 def crew_emblems(data, Image, ImageDraw, cards):

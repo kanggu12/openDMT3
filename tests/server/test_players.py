@@ -27,6 +27,7 @@ from tests.server.test_web import WEB
 TABLES = {"icon": [{"number": 1, "grade": ""}, {"number": 6, "grade": "S"}],
           "plate": [{"number": 32768, "grade": ""}, {"number": 32769, "grade": ""}],
           "pattern": [{"number": 0, "grade": ""}, {"number": 7, "grade": "A"}],
+          "skin": [{"number": 0, "grade": ""}, {"number": 3, "grade": ""}],
           "points": {"1": 9}, "levels": [12, 42, 92]}
 
 
@@ -222,7 +223,7 @@ class GameAnswerTest(game.LoopTest):
 
     async def test_a_decorated_card_with_its_points_and_level_is_served(self):
         # The player's own choices (the account page's), an admin's MAX points and level.
-        self.accounts.set_card("NOVA", TABLES, icon=6, plate=32768, pattern=7, comment="MADE UP")
+        self.accounts.set_card("NOVA", TABLES, icon=6, plate=32768, pattern=7, comment="MADE UP", skin=3)
         self.players.set_points("NOVA", 4200)
         self.players.set_level("NOVA", 3, TABLES, earned=0)
         await self.card(self.row["card"])
@@ -233,8 +234,7 @@ class GameAnswerTest(game.LoopTest):
         # Level 3's start (43), which the game's own table shows as Lv 3.
         self.assertEqual(struct.unpack_from("<I", info, messages.EXP_AT)[0], 43)
         self.assertEqual(struct.unpack_from("<I", info, messages.POINTS_AT)[0], 4200)
-        # The note skin after the comment stays 0 (the one folder every client has).
-        self.assertEqual(info[78:82], bytes(4))
+        self.assertEqual(struct.unpack_from("<I", info, messages.SKIN_AT)[0], 3)
         self.players.set_unlimited("NOVA", True)
         await self.card(self.row["card"])
         info = (await self.login_answer())["info"]
@@ -321,10 +321,10 @@ class AdminPlayerPageTest(ApiBase):
         self.assertIn('aria-checked="true"', page)
         self.assertIn("The level is 3 now.", self.post("/admin/players/NOVA", action="level_set", level="3").text)
         self.assertIn("Lv 3", self.client.get("/dj/%d" % self.nova["id"]).text)
-        self.post("/admin/players/NOVA", action="card", icon="6", plate="32768", pattern="7", comment="MADE UP")
+        self.post("/admin/players/NOVA", action="card", icon="6", plate="32768", pattern="7", comment="MADE UP", skin="3")
         row = self.site.accounts().by_login("NOVA")
-        self.assertEqual((row["icon"], row["plate"], row["pattern"], row["comment"], row["max_points"],
-                          row["unlimited_points"]), (6, 32768, 7, "MADE UP", 250, 1))
+        self.assertEqual((row["icon"], row["plate"], row["pattern"], row["comment"], row["skin"], row["max_points"],
+                          row["unlimited_points"]), (6, 32768, 7, "MADE UP", 3, 250, 1))
         # A ban asks first in the site's own dialog, then says the reason on the page.
         page = self.client.get("/admin/players/NOVA").text
         self.assertIn('data-ask="Ban NOVA?"', page)

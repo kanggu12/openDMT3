@@ -1093,6 +1093,14 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .choices-plate { grid-template-columns: repeat(auto-fill, minmax(204px, 1fr)); }
 /* Patterns keep the plate's own width, so their columns are that wide too: the gap between them stays the grid's step. */
 .choices-pattern { grid-template-columns: repeat(auto-fill, minmax(0, 204px)); }
+/* The note skins, on the dark of the game's panel, as the notes are seen while playing: the one now over the others. */
+.choices-skin { grid-template-columns: repeat(auto-fill, minmax(min(204px, 100%), 1fr)); }
+.choices-skin .choice { padding: 10px 12px; border-radius: 4px; background: #0b0e15; }
+.choices-skin .choice img { max-width: 240px; margin: 0 auto; border-radius: 0; outline-offset: 6px; }
+.skin-field .picker { margin-top: 2px; }
+.skin-now { display: block; width: 344px; max-width: 100%; padding: 10px 12px; border-radius: 4px; background: #0b0e15;
+            box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--seam); }
+.skin-now img { display: block; width: 100%; height: auto; }
 .choice { position: relative; display: block; cursor: pointer; }
 .choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 /* The ring of the chosen one lies inside its picture's edge: at the box's edge (the last of a row, the first under its

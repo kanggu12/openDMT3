@@ -62,6 +62,16 @@ class CardsImportTest(FolderCase):
         self.game = g.Game.find(self.tmp)
         self.data = os.path.join(self.tmp, "data")
 
+    def test_a_note_skin_the_tables_lack_is_refused_and_never_sent(self):
+        offered = {"skin": [{"number": 0, "grade": ""}, {"number": 1, "grade": ""}]}
+        cards.check(offered, skin=1)
+        for tables, number in ((offered, 2), (offered, "1"), (offered, True), ({}, 1)):
+            with self.subTest(tables=tables, number=number), self.assertRaises(cards.CardError) as caught:
+                cards.check(tables, skin=number)
+            self.assertEqual(caught.exception.key, "error.card.skin")
+        # One chosen with other client data: the game's first, which every build has (a number without a folder stops it).
+        self.assertEqual([cards.skin_shown({"skin": n}, t) for n, t in ((1, offered), (2, offered), (1, {}))], [1, 0, 0])
+
     def test_the_survey_counts_what_the_reading_offers_without_saving(self):
         counts = cards.survey(self.game)
         self.assertFalse(os.path.exists(self.data))
@@ -164,7 +174,7 @@ class CardTest(unittest.TestCase):
         self.assertEqual([cards.share(card(e)) for e in (0, 6, 12, 13, 42, 43, 10 ** 6)], [0, 46, 92, 0, 96, 100, 100])
         self.assertIsNone(cards.share({"exp": 5, "level": None, "level_start": None, "next_level": None}))
         # The card the pages and the API show carries both bounds (an admin's change of 20 on no plays: level 2).
-        row = {"icon": 1, "plate": 32769, "pattern": 0, "comment": "", "exp_extra": 20, "max_points": 0,
+        row = {"icon": 1, "plate": 32769, "pattern": 0, "comment": "", "skin": 0, "exp_extra": 20, "max_points": 0,
                "unlimited_points": 0}
         shown = cards.view(row, self.TABLES, [])
         self.assertEqual((shown["exp"], shown["level"], shown["level_start"], shown["next_level"]), (20, 2, 13, 43))

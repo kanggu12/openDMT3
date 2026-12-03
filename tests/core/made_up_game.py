@@ -51,6 +51,20 @@ def png(width, height, colour=(200, 40, 120, 255)):
     return out.getvalue()
 
 
+def strip(shade):
+    """A note's sprite as the game keeps it, made up: two square frames side by side, the first of one shade, the second
+    white; None without Pillow."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    picture = Image.new("RGBA", (32, 16), (255, 255, 255, 255))
+    picture.paste((shade, 1, 2, 255), (0, 0, 16, 16))
+    out = io.BytesIO()
+    picture.save(out, "PNG")
+    return out.getvalue()
+
+
 def table(*lines):
     """A table as the game writes most of them: plain text, commas, Windows line ends."""
     return "".join(line + "\r\n" for line in lines).encode("ascii")
@@ -153,6 +167,30 @@ class GameCase(FolderCase):
             "Made\\Crew\\Plate\\a_ring.png": png(96, 96, (30, 30, 30, 255)),
             "Made\\Crew\\empty.png": png(4, 4, (0, 0, 0, 0)),
             "Made\\Crew\\Pattern\\basic_star.png": png(96, 96, (40, 40, 40, 255))}))
+        self.game = g.Game.find(self.tmp)
+
+    def skins(self):
+        """The files of four note skins, all made up, each folder with the same sprites (a strip of two square frames
+        each, the second white) and one more the client never opens, named by its mode in the first skin alone; the
+        third skin has a sprite fewer for POP, so the list ends before it."""
+        from opendmt3.server.services import cards
+        star, pop, bomb = cards.SKIN_FOLDERS
+        files = {}
+        for number in range(4):
+            for mode, folder in (("star", star), ("pop", pop)):
+                for at, name in enumerate(cards.SKIN_NOTES + ("line.png",)):
+                    if (number, mode, name) != (2, "pop", "line.png"):
+                        files[(folder % number) + name] = strip(40 * number + at)
+                files[(folder % number) + "%s_%s.png" % (cards.SKIN_UNUSED, "a" if number else mode)] = png(8, 8)
+            for frame in range(3):
+                files[bomb % number + cards.SKIN_EFFECT + "max_%02d.png" % frame] = png(32, 32, (9, frame, number, 255))
+        # The paths start as the game writes them (the reader looks for that start; the rest in any letter case).
+        return {"R" + name[1:]: data for name, data in files.items()}
+
+    def add_skins(self, files=None):
+        """The note skins (or `files`) in their family's archive. Found again after."""
+        from opendmt3.server.services import cards
+        self._pak(os.path.join(self.pack, "%s.pak" % cards.SKINS), self.skins() if files is None else files)
         self.game = g.Game.find(self.tmp)
 
     def unreadable(self, path, files):

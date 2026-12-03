@@ -443,6 +443,69 @@ class SetsSongListTest(GameCase):
 
 
 @unittest.skipUnless(pictures.available(), "needs Pillow")
+class SkinSongListTest(GameCase):
+    """The note skins read from the game's files with the DJ cards, and a song list that carries them."""
+
+    def read(self):
+        data = os.path.join(self.tmp, "direct")
+        return data, catalog.read(self.tmp, data, now=1000)
+
+    def test_the_whole_skins_are_offered_each_with_its_notes_drawn_side_by_side(self):
+        from PIL import Image
+        self.add_skins()
+        data, report = self.read()
+        tables = cards.load(data)
+        # The third lacks a sprite for POP: the list ends before it, the one after it with it (the client would stop on
+        # a skin that is not whole); a file the client never opens makes no skin less whole.
+        self.assertEqual(tables["skin"], [{"number": 0, "grade": ""}, {"number": 1, "grade": ""}])
+        self.assertEqual(list(tables), ["icon", "plate", "pattern", "points", "levels", "skin"])
+        self.assertEqual(cards.counts(tables), {"icon": 2, "plate": 2, "pattern": 2, "skin": 2})
+        self.assertIn("2 patterns, 2 note skins", catalog.line("cards", report))
+        self.assertIn("노트 스킨 2개", catalog.line("cards", report, "ko"))
+        with Image.open(cards.picture(data, "skin", 1)) as picture:
+            # The first frame of each note, then a frame of its MAX (the last of three here).
+            self.assertEqual(picture.size, (320, 80))
+            self.assertEqual([picture.getpixel((40 + 80 * i, 40)) for i in range(4)],
+                             [(40, 1, 2, 255), (41, 1, 2, 255), (42, 1, 2, 255), (9, 2, 1, 255)])
+
+    def test_the_song_list_carries_them_and_takes_in_byte_for_byte(self):
+        self.add_skins()
+        direct, _ = self.read()
+        out = os.path.join(self.tmp, songlist.NAME)
+        manifest, _ = sources.save(self.tmp, out, now=1000)
+        self.assertEqual(manifest["cards"], {"icon": 2, "plate": 2, "pattern": 2, "skin": 2})
+        data = os.path.join(self.tmp, "taken")
+        songlist.take(out, data, now=2000)
+        taken, read = tree(data), tree(direct)
+        for name in (cards.FILE, os.path.join(cards.FOLDER, "skin", "0.png"), os.path.join(cards.FOLDER, "skin", "1.png")):
+            self.assertEqual(taken[name], read[name], name)
+        # A version 2 song list has none: one that says so is not as openDMT3 saves it.
+        wrong = os.path.join(self.tmp, "v2.zip")
+        with zipfile.ZipFile(out) as src, zipfile.ZipFile(wrong, "w") as dst:
+            for info in src.infolist():
+                dst.writestr(info, json.dumps(dict(manifest, version=2)).encode() if info.filename == "manifest.json"
+                             else src.read(info))
+        with self.assertRaises(songlist.SongListError) as caught:
+            songlist.take(wrong, os.path.join(self.tmp, "v2"))
+        self.assertEqual(caught.exception.key, "error.songlist.shape")
+
+    def test_files_without_them_or_that_cannot_be_read_leave_the_dj_cards_as_they_are(self):
+        # No such file: nothing of it in the tables.
+        data, _ = self.read()
+        self.assertNotIn("skin", cards.load(data))
+        # The file cut short.
+        self.add_skins()
+        path = os.path.join(self.pack, "%s.pak" % cards.SKINS)
+        with open(path, "r+b") as f:
+            f.truncate(os.path.getsize(path) // 2)
+        with self.assertLogs("opendmt3.cards", "WARNING") as said:
+            data, report = self.read()
+        self.assertIn("the note skins are left out", said.output[0])
+        self.assertNotIn("skin", cards.load(data))
+        self.assertNotIn("cards", report["missing"])
+
+
+@unittest.skipUnless(pictures.available(), "needs Pillow")
 class CrewSongListTest(GameCase):
     """The crews' tables and pictures (their emblems, their points) read from the game's files with the DJ cards, and
     a song list that carries them."""

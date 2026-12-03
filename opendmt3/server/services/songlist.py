@@ -7,12 +7,12 @@ and the DJ cards, exactly as a server keeps them after reading a game folder, an
   jackets/<number>.png        each song's jacket
   sets/<number>.png           in version 3, each CLUB set's picture
   cards.json                  the DJ cards' tables (and, in version 2, the crews': their emblems and points)
-  cards/<kind>/<number>.png   each DJ card picture (kind: icon, plate or pattern), and in version 2 each crew emblem
-                              picture (kind: crew_plate or crew_pattern)
+  cards/<kind>/<number>.png   each DJ card picture (kind: icon, plate or pattern), in version 2 each crew emblem
+                              picture (kind: crew_plate or crew_pattern), and in version 3 each note skin's (kind: skin)
 
-Version 2 is version 1 with the crews' tables and pictures. Version 3 adds CLUB's sets and keeps the experience points
-of every rank (versions 1 and 2 have an A's alone); every song list is saved as version 3 now, and the older two are
-still taken.
+Version 2 is version 1 with the crews' tables and pictures. Version 3 adds CLUB's sets and the note skins, and keeps
+the experience points of every rank (versions 1 and 2 have an A's alone); every song list is saved as version 3 now,
+and the older two are still taken.
 
 save() makes one from a data folder a reading just filled (sources.save reads any form into one first); take() takes
 one into a server's data folder, with the same result as reading the game folder it was saved from: the same
@@ -45,7 +45,8 @@ from opendmt3.server.services import cards, catalog, files, pictures, progress
 # What a song list says it is, and the newest version of its form this openDMT3 writes and reads.
 FORMAT = "openDMT3 song list"
 VERSION = 3
-# The first version that may hold the crews' parts, and the first with CLUB's sets and every rank's experience points.
+# The first version that may hold the crews' parts, and the first with CLUB's sets, the note skins and every rank's
+# experience points.
 CREWS_FROM = 2
 SETS_FROM_VERSION = 3
 # The name the launcher and ./dmt3 save it under: in lowercase, the tool and what it is, as the release's files are
@@ -74,11 +75,11 @@ NAMES = (
     (re.compile(r"cards\.json"), "cards"),
     (re.compile(r"jackets/([1-9][0-9]{0,4}|0)\.png"), "jacket"),
     (re.compile(r"sets/([1-9][0-9]{0,3}|0)\.png"), "set"),
-    (re.compile(r"cards/(icon|plate|pattern|crew_plate|crew_pattern)/([1-9][0-9]{0,4}|0)\.png"), "card"),
+    (re.compile(r"cards/(icon|plate|pattern|skin|crew_plate|crew_pattern)/([1-9][0-9]{0,4}|0)\.png"), "card"),
 )
 # The folders those names are in, which some tools list as entries of their own.
-FOLDERS = ("jackets/", "sets/", "cards/", "cards/icon/", "cards/plate/", "cards/pattern/", "cards/crew_plate/",
-           "cards/crew_pattern/")
+FOLDERS = ("jackets/", "sets/", "cards/", "cards/icon/", "cards/plate/", "cards/pattern/", "cards/skin/",
+           "cards/crew_plate/", "cards/crew_pattern/")
 # A song's fields, in the order the song list's reader writes them (discstock.parse), and the longest text any of them
 # holds (a whole game's longest title is 36 characters).
 SONG_FIELDS = ("number", "name", "title", "genre", "composer", "star", "pop")
@@ -94,8 +95,8 @@ CARD_NUMBER_MOST = 0xFFFF
 LEVEL_MOST = 99
 POINTS_MOST = 10_000_000
 LEVELS_MOST = 1000
-# The cards.json fields, in the order cards.import_from writes them: the DJ cards' always, then the crews' that the
-# reading found (version 2).
+# The cards.json fields, in the order cards.import_from writes them: the DJ cards' always, then the note skins (version
+# 3) and the crews' (version 2) that the reading found.
 CARD_FIELDS = cards.KINDS + ("points", "levels")
 CREW_FIELDS = cards.CREW_KINDS + ("crew_points",)
 # A crew point table's numbers: one row a mode, a win's, a loss's and a challenge's bonus.
@@ -299,7 +300,7 @@ def take(path, data_dir, now=None, shown_as=None):
                 for number, data in kept.items():
                     _write(os.path.join(folder, "%d.png" % number), data)
         if "cards" not in missing:
-            # Each kind the tables offer: the DJ cards', and the crew emblems' of a version 2 song list.
+            # Each kind the tables offer: the DJ cards', and the note skins' and the crew emblems' a list has.
             for kind in (k for k in cards.PICTURE_KINDS if k in tables):
                 folder = os.path.join(staging, cards.FOLDER, kind)
                 os.makedirs(folder)
@@ -429,7 +430,7 @@ def _check(z):
         for name in sorted(n for n, k in kinds.items() if k == "card"):
             _, kind, file_name = name.split("/")
             number = int(file_name[:-4])
-            # Only pictures the tables offer (a crew emblem's only in a song list whose tables have the crews').
+            # Only pictures the tables offer (a note skin's and a crew emblem's only when the tables have theirs).
             if tables is None or kind not in tables or number not in {item["number"] for item in tables[kind]}:
                 raise _entry_error(name)
             yield (name, kind, number), (name, kind)
@@ -474,9 +475,8 @@ def _manifest(data):
                                                              or _whole(manifest["jackets"], 0, SONGS_MOST)):
         raise _shape("manifest", "its counts")
     counts = manifest["cards"]
-    # The DJ cards' kinds, and in version 2 the crew emblems' too when it holds them.
-    known = [set(cards.KINDS)] + ([set(cards.PICTURE_KINDS)] if version >= CREWS_FROM else [])
-    if counts is not None and not (isinstance(counts, dict) and set(counts) in known
+    # The DJ cards' kinds, and the note skins and the crew emblems (both of their kinds) when its version may hold them.
+    if counts is not None and not (isinstance(counts, dict) and set(counts) - _extra(counts, version) == set(cards.KINDS)
                                    and all(_whole(v, 0, CARD_NUMBER_MOST + 1) for v in counts.values())):
         raise _shape("manifest", "its DJ cards' counts")
     missing, reasons = manifest["missing"], manifest["reasons"]
@@ -489,6 +489,17 @@ def _manifest(data):
             and all(v is None or (isinstance(v, str) and v in errors.TEXT) for v in reasons.values())):
         raise _shape("manifest", "why parts are missing")
     return manifest
+
+
+def _extra(fields, version):
+    """The kinds beyond the DJ cards' own among `fields` that a song list of `version` may hold: the crew emblems' (both
+    of them, or none) and the note skins'."""
+    extra = set()
+    if version >= CREWS_FROM and set(cards.CREW_KINDS) <= set(fields):
+        extra |= set(cards.CREW_KINDS)
+    if version >= SETS_FROM_VERSION and cards.SKIN in fields:
+        extra.add(cards.SKIN)
+    return extra
 
 
 def _listed(data, version):
@@ -542,12 +553,13 @@ def _songs(shaped):
 
 
 def _tables(data, version=1):
-    """The DJ cards' tables (and in version 2 the crews' the reading found), checked and rebuilt in the order
+    """The DJ cards' tables (and the crews' and the note skins the reading found), checked and rebuilt in the order
     cards.import_from writes them."""
     shaped = _json(data, "DJ cards")
-    crews = set(shaped) - set(CARD_FIELDS) if isinstance(shaped, dict) else set()
-    if not isinstance(shaped, dict) or not set(CARD_FIELDS) <= set(shaped) or not crews <= set(CREW_FIELDS) \
-            or (crews and version < CREWS_FROM):
+    # What a list of this version may hold beside the DJ cards' own.
+    more = (set(CREW_FIELDS) if version >= CREWS_FROM else set()) | ({cards.SKIN} if version >= SETS_FROM_VERSION
+                                                                     else set())
+    if not isinstance(shaped, dict) or not set(CARD_FIELDS) <= set(shaped) or not set(shaped) <= set(CARD_FIELDS) | more:
         raise _shape("DJ cards", "its tables")
     # Each DJ card kind's choices, in the reading's order.
     tables = {kind: _choices(shaped[kind], kind) for kind in cards.KINDS}
@@ -569,6 +581,8 @@ def _tables(data, version=1):
             and all(_whole(v, 0, POINTS_MOST * 100) for v in levels)):
         raise _shape("DJ cards", "the levels")
     tables["levels"] = list(levels)
+    if cards.SKIN in shaped:
+        tables[cards.SKIN] = _choices(shaped[cards.SKIN], cards.SKIN)
     # The crews' after them, in the reading's order: the emblems' plates and patterns, then the crew points.
     for kind in cards.CREW_KINDS:
         if kind in shaped:

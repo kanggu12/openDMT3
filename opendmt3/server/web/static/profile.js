@@ -31,8 +31,9 @@
     if (!preview) { return; }
     form.addEventListener("change", function (event) {
       var input = event.target;
-      if (input.type !== "radio" || !/^(icon|plate|pattern)$/.test(input.name)) { return; }
-      var picture = preview.querySelector('[data-kind="' + input.name + '"]');
+      if (input.type !== "radio" || !/^(icon|plate|pattern|skin)$/.test(input.name)) { return; }
+      // On the card, or beside it (the note skin's).
+      var picture = form.querySelector('[data-kind="' + input.name + '"]');
       if (picture) {
         // Pattern 0 is none: the plate alone, as the game draws it.
         picture.hidden = input.name === "pattern" && input.value === "0";
