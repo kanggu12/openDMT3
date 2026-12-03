@@ -41,11 +41,20 @@ EXP_MOST = 200
 # The results of these modes kept from one card login (a login is one session; as with its stages, room to spare).
 RESULTS_MOST = 3
 
-# CREW CHALLENGE's sets as they were last made, their messages, and each mission by its number.
+# CREW CHALLENGE's sets as they were last made, their messages, and each mission by its number, with what the game shows of its
+# set ("of").
 Lists = collections.namedtuple("Lists", "sets messages missions")
 # What one login is sent: the crews to race ({number: (name, message)}), the messages of the player's own, the members of
 # their crew they may race ({number: name}), and the missions as they are now (Lists).
 Login = collections.namedtuple("Login", "crews own members lists")
+
+
+def _seen(of):
+    """What the game shows of a mission's set: a change of it is one a cabinet that has it must come back for. A crew mission
+    is in none on the game's screens."""
+    if of["kind"] == cm.CREW_MISSION:
+        return None
+    return tuple(of[name] for name in ("title", "words", "level", "picture", "starts", "ends"))
 
 
 def counted(result):
@@ -72,7 +81,7 @@ class CrewModes:
             return kept[2]
         sets = missions.Missions(connection).sets(songs)
         if kept is None or kept[2].sets != sets:
-            found = {m["number"]: m for each in sets for m in each["missions"]}
+            found = {m["number"]: dict(m, of=_seen(each)) for each in sets for m in each["missions"]}
             lists = Lists(sets, tuple(missions.list_messages(sets)), found)
         else:
             lists = kept[2]
@@ -240,18 +249,24 @@ async def logged_in(server, conn, answer):
     await conn.send_all(out + answer.own)
 
 
+def _playing(conn):
+    """Whether a card's session goes on there. One that ended keeps its number for the result that may come after its end; a
+    race or a mission that failed sends none."""
+    return conn.session is not None and conn.ending is None
+
+
 async def renew(server):
     """Let go of the cabinets where nobody has played for QUIET_SECONDS and whose lists are out of date."""
     now = time.monotonic()
     with server.lock:
-        quiet = [c for c in server.connections if c.online and c.session is None and now - c.quiet > QUIET_SECONDS
+        quiet = [c for c in server.connections if c.online and not _playing(c) and now - c.quiet > QUIET_SECONDS
                  and (c.crews or c.missions is not None)]
     for conn in quiet:
         stale = await server.read(lambda accounts, records, conn=conn: server.crew_modes.out_of_date(accounts.db, conn))
         if not stale:
             # Looked at again once more of that time has gone by.
             conn.quiet = now
-        elif conn.session is None and conn.online:
+        elif not _playing(conn) and conn.online:
             log.info("%s: its crews and missions are out of date: let go, to come back for the new ones", conn.address)
             conn.writer.close()
 
@@ -294,6 +309,11 @@ async def result(server, conn, msg, not_kept):
         not_kept(conn, "a %s this login was not sent" % what if name is None else "more than %d crew results on one card"
                  " login" % RESULTS_MOST)
         return
+    scores = [read["score"]] if msg[0] == 0x82 else [*read["scores"], read["bonus"], *read["opponent_scores"],
+                                                     read["opponent_bonus"]]
+    if max(scores) > messages.STAGE_MOST:
+        not_kept(conn, "a %s with a score of %d" % (what, max(scores)))
+        return
     if msg[0] == 0x82 and not missions.met(of["needs"], read):
         log.info("%s %s: %s played, not cleared (%s), score %d", conn.address, conn.player, what, name, read["score"])
         conn.session = None
@@ -309,11 +329,6 @@ async def result(server, conn, msg, not_kept):
     else:
         log.info("%s %s: %s (%s) %s, %d to %d", conn.address, row["login_id"], what, name,
                  "won" if read["won"] else "lost", sum(read["scores"]) + read["bonus"],
-    scores = [read["score"]] if msg[0] == 0x82 else [*read["scores"], read["bonus"], *read["opponent_scores"],
-                                                     read["opponent_bonus"]]
-    if max(scores) > messages.STAGE_MOST:
-        not_kept(conn, "a %s with a score of %d" % (what, max(scores)))
-        return
                  sum(read["opponent_scores"]) + read["opponent_bonus"])
     # The session ended with it; the next card starts the next one.
     conn.session = None

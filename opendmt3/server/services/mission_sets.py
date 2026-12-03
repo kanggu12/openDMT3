@@ -9,7 +9,8 @@ Nothing of the game has missions in it: its own service sent them.
 A mission is {"number", "kind", "set" (its set's number, 0 for a crew mission), "place" (from 1), "title", "stages", "needs",
 "first" and "again" (what it earns: [MAX points, crew MAX points]), "people" (how many of the crew clear a crew mission, else
 0)}; a set is {"number", "kind", "source", "key", "title", "words", "level", "picture", "starts", "ends", "missions"}. Numbers
-name them to the game and in the clears: the starter sets' stay the same for good, a week's are its own.
+name them to the game and in the clears: a set's is its own, a mission's is made of what it is, so one whose charts are others
+since the song list changed is another mission, which nobody cleared yet.
 """
 
 import hashlib
@@ -17,8 +18,10 @@ import hashlib
 from opendmt3.server import crew_messages as cm
 from opendmt3.server.services import activity
 
-# Where the numbers of each source start: a week has WEEK_ROOM of them, from its days since 1970.
+# Where the numbers of each source start: a week's sets have WEEK_ROOM of them from its days since 1970; the missions made
+# here are MADE_ROOM from MADE_FROM (a number of the game's is below 2,147,483,648).
 WEEK_FROM, WEEK_ROOM, ADMIN_FROM = 100_000, 20, 10_000_000
+MADE_FROM = MADE_ROOM = 1_000_000_000
 # Where a set comes from.
 STARTER, WEEK, ADMIN = "starter", "week", "admin"
 # The key of this week's crew missions (the other sets' are with them below).
@@ -122,16 +125,25 @@ def _stages(songs, numbers, pattern, effects):
             for number in numbers]
 
 
-def _made(songs, seed, kind, set_number, first_number, specs, people=None):
+def _number(seed, stages, needs):
+    """The number of a mission made from `seed`, of the charts it has and what it needs: the same for the same on every
+    server and every Python, another as soon as one of them is."""
+    what = "%s %s %s" % (seed, [(s["song"], s["pattern"], s["effects"]) for s in stages], sorted(needs.items()))
+    return MADE_FROM + int.from_bytes(hashlib.sha256(what.encode("ascii")).digest()[:8], "big") % MADE_ROOM
+
+
+def _made(songs, seed, kind, set_number, specs, people=None):
     """The missions of one set's specs, their charts drawn from the song list (the same for the same seed and songs); those
     the song list has no charts for are left out."""
     out, used = [], set()
     for i, (title, pattern, low, high, needs, points, crew_points, effects) in enumerate(specs):
-        numbers = _charts(songs, "%s:%d" % (seed, i), pattern, low, high, used)
+        own = "%s:%d" % (seed, i)
+        numbers = _charts(songs, own, pattern, low, high, used)
         if numbers is None:
             continue
-        out.append({"number": first_number + i, "kind": kind, "set": set_number, "place": len(out) + 1, "title": title,
-                    "stages": _stages(songs, numbers, pattern, effects), "needs": dict(needs),
+        stages = _stages(songs, numbers, pattern, effects)
+        out.append({"number": _number(own, stages, needs), "kind": kind, "set": set_number, "place": len(out) + 1,
+                    "title": title, "stages": stages, "needs": dict(needs),
                     # Again earns a fifth of the first time's.
                     "first": [points, crew_points], "again": [points // 5, crew_points // 5],
                     "people": people[i] if people else 0})
@@ -143,7 +155,7 @@ def starter(songs):
     out = []
     for i, (key, title, words, level, picture, specs) in enumerate(SETS):
         number = (i + 1) * 100
-        made = _made(songs, "openDMT3 " + key, cm.CHALLENGE, number, number + 1, specs)
+        made = _made(songs, "openDMT3 " + key, cm.CHALLENGE, number, specs)
         if made:
             out.append({"number": number, "kind": cm.CHALLENGE, "source": STARTER, "key": key, "title": title, "words": words,
                         "level": level, "picture": picture, "starts": None, "ends": None, "missions": made})
@@ -158,11 +170,11 @@ def weekly(songs, now):
     key, title, words, level, picture, specs = WEEKLY
     week = {"source": WEEK, "starts": starts, "ends": ends}
     out = []
-    special = _made(songs, "openDMT3 %s %d" % (key, day), cm.SPECIAL, number, number + 1, specs)
+    special = _made(songs, "openDMT3 %s %d" % (key, day), cm.SPECIAL, number, specs)
     if special:
         out.append(dict(week, number=number, kind=cm.SPECIAL, key=key, title=title, words=words, level=level,
                         picture=picture, missions=special))
-    crew = _made(songs, "openDMT3 crew %d" % day, cm.CREW_MISSION, 0, number + 11, [spec for spec, _ in CREW_WEEKLY],
+    crew = _made(songs, "openDMT3 crew %d" % day, cm.CREW_MISSION, 0, [spec for spec, _ in CREW_WEEKLY],
                  [people for _, people in CREW_WEEKLY])
     if crew:
         out.append(dict(week, number=number + 10, kind=cm.CREW_MISSION, key=CREW_KEY, title="CREW MISSION",

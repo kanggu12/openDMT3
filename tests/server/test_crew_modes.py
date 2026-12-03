@@ -119,6 +119,23 @@ class MadeSetsTest(unittest.TestCase):
         self.assertEqual(mission_sets.starter(old) + mission_sets.weekly(old, self.NOW), [])
 
 
+    def test_a_mission_whose_charts_change_is_another_one(self):
+        # CREWMODE-26: a song more in the list draws other charts for some missions; their clears are not the new ones'.
+        def numbers(songs):
+            return {m["number"]: (s["key"], m["title"], m["stages"], m["needs"]) for s in
+                    mission_sets.starter(songs) + mission_sets.weekly(songs, self.NOW) for m in s["missions"]}
+        before, after = numbers(song_list(40)), numbers(song_list(41))
+        self.assertEqual(before, numbers(song_list(40)))
+        same = set(before) & set(after)
+        self.assertTrue(same and len(same) < len(before) == len(after) == 41, len(same))
+        for number in same:
+            self.assertEqual(before[number], after[number])
+        # Each stays in its place of its set, and none of the numbers is one an admin's mission may have.
+        self.assertEqual([of[:2] for of in before.values()], [of[:2] for of in after.values()])
+        for number in set(before) | set(after):
+            self.assertTrue(mission_sets.MADE_FROM <= number < 1 << 31)
+
+
 class MessagesTest(unittest.TestCase):
 
     def test_a_races_end_as_a_real_game_sent_it(self):
@@ -264,23 +281,6 @@ class DatabaseTest(unittest.TestCase):
         self.assertEqual([(c["number"], c["name"]) for c in races.game_crews({"races": [crew, gone]}, self.songs)],
                          [(230, "OLD ONE")])
 
-    def test_races_are_counted_for_the_crew_and_the_player(self):
-        # CREWMODE-08
-        crew = self.crews.make(self.nova["id"], "ONE", "NOVA")
-        now = int(time.time())
-        for won, kind, opponent in ((True, cm.CREW_RACE, 230), (False, cm.CREW_RACE, 230), (True, cm.CREW_RACE, 231),
-                                    (True, cm.MEMBER_RACE, self.rio["id"])):
-            read = cm.race_result(race(self.nova["id"], opponent, kind, won))
-            self.races.keep(self.nova["id"], None, read, "NAME %d" % opponent, now)
-        self.assertEqual(self.races.crew_records(crew), {230: (1, 1), 231: (1, 0)})
-        self.assertEqual(self.races.member_records(self.nova["id"]), {self.rio["id"]: (1, 0)})
-        self.assertEqual((self.races.totals(crew_id=crew), self.races.won(self.nova["id"])), ((2, 1), 2))
-        # Newest first, the totals with the bonus; a race against a member is the player's, not the crew's.
-        self.assertEqual([(r["opponent_name"], r["won"], r["score"], r["opponent_score"]) for r in
-                          self.races.recent(crew_id=crew)],
-                         [("NAME 231", 1, 810050, 600), ("NAME 230", 0, 810050, 600), ("NAME 230", 1, 810050, 600)])
-        self.assertEqual(len(self.races.recent(account_id=self.nova["id"])), 4)
-
     def test_a_course_no_cabinet_played_is_raced_by_nobody(self):
         # CREWMODE-27: a stage's bytes as a cabinet sent them go to every other one.
         self.crews.make(self.nova["id"], "ONE", "NOVA")
@@ -343,13 +343,30 @@ class DatabaseTest(unittest.TestCase):
                          [("ALL", "DJ9", 30)] + [("CREW%d" % n, "DJ%d" % n, 30) for n in range(4)])
         self.assertEqual([(m["dj"], m["score"]) for m in members], [("DJ%d" % n, 600000 + 3 * n) for n in (9, 8, 7, 6)])
 
+    def test_races_are_counted_for_the_crew_and_the_player(self):
+        # CREWMODE-08
+        crew = self.crews.make(self.nova["id"], "ONE", "NOVA")
+        now = int(time.time())
+        for won, kind, opponent in ((True, cm.CREW_RACE, 230), (False, cm.CREW_RACE, 230), (True, cm.CREW_RACE, 231),
+                                    (True, cm.MEMBER_RACE, self.rio["id"])):
+            read = cm.race_result(race(self.nova["id"], opponent, kind, won))
+            self.races.keep(self.nova["id"], None, read, "NAME %d" % opponent, now)
+        self.assertEqual(self.races.crew_records(crew), {230: (1, 1), 231: (1, 0)})
+        self.assertEqual(self.races.member_records(self.nova["id"]), {self.rio["id"]: (1, 0)})
+        self.assertEqual((self.races.totals(crew_id=crew), self.races.won(self.nova["id"])), ((2, 1), 2))
+        # Newest first, the totals with the bonus; a race against a member is the player's, not the crew's.
+        self.assertEqual([(r["opponent_name"], r["won"], r["score"], r["opponent_score"]) for r in
+                          self.races.recent(crew_id=crew)],
+                         [("NAME 231", 1, 810050, 600), ("NAME 230", 0, 810050, 600), ("NAME 230", 1, 810050, 600)])
+        self.assertEqual(len(self.races.recent(account_id=self.nova["id"])), 4)
+
     def test_an_admins_set_is_checked_and_shown_when_they_say(self):
         # CREWMODE-09
         made = {"kind": cm.CHALLENGE, "title": " OURS ", "words": "Two lines\r\n of words", "level": 3, "picture": 2}
         number = self.missions.make_set(made, "BOSS")
         stages = [{"song": 1, "pattern": 1}, {"song": 2, "pattern": 2, "effects": ["fade_in", "blind"]},
                   {"song": 3, "pattern": 3, "effects": []}]
-        values = {"title": "ONE", "stages": stages, "needs": {"score": 500000, "combo": 0}, "first": [500, 20],
+        values = {"title": "ONE", "stages": stages, "needs": {"score": 500000, "all_combo": False}, "first": [500, 20],
                   "again": [50, 0]}
         self.missions.add_mission(number, values, self.songs, "BOSS")
         second = self.missions.add_mission(number, dict(values, title="TWO"), self.songs, "BOSS")
@@ -374,6 +391,17 @@ class DatabaseTest(unittest.TestCase):
         log = [r[0] for r in self.db.execute("SELECT what FROM changes WHERE who = 'BOSS' ORDER BY id")]
         self.assertEqual(log[0], "made the mission set OURS")
         self.assertEqual(log[-1], "removed the mission set OURS")
+
+    def test_a_missions_number_is_never_given_again(self):
+        # CREWMODE-29: many made within a second run ahead of the clock the numbers are of; the last one's goes with it.
+        number = self.missions.make_set({"kind": cm.CHALLENGE, "title": "OURS"}, "BOSS")
+        values = {"title": "ONE", "stages": [{"song": 1, "pattern": 1}] * 3, "needs": {"score": 1}, "first": [0, 0],
+                  "again": [0, 0]}
+        given = [self.missions.add_mission(number, values, self.songs, "BOSS") for _ in range(5)]
+        for gone in (given[-1], given[-2]):
+            self.missions.remove_mission(gone, "BOSS")
+        given.append(self.missions.add_mission(number, values, self.songs, "BOSS"))
+        self.assertEqual(sorted(set(given)), given)
 
     def test_what_a_set_or_a_mission_cannot_be(self):
         # CREWMODE-10
@@ -562,6 +590,10 @@ class GameTest(game.LoopTest):
             found.setdefault(message[0], []).append(message)
         return found
 
+    def first_touch(self):
+        """The number of WARM UP's first mission."""
+        return missions.Missions(self.db).sets(catalog.load(self.tmp))[2]["missions"][0]["number"]
+
     def course(self, row, points, songs=(5, 6, 7)):
         number = self.activity.start("10.0.0.9", row["id"])
         for song in songs:
@@ -648,6 +680,63 @@ class GameTest(game.LoopTest):
         await self.connect()
         self.assertEqual(len((await self.login())[0x20]), 2)
 
+    async def test_a_set_with_another_title_renews_the_cabinets_that_have_it(self):
+        # CREWMODE-31: its missions are the same, and the game shows what it was sent.
+        store, songs = missions.Missions(self.db), catalog.load(self.tmp)
+        values = {"kind": cm.CHALLENGE, "title": "OURS", "words": "", "level": 1, "picture": 2}
+        number = store.make_set(values, "BOSS")
+        store.add_mission(number, {"title": "ONE", "stages": [{"song": 1, "pattern": 1}] * 3, "needs": {"score": 1},
+                                   "first": [0, 0], "again": [0, 0]}, songs, "BOSS")
+        store.show("admin_%d" % number, True, "BOSS")
+        self.server.crew_modes._lists = None
+        await self.login()
+        await self.connect()
+        conn = next(c for c in self.server.connections if c.player is None)
+        for change in ({"title": "TONIGHT"}, {"picture": 3}, {"words": "Three songs."}, {"level": 5}):
+            conn.quiet -= crew_modes.QUIET_SECONDS + 1
+            self.server.crew_modes._lists = None
+            await crew_modes.renew(self.server)
+            self.assertFalse(conn.writer.is_closing(), change)
+            values.update(change)
+            store.change_set(number, values, "BOSS")
+            conn.quiet -= crew_modes.QUIET_SECONDS + 1
+            self.server.crew_modes._lists = None
+            await crew_modes.renew(self.server)
+            self.assertTrue(conn.writer.is_closing(), change)
+            await self.connect()
+            conn = next(c for c in self.server.connections if c.player is None and not c.writer.is_closing())
+        # (The game's words of the set that came: the title it has now.)
+        titles = [m[12:].decode("utf-16-le", "replace") for m in self.listed if m[0] == 0x7E]
+        self.assertTrue(any("TONIGHT" in title for title in titles))
+
+    async def test_a_crews_ten_letters_go_whole_to_the_list_of_opponents(self):
+        # CREWMODE-32
+        self.crews.make(self.rio["id"], "TENLETTERS", "RIO")
+        self.course(self.rio, 250000)
+        sent = (await self.login())[0x20][0]
+        self.assertEqual(sent[16:36].decode("utf-16-le"), "TENLETTERS")
+
+    async def test_a_cabinet_whose_last_race_failed_is_renewed_too(self):
+        # CREWMODE-25: the game sends no result of it, its session's end alone.
+        self.crews.make(self.rio["id"], "OTHER", "RIO")
+        self.course(self.rio, 250000)
+        await self.login()
+        conn = next(iter(self.server.connections))
+        conn.quiet -= crew_modes.QUIET_SECONDS + 1
+        self.course(self.rio, 290000)
+        self.server.crew_modes._crews = None
+        # Somebody plays there.
+        await crew_modes.renew(self.server)
+        self.assertFalse(conn.writer.is_closing())
+        for message in (ended(crew_modes.RACE), experience(self.row["id"], 5)):
+            self.client.write(message)
+        await self.settled()
+        await crew_modes.renew(self.server)
+        self.assertFalse(conn.writer.is_closing())
+        conn.quiet -= crew_modes.QUIET_SECONDS + 1
+        await crew_modes.renew(self.server)
+        self.assertTrue(conn.writer.is_closing())
+
     async def test_a_race_is_kept_with_its_experience_and_ends_the_session(self):
         # CREWMODE-16
         mine, other = self.crews.make(self.row["id"], "MINE", "NOVA"), self.crews.make(self.rio["id"], "OTHER", "RIO")
@@ -678,46 +767,52 @@ class GameTest(game.LoopTest):
     async def test_a_cleared_mission_is_kept_and_shown_at_the_next_login(self):
         # CREWMODE-17
         await self.login()
-        user = self.row["id"]
+        user, first = self.row["id"], self.first_touch()
         # The gift the game sends first, also of a mission without one.
         gift = bytes([0x7C]) + bytes(7) + struct.pack("<I2i", user, -1, -1)
-        for message in (ended(crew_modes.CHALLENGE), gift, experience(user, 20), cleared(user, 101)):
+        for message in (ended(crew_modes.CHALLENGE), gift, experience(user, 20), cleared(user, first)):
             self.client.write(message)
         await self.settled()
         self.assertEqual(next(iter(self.server.connections)).unhandled, set())
         row = self.db.execute("SELECT * FROM mission_clears").fetchone()
         self.assertEqual((row["mission"], row["title"], row["score"], row["counts"]),
-                         (101, "First touch", 800000, "0,0,0,0,0,600,0"))
+                         (first, "First touch", 800000, "0,0,0,0,0,600,0"))
         answer = await self.login()
-        self.assertEqual([struct.unpack_from("<IBI", m, 12) for m in answer[0x8C]], [(user, cm.CHALLENGE, 101)])
+        self.assertEqual([struct.unpack_from("<IBI", m, 12) for m in answer[0x8C]], [(user, cm.CHALLENGE, first)])
 
     async def test_a_mission_played_without_what_it_needs_is_no_clear(self):
         # CREWMODE-23: the game sends its three cleared stages all the same.
         await self.login()
-        user = self.row["id"]
-        for message in (ended(crew_modes.CHALLENGE), experience(user, 20), cleared(user, 101, points=449_999)):
+        user, first = self.row["id"], self.first_touch()
+        for message in (ended(crew_modes.CHALLENGE), experience(user, 20), cleared(user, first, points=449_999)):
             self.client.write(message)
         await self.settled()
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM mission_clears").fetchone()[0], 0)
         self.assertIsNone(next(iter(self.server.connections)).session)
         # The experience of the stages is the player's.
         self.assertEqual(self.db.execute("SELECT crew_exp FROM accounts WHERE id = ?", (user,)).fetchone()[0], 20)
-        self.client.write(cleared(user, 101, points=450_000))
+        self.client.write(cleared(user, first, points=450_000))
         await self.settled()
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM mission_clears").fetchone()[0], 1)
 
     async def test_what_this_login_was_not_sent_is_not_kept(self):
         # CREWMODE-18: an opponent or a mission not on its lists, a mission as another kind, another player's number, more
         # experience than a session has, and all of it from a guest.
-        self.client.write(cleared(self.row["id"], 101))
+        user, first = self.row["id"], self.first_touch()
+        self.client.write(cleared(user, first))
         await self.login()
-        user = self.row["id"]
         conn = next(iter(self.server.connections))
         # Their own crew, on the lists of this cabinet for a player of another.
         mine = races.CREWS_FROM + self.crews.make(user, "MINE", "NOVA")
         conn.crews[mine] = ("MINE", b"")
-        for message in (race(user, mine), race(user, 5), cleared(user, 999), cleared(user, 101, cm.SPECIAL),
-                        cleared(user + 1, 101), ended(crew_modes.RACE), experience(user, crew_modes.EXP_MOST + 1), experience(user, 5),
+        # And what it was sent, with a score no session has.
+        other = races.CREWS_FROM + self.crews.make(self.rio["id"], "OTHER", "RIO")
+        conn.crews[other] = ("OTHER", b"")
+        for message in (race(user, mine), race(user, 5), cleared(user, 999), cleared(user, first, cm.SPECIAL),
+                        cleared(user, first, points=messages.STAGE_MOST + 1),
+                        race(user, other, scores=(1, 2, messages.STAGE_MOST + 1)),
+                        race(user, other, theirs=(1, 2, messages.STAGE_MOST + 1)),
+                        cleared(user + 1, first), ended(crew_modes.RACE), experience(user, crew_modes.EXP_MOST + 1), experience(user, 5),
                         ended(1), experience(user, 35)):
             self.client.write(message)
         await self.settled()

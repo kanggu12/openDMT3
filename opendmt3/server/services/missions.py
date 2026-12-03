@@ -43,6 +43,8 @@ KINDS = (cm.CHALLENGE, cm.SPECIAL, cm.CREW_MISSION)
 MOMENT_MOST = 1 << 33
 # Where the numbers of the sets and missions an admin makes are counted from (Missions._number): 2026 began then.
 NUMBERS_FROM = 1_767_225_600
+# The last number this process gave in each table (Missions._number, inside a write transaction: one at a time).
+_given = {}
 
 
 class MissionError(Worded, ValueError):
@@ -275,9 +277,11 @@ class Missions:
 
     def _number(self, table):
         """A number no set or mission ever had, nor one that is gone: a removed one's clears keep it, and a game that is
-        online goes on showing it. The seconds since NUMBERS_FROM, or past the last one's within the same second."""
+        online goes on showing it. The seconds since NUMBERS_FROM, or past the last one's of them made faster than one a
+        second (the last this process made, when that one is gone again)."""
         last = self.db.execute("SELECT COALESCE(MAX(id), 0) FROM %s" % table).fetchone()[0]
-        return max(last + 1, int(time.time()) - NUMBERS_FROM)
+        _given[table] = max(last + 1, _given.get(table, 0) + 1, int(time.time()) - NUMBERS_FROM)
+        return _given[table]
 
     def _set(self, number):
         number = players._whole(number, 1, 1 << 40)
