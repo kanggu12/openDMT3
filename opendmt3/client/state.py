@@ -171,11 +171,10 @@ class LauncherState:
         state.game_folder = data.get("game_folder") or None
         # A file the earliest versions wrote always has one: their guide asked, so it is taken as the player's choice.
         state.picked_language = data.get("language") if data.get("language") in LANGUAGES else None
-        try:
-            state.values = choices.normalize(data.get("values") or {})
-        except choices.ChoiceError:
-            # A hand-edited file with a bad value: fall back to the defaults instead of refusing to start.
-            state.values = choices.normalize({})
+        # A value that cannot be taken (a hand-edited file, a newer launcher's) has its default, and the others stay.
+        state.values, refused = choices.readable(data.get("values") or {})
+        for name, why in refused.items():
+            log.warning("the setting %s in the settings file has its default: %s", name, why)
         state.unlock = bool(data.get("unlock", True))
         state.guide_done = bool(data.get("guide_done", False))
         state.last_session = data.get("last_session")

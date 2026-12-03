@@ -72,6 +72,8 @@ enlarged, its colors set and its bars filled.
 - A result is kept once when the connection to the database server goes between its commit and its answer. Before, its
   stages were there twice.
 - A score no stage can have is refused, as a song the game does not have was.
+- A value of the launcher's settings file it cannot take (edited by hand, or a newer launcher's) has its default. Before,
+  every choice of the Screen, Sound and Controls pages went back with it.
 - A new crew or account never gets the number of one that is gone, whose lines in the change log came with it, on
   SQLite and on a database server the data was copied to.
 - Crew points the server counts for a session whose results waited for the database are of the week it was played in.

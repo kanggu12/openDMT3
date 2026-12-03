@@ -219,7 +219,7 @@ def _percent(name, value):
     """A volume or a strength in percent, 0 to 100."""
     try:
         number = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: a number JSON reads as infinite (1e999)
         raise ChoiceError("%s takes a number from 0 to 100, not %r" % (name, value)) from None
     # Out-of-range numbers are refused rather than clamped, so a typo never passes silently.
     if not 0 <= number <= 100:
@@ -329,6 +329,20 @@ def normalize(values):
     if out["antialiasing"] in SUPERSAMPLED:
         out["render_size"] = "display"
     return out
+
+
+def readable(values):
+    """(The choices of a settings file that can be taken, checked with the defaults filled in; {name: why not} for the
+    rest): a value edited by hand or one a newer openDMT3 wrote takes none of the others with it."""
+    kept, refused = {}, {}
+    for name, value in (values or {}).items():
+        try:
+            normalize({name: value})
+        except ChoiceError as e:
+            refused[name] = str(e)
+        else:
+            kept[name] = value
+    return normalize(kept), refused
 
 
 def changed(values, name, value):

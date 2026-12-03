@@ -322,10 +322,17 @@ class LauncherTest(FolderCase):
         with self.assertRaises(st.StateError):
             st.LauncherState.load()
         with open(path, "w", encoding="utf-8") as f:
-            json.dump({"version": 1, "values": {"music_volume": 900}, "language": "fr"}, f)
-        loaded = st.LauncherState.load()
-        # A hand-edited value out of range does not stop the launcher; the defaults come back.
-        self.assertEqual((loaded.values["music_volume"], loaded.language), (100, "en"))
+            json.dump({"version": 1, "language": "fr", "values": {"music_volume": 900, "master_volume": 60, "bars": "pink",
+                                                                  "brightness": 12, "of_a_newer_one": True}}, f)
+        # A value out of range, one that is none of a choice's and a name a newer launcher wrote do not stop the launcher:
+        # each has its default, and the others stay.
+        with self.assertLogs("opendmt3", level="WARNING") as said:
+            loaded = st.LauncherState.load()
+        self.assertEqual([loaded.values[name] for name in ("music_volume", "master_volume", "bars", "brightness")],
+                         [100, 60, "dark", 12])
+        self.assertEqual(loaded.language, "en")
+        self.assertEqual([next(n for n in ("music_volume", "bars", "of_a_newer_one") if n in line) for line in said.output],
+                         ["music_volume", "bars", "of_a_newer_one"])
 
     def test_the_command_line_goes_on_from_the_defaults_past_settings_it_cannot_read(self):
         from opendmt3.client import main

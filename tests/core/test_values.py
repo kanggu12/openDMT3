@@ -27,6 +27,16 @@ class NormalizeTest(unittest.TestCase):
             with self.assertRaises(values.ChoiceError, msg=bad):
                 values.normalize(bad)
 
+    def test_a_files_values_are_taken_one_by_one(self):
+        kept, refused = values.readable({"bars": "blur", "music_volume": float("inf"), "key_volume": "loud", "contrast": 8,
+                                         "antialiasing": "ssaa-2x", "of_a_newer_one": 1})
+        self.assertEqual(kept, values.normalize({"bars": "blur", "contrast": 8, "antialiasing": "ssaa-2x"}))
+        # Each with its reason, for the launcher's log.
+        self.assertEqual(sorted(refused), ["key_volume", "music_volume", "of_a_newer_one"])
+        self.assertIn("a number from 0 to 100", refused["music_volume"])
+        # A file with none is the defaults.
+        self.assertEqual(values.readable({}), (values.normalize({}), {}))
+
 
 class LayerChoicesTest(unittest.TestCase):
     """The frame pacing, the frame rate chip and the sound device: openDMT3's in-game layer reads them, setting.ini
