@@ -40,7 +40,7 @@ from opendmt3.server.services import tokens as tok
 from opendmt3.server.web.work import long, threaded
 from opendmt3.server.web import calls, control, launchers, outside, player_pages, upload
 # The account's crew and invites in its answer (crew_views.py, the crews' pages' own).
-from opendmt3.server.web import crew_views
+from opendmt3.server.web import crew_views, mode_views
 from opendmt3.server.web import session as sess
 from opendmt3.server.web import strings
 # The password check and what the pages show and do too, which the API gives and takes as JSON (common.py).
@@ -841,8 +841,9 @@ def routes(site):
         return FileResponse(path, media_type="image/png")
 
     def api_records(request):
-        """A DJ's page: their card, numbers, best scores, recent plays, activity, their place in each mode, and their
-        crew (with the caller's own crew when the caller leads one that may ask this DJ in now)."""
+        """A DJ's page: their card, numbers, best scores, recent plays, activity, their place in each mode, what they did
+        in the crew modes, and their crew (with the caller's own crew when the caller leads one that may ask this DJ in
+        now)."""
         row, refused = _caller(request)
         if refused:
             return refused
@@ -851,7 +852,7 @@ def routes(site):
         if dj is None:
             return _error(404, "unknown_player", "no player with that number on this server")
         # Where they stand in each mode's ranking by total, and their crew, as the DJ page shows them.
-        return JSONResponse(dict(dj, places=_dj_places(site, dj["player"]),
+        return JSONResponse(dict(dj, places=_dj_places(site, dj["player"]), modes=mode_views.dj_modes(site, dj["player"]),
                                  **crew_views.dj_crew(site, dj["player"], row["id"])))
 
     # ------------------------------------------------------------------------------------- downloads
@@ -1895,7 +1896,7 @@ def routes(site):
 
     # The crews' calls (api_crews.py), with this API's token check: imported here, once this module is whole (they
     # answer with its helpers).
-    from opendmt3.server.web import api_crews
+    from opendmt3.server.web import api_crews, api_modes
 
     # The route table's last run before the static files, in its order: the launcher's status and update feed, then
     # the rest of the API (the new twins after the routes they join). Each path is one route, with every method it
@@ -1983,7 +1984,7 @@ def routes(site):
         Route("/api/v1/players/{login_id}/picture", api_player_picture, methods=["DELETE"]),
         Route("/api/v1/players/{login_id}/card", api_player_card, methods=["POST"]),
         Route("/api/v1/players/{login_id}", api_player, methods=["GET", "DELETE"]),
-    ] + api_crews.routes(site, _caller) + _signin_routes(site, _caller, _player_named)
+    ] + api_modes.routes(site, _caller) + api_crews.routes(site, _caller) + _signin_routes(site, _caller, _player_named)
 
 
 def _signin_routes(site, caller, player_named):

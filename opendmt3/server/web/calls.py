@@ -70,9 +70,9 @@ class Call:
 # Where every call of the table is.
 BASE = "/api/v1/"
 # The guide's headings under Calls, in its order: each call's area is one of them.
-AREAS = ("The server, signing in and out", "Your account", "Records", "Crews", "Downloads", "The admin's players",
+AREAS = ("The server, signing in and out", "Your account", "Records", "Crews", "Missions", "Downloads", "The admin's players",
          "The admin's sign-in", "The admin's cabinets, status, notice and logs", "The admin's backups")
-SERVER, ACCOUNT, RECORDS, CREWS, DOWNLOADS, PLAYERS, SIGN_IN, ADMIN, BACKUPS = AREAS
+SERVER, ACCOUNT, RECORDS, CREWS, MISSIONS, DOWNLOADS, PLAYERS, SIGN_IN, ADMIN, BACKUPS = AREAS
 
 # What an account is, as GET /api/v1/me gives it and many changes answer it.
 ACCOUNT_FIELDS = {"login_id": "string", "dj_name": "string", "card": "string", "card_since": "integer|null",
@@ -106,12 +106,32 @@ PLAYER_FIELDS = {"login_id": "string", "dj_name": "string", "player": "integer",
 # sent, an admin its members' IDs, its change log lines and its newest point rows.
 CREW_FIELDS = {"crew": "integer", "name": "string", "emblem": "object", "created_at": "integer",
                "members_most": "integer", "members_count": "integer", "full": "boolean", "leader": "object|null",
-               "points": "object", "places": "object", "members": "array", "week_start": "integer",
+               "points": "object", "places": "object", "members": "array", "race": "object", "week_start": "integer",
                "you": "object|null", "invites?": "array", "history?": "array", "ledger?": "array"}
 CREW = path("crew", "integer", "A crew's number.")
 # A crew's change: refused by its rules (400 refused, with the reason), for a crew, invite, member or player that is
 # not there, and for a player who does not lead the crew.
 CREW_ERRORS = ((400, "bad_request"), (400, "refused"), (403, "not_leader"), (404, "unknown_crew"))
+# A set of CREW CHALLENGE's missions as an admin sees it, its missions within it.
+SET_FIELDS = {"key": "string", "kind": "string", "source": "string", "title": "string", "words": "string",
+              "level": "integer", "picture": "integer|null", "starts": "integer|null", "ends": "integer|null",
+              "shown": "boolean", "playing": "boolean", "made_by": "string|null", "made_at": "integer|null",
+              "missions": "array"}
+SET_KEY = path("key", "string", "A set's key.")
+MISSION = path("mission", "integer", "A mission's id in its set.")
+SET_PARAMS = (body("words", "string", "Its words in the game: two lines of at most 50 letters or 29 of Hangul, broken at a space."),
+              body("level", "integer", "The level a player needs for it, from 1."),
+              body("picture", "integer", "Its picture in the game: a number of GET /api/v1/mission_pictures."),
+              body("starts", "integer", "A special set's first moment (seconds since 1970)."),
+              body("ends", "integer", "The moment a special set is over."))
+MISSION_PARAMS = (
+    body("title", "string", "Its title in the game: one line of at most 24 letters or 14 of Hangul.", required=True),
+    body("stages", "array", "Its three stages: each a song, its pattern in POP and the effects on it.", required=True),
+    body("needs", "object", "What it needs: score, combo, max_least, cool_most, good_most, miss_most, break_most, "
+                            "all_combo, perfect; one at least.", required=True),
+    body("first", "object", "What the first clear earns: max_points (0 to 2500) and crew_points (0 to 100)."),
+    body("again", "object", "What each clear after it earns, in the same two."),
+    body("people", "integer", "A crew mission's: how many of the crew clear it, 1 to 30."))
 # An account's ways in, as its owner and (with more) an admin see them.
 WAYS_FIELDS = {"password": "boolean", "home_provider": "string|null", "identities": "array", "providers": "array"}
 ADMIN_WAYS_FIELDS = dict(WAYS_FIELDS, admin_from="string|null", blocked_by="string|null", held="boolean")
@@ -228,6 +248,13 @@ CALLS = [
          "The crew disbanded, its members, invites and points with it (its leader's or an admin's).",
          params=(CREW,), answer={"disbanded": "integer", "name": "string"},
          errors=((403, "not_leader"), (404, "unknown_crew"))),
+    Call("GET", "/api/v1/crews/{crew}/races", "signed in", CREWS,
+         "A page of the crew's races in CREW RACE, newest first: whose, against whom, the two scores, won or lost.",
+         params=(CREW, query("per", "integer", "Rows a page, 1 to 200 (without it, 8, as the crew's page shows them)."),
+                 query("page", "integer", "The page, 1 the newest.")),
+         answer={"crew": "integer", "won": "integer", "lost": "integer", "races": "array", "page": "integer",
+                 "newer": "boolean", "older": "boolean", "last_page": "integer", "past": "boolean"},
+         errors=((400, "bad_request"), (404, "unknown_crew"))),
     Call("POST", "/api/v1/crews/{crew}/join", "signed in", CREWS,
          "The caller joins the crew on its waiting invite; their other invites go.",
          params=(CREW,), answer=CREW_FIELDS, errors=((400, "refused"), (404, "unknown_crew"), (404, "unknown_invite"))),
@@ -377,10 +404,10 @@ CALLS = [
     Call("GET", "/api/v1/songs/{number}/jacket.png", "signed in", RECORDS, "The song's picture.", params=(SONG,),
          files="image/png", errors=((404, "not_found"),)),
     Call("GET", "/api/v1/djs/{player}", "signed in", RECORDS,
-         "A player's records: the DJ card, counts, best scores, recent plays, activity, places and crew.",
+         "A player's records: the DJ card, counts, best scores, recent plays, activity, places, the crew modes and crew.",
          params=(path("player", "integer", "The player's account number."),),
          answer={"player": "integer", "dj_name": "string", "dj_card": "object", "summary": "object", "bests": "array",
-                 "recent": "array", "activity": "object", "places": "array", "picture": "integer",
+                 "recent": "array", "activity": "object", "places": "array", "modes": "object", "picture": "integer",
                  "crew": "object|null", "invite_to": "object|null"},
          errors=((404, "unknown_player"),)),
     Call("GET", "/api/v1/djs/{player}/picture.png", "signed in", RECORDS, "A player's picture on the site.",
@@ -390,6 +417,56 @@ CALLS = [
          "The cabinets connected now and who plays on each; with all, every cabinet seen (an admin's).",
          params=(query("all", "boolean", "Every cabinet seen (1), for an admin's token."),),
          answer={"cabinets": "array"}, errors=((403, "admin_only"), (403, "read_only"))),
+    # ---------------------------------------------------------------------------------------- missions
+    Call("GET", "/api/v1/missions", "signed in", MISSIONS,
+         "CREW CHALLENGE as the caller finds it in the game now: the sets, each mission with what it needs and earns and "
+         "the caller's best, their level, their crew and its bonus this week.",
+         answer={"week": "object", "level": "integer", "crew": "object|null", "crew_bonus": "integer", "sets": "array"}),
+    Call("GET", "/api/v1/mission_sets", "admin", MISSIONS,
+         "Every mission set: the server's own and the admins', the hidden, the past and the coming too; how many players "
+         "cleared a mission, and this week's clears.",
+         answer={"sets": "array", "players": "integer", "clears_week": "integer"}),
+    Call("POST", "/api/v1/mission_sets", "admin", MISSIONS,
+         "A new set, hidden until it is shown.",
+         params=(body("kind", "string", "What its missions are.", required=True, enum=("challenge", "special", "crew")),
+                 body("title", "string", "Its title in the game: one line of at most 24 letters or 14 of Hangul.", required=True))
+         + SET_PARAMS,
+         answer=SET_FIELDS, status=201, errors=((400, "bad_request"), (400, "refused"))),
+    Call("GET", "/api/v1/mission_sets/{key}", "admin", MISSIONS, "One set.", params=(SET_KEY,), answer=SET_FIELDS,
+         errors=((404, "unknown_mission"),)),
+    Call("POST", "/api/v1/mission_sets/{key}", "admin", MISSIONS,
+         "An admin's set changed, the fields sent; its kind stays.",
+         params=(SET_KEY, body("title", "string", "Its title in the game: one line of at most 24 letters or 14 of Hangul.")) + SET_PARAMS,
+         answer=SET_FIELDS, errors=((400, "bad_request"), (400, "refused"), (404, "unknown_mission"))),
+    Call("DELETE", "/api/v1/mission_sets/{key}", "admin", MISSIONS,
+         "An admin's set gone with its missions; the players' clears stay.",
+         params=(SET_KEY,), answer={"removed": "string"}, errors=((400, "refused"), (404, "unknown_mission"))),
+    Call("POST", "/api/v1/mission_sets/{key}/shown", "admin", MISSIONS,
+         "Whether the set is in the game (the server's own sets too).",
+         params=(SET_KEY, body("shown", "boolean", "true: in the game; false: hidden.", required=True)),
+         answer=SET_FIELDS, errors=((400, "bad_request"), (404, "unknown_mission"))),
+    Call("POST", "/api/v1/mission_sets/{key}/copy", "admin", MISSIONS,
+         "A new set of an admin's with all that this one has, hidden until it is shown: how the server's own are changed.",
+         params=(SET_KEY,), answer=SET_FIELDS, status=201, errors=((400, "refused"), (404, "unknown_mission"))),
+    Call("POST", "/api/v1/mission_sets/{key}/missions", "admin", MISSIONS, "A mission added at the end of an admin's set.",
+         params=(SET_KEY,) + MISSION_PARAMS, answer=SET_FIELDS, status=201,
+         errors=((400, "bad_request"), (400, "refused"), (404, "unknown_mission"))),
+    Call("POST", "/api/v1/mission_sets/{key}/missions/{mission}", "admin", MISSIONS,
+         "A mission made anew as it is sent, in its place in the set.",
+         params=(SET_KEY, MISSION) + MISSION_PARAMS, answer=SET_FIELDS,
+         errors=((400, "bad_request"), (400, "refused"), (404, "unknown_mission"))),
+    Call("DELETE", "/api/v1/mission_sets/{key}/missions/{mission}", "admin", MISSIONS,
+         "A mission gone from an admin's set; the players' clears stay.",
+         params=(SET_KEY, MISSION), answer=SET_FIELDS, errors=((400, "refused"), (404, "unknown_mission"))),
+    Call("GET", "/api/v1/mission_pictures", "signed in", MISSIONS,
+         "The numbers of the game's pictures a set may have, and whether this server has the pictures themselves.",
+         answer={"numbers": "array", "pictures": "boolean"}),
+    Call("GET", "/api/v1/mission_pictures/{number}.png", "signed in", MISSIONS, "One of those pictures.",
+         params=(path("number", "integer", "The picture's number."),), files="image/png", errors=((404, "not_found"),)),
+    Call("GET", "/api/v1/mission_songs", "admin", MISSIONS,
+         "The songs a mission's stages are picked from, by title, each with POP's level on each pattern (0: no such "
+         "chart).",
+         answer={"songs": "array"}),
     # ---------------------------------------------------------------------------------------- downloads
     Call("GET", "/api/v1/download", "signed in", DOWNLOADS,
          "The installer's facts, the address the launcher asks for, the name the installer comes under, the game "

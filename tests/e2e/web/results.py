@@ -1,9 +1,11 @@
-"""Results as the game sends them at a session's end, made up: a stage of 0x6E (47 bytes) and a CLUB set of 0x71 (its
-part past the player's number), read back by the server's own reader (opendmt3.server.messages), so made-up plays have
-every mark a real one has. Used by the site's layout check (seed.py) and the unit tests."""
+"""Results as the game sends them at a session's end, made up: a stage of 0x6E (47 bytes), a CLUB set of 0x71 (its part
+past the player's number), a crew race's end (0x73, 0x72) and a cleared mission's (0x82), read back by the server's own
+readers (opendmt3.server.messages, crew_messages), so made-up plays have every
+mark a real one has. Used by the site's layout check (seed.py) and the unit tests."""
 
 import struct
 
+from opendmt3.server import crew_messages as cm
 from opendmt3.server import grades, messages
 
 
@@ -42,3 +44,23 @@ def club_set(number, stages, combo, all_combo=False, perfect=False):
             struct.pack_into("<I", raw, at + 4 * i, part)
     struct.pack_into("<I", raw, 100, combo)
     return messages.set_record(bytes(raw))
+
+
+def race(user, opponent, kind=cm.CREW_RACE, won=True, scores=(280000, 270000, 260000), theirs=(100, 200, 300), bonus=50):
+    """A race's end as the game sends it."""
+    msg = bytearray(49)
+    msg[0] = 0x73 if kind == cm.CREW_RACE else 0x72
+    struct.pack_into("<II3I3III", msg, 8, user, opponent, *scores, *theirs, bonus, 0)
+    msg[48] = won
+    return bytes(msg)
+
+
+def cleared(user, number, kind=cm.CHALLENGE, points=800000, all_combo=False, perfect=False, combo=99):
+    """A cleared mission's end as the game sends it."""
+    msg = bytearray(72)
+    msg[0] = 0x82
+    struct.pack_into("<5I", msg, 12, user, 0, kind, number, 600)
+    msg[48], msg[49] = perfect, all_combo
+    # Its rank as the game takes it: by a stage's share of the score.
+    struct.pack_into("<3I", msg, 60, grades._place(points // 3, grades.SCORES), points, combo)
+    return bytes(msg)

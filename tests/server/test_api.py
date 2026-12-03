@@ -871,8 +871,11 @@ class RouteDocsTest(ApiBase):
         self.make("GONE", dj="GONE")
         from tests.server.test_players import made_up_picture
         picture = made_up_picture()
-        self.catalog([{"number": 1, "title": "Made-up Song"}])
+        self.catalog([{"number": 1, "title": "Made-up Song", "pop": [2, 5, 9, 0], "speed": [1, 1, 2, 0]}])
         self.play(nova, 1, 1, 500)
+        # A mission of that song, as the call that makes one takes it.
+        mission = {"title": "ONE", "stages": [{"song": 1, "pattern": n, "effects": ["blink"]} for n in (1, 2, 3)],
+                   "needs": {"score": 500000}, "first": {"max_points": 300, "crew_points": 10}}
         # A crew led by KAI with a member (ZOE) and two invites waiting (MIA's, to decline; ZED's, to take back), beside
         # the one the plan makes (BOSS's, which NOVA joins and comes to lead): all made up.
         from opendmt3.server.services import crews
@@ -891,7 +894,8 @@ class RouteDocsTest(ApiBase):
         crew, nova_token = other + 1, self.token("NOVA")
         # A picture of a song and of an icon, an installer, a cabinet seen and a backup, so their calls answer.
         for folder, name in (("jackets", "1.png"), (os.path.join("cards", "icon"), "1.png"),
-                             (os.path.join("cards", "crew_plate"), "1.png"), ("downloads", "openDMT3-win-Setup.exe")):
+                             (os.path.join("cards", "crew_plate"), "1.png"), (os.path.join("cards", "mission"), "1.png"),
+                             ("downloads", "openDMT3-win-Setup.exe")):
             os.makedirs(os.path.join(self.tmp, folder), exist_ok=True)
             with open(os.path.join(self.tmp, folder, name), "wb") as f:
                 f.write(b"\x89PNG made-up" if name.endswith(".png") else b"MZ made-up")
@@ -930,6 +934,26 @@ class RouteDocsTest(ApiBase):
             ("POST", "/api/v1/crews", "/api/v1/crews", {"json": {"name": "MADE UP"}}),
             ("GET", "/api/v1/crews", "/api/v1/crews", {}),
             ("GET", "/api/v1/crews/{crew}", "/api/v1/crews/%d" % crew, {}),
+            ("GET", "/api/v1/crews/{crew}/races", "/api/v1/crews/%d/races" % crew, {}),
+            ("GET", "/api/v1/missions", "/api/v1/missions", {"token": nova_token}),
+            ("GET", "/api/v1/mission_songs", "/api/v1/mission_songs", {}),
+            ("GET", "/api/v1/mission_pictures", "/api/v1/mission_pictures", {}),
+            ("GET", "/api/v1/mission_pictures/{number}.png", "/api/v1/mission_pictures/1.png", {}),
+            ("GET", "/api/v1/mission_sets", "/api/v1/mission_sets", {}),
+            ("POST", "/api/v1/mission_sets", "/api/v1/mission_sets",
+             {"json": {"kind": "special", "title": "MADE UP", "starts": 1800000000, "ends": 1800086400}}),
+            ("POST", "/api/v1/mission_sets/{key}", "/api/v1/mission_sets/{made_set}", {"json": {"level": 3}}),
+            ("POST", "/api/v1/mission_sets/{key}/missions", "/api/v1/mission_sets/{made_set}/missions",
+             {"json": mission}),
+            ("POST", "/api/v1/mission_sets/{key}/missions/{mission}",
+             "/api/v1/mission_sets/{made_set}/missions/{made_mission}", {"json": dict(mission, title="TWO")}),
+            ("POST", "/api/v1/mission_sets/{key}/shown", "/api/v1/mission_sets/{made_set}/shown",
+             {"json": {"shown": True}}),
+            ("GET", "/api/v1/mission_sets/{key}", "/api/v1/mission_sets/{made_set}", {}),
+            ("POST", "/api/v1/mission_sets/{key}/copy", "/api/v1/mission_sets/{made_set}/copy", {}),
+            ("DELETE", "/api/v1/mission_sets/{key}/missions/{mission}",
+             "/api/v1/mission_sets/{made_set}/missions/{made_mission}", {}),
+            ("DELETE", "/api/v1/mission_sets/{key}", "/api/v1/mission_sets/{made_set}", {}),
             ("POST", "/api/v1/crews/{crew}/invites", "/api/v1/crews/%d/invites" % crew,
              {"json": {"player": nova["id"]}}),
             ("GET", "/api/v1/me/invites", "/api/v1/me/invites", {"token": nova_token}),
@@ -1167,6 +1191,11 @@ class RouteDocsTest(ApiBase):
                         made["made_job"] = answer["job"]
                     if (method, path) == ("POST", "/api/v1/server/invitations"):
                         made["made_invitation"] = answer["id"]
+                    elif call.path == "/api/v1/mission_sets" and call.method == "POST":
+                        made["made_set"] = answer["key"]
+                    elif call.path.startswith("/api/v1/mission_sets/{key}/missions") and answer["missions"]:
+                        # Its own id, and another once it is changed.
+                        made["made_mission"] = answer["missions"][-1]["id"]
                 checked += 1
         # The instrument itself: every call was made and looked at.
         self.assertEqual(checked, len(table))

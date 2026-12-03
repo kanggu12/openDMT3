@@ -165,7 +165,7 @@ caller's ID, as the same change on the site does.
 | `GET /api/v1/songs` | signed in | `?q=`, `?kind=` (`songs` or `sets`) | `{"songs", "total"}`: every song with its plays, players, best score and whether it has a jacket (`jacket`), the most played first; with `kind=sets`, CLUB's DJ sets in their place, each with its `stages` and the `number` its plays have (100000 and the set's own); with `q`, only those whose title or composer has it in any case, or whose number it is. `total` counts every song (or set) | `400 bad_request` (another `kind`) | Songs, its CLUB sets and its Find |
 | `GET /api/v1/songs/{number}` | signed in | | one song's boards, one per chart (below), or a CLUB set's board | `404 unknown_song` (no song of that number, or no number) | A song, a CLUB set |
 | `GET /api/v1/songs/{number}/jacket.png` | signed in | | the song's jacket or the CLUB set's picture (PNG), read from its owner's game files | `404 not_found` | Songs and a song (`/jackets/{number}.png`) |
-| `GET /api/v1/djs/{player}` | signed in | | a player's records (below): `dj_card`, counts, best scores, recent plays, `activity` (stages per week for 12 weeks, per mode, most played songs, sessions, seconds played) and `places`, their place in each mode's ranking by total (`[{"mode", "mode_name", "place", "of"}]`), `picture`, how many pictures they have had (0 without one), `crew`, the crew they are in (`{"crew", "name", "emblem", "role"}`, null outside one), and `invite_to`, the caller's own crew (`{"crew", "name", "emblem"}`) when the caller leads one that may invite this player now (the player in no crew, not invited by it, not declining it lately, the crew not full), else null | `404 unknown_player` (no player of that number, or no number) | A DJ (`/dj/{player}`), Invite to the crew |
+| `GET /api/v1/djs/{player}` | signed in | | a player's records (below): `dj_card`, counts, best scores, recent plays, `activity` (stages per week for 12 weeks, per mode, most played songs, sessions, seconds played) and `places`, their place in each mode's ranking by total (`[{"mode", "mode_name", "place", "of"}]`), `modes`, what they did in the crew modes (`races` won and lost, `missions`, how many they cleared, and `clears`, the newest of them), `picture`, how many pictures they have had (0 without one), `crew`, the crew they are in (`{"crew", "name", "emblem", "role"}`, null outside one), and `invite_to`, the caller's own crew (`{"crew", "name", "emblem"}`) when the caller leads one that may invite this player now (the player in no crew, not invited by it, not declining it lately, the crew not full), else null | `404 unknown_player` (no player of that number, or no number) | A DJ (`/dj/{player}`), Invite to the crew |
 | `GET /api/v1/djs/{player}/picture.png` | signed in | | a player's picture (PNG, 256 × 256) | `404 not_found` (none, or a disabled account's) | A DJ, My account (`/pictures/{player}.png`) |
 | `GET /api/v1/cabinets` | signed in | `?all=1` (an admin's) | the cabinets connected now: `{"cabinets": [{"player"}]}`, `player` the DJ name on each (null when free); an admin's token also gets each one's `address`, `version` and `login_id`. With `all`, every cabinet seen: `id`, `host`, `name`, `version`, `first_seen`, `last_seen`, `sessions`, `plays`, `connected`, `player` | `403 admin_only` (`all` with a player's token), `403 read_only` (`all` with a read-only token) | Home, cabinets; Admin, cabinets |
 
@@ -179,6 +179,7 @@ caller's ID, as the same change on the site does.
 | `POST /api/v1/crews` | signed in | `{"name"}` | `201` with the crew made (a crew, below), led by the caller | `400 bad_request`, `400 refused` (a name of 1 to 10 characters the game can show, a name taken in any letter case, a caller in a crew already) | CREW, make the crew |
 | `GET /api/v1/crews/{crew}` | signed in | | a crew (below) | `404 unknown_crew` | A crew (`/crews/{crew}`) |
 | `DELETE /api/v1/crews/{crew}` | signed in | | `{"disbanded", "name"}`: the crew's number and name; its members, invites and points go with it | `403 not_leader`, `404 unknown_crew` | A crew, disband (the leader), or the admin's crew page |
+| `GET /api/v1/crews/{crew}/races` | signed in | `?per=` (rows a page, 1 to 200; without it 8, as the crew's page shows them), `?page=` (1 the newest) | `{"crew", "won", "lost", "races", "page", "newer", "older", "last_page", "past"}`: how many races its members won and lost in all, and a page of them, newest first (a race, below) | `400 bad_request`, `404 unknown_crew` | A crew, crew races |
 | `POST /api/v1/crews/{crew}/join` | signed in | | the crew the caller joined on its waiting invite; their other invites go | `400 refused` (a full crew, a caller in a crew already), `404 unknown_crew`, `404 unknown_invite` | CREW, accept |
 | `POST /api/v1/crews/{crew}/invites` | signed in | `{"player"}` (a DJ's account number) | `201` with the crew and its invites: the invite waits seven days | `400 bad_request`, `400 refused` (a DJ in a crew, invited already, declining this crew less than seven days ago; a full crew; twenty invites waiting), `403 not_leader`, `404 unknown_crew`, `404 unknown_player` | A crew, invite; a DJ's page, invite |
 | `DELETE /api/v1/crews/{crew}/invites/{player}` | signed in | | the crew, the invite taken back (the leader's, or an admin's) | `403 not_leader`, `404 unknown_crew`, `404 unknown_invite` | A crew, invited, cancel |
@@ -194,6 +195,29 @@ caller's ID, as the same change on the site does.
 | `DELETE /api/v1/me/crew` | signed in | | `{"left"}`: the crew's number; the caller's points stay with it | `400 refused` (no crew; the leader hands it over first) | A crew, leave the crew |
 | `GET /api/v1/djs` | signed in | `?q=` (words of a DJ name, any letter case) | `{"djs"}`: the enabled DJs whose name has them, at most 20, by name, each with `player`, `dj_name`, `icon`, `level`, `crew` (its badge, null outside one) and, for a leader's token, `cannot`: why their crew cannot invite this DJ now (`in_crew`, `invited`, `declined`) or null | | A crew, find a DJ |
 | `GET /api/v1/rankings/crews` | signed in | `?by=` (`total`, `week`) | `{"by", "start", "rows"}`: every crew by its points (`total`), or the crews that earned points this week (`week`, from `start`, its Monday at midnight on the server's clock; null for the total), each row with `place` (equal points share one), `crew`, `name`, `emblem`, `points`, `members`, `members_most` and `created_at` | `400 bad_request` | Rankings, CREWS |
+
+### Missions
+
+CREW CHALLENGE's missions, in sets. The server makes the first ones from its song list by itself, and each Monday one for
+the week and the crews' three; an admin hides any of them and adds sets of their own. A set is named by its `key`: the
+server's own by a name (`warm_up`, `weekly`, `crew`), an admin's by `admin_` and a number.
+
+| Call | Who | Takes | Answers | Errors | The page |
+|---|---|---|---|---|---|
+| `GET /api/v1/missions` | signed in | | `{"week", "level", "crew", "crew_bonus", "sets"}`: the sets in the game now as the caller finds them, in the game's order (below) | | CREW, missions (`/crews/missions`) |
+| `GET /api/v1/mission_sets` | admin | | `{"sets", "players", "clears_week"}`: every set as an admin sees it (below), the hidden, the past and the coming too, how many players cleared a mission, and this week's clears | | Admin, missions |
+| `POST /api/v1/mission_sets` | admin | `{"kind", "title", "words", "level", "picture", "starts", "ends"}`: `kind` is `challenge`, `special` (in the game from `starts` until `ends`, both needed) or `crew`; `title` one line of at most 24 letters or 14 of Hangul; `words` what the game shows on two lines of at most 50 letters or 29 of Hangul, broken at a space; `level` 1 (when not sent) to 99; `picture` 1 (when not sent) to 8 | `201` with the set, hidden until it is shown | `400 bad_request`, `400 refused` | Admin, missions, new set |
+| `GET /api/v1/mission_sets/{key}` | admin | | one set | `404 unknown_mission` | Admin, a set |
+| `POST /api/v1/mission_sets/{key}` | admin | any of `{"title", "words", "level", "picture", "starts", "ends"}` | the set; its kind stays | `400 bad_request`, `400 refused` (also one of the server's own), `404 unknown_mission` | Admin, a set, save |
+| `DELETE /api/v1/mission_sets/{key}` | admin | | `{"removed": key}`: its missions go with it, the players' clears stay | `400 refused` (one of the server's own), `404 unknown_mission` | Admin, a set, remove |
+| `POST /api/v1/mission_sets/{key}/shown` | admin | `{"shown"}`, true or false | the set; a game that is on has it from its next login | `400 bad_request`, `404 unknown_mission` | Admin, missions, in the game |
+| `POST /api/v1/mission_sets/{key}/copy` | admin | | `201` with a new set of an admin's that has all this one has, hidden until it is shown | `400 refused`, `404 unknown_mission` | Admin, a set, copy |
+| `POST /api/v1/mission_sets/{key}/missions` | admin | `{"title", "stages", "needs", "first", "again", "people"}` (a mission, below) | `201` with the set, the mission at its end | `400 bad_request`, `400 refused`, `404 unknown_mission` | Admin, a set, add a mission |
+| `POST /api/v1/mission_sets/{key}/missions/{mission}` | admin | `{"title", "stages", "needs", "first", "again", "people"}`, all of it as it is to be | the set with the mission made anew in its place, under a new `id` and `number` (the clears of the one before stay that one's; a new title alone keeps both) | `400 bad_request`, `400 refused`, `404 unknown_mission` | Admin, a set, edit |
+| `DELETE /api/v1/mission_sets/{key}/missions/{mission}` | admin | | the set without the mission; the players' clears stay | `400 refused`, `404 unknown_mission` | Admin, a set, remove a mission |
+| `GET /api/v1/mission_pictures` | signed in | | `{"numbers", "pictures"}`: the numbers of the game's pictures a set may have, and whether this server has the pictures themselves (read with the song list) | | Admin, a set's picture |
+| `GET /api/v1/mission_pictures/{number}.png` | signed in | `number`: one of those | the picture (PNG) | `404 not_found` | Crew, Missions |
+| `GET /api/v1/mission_songs` | admin | | `{"songs"}`: the songs a stage is picked from, by title, each with `song`, `title`, `composer`, `jacket` (whether there is a picture) and `levels`, POP's level on each of the four patterns (0: no such chart) | | Admin, a mission, pick a song |
 
 ### Downloads
 
@@ -461,7 +485,9 @@ it that the game would show, and whether the server has their pictures; `places`
 all and this week, null outside one; `members`: by their points for this crew, each with their icon and level; `you`:
 the caller's `role` in it, null outside it, and a waiting `invite` to it; `full`: whether it holds no more members, a
 banned one keeping their place). Its leader and an admin also get `invites`, the ones it sent, newest first (each DJ's
-`player`, `dj_name` and card `icon`, `by_name` who asked, `at` and `until` when it ends); an admin's token every member
+`player`, `dj_name` and card `icon`, `by_name` who asked, `at` and `until` when it ends). `race` is the crew in CREW RACE:
+`course`, what others race it by (its best member's three stages of POP in one session; null before any), and its races, as
+a page of `GET /api/v1/crews/{crew}/races` has them. An admin's token gets every member
 (`disabled` and `login_id` too), `history` (its change log lines, newest first) and `ledger` (the first page of `GET
 /api/v1/crews/{crew}/points`, its newest 10 rows):
 
@@ -473,6 +499,11 @@ banned one keeping their place). Its leader and an admin also get `invites`, the
               "points": 1200, "icon": 6, "level": 12},
              {"place": 2, "player": 3, "dj_name": "RIO", "role": "member", "joined_at": 1762560300, "points": 240,
               "icon": 1, "level": null}],
+ "race": {"course": {"player": 2, "dj_name": "DJ NOVA", "score": 812000, "at": 1762560600, "stages": [
+            {"song": 1, "title": "...", "pattern": 2, "level": 5, "effects": [], "score": 271000}, "..."]},
+          "won": 3, "lost": 1, "recent": [
+            {"at": 1762560900, "player": 3, "dj_name": "RIO", "kind": "crew", "won": true, "score": 790000,
+             "opponent_score": 771000, "opponent": {"name": "OTHER", "crew": 4, "player": null}}]},
  "week_start": 1762128000, "you": {"role": "member", "invite": null}}
 ```
 
@@ -480,6 +511,30 @@ Crew points come from the members' sessions: the server counts a session that ke
 of the mode's bonus (`source` `server`), or keeps the game's own count when the game sends one (`game`); an admin's
 change is `admin`. A member's points stay with the crew when they leave; resetting a player's plays takes the points
 those plays earned.
+
+A set of missions as `GET /api/v1/missions` lists it. `source` is who made it: `starter` (the server, for good), `week` (the
+server, for this week) or `admin`. `open`: whether the caller's level is enough for it. A mission's `needs` are one or more
+of `score` (the three stages together), `combo`, `max_least`, `cool_most`, `good_most`, `miss_most`, `break_most`,
+`all_combo` and `perfect`; a stage's `effects` at most one of each kind (`random`, `max_random`; `fade_out`, `fade_out_2`,
+`fade_in`, `fade_in_2`; `blink`, `blink_2`, `blind`; `right`, `outward`, `left`). `mine` is the caller's best clear (null
+before one), with how often they cleared it (`times`); `cleared` how many players did. A crew mission also has `people`, how
+many of a crew it asks for, `members`, who of the caller's crew cleared it, and `done`:
+
+```json
+{"key": "warm_up", "kind": "challenge", "source": "starter", "title": "WARM UP", "words": "...", "level": 1,
+ "starts": null, "ends": null, "open": true, "done": 1, "missions": [
+  {"number": 1, "title": "First touch", "needs": {"score": 450000}, "cleared": 12, "people": null,
+   "stages": [{"song": 1, "title": "...", "pattern": 1, "level": 2, "effects": ["blink"]}, "..."],
+   "first": {"max_points": 300, "crew_points": 10}, "again": {"max_points": 60, "crew_points": 2},
+   "mine": {"score": 738578, "combo": 512, "rank": "B", "trophy": "silver", "accuracy": 93, "at": 1762560600,
+            "times": 2}}]}
+```
+
+An admin's set has no `open`, `done` and `mine`, but `shown` (whether it is not hidden), `playing` (whether it is in the game
+now: shown, within its days, its songs in the song list), `picture`, `made_by` and `made_at` (null for the server's own), and
+each mission `id`, what the calls about it name it by, `playable` (whether POP has its charts) and `playing` (the game lists
+five crew missions at once: an admin's first, then the week's). A mission read there can be
+sent back whole, changed or not.
 
 Disabled accounts are in no ranking, board or list of everyone's plays, and have no DJ page.
 
