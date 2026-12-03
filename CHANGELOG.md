@@ -69,6 +69,8 @@ enlarged, its colors set and its bars filled.
 - The MAX points a session earned are kept, as its plays were, while the database server is away for a moment.
 - Drawn at the screen's size, the game no longer shows thin light or dark lines where two parts of a panel meet, or
   along the edges of its pictures.
+- The picture steps down by itself on a graphics card too slow for the game alone too, when the picture's own work is
+  much of each frame. Before, no frame was counted there, and very slow ones took a minute and a half to count.
 - A result is kept once when the connection to the database server goes between its commit and its answer. Before, its
   stages were there twice.
 - A score no stage can have is refused, as a song the game does not have was.

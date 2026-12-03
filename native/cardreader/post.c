@@ -2803,8 +2803,9 @@ void post_game_begins(void)
 
 double post_supersampling_ms(void)
 {
-    /* With no timestamps a late frame cannot be told from a stall of the game's own by the card's time: not known. */
-    return g_active && g_big ? g_ss_ms : 0.0;
+    /* None with one pixel for each (chosen, or stepped down to); with no timestamps a late frame cannot be told from a
+     * stall of the game's own by the card's time: not known. */
+    return g_active && g_big && aa_pixels(g_aa) > 1 ? g_ss_ms : 0.0;
 }
 
 /* The game's first screen: until a frame with something on it is seen, every 15th frame's picture is averaged 8 x 8

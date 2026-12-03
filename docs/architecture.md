@@ -540,13 +540,15 @@ in-game layer is drawn in it:
   frames a second and the frame's length).
 - **The safety net**: a frame counts against the chain when it took longer than a frame of the rate it ran at with
   1 ms to spare (16.67 ms at 60; in a song at the native rate R, 1000/R ms: 4.17 at 240 Hz) and would not have without
-  the chain's own GPU time (its timestamp queries; the CPU's time where the device has none), so a load or a stall of
-  the game's own never counts, nor do the game's first 10 seconds (its loading), nor the frame after one left unshown
-  to catch up with the music (it may go out late in its refresh, two frames' work done in one).
-  - Two windows of a second's frames in a row (60 at 60, R at R; a new rate starts them again) with half of them so
-    each step the chain down for the rest of the run, one step each time: SSAA's four pixels to two, to FXAA with one,
-    SMAA to FXAA (compiled with the chain, so a step never waits for the compiler), FXAA to none, then FSR 1 or NIS to
-    bilinear.
+  the chain's own GPU time (its timestamp queries; the CPU's time where the device has none), or that time is two
+  fifths of the frame or more: a card too slow for the game alone loses what it can (with two pixels for each the added
+  ones are half of the game's drawing, so never half of a frame). So a load or a stall of the game's own never counts,
+  nor do the game's first 10 seconds (its loading), nor the frame after one left unshown to catch up with the music (it
+  may go out late in its refresh, two frames' work done in one).
+  - Two windows of a second's frames in a row (60 at 60, R at R, or two seconds of slower ones; a new rate starts them
+    again) with half of them so each step the chain down for the rest of the run, one step each time: SSAA's four pixels
+    to two, to FXAA with one, SMAA to FXAA (compiled with the chain, so a step never waits for the compiler), FXAA to
+    none, then FSR 1 or NIS to bilinear.
   - Each step is logged, shown once for six seconds as the layer's toast at the top of the game with the rate it kept
     (a step during a song waits for the song's end), and written to `openDMT3-picture.txt` beside the DLL, which the
     launcher puts in its own log when the game ends and then removes.
@@ -1105,8 +1107,9 @@ does a display whose raster position does not move (its ticks are then not kept 
 and then miss its refresh). The sub-frames are presented from the
 game's own thread, so the game's next frame has the frame's last refresh for its work and the chain's (8.3 ms at
 120 Hz, 4.2 at 240): the log's `strobe:` line every two seconds counts the sub-frames that left over half a refresh
-late. The picture's safety net does not judge frames shown over sub-frames (`logic.c` `guard_frame_shown`): the
-sub-frames' wait, not the chain, is what leaves the next frame late there, and a lighter picture would not help it.
+late. The picture's safety net judges frames shown over sub-frames by the supersampling alone, when that is two fifths
+of the frame or more (`logic.c` `guard_frame_shown`): else the sub-frames' wait is what leaves the next frame late
+there, and a lighter picture would not help it.
 
 Measured under Wine on the GPU (`OPENDMT3_REFRESH` gives Wine's virtual screen, which reports no rate, 240 or 120 Hz;
 `OPENDMT3_STROBE_WATCH` reads one frame in 120 back small, in eight bands from the top): with the CRT beam at 240 Hz the

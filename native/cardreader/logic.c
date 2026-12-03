@@ -838,25 +838,19 @@ int64_t jit_lead(const JitClock *j, int64_t slack)
     return jit_work(j) + j->spare + (slack > 0 ? slack : 0);
 }
 
-int guard_frame_shown(Guard *g, double frame_ms, double chain_ms, int presents, double rate)
-{
-    /* Shown over sub-frames: the frame's lateness is the sub-frames' wait, not the chain's; neither judged nor
-     * counted. */
-    if (presents > 1)
-        return 0;
-    return guard_frame(g, frame_ms, chain_ms, rate);
-}
-
 void guard_start(Guard *g)
 {
     g->seen = g->late = g->bad = 0;
+    g->window_ms = 0;
     /* The game's first 10 s load its screens, a stall of its own whatever the chain costs: not counted. */
-    g->settle = 600;
+    g->settle = GUARD_FIRST_MS * GAME_FPS / 1000;
+    g->settle_ms = GUARD_FIRST_MS;
     g->rate = 0;
     g->chain_ms = -1;
 }
 
-int guard_frame(Guard *g, double frame_ms, double chain_ms, double rate)
+/* Windows of frames, each late by the chain's doing or not; `most_alone`: only when the chain is much of the frame. */
+static int guard_judge(Guard *g, double frame_ms, double chain_ms, double rate, int most_alone)
 {
     /* The rate the frame ran at: the native rate's in a song, 60 elsewhere (and when none is given). */
     if (!(rate >= GAME_FPS))
@@ -865,12 +859,17 @@ int guard_frame(Guard *g, double frame_ms, double chain_ms, double rate)
     if (rate != g->rate) {
         g->rate = rate;
         g->seen = g->late = g->bad = 0;
+        g->window_ms = 0;
     }
     /* The chain's time, smoothed over a few frames (one slow reading is not the chain's cost). */
     if (chain_ms >= 0)
         g->chain_ms = g->chain_ms < 0 ? chain_ms : g->chain_ms * 0.75 + chain_ms * 0.25;
     if (g->settle > 0) {
+        /* By the time too: 600 frames of 80 ms would be 48 s. */
         g->settle--;
+        g->settle_ms -= frame_ms;
+        if (g->settle_ms <= 0)
+            g->settle = 0;
         return 0;
     }
     /* With no reading of the chain's time there is nothing to say it is the chain. */
@@ -878,24 +877,44 @@ int guard_frame(Guard *g, double frame_ms, double chain_ms, double rate)
         return 0;
     /* A frame of the rate it ran at, with 1 ms to spare: 17.67 ms at 60, 5.17 at 240. */
     const double budget = 1000.0 / rate + 1.0;
-    /* Late, and in time without the chain: the chain's doing (a load or a stall of the game's own is not). */
-    if (frame_ms > budget && frame_ms - g->chain_ms <= budget)
+    /* Late, and in time without the chain, or the chain much of it: the chain's doing (a load or a stall of the game's
+     * own is not). The second is the card that is too slow for the game alone: more than its pixels are the last thing it
+     * should draw. Two for each are half of the game's drawing, and so never half of the frame: two fifths are enough. */
+    if (frame_ms > budget && ((!most_alone && frame_ms - g->chain_ms <= budget) || g->chain_ms >= GUARD_MUCH * frame_ms))
         g->late++;
-    /* A second's frames a window: 60 at 60, 240 at 240 (rounded for an exact rate: 120 at 119.88). */
+    /* A second's frames a window: 60 at 60, 240 at 240 (rounded for an exact rate: 120 at 119.88). Frames as late as 12 a
+     * second fill one for 5 to 20 s: it ends after two seconds with no fewer than GUARD_FEW of them. */
     int window = (int)(GUARD_WINDOW * rate / GAME_FPS + 0.5);
-    if (++g->seen < window)
+    g->window_ms += frame_ms;
+    if (++g->seen < window && !(g->window_ms >= GUARD_WINDOW_MS && g->seen >= GUARD_FEW))
         return 0;
     /* Two late windows in a row (half their frames or more): the chain's cost holds, not a moment's. */
-    g->bad = g->late * GUARD_WINDOW >= GUARD_NEED * window ? g->bad + 1 : 0;
+    g->bad = g->late * GUARD_WINDOW >= GUARD_NEED * g->seen ? g->bad + 1 : 0;
     int step = g->bad >= 2;
     /* A new window either way; after a step, its readings settle first (the GPU time is read four frames late). */
     g->seen = g->late = 0;
+    g->window_ms = 0;
     if (step) {
         g->bad = 0;
         g->settle = 8;
+        g->settle_ms = GUARD_FIRST_MS;
         g->chain_ms = -1;
     }
     return step;
+}
+
+int guard_frame(Guard *g, double frame_ms, double chain_ms, double rate)
+{
+    return guard_judge(g, frame_ms, chain_ms, rate, 0);
+}
+
+int guard_frame_shown(Guard *g, double frame_ms, double chain_ms, double drawn_ms, int presents, double rate)
+{
+    if (presents <= 1)
+        return guard_frame(g, frame_ms, chain_ms, rate);
+    /* Shown over sub-frames: the frame's lateness is mostly the sub-frames' wait. Neither judged nor counted, but for a
+     * supersampling that is the most of the frame. */
+    return drawn_ms > 0 ? guard_judge(g, frame_ms, drawn_ms, rate, 1) : 0;
 }
 
 int hold_keys(uint8_t keys[256], int card_open, int waiting)

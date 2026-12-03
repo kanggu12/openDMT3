@@ -3409,13 +3409,46 @@ static void test_guard(void)
     guard_start(&g);
     int steps = 0;
     for (int i = 0; i < 600 + 120; i++)
-        steps += guard_frame(&g, 30.0, 20.0, 60.0);
+        steps += guard_frame(&g, i < 600 ? 16.67 : 30.0, 20.0, 60.0);
     check(steps == 1, "guard: 60 frames made late by the chain step it down once");
     guard_start(&g);
     steps = 0;
     for (int i = 0; i < 600; i++)
+        steps += guard_frame(&g, 16.67, 12.0, 60.0);
+    for (int i = 0; i < 119; i++)
+        steps += guard_frame(&g, 18.0, 12.0, 60.0);
+    int at_60_still = steps;
+    guard_start(&g);
+    for (int i = 0; i < 330; i++)
         steps += guard_frame(&g, 30.0, 20.0, 60.0);
-    check(steps == 0, "guard: the game's first 10 s of loading are not counted");
+    check(at_60_still == 0 && steps == 0, "guard: the game's first 10 s of loading are not counted");
+    /* Frames of 80 ms, 60 of them the supersampling's: a game too slow for the card by itself (20 ms) is late whatever
+     * the picture is, and the supersampling still goes; judged after 10 s and two windows of two seconds, not
+     * after 600 frames and 120 more (58 s), at a song's 240 a second the same. With little of the frame its own, the
+     * chain stays; a frame's load of a few seconds among good ones is no window. */
+    int after_s[2];
+    for (int k = 0; k < 2; k++) {
+        guard_start(&g);
+        int n = 0;
+        while (n < 2000 && !guard_frame(&g, 80.0, 60.0, k ? 240.0 : 60.0))
+            n++;
+        after_s[k] = (int)(n * 0.08);
+    }
+    /* Two pixels for each, the game alone 20.5 ms: half of its drawing, and less than half of the frame. */
+    int two_each = 0;
+    guard_start(&g);
+    for (int i = 0; i < 2000; i++)
+        two_each += guard_frame(&g, 41.9, 20.9, 60.0);
+    guard_start(&g);
+    steps = 0;
+    for (int i = 0; i < 2000; i++)
+        steps += guard_frame(&g, 40.0, 15.0, 60.0);
+    int own = steps;
+    guard_start(&g);
+    for (int i = 0; i < 2000; i++)
+        steps += guard_frame(&g, i % 100 < 5 ? 900.0 : 16.67, 10.0, 60.0);
+    check(after_s[0] >= 13 && after_s[0] <= 15 && after_s[1] >= 13 && after_s[1] <= 15 && two_each >= 1 && own == 0 && steps == 0,
+          "guard: a card too slow for the game alone still loses the supersampling, within 15 s");
     guard_start(&g);
     steps = 0;
     for (int i = 0; i < 600 + 240; i++)
@@ -3480,17 +3513,33 @@ static void test_guard(void)
     check(steps == 0, "guard: a change of rate starts the windows again");
     /* Motion clarity at 240 Hz: frames shown over four presents run late by the sub-frames' wait (the game's next frame
      * has one refresh), with the chain's time light enough that they would not be late without it: never judged, so
-     * never a step; the same frames shown whole are the chain's doing and step it down. */
+     * never a step; the same frames shown whole are the chain's doing and step it down. The supersampling is judged there
+     * when it is much of the frame (two pixels for each at 120 Hz too, the game alone 20.5 ms), not when it is little of
+     * it or the card's time is not known. */
     guard_start(&g);
     steps = 0;
     for (int i = 0; i < 600 + 240; i++)
-        steps += guard_frame_shown(&g, 18.5, 2.5, 4, 60.0);
+        steps += guard_frame_shown(&g, 18.5, 2.5, 0, 4, 60.0);
     int shown_over = steps;
     guard_start(&g);
     steps = 0;
     for (int i = 0; i < 600 + 240; i++)
-        steps += guard_frame_shown(&g, 18.5, 2.5, 1, 60.0);
-    check(shown_over == 0 && steps >= 1, "guard: frames shown over motion clarity's sub-frames are not judged");
+        steps += guard_frame_shown(&g, 18.5, 2.5, 0, 1, 60.0);
+    int shown_whole = steps;
+    int by_drawn[3];
+    static const double drawn[3] = {40.0, 12.0, -1.0};
+    for (int k = 0; k < 3; k++) {
+        guard_start(&g);
+        by_drawn[k] = 0;
+        for (int i = 0; i < 600 + 240; i++)
+            by_drawn[k] += guard_frame_shown(&g, 53.6, 45.0, drawn[k], 4, 60.0);
+    }
+    int two_over = 0;
+    guard_start(&g);
+    for (int i = 0; i < 600 + 240; i++)
+        two_over += guard_frame_shown(&g, 49.7, 20.9, 20.5, 2, 60.0);
+    check(shown_over == 0 && shown_whole >= 1 && two_over >= 1 && by_drawn[0] >= 1 && by_drawn[1] == 0 && by_drawn[2] == 0,
+          "guard: frames shown over motion clarity's sub-frames are judged by the supersampling alone");
     int up = UPSCALE_NIS, aa = AA_SMAA_ULTRA, n = 0;
     while (post_lighter(&up, &aa))
         n++;

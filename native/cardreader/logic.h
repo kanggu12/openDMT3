@@ -370,27 +370,34 @@ int display_follows(int refreshes_a_frame, long steps, long one_steps);
 
 /* The post-process chain's safety net: a frame counts against the chain when it took longer than a frame of the rate
  * it ran at (60 a second, or the native rate's R in a song: 4.17 ms at 240 Hz) with 1 ms to spare, and would not have
- * without the chain's time; two windows of a second's frames in a row (GUARD_WINDOW at 60, R at R), each with half of
- * them so, step the chain down. A frame at another rate starts the windows again (a frame late for 240 Hz is none for
- * 60). The game's first 10 s (its loading) are not counted, nor the frames right after a step while its readings catch
- * up. */
+ * without the chain's time, or the chain is GUARD_MUCH of it or more; two windows of a second's frames in a row
+ * (GUARD_WINDOW at 60, R at R; or GUARD_WINDOW_MS of slower ones), each with half of them so, step the chain down. A frame at another rate
+ * starts the windows again (a frame late for 240 Hz is none for 60). The game's first 10 s (its loading) are not counted,
+ * nor the frames right after a step while its readings catch up. */
 typedef struct {
     int seen, late;        /* frames counted in this window, and those late by the chain's doing */
+    double window_ms;      /* their time */
     int bad;               /* windows in a row with half their frames late */
-    int settle;            /* frames still not counted after a start or a step */
+    int settle;            /* frames still not counted after a start or a step, and at most this long */
+    double settle_ms;
     double rate;           /* the rate this window's frames ran at (0: none yet) */
     double chain_ms;       /* the chain's time a frame, smoothed */
 } Guard;
 #define GUARD_WINDOW 60
 #define GUARD_NEED 30
+#define GUARD_WINDOW_MS 2000.0
+#define GUARD_FEW 12
+#define GUARD_MUCH 0.4
+#define GUARD_FIRST_MS 10000
 void guard_start(Guard *g);
 /* One frame's length, the chain's time for a recent frame (ms; negative: not known) and the rate the frame ran at
  * (frames a second; under 60, none given: 60). 1 when the chain should step down now (the window then starts again). */
 int guard_frame(Guard *g, double frame_ms, double chain_ms, double rate);
 /* guard_frame for a frame shown in `presents` presents: one shown over motion clarity's sub-frames (more than one) is
  * not judged, nor counted (the sub-frames' own wait leaves the game's next frame a refresh, which says nothing of the
- * chain's cost: a lighter picture would not give it more); 0 then, guard_frame's answer otherwise. */
-int guard_frame_shown(Guard *g, double frame_ms, double chain_ms, int presents, double rate);
+ * chain's cost: a lighter picture would not give it more), but by the supersampling's part of the game's own drawing
+ * (`drawn_ms`; 0: none, below 0: not known) when that is GUARD_MUCH of the frame or more. */
+int guard_frame_shown(Guard *g, double frame_ms, double chain_ms, double drawn_ms, int presents, double rate);
 
 /* ------------------------------------------------------------------------------------------- keys the game sees */
 

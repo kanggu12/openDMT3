@@ -1399,11 +1399,13 @@ static void safety(double frame_ms)
     post_layer_cost(&layer_cpu, &parts, &panels);
     if (panels > 0)
         return;
-    /* A frame shown over motion clarity's sub-frames is not judged either (logic.c guard_frame_shown): their wait
-     * leaves the game's next frame one refresh, so it runs late at 180 and 240 Hz whatever the chain costs. */
+    /* A frame shown over motion clarity's sub-frames is judged by the supersampling's part alone (logic.c
+     * guard_frame_shown): their wait leaves the game's next frame one refresh, so it runs late at 180 and 240 Hz whatever
+     * the chain costs. */
     /* Judged at the rate the frame ran at (a song's at the native rate, 60 elsewhere): a frame late for 240 Hz by the
      * chain's doing counts at 240, as one late for 60 does at 60. */
-    if (!guard_frame_shown(&g_guard, frame_ms, chain_ms, strobe_subframes() > 1 ? strobe_subframes() : 1, g_rate_due))
+    if (!guard_frame_shown(&g_guard, frame_ms, chain_ms, drawn, strobe_subframes() > 1 ? strobe_subframes() : 1,
+                           g_rate_due))
         return;
     int up, aa, aa_changed;
     if (post_lighten(&up, &aa, &aa_changed))
