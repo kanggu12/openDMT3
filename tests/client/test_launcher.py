@@ -589,7 +589,8 @@ class LauncherTest(FolderCase):
         # The layer's safety net stepped the picture down in this run: its note is read into the log and goes.
         # Its line says the rate it kept (a song's at a 240 Hz display); an older layer's said none, and kept 60.
         steps = ["stepped down to upscale nis, anti-aliasing fxaa at frame 400 to keep 240 frames a second",
-                 "stepped down to upscale smooth, anti-aliasing off at frame 900"]
+                 "stepped down to upscale smooth, anti-aliasing off at frame 900",
+                 "anti-aliasing ssaa-4x could not be made on this graphics card: ssaa-2x in its place"]
         with open(own.path(actions.PICTURE_NOTE), "w", encoding="ascii") as f:
             f.write("\n".join(steps) + "\n")
         with self.assertLogs("opendmt3", level="INFO") as said:
@@ -599,6 +600,7 @@ class LauncherTest(FolderCase):
         self.assertTrue(any("in-game picture " + steps[0] in line and "60 frames" not in line for line in said.output))
         self.assertTrue(any("in-game picture " + steps[1] + " to keep 60 frames a second" in line
                             for line in said.output))
+        self.assertTrue(any(line.endswith("in-game picture: " + steps[2]) for line in said.output))
         self.assertFalse(os.path.exists(own.path(actions.PICTURE_NOTE)))
         self.assertEqual(record["picture_times"], [])
         # The picture's GPU time by pass, when it was measured: each line of the layer's note into the log, and it goes.

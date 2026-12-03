@@ -515,8 +515,9 @@ def picture_steps(own):
         return []
     for step in steps:
         # The layer's line says the rate it kept (60, or a song's at the display's refresh); an older layer's did not,
-        # and it kept 60.
-        log.info("the in-game picture %s", step if "to keep" in step else step + " to keep 60 frames a second")
+        # and it kept 60. A line about something else (a choice the graphics card has no room for) is whole as it is.
+        kept = " to keep 60 frames a second" if step.startswith("stepped down") and "to keep" not in step else ""
+        log.info("the in-game picture: %s" if step.startswith("anti-aliasing") else "the in-game picture %s", step + kept)
     try:
         os.remove(path)
     except OSError:
