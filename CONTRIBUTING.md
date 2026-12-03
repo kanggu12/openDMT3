@@ -242,9 +242,9 @@ release. A release, by a maintainer:
 3. Commits, tags the commit (`git tag -a vX.Y.Z -m "Release X.Y.Z"`) and pushes both. The tag runs
    `.github/workflows/release.yml`: CI and the version check again on the tag's commit; no release is built or
    published there.
-4. Once `release.yml` has passed on the tag, publishes with the same command and `--publish` at its end: the same
-   checks and build from the tagged commit, then the GitHub release, titled with the tag itself (`vX.Y.Z`), the
-   changelog's section as its notes.
+4. Once `release.yml` has passed on the tag (the command checks it: the server's image is there), publishes with the
+   same command and `--publish` at its end: the same checks and build from the tagged commit, then the GitHub release,
+   titled with the tag itself (`vX.Y.Z`), the changelog's section as its notes.
 
 What a release publishes (`packaging/release_files.py` gathers them into `OUT_DIR/files`, checks every name and
 lists them in `OUT_DIR/FILES.md` for a look; the notes carry no table, the names say which file is whose). Every name

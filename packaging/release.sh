@@ -4,7 +4,8 @@
 #   1. the tag, __version__ in opendmt3/__init__.py and CHANGELOG.md name one version, with notes for it
 #      (.github/release_notes.py: no section, no release);
 #   2. with --publish: the tag is this commit, the tree has nothing uncommitted, and the tag is on GitHub (what is
-#      built is what is tagged, and the release is made from that tag);
+#      built is what is tagged, and the release is made from that tag), and .github/workflows/release.yml has passed on
+#      it (the server's image is on ghcr.io, which the guides, ./dmt3 and the chart of this version name);
 #   3. the launcher and its installer built as packaging/windows/build.sh builds them, looking for updates in this
 #      repository's releases, every update package signed with the key and its signature checked;
 #   4. the release's files gathered into OUT_DIR/files by packaging/release_files.py, each named in lowercase with the
@@ -69,6 +70,11 @@ if [ "$PUBLISH" = yes ]; then
   # gh release create --verify-tag makes the release only from a tag GitHub already has.
   git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null \
     || { echo "$TAG is not on origin: git push origin $TAG" >&2; exit 1; }
+  step "The tag's own workflow has passed: the server's image is on ghcr.io"
+  # The guides, ./dmt3 and the chart of this version name that image: published before it, they would name nothing.
+  ran=$(gh run list --workflow release.yml --branch "$TAG" --limit 1 --json conclusion --jq '.[0].conclusion')
+  [ "$ran" = success ] \
+    || { echo "release.yml has not passed on $TAG (${ran:-not finished}): gh run list --workflow release.yml" >&2; exit 1; }
 fi
 
 step "Where the launchers look for updates"

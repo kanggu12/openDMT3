@@ -298,6 +298,9 @@ class SigningKeyRulesTest(unittest.TestCase):
                                                                               "built_launcher.py"))
         # A release refuses a test's key in the environment, and looks at the launcher it built.
         release = text_of("packaging", "release.sh")
+        # Nothing is published before the tag's own workflow has put the server's image there (0.7.0 was, without one).
+        self.assertLess(release.index("gh run list --workflow release.yml --branch"),
+                        release.index("release=(gh release create"))
         self.assertIn('if [ -n "${OPENDMT3_TEST_UPDATE_KEY:-}" ]; then', release)
         self.assertIn('[ -f "$TEST_KEYS" ] && [ ! -s "$TEST_KEYS" ]', release)
 
