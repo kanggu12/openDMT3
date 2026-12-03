@@ -156,8 +156,10 @@ cache](docs/server.md#a-cache)).
   </picture>
 </p>
 
-**Not yet:** the rank and max combo of each stage, and missions. Every finger on a touch screen plays, but
-no real touch screen has tried it yet. Motion clarity and the flip model are experiments, off by default.
+**Not yet:** the results of CLUB (it plays, and nothing of it is kept: the client sends them in messages of their own),
+the rank and max combo of each stage, the crew and the note skins in the game, crew races and challenges, and missions.
+Every finger on a touch screen plays, but no real touch screen has tried it yet. Motion clarity and the flip model are
+experiments, off by default.
 
 ## How it works
 
