@@ -6,35 +6,48 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
-What the result screen shows is kept and shown: each play's rank, trophy, max combo and judgements, and CLUB's DJ sets,
-which were not kept before. The game shows the player's crew and plays with the note skin they chose.
+The game's online modes play on your server: CREW RACE against other crews' best sessions, and CREW CHALLENGE with its
+missions. What the result screen shows is kept and shown, CLUB's DJ sets with it. The game shows the player's crew and
+plays with the note skin they chose.
 
 ### Added
 
-- CLUB's results: a cleared DJ set is kept as one play, with its stages in the order they were played. The sets have their
-  list, with their pictures and titles, beside the songs (**Songs**, **CLUB sets**), boards of their own, and CLUB its tab in
-  the rankings. A set's experience, MAX points and crew points count as the game counts them.
-- Each play's rank (S++ to C), trophy (gold, silver, bronze, ALL COMBO, PERFECT PLAY), max combo and judgements: on Home,
-  a DJ's page, a song's boards, the plays log with its CSV file, the API, and the launcher's **Play** and **Records** pages.
+- **CREW RACE**: the other crews of your server, each raced by its best member's best POP session of three stages, and
+  the members of your own crew. Nobody sets anything up; the sessions played before this version count. While a server
+  has few crews, those your client data brings for the mode are there to race. A crew's page shows its course and its
+  races.
+- **CREW CHALLENGE**: seven sets of missions made from your song list, from easy to hard, three special missions that
+  are new every Monday, and three crew missions a week that several members clear together, each worth 10 per cent
+  more MAX points for the whole crew until Monday. **CREW**, **Missions** on the site shows them all with your best of
+  each.
+- On the admin site, **Crews**, **Missions**: show or hide any set, and make your own, for good or for some days,
+  mission by mission or as a copy of another. The API has the same calls.
+- CLUB's results: a cleared DJ set is kept as one play, with its stages in the order they were played. The sets have
+  their list, with their pictures and titles, beside the songs (**Songs**, **CLUB sets**), boards of their own, and
+  CLUB its tab in the rankings. A set's experience, MAX points and crew points count as the game counts them.
+- Each play's rank (S++ to C), trophy (gold, silver, bronze, ALL COMBO, PERFECT PLAY), max combo and judgements: on
+  Home, a DJ's page, a song's boards, the plays log with its CSV file, the API, and the launcher's **Play** and
+  **Records** pages.
 - In the game, the song select shows your max combo and the trophy of each chart beside MY RECORD.
-- Your crew in the game: its name and emblem on the song select and beside the notes, and its points on the result screen,
-  as the game counts them.
+- Your crew in the game: its name and emblem on the song select and beside the notes, and its points on the result
+  screen, as the game counts them.
 - The note skins: the notes and the light of a hit in one of the game's thirteen looks, chosen with the DJ card (**My
   account**, the admin's page of a player, the API).
 
 ### Changed
 
-- A play's score is the one the result screen shows, with the FEVER BONUS and the MAX COMBO BONUS, which were left out.
-  The plays kept so far are brought up to it at the first start, with their rank, trophy and combo, from the bytes kept
-  beside them. Every best and every ranking is then of the same scores.
-- A DJ's level counts each stage by its pattern and rank, as the game's own table has it. Before, every stage counted as an
-  A and by its chart's level, so levels may change at the first start.
-- The song list holds the CLUB sets, the note skins and every rank's experience. The launcher reads it again by itself at
-  the next start; on a server, read the client data once more (**Song list**, or `./dmt3 catalog`): until then sets show by
-  their numbers, levels count by an A and there are no note skins to choose. A song list saved by this version needs a
-  server of this version.
-- Crew points are the game's own count for a player it knows to be in a crew. The server counts by the game's table only for
-  one who joined a crew after the card login.
+- A play's score is the one the result screen shows, with the FEVER BONUS and the MAX COMBO BONUS, which were left
+  out. The plays kept so far are brought up to it at the first start, with their rank, trophy and combo, from the
+  bytes kept beside them. Every best and every ranking is then of the same scores.
+- A DJ's level counts each stage by its pattern and rank, as the game's own table has it. Before, every stage counted
+  as an A and by its chart's level, so levels may change at the first start.
+- The song list holds the CLUB sets, the note skins, every rank's experience, and what the crew modes need: the speeds
+  of POP's charts, the pictures of the mission sets and the crews to race. The launcher reads it again by itself at
+  the next start; on a server, read the client data once more (**Song list**, or `./dmt3 catalog`): until then sets
+  show by their numbers, levels count by an A, and there are no note skins to choose and no missions. A song list
+  saved by this version needs a server of this version.
+- Crew points are the game's own count for a player it knows to be in a crew. The server counts by the game's table
+  only for one who joined a crew after the card login.
 
 ### Fixed
 

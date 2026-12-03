@@ -415,8 +415,9 @@ listed with when it was made and last used, and revoked there ([api.md](api.md#n
 | **Songs**, a song | The song list, filtered as you type, with each chart's level; a board per chart, with each play's rank, trophy and max combo |
 | **Songs**, CLUB sets | CLUB's DJ sets with their pictures; a board per set, with the stages each DJ played |
 | **CREW** | Your crew's page; in none, the invites waiting for you (accept or decline), making a crew, and the first crews |
-| A crew | Its emblem, crew points in all and this week, its places, members and leader; its leader invites DJs (found by name), takes an invite back, makes another member the leader, removes a member, renames the crew, picks its emblem and disbands it; a member leaves it |
-| A DJ | Numbers, their place in each mode's ranking by total, the last 12 weeks, the modes, most played songs, best scores and recent plays with their rank, trophy, max combo and judgements, their crew; a crew's leader asks a DJ in no crew to join theirs |
+| **CREW**, Missions | CREW CHALLENGE's sets as the game has them: each mission's stages, what it needs and what it earns, your best of it, and how far your crew is with this week's crew missions |
+| A crew | Its emblem, crew points in all and this week, its places, members and leader; the three stages others race it by and its newest races; its leader invites DJs (found by name), takes an invite back, makes another member the leader, removes a member, renames the crew, picks its emblem and disbands it; a member leaves it |
+| A DJ | Numbers, their place in each mode's ranking by total, the last 12 weeks, the modes, most played songs, best scores and recent plays with their rank, trophy, max combo and judgements, the missions cleared and the crew races won, their crew; a crew's leader asks a DJ in no crew to join theirs |
 | **Download** | The installer (its size, when it was put there, its version), named after the server's address, with the address and the steps |
 | **Licenses** | openDMT3's license, the parts the server and the launcher it hands out are made with, and the fonts the site serves, with their licenses |
 
@@ -461,6 +462,7 @@ players' address). The pages, each in full with what it keeps on disk in [admin.
 | **Status** | What to look at, who is here and the numbers, the machine's resources, what takes the disk, when players play, the song list's card, the notice, maintenance |
 | **Players** | Makes an account, with a message to send the player; a new password, the DJ name, admin rights, disable, reset plays, delete; reset every play; every account as CSV |
 | **Crews** | Every crew by its points, found by name; a crew's members, invites, settings (name, members limit) beside its emblem, crew points with an admin's change and their ledger a page at a time, changes, and disbanding it |
+| **Crews**, Missions | Every set of CREW CHALLENGE's missions, shown in the game or hidden with a switch; sets of your own, for good or for some days, made mission by mission or copied from the server's |
 | **Connected** | Every cabinet seen (named here) and who plays on it now, and every launcher heard since the server started |
 | **Song list** | Found on the server PC, another folder, upload a song list |
 | **Backups** | Make, upload, download, restore, delete |
@@ -516,6 +518,35 @@ counts the mode's bonus by the game's own table (the song list holds it). A memb
 leave or are removed; disbanding a crew takes its members, invites and points with it; resetting plays takes the points
 those plays earned. The crews' emblems are the game's own pictures, from your game files. Each crew's page and the crews'
 ranking (**Rankings**, **Crews**) show them.
+
+## Crew races and missions
+
+The game's two other modes for a crew, CREW RACE and CREW CHALLENGE, play on openDMT3's server as they did online. Both
+need a song list this version read or saved, for the speeds of POP's charts; without one the game says there is
+nothing to play, and everything else works.
+
+**CREW RACE.** A player races three stages another DJ played, note by note. Nobody sets a course up: a player's own best
+POP session of three cleared stages is their course, also of the sessions played before this version. **CREW MATCH** lists
+the server's other crews, each by its best member's course; while there are fewer than twenty, the crews your client data
+brings for the mode fill the list up, so there is something to race on a server's first day. **MEMBER MATCH** lists the
+members of your own crew who have a course. A crew's page shows its course and its newest races, won and lost.
+
+**CREW CHALLENGE.** Missions are three stages of POP with something to reach: a score, a max combo, so many MAX, no more
+than so many MISS, an ALL COMBO. A first clear earns MAX points, for the player and for the crew, and each one after it a
+few more. In a set the game opens the missions one after another: clear the first to play the second. The server makes its
+sets from your song list:
+
+- **Challenges** that stay, seven sets from easy to hard.
+- **This week's**, three missions that are new every Monday.
+- **Crew missions**, three a week that several members of a crew clear, each in their own time. For each one the crew
+  finishes, all its members earn 10 per cent more MAX points until Monday.
+
+An admin hides any of them, and makes sets of their own, on the admin site (**Crews**, **Missions**:
+[admin.md](admin.md#missions)). What the players cleared is on **CREW**, **Missions**, and on each DJ's page.
+
+A cabinet that is online gets a new crew or mission at the next card login. One whose lists hold something that changed or
+is over is let go after ten minutes without play: the game is back online by itself a few seconds later, with the new
+ones.
 
 ## The data folder
 

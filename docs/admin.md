@@ -116,6 +116,31 @@ control: `POST /api/v1/crews/{crew}/leader`, `DELETE /api/v1/crews/{crew}/member
 /api/v1/crews/{crew}/invites/{player}`, `GET` (a page of the ledger: `?page=`, `?per=`) and `POST
 /api/v1/crews/{crew}/points`, `DELETE /api/v1/crews/{crew}`.
 
+## Missions
+
+The second view of **Crews** (`/admin/crews/missions`): how many sets and missions the game has now, how many DJs cleared
+one and the clears of this week, then every set of CREW CHALLENGE's missions in the game's order ([what they
+are](server.md#crew-races-and-missions)). Each has its picture, its kind, who made it, the level it needs, its missions and
+their clears, and a switch that shows it in the game or hides it. A set that is shown and still not in the game says why: it
+has no mission yet, its days are to come or over, a song it needs is not in the song list, or the game's page of crew
+missions (five) is full before it.
+
+- **New set**: a **challenge** stays until you take it away, a **special** set is there from one day to another (whole days of
+  the server's clock), **crew missions** are cleared by several members of a crew. Its title (24 letters, or 14 of Hangul) and
+  words (two lines of 50) are as long as the game's boxes; its picture is one of the game's own. A new set is hidden until
+  you show it.
+- **Add a mission**: its title; three stages, each a song found by title or composer in the sheet of songs, its pattern with
+  POP's level and any effects; what it needs, one thing or more (a crew mission three at most, as the game lists them); what
+  the first clear earns and each after it (up to 2,500 MAX points and 100 for the crew); and for a crew mission how many
+  members clear it. A mission changed in what it asks is a new one to the game and to the players' clears; a new title or
+  another reward leaves it the same.
+- **Copy** makes a set of your own from any set, one of the server's too, which cannot be changed themselves.
+- **Remove** takes a mission or a whole set out, asked first. The clears players have stay in their records.
+
+API: `GET` and `POST /api/v1/mission_sets`, `GET`, `POST` and `DELETE /api/v1/mission_sets/{key}`, and under it `/shown`,
+`/copy`, `/missions` and `/missions/{mission}`; `GET /api/v1/mission_songs` and `GET /api/v1/mission_pictures` for what a form
+offers ([api.md](api.md)).
+
 ## Connected
 
 Who is on the server (how many now: the rail). Every cabinet seen, by its address or the name given here, and who plays

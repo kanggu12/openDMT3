@@ -157,8 +157,15 @@ cache](docs/server.md#a-cache)).
   </picture>
 </p>
 
-**Not yet:** crew races and challenges, and missions. Every finger on a touch screen plays, but no real touch screen has tried it yet. Motion clarity and the flip model are
-experiments, off by default.
+### Crews, races and missions
+
+The game's online modes are back on your server. Make a crew on the site and the game shows its emblem; race the best
+session of another crew, stage by stage; and clear missions, seven sets that stay, three new ones every Monday and three
+a crew finishes together. An admin makes more of them on the site ([crew races and
+missions](docs/server.md#crew-races-and-missions)).
+
+**Not yet:** every finger on a touch screen plays, but no real touch screen has tried it. Motion clarity and the flip model
+are experiments, off by default.
 
 ## How it works
 

@@ -186,7 +186,75 @@ have, and, when the server has a song list, songs of it. It keeps at most 8 stag
 come once, and how many stages a credit holds is not known, so the cap is a structural one with room to spare. The score
 is kept as sent; no maximum is known. With a song list, only its songs go out in 0x5A and 0x5F.
 
-CREW RACE and CREW CHALLENGE end with messages of their own (0x72, 0x73, 0x82), which openDMT3 does not keep yet.
+CREW RACE and CREW CHALLENGE keep no plays: each ends with one result for the whole session, and the lists they offer
+come from the server.
+
+## CREW RACE and CREW CHALLENGE
+
+Both modes play three of POP's charts. A race is against three stages someone played before: the client is sent how
+many notes of each were judged how, and plays them beside the player's own. A mission is three stages with something to
+reach in them. Without the messages below both modes say there is nothing to play.
+
+What the server sends, every message in a size of its own and text in UTF-16LE closed with a zero:
+
+| Header | Size | When | What |
+|---|---|---|---|
+| 0x7E | 2536 | Once online | A set of missions: its number (8), its title (12, 255 characters), the level it needs (524), its small and its large picture by the client's tables (528, 532), its words (536) |
+| 0x7D | 656 | Once online | A mission: its number (8), its title (12, 255 characters), then its three stages' songs (524, u32 each), speeds (536, u32), patterns (548, u16) and effects (554, 4 x i16 each: random, fade, blink, direction; -1 for none); what it needs (580: MAX, COOL, GOOD, MISS and BREAK, each at least and at most; 620 the max combo, 624 the score, 628 an ALL COMBO, 629 a PERFECT PLAY; 0 asks nothing); what the first clear and each after it earn (632: MAX points, crew MAX points, twice); the gift of the first clear (648, 652: its kind and number; -1 twice for none) |
+| 0x7F | 805 | Once online | A mission in a set of CHALLENGE MISSION: new (8), the mission's number (9 and 13), its set (17), its place in it from 1 (21) |
+| 0x81 | 805 | Once online | The same in a set of SPECIAL MISSION, with its first and last moment as text (25 and 285, `2026-12-01 00:00:00`) |
+| 0x80 | 805 | Once online | A crew mission: new (8), its number (9 and 13), how many of the crew clear it (17) |
+| 0x8E | 16 | Once online | What all the crew missions together bring: on what (8: 1 experience, 2 MAX points, 3 the gauge), by how many per cent (12) |
+| 0x20 | 224 | At a card login | A crew to race: its number in the results (8), the crew's own (12), its name (16, 10 characters), emblem (36), points (40), last place and the one before (44, 48); its DJ's experience (52), races won (56), name (60, 9), icon (78), title (82) and comment (86, 12); the three stages (110) |
+| 0x21 | 184 | At a card login | A member of the player's own crew to race: their number (8), name (12), icon (30), title (34), comment (38), experience (62), races won (66); the three stages (70) |
+| 0x76 | 24 | At a card login | How the crew did against a crew before: its number (8), races won and lost (12, 16), the share won (20, a float) |
+| 0x77 | 24 | At a card login | How the player did against a member: their number (8), won and lost (12, 16), whether more were won (20) |
+| 0x8C | 63 | At a card login | A mission the player cleared before: a number for this result (8), the player's (12), the kind (16), the mission's (17), the judgements in the order MAX, COOL, GOOD, MISS, BREAK (21), a PERFECT PLAY and an ALL COMBO (41, 42), the FEVER BONUS, the MAX COMBO BONUS, the rank, the points and the max combo (43) |
+| 0x8D | 136 | At a card login | One of the crew who cleared a crew mission: a number (8), the mission's (12), the DJ's name (20, 18 characters) and comment (56, 40) |
+
+A race's three stages are the songs (3 x u32), the patterns and the speeds (3 x u8 each), the seven judgements of each
+(7 x u32, in 0x6E's order) and the four effects of each (4 x i8).
+
+What the client does with them, each seen on its screen:
+
+- The crews and the missions stay while the link lasts. A new number is added to the lists while online, a number sent
+  before keeps what it was, and nothing takes one away but a new link. So openDMT3 sends what is new at the next login, and
+  lets a cabinet nobody has played on for ten minutes go when something it was sent has changed or is over: it is back by
+  itself about four seconds later, with nothing on its screen, and is sent everything anew.
+- The client does not look at a special mission's days: one that is over or still to come is listed all the same, so
+  openDMT3 sends those of today alone. A 0x81 without its days closes the client as the special missions are opened.
+- A set's words of 255 characters or more close the client as its missions are opened. Two lines of about 50 letters are
+  shown, broken at spaces; a title has room for 24 letters or 14 of Hangul and runs on past its box. openDMT3 takes no more.
+- A set's missions open one after another: the one after the last that 0x8C gave as cleared, the rest locked.
+- A set's pictures have no bound in the client. With a number its own tables lack it closes: for the small one as the list
+  opens, for the large one as a mission of the set starts. Pictures 1 to 10 are in every client data, 11 and 12 in an
+  update's alone, so openDMT3 sends 1 to 10.
+- The crew missions are one page of five, and each shows three of what it needs.
+- The first 0x8E of a link is the one shown, over the crew missions, also when it says 0 per cent. It is words alone: the
+  client adds nothing for it.
+- A player in no crew has CREW MATCH, CHALLENGE MISSION and SPECIAL MISSION, a guest CREW MATCH alone.
+
+At the end the client sends 0x78 with the mode (u32 at 24: 3 is CREW RACE, 4 CREW CHALLENGE), then 0x79, 0x7A and 0x7B as
+after every session, and its result:
+
+| Header | Size | What |
+|---|---|---|
+| 0x73 | 49 | A race against a crew: the player's number (8), the opponent's as 0x20 gave it (12), the player's three scores (16) and the opponent's (28) without the bonus, the two bonuses (40, 44), whether the player won (48). A race that failed on the way sends none |
+| 0x72 | 49 | The same against a member of the crew |
+| 0x82 | 72 | A mission whose three stages were cleared, **also when what it needs was not reached**: the number of the result 0x8C gave (8, 0 for none), the player's (12), the crew's (16), the kind (20: 7 a crew mission, 9 a challenge, 10 a special one), the mission's (24), the judgements in the order MAX, GOOD, COOL, MISS, BREAK (28), a PERFECT PLAY and an ALL COMBO (48, 49), the FEVER BONUS, the MAX COMBO BONUS, the rank, the points and the max combo (52) |
+
+Before 0x82 the client sends 0x7C (20), the mission's gift by its kind and number (12, 16; -1 twice without one).
+openDMT3's missions have none. 0x79 and 0x7B then have
+what the mission earned in them, the first time or again; with the needs not reached they are 0.
+
+openDMT3 keeps a race when the opponent was on the list this login was sent, and a mission when it was on the link's, of
+that kind, and the result has what it needs: a number at least or at most counts as reached when it is equal, and the
+score is the points with both bonuses. It takes the experience of these sessions from 0x7A (what it has above the one
+0x65 gave), within 200 for a card login, since they keep no stages to count it from; a login keeps at most three results
+of them. The bonus of the crew missions a crew finished this week is added to its members' MAX points by the server.
+
+The opponents are every player's own best POP session of three cleared stages; the crews the client data brings for this
+mode fill the list up while a server has few of its own. The effects of a raced stage are on the player's notes too.
 
 ## Everything the client registers
 
