@@ -23,10 +23,10 @@ Valkey. One process stays the default, and the simple way.
   the Grafana dashboard each service's processes ([The services apart](docs/server.md#the-services-apart)).
 - `./dmt3 layout split` moves a server run by Docker Compose apart a step at a time: a PostgreSQL beside it (or
   MariaDB, or a database server of yours), its data moved by the server's own switch (`--switch-only`), the three
-  started and waited for; a step that fails says why and leaves the server as it was. `./dmt3 layout one` goes back
-  on the same database, `./dmt3 layout` says how it runs, and every `./dmt3` command follows the layout. The admin's
-  Server tab says the layout on its Network tile and gives the command to the other under its Details (`GET
-  /api/v1/server/services`).
+  started and waited for; a step that fails, Ctrl-C or a closed terminal says why and leaves the server running.
+  `./dmt3 layout one` goes back on the same database, `./dmt3 layout` says how it runs, and every `./dmt3` command
+  follows the layout, the data's also after `./dmt3 down`. The admin's Server tab says the layout on its Network tile
+  and gives the command to the other under its Details (`GET /api/v1/server/services`).
 - A cache the server's services share: Redis 6.2 or later, or Valkey 7.2 or later, at one address; none by default. The
   admin's **Server** tab sets one from the Data tile's Details a step at a time (what to use, its address and its
   account, then a check that must pass: it answers, signs in, is a release openDMT3 takes, writes, reads and deletes its
@@ -40,7 +40,8 @@ Valkey. One process stays the default, and the simple way.
 - With Docker Compose, `./dmt3 cache on` puts a Valkey beside the server with either layout (its password made and kept
   in `.env`, the server's own checks passed before it is kept; a step that does not pass leaves the server as it was),
   `./dmt3 cache` says how it answers, `./dmt3 cache off` takes it away, and the Server tab gives the command. On
-  Kubernetes the chart runs a Valkey of its own beside the server (`cache.valkey.enabled`) or names yours. The image and
+  Kubernetes the chart runs a Valkey of its own beside the server (`cache.valkey.enabled`, its password the chart's or a
+  Secret of yours) or names yours. The image and
   the packages carry the cache's driver (redis-py 8.1.0).
 - On the server's command line, in the terminal's language: `--count-accounts`, `--switch-only` and `--cache-check`.
 
