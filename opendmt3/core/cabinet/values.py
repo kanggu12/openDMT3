@@ -44,10 +44,14 @@ SHARPENING_UPSCALES = ("fsr1", "nis")
 # How much FSR 1 and NIS sharpen, from 0 (none) to 100 (the most).
 SHARPNESS_RANGE = (0, 100)
 
-# Smoothing of the game's jagged edges before the picture is enlarged: FXAA or SMAA at its four presets. No
-# multisampling: it changes no pixel of the game's static pictures (docs/architecture.md). The names are the layer's
-# (AA_NAMES in native/cardreader/postmath.c).
-ANTIALIASINGS = ("off", "fxaa", "smaa-low", "smaa-medium", "smaa-high", "smaa-ultra")
+# Smoothing of the game's jagged edges: FXAA or SMAA at its four presets over the finished picture, or supersampling,
+# the game drawn with two or four pixels for each of the picture's and brought down to it. No multisampling: it changes
+# no pixel of the game's static pictures (docs/architecture.md). The names are the layer's (AA_NAMES in
+# native/cardreader/postmath.c).
+ANTIALIASINGS = ("off", "fxaa", "smaa-low", "smaa-medium", "smaa-high", "smaa-ultra", "ssaa-2x", "ssaa-4x")
+# The supersampled ones, with their pixels for each of the picture's. They draw at the screen's size and above, so
+# render_size is "display" with them (normalize, changed).
+SUPERSAMPLED = {"ssaa-2x": 2, "ssaa-4x": 4}
 
 # The picture choices' defaults, kept in one place and equal to the layer's own (UPSCALE_DEFAULT, SHARPNESS_DEFAULT
 # and AA_DEFAULT in native/cardreader/postmath.h), so a game started without the launcher looks the same.
@@ -278,7 +282,21 @@ def normalize(values):
         else:
             # The rest are on/off choices.
             out[name] = _bool(name, value)
+    # Supersampling draws at the screen's size and above (the layer does the same on its own).
+    if out["antialiasing"] in SUPERSAMPLED:
+        out["render_size"] = "display"
     return out
+
+
+def changed(values, name, value):
+    """The choices with one of them changed, checked, and any that cannot stand beside the new one moved to what can:
+    supersampling turns drawing at the screen's size on (normalize), and the game drawn at its own size again turns
+    supersampling off. The last change is the one kept, in the window and from the command line alike."""
+    out = dict(values)
+    out[name] = value
+    if name == "render_size" and out.get("antialiasing") in SUPERSAMPLED and str(value).strip().lower() == "game":
+        out["antialiasing"] = "off"
+    return normalize(out)
 
 
 def to_game_volume(percent):

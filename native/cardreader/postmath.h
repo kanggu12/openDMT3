@@ -17,7 +17,8 @@ enum {
     UPSCALE_COUNT = 5
 };
 
-/* The anti-aliasing choices (OPENDMT3_ANTIALIASING), run on the game's 1280x768 picture before the upscale. */
+/* The anti-aliasing choices (OPENDMT3_ANTIALIASING), run on the game's picture before the upscale; the last two have the
+ * game draw more pixels than the picture has, at the screen's size (render.c), and bring them down to it. */
 enum {
     AA_OFF = 0,
     AA_FXAA = 1,           /* FXAA 3.11, its quality version */
@@ -25,7 +26,9 @@ enum {
     AA_SMAA_MEDIUM = 3,
     AA_SMAA_HIGH = 4,
     AA_SMAA_ULTRA = 5,
-    AA_COUNT = 6
+    AA_SSAA_2X = 6,        /* supersampled: two pixels drawn for each of the picture's (1.41 times each side) */
+    AA_SSAA_4X = 7,        /* four (twice each side) */
+    AA_COUNT = 8
 };
 /* No MSAA choice: measured on the game, multisampling its drawing changes no pixel of its static pictures (the game
  * draws textured quads whose edges are see-through; its hard edges are inside its textures, where samples do not
@@ -50,10 +53,17 @@ int aa_from_name(const char *name);
 
 /* The SMAA preset a choice runs (0 low to 3 ultra), or -1 when it is not SMAA. */
 int aa_smaa_preset(int aa);
+/* The pixels a choice has the game draw for each of the picture's: 2 or 4 supersampled, else 1. */
+int aa_pixels(int aa);
+/* The size the game draws at for a picture of w x h with that many pixels for each of its: the same shape, held to the
+ * device's largest texture. 0, and the picture's own size, when that leaves less than a fifth more each side (nothing to
+ * bring down), or for one pixel. */
+int ssaa_size(int w, int h, int pixels, int max_w, int max_h, int *out_w, int *out_h);
 
 /* The passes the chain can run, each one draw of a full-screen triangle with one pixel shader. */
 enum {
     PASS_FXAA = 0,
+    PASS_SSAA,             /* the supersampled picture brought down to its size */
     PASS_SMAA_EDGES,       /* SMAA's luma edge detection */
     PASS_SMAA_WEIGHTS,     /* its blending weights, with the area and search textures */
     PASS_SMAA_BLEND,       /* its neighbourhood blending */
@@ -78,8 +88,23 @@ enum {
  * 1.2 times the input both ways (its own rule), its 2x picture then brought to the output by bilinear. */
 int post_plan(int upscale, int aa, int in_w, int in_h, int out_w, int out_h, int out[8]);
 
-/* The safety net's next lighter choice, in place: SMAA (any preset) to FXAA, FXAA to none, then NVIDIA NIS, AMD FSR 1
- * or Anime4K to bilinear. 0 when nothing lighter is left (nearest or bilinear with no anti-aliasing). */
+/* The cubic the supersampled picture is brought down with (its B and C). */
+#define SSAA_B 0.1f
+#define SSAA_C 0.4f
+/* One way's reads of that bringing down, as post.hlsl's cubic_reads has them: around the middle `t` (in drawn pixels), with
+ * `ratio` drawn pixels to one of the picture's and `last` of them drawn in all, four bilinear reads' places (`at`, in drawn
+ * pixels) and their weights, together 1. */
+void ssaa_reads(float t, float ratio, float last, float b, float c, float at[4], float weight[4]);
+
+/* Where a vertex of Direct3D's old format `fvf` keeps its first texture coordinates (two floats), or -1 when it has none
+ * of two. */
+int fvf_uv_at(unsigned fvf);
+/* Whether the texture coordinates at `at` in each of `n` vertices of `stride` bytes all lie inside the texture (0 to 1). */
+int uv_inside(const void *vertices, int n, int stride, int at);
+
+/* The safety net's next lighter choice, in place: four pixels supersampled to two, two to FXAA, SMAA (any preset) to
+ * FXAA, FXAA to none, then NVIDIA NIS, AMD FSR 1 or Anime4K to bilinear. 0 when nothing lighter is left (nearest or
+ * bilinear with no anti-aliasing). */
 int post_lighter(int *upscale, int *aa);
 
 /* Whether a choice needs a pass of the chain's for the picture itself: bilinear with no anti-aliasing is what

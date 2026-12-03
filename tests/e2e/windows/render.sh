@@ -6,9 +6,11 @@
 # viewport of its own set and read back, a screenshot of its own read into a 1280x768 surface) and the frame it draws,
 # dumped by the chain at 1800x1080 (the picture's size there), has each of its parts in the same place of the larger
 # frame (ingame/render_probe.py: through its projection, through a copy into its texture and back, and in screen-space
-# vertices as its videos are drawn), all of it again after a device reset (as the game makes one when its window turns
-# between full screen and a window). The game's own D3DX9_40.dll is put beside the probe, as the game has it, for the
-# chain's shaders. Nothing reaches a real screen.
+# vertices as its videos are drawn; a texture's edge with nothing of its other side in it), all of it again after a device
+# reset (as the game makes one when its window turns between full screen and a window). Then the same supersampled, with
+# two and with four pixels drawn for each of the picture's, and stepped down while it runs as the safety net does. The
+# game's own D3DX9_40.dll is put beside the probe, as the game has it, for the chain's shaders. Nothing reaches a real
+# screen.
 #
 #   [OPENDMT3_WINE_GPU=1] tests/e2e/windows/render.sh GAME_PARENT BUILD_DIR OUT_DIR
 # GAME_PARENT is a folder holding the client data up to four levels down (only its D3DX9_40.dll is read), BUILD_DIR is
@@ -27,7 +29,7 @@ DLL="$BUILD/native/CRT_R1.dll"
 D3DX=$(find "$SRC" -maxdepth 6 -iname "d3dx9_40.dll" | head -1)
 [ -n "$D3DX" ] || { echo "FAIL: no D3DX9_40.dll under $SRC"; exit 1; }
 rm -rf "$OUT"
-mkdir -p "$OUT/probe/out"
+mkdir -p "$OUT/probe"
 # The probe, 32-bit, with the in-game layer's compiler; not executable here (a Windows program is never started from
 # this side: WSL would hand it to Windows).
 docker run --rm --network none -v "$HERE/ingame:/src:ro" -v "$OUT/probe:/out" opendmt3-mingw:local sh -c \
@@ -44,20 +46,34 @@ cp "$F/DMT3Wide-Regular.ttf" "$OUT/probe/openDMT3-DMT3Wide.ttf"
 # The container's name: opendmt3-render as the other tests name theirs, or the one OPENDMT3_E2E_NAME gives.
 C=$(wine_name "${OPENDMT3_E2E_NAME:-opendmt3-render}")
 docker rm -f "$C" >/dev/null 2>&1
-# A fresh prefix, the probe over the whole virtual screen, the layer's log and the chain's dump in out/.
-docker run --rm --name "$C" --network none --ulimit core=1 "${WINE_RUN_ARGS[@]}" -v "$OUT/probe:/p" \
-  "$(wine_image opendmt3-wine:local)" bash -c '
-  env -u GALLIUM_DRIVER -u LD_LIBRARY_PATH Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
-  export WINEPREFIX=/w DISPLAY=:99 WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all
-  wineboot -i >/dev/null 2>&1; wineserver -w
-  cd /p && OPENDMT3_RENDER=display OPENDMT3_UPSCALE=fsr1 OPENDMT3_INGAME_LOG="Z:\\p\\out\\probe.log" \
-    OPENDMT3_POSTFX_DUMP="Z:\\p\\out" wine render_probe.exe > /p/out/probe.txt 2>/dev/null
-  echo "exit $?" >> /p/out/probe.txt
-  wineserver -k' || true
-sed 's/^/  /' "$OUT/probe/out/probe.txt"
-# The library's own account of what it turned (the log's render lines).
-grep "render:" "$OUT/probe/out/probe.log" 2>/dev/null | cut -d' ' -f2- | sed 's/^/  /'
-grep -q "^exit 0" "$OUT/probe/out/probe.txt" || { echo "FAIL: the game would not be answered its own sizes"; exit 1; }
-python3 "$HERE/ingame/render_probe.py" "$OUT/probe/out" 1800 1080 ||
-  { echo "FAIL: the frame drawn at the screen's size does not have the game's parts in their places"; exit 1; }
-echo "PASS: drawn at 1800x1080, the game is answered its own sizes and its parts are in their places, after a reset too"
+# One start of the probe with the anti-aliasing $1: a fresh prefix, the probe over the whole virtual screen, the layer's
+# log and the chain's dumps in out-$1/; $2: the size of the game's back buffer the log says; then the labels of the frames
+# dumped after the first two.
+probe() {
+  local aa=$1 back=$2 out=$OUT/probe/out-$1
+  shift 2
+  mkdir -p "$out"
+  echo "anti-aliasing $aa:"
+  docker run --rm --name "$C" --network none --ulimit core=1 -e AA="$aa" "${WINE_RUN_ARGS[@]}" -v "$OUT/probe:/p" \
+    "$(wine_image opendmt3-wine:local)" bash -c '
+    env -u GALLIUM_DRIVER -u LD_LIBRARY_PATH Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
+    export WINEPREFIX=/w DISPLAY=:99 WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all
+    wineboot -i >/dev/null 2>&1; wineserver -w
+    cd /p && OPENDMT3_RENDER=display OPENDMT3_ANTIALIASING=$AA OPENDMT3_UPSCALE=fsr1 \
+      OPENDMT3_INGAME_LOG="Z:\\p\\out-$AA\\probe.log" OPENDMT3_POSTFX_DUMP="Z:\\p\\out-$AA" \
+      wine render_probe.exe > /p/out-$AA/probe.txt 2>/dev/null
+    echo "exit $?" >> /p/out-$AA/probe.txt
+    wineserver -k' || true
+  sed 's/^/  /' "$out/probe.txt"
+  # The library's own account of what it turned (the log's render lines).
+  grep "render:" "$out/probe.log" 2>/dev/null | cut -d' ' -f2- | sed 's/^/  /'
+  grep -q "^exit 0" "$out/probe.txt" || { echo "FAIL: the game would not be answered its own sizes ($aa)"; exit 1; }
+  grep -q "$back" "$out/probe.log" || { echo "FAIL: the game's back buffer is not the size $aa draws at"; exit 1; }
+  python3 "$HERE/ingame/render_probe.py" "$out" 1800 1080 "$@" ||
+    { echo "FAIL: the frame drawn larger does not have the game's parts in their places ($aa)"; exit 1; }
+}
+probe off "the game's targets made at 1800x1080"
+probe ssaa-2x "the game's back buffer made at 2546x1527, its other targets at 1800x1080" half one
+probe ssaa-4x "the game's back buffer made at 3600x2160, its other targets at 1800x1080" half one
+echo "PASS: drawn at 1800x1080, and with two and four pixels for each of its, the game is answered its own sizes and its"
+echo "      parts are in their places, after a reset too, and stepped down while it runs"

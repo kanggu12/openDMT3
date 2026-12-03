@@ -190,8 +190,17 @@ def build_screen(app, parent):
 
         def set_render(value):
             app.changed("render_size", value)
-            # The upscale filter's rows are there only while the game draws at its own size: this card again.
+            # The upscale filter's rows are there only while the game draws at its own size (and supersampling only while
+            # it does not): this card again.
             sections.redo("picture")
+
+        def set_antialiasing(value):
+            before = app.state.values["antialiasing"]
+            app.changed("antialiasing", value)
+            # Supersampling draws at the screen's size: Drawn at moves with it (the upscale filter's rows, above this
+            # one, leave), and the row's line says how it draws.
+            if before in choices.SUPERSAMPLED or value in choices.SUPERSAMPLED:
+                sections.redo("picture", rows_above=True)
 
         def set_upscale(value):
             app.changed("upscale", value)
@@ -214,12 +223,13 @@ def build_screen(app, parent):
             _row(made, ui, w("screen.sharpness"),
                  lambda p: widgets.Slider(p, ui, v["sharpness"], lambda val: app.changed("sharpness", val)),
                  w("screen.sharpness.hint"))
-        # Nine choices are too many for a row of choices: a drop-down, as the window sizes are.
+        # Eight choices are too many for a row of choices: a drop-down, as the window sizes are.
         _row(made, ui, w("screen.antialiasing"),
              lambda p: widgets.Select(p, ui, [(value, w("screen.antialiasing." + value))
                                               for value in choices.ANTIALIASINGS],
-                                      v["antialiasing"], lambda value: app.changed("antialiasing", value), width=16),
-             None)
+                                      v["antialiasing"], set_antialiasing, width=16),
+             w("screen.antialiasing.hint.ssaa", n=choices.SUPERSAMPLED[v["antialiasing"]])
+             if v["antialiasing"] in choices.SUPERSAMPLED else None)
         for name, key in (("glow", "screen.glow"), ("videos", "screen.videos")):
             _row(made, ui, w(key), lambda p, n=name: widgets.Toggle(p, ui, v[n], lambda on, n=n: app.changed(n, on)),
                  None)

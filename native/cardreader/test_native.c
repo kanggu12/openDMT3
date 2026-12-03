@@ -109,6 +109,17 @@ static void test_settings(void)
     settings_read(&t, "OPENDMT3_RENDER", "native");
     check(own_first && display && !t.render_display,
           "settings: the game drawn at its own size by default, at the display's only for \"display\"");
+    /* Supersampled, at the display's whatever is said of it, before or after. */
+    settings_default(&t);
+    settings_read(&t, "OPENDMT3_ANTIALIASING", "SSAA-4x");
+    int with = t.antialiasing == AA_SSAA_4X && t.render_display;
+    settings_read(&t, "OPENDMT3_RENDER", "game");
+    int after = t.render_display;
+    settings_default(&t);
+    settings_read(&t, "OPENDMT3_RENDER", "game");
+    settings_read(&t, "OPENDMT3_ANTIALIASING", "ssaa-2x");
+    check(with && after && t.antialiasing == AA_SSAA_2X && t.render_display,
+          "settings: supersampled means drawn at the display's size");
 }
 
 /* The sound engine's period (engine.c's decisions): what to ask for from IAudioClient3's answer, whether what the
@@ -167,6 +178,68 @@ static void test_engine(void)
     check(!strcmp(ENGINE_NAMES[ENGINE_OFF], "off") && !strcmp(ENGINE_NAMES[ENGINE_HELD], "held") &&
               !strcmp(ENGINE_NAMES[ENGINE_UNCHANGED], "unchanged"),
           "engine: the results' words");
+}
+
+/* Supersampling: the size drawn at, what brings it down, and the texture coordinates its draws are judged by. */
+static void test_ssaa(void)
+{
+    int w, h, ok = 1;
+    ok &= ssaa_size(1800, 1080, 4, 16384, 16384, &w, &h) && w == 3600 && h == 2160;
+    ok &= ssaa_size(1800, 1080, 2, 16384, 16384, &w, &h) && w == 2546 && h == 1527;
+    ok &= ssaa_size(3600, 2160, 4, 16384, 16384, &w, &h) && w == 7200 && h == 4320;
+    check(ok, "ssaa: two and four pixels for each, the same shape");
+    /* Held to the largest texture in its shape; with hardly more pixels than the picture's, none. */
+    int held = ssaa_size(3600, 2160, 4, 4800, 8192, &w, &h) && w == 4800 && h == 2880;
+    int none = !ssaa_size(3600, 2160, 4, 4096, 4096, &w, &h) && w == 3600 && h == 2160;
+    int one = !ssaa_size(1800, 1080, 1, 16384, 16384, &w, &h) && w == 1800 && h == 1080;
+    check(held && none && one, "ssaa: held to the device's largest texture, none when that leaves nothing to bring down");
+    check(aa_from_name("ssaa-2x") == AA_SSAA_2X && aa_from_name("SSAA-4X") == AA_SSAA_4X && aa_pixels(AA_SSAA_2X) == 2 &&
+              aa_pixels(AA_SSAA_4X) == 4 && aa_pixels(AA_SMAA_ULTRA) == 1 && aa_smaa_preset(AA_SSAA_4X) == -1,
+          "ssaa: by its names, and its pixels");
+    /* The reads: their weights together 1, their places in order inside what was drawn, a flat picture unchanged and a
+     * straight ramp in place (a picture moved by a part of a pixel would blur against the layer's own). */
+    int sums = 1, places = 1, straight = 1;
+    for (int k = 0; k < 2; k++) {
+        float ratio = k ? 2.0f : 2546.0f / 1800.0f, last = k ? 3600.0f : 2546.0f, at[4], weight[4];
+        for (int x = 4; x < 1796; x++) {
+            float t = ((float)x + 0.5f) * ratio, sum = 0, ramp = 0;
+            ssaa_reads(t, ratio, last, SSAA_B, SSAA_C, at, weight);
+            for (int i = 0; i < 4; i++) {
+                sum += weight[i];
+                ramp += weight[i] * at[i];
+                places &= at[i] >= 0.5f && at[i] <= last - 0.5f && (!i || at[i] > at[i - 1]);
+            }
+            sums &= fabsf(sum - 1) < 1e-4f;
+            straight &= fabsf(ramp - t) < 0.12f;
+        }
+        /* The first and the last pixel read nothing from beyond the part drawn into. */
+        ssaa_reads(0.5f * ratio, ratio, last, SSAA_B, SSAA_C, at, weight);
+        places &= at[0] == 0.5f;
+        ssaa_reads(last - 0.5f * ratio, ratio, last, SSAA_B, SSAA_C, at, weight);
+        places &= at[3] == last - 0.5f;
+    }
+    check(sums && places && straight, "ssaa: the bringing down keeps the light and the place, inside what was drawn");
+    /* Stepped down to the picture's own size: each pixel read alone. */
+    int exact = 1;
+    for (int x = 0; x < 1800; x++) {
+        float at[4], weight[4];
+        ssaa_reads((float)x + 0.5f, 1.0f, 1800.0f, 0.0f, 0.5f, at, weight);
+        for (int i = 0; i < 4; i++)
+            exact &= fabsf(weight[i]) < 1e-5f || (fabsf(weight[i] - 1) < 1e-5f && fabsf(at[i] - (float)x - 0.5f) < 1e-4f);
+    }
+    check(exact, "ssaa: at the picture's own size an exact copy");
+    /* The game's sprites (position, normal, colour, one set of coordinates), its video (screen pixels), and what has none
+     * or others. */
+    check(fvf_uv_at(0x152) == 28 && fvf_uv_at(0x104) == 16 && fvf_uv_at(0x142) == 16 && fvf_uv_at(0x052) == -1 &&
+              fvf_uv_at(0x102 | 3 << 16) == -1 && fvf_uv_at(0x106) == -1 && fvf_uv_at(0) == -1,
+          "draws: where a vertex keeps its texture coordinates");
+    float quad[4][3] = {{9, 0, 0}, {9, 1, 0}, {9, 0, 1}, {9, 1.00001f, 1}};
+    int inside = uv_inside(quad, 4, 12, 4);
+    quad[2][2] = 1.5f;
+    int repeats = !uv_inside(quad, 4, 12, 4);
+    quad[2][2] = NAN;
+    check(inside && repeats && !uv_inside(quad, 4, 12, 4) && !uv_inside(quad, 0, 12, 4),
+          "draws: clamped only where all of a draw lies inside its texture");
 }
 
 /* The game drawn at the picture's size: its size, and the rectangles turned to it and back (logic.c). */
@@ -2313,6 +2386,8 @@ static void test_post(void)
     check(n == 6 && plan[0] == PASS_SMAA_EDGES && plan[2] == PASS_SMAA_BLEND && plan[3] == PASS_EASU_LEN &&
               plan[4] == PASS_EASU && plan[5] == PASS_RCAS,
           "post: SMAA's three passes, then EASU's lengths, EASU and RCAS");
+    n = post_plan(UPSCALE_SMOOTH, AA_SSAA_4X, 3600, 2160, 3600, 2160, plan);
+    check(n == 2 && plan[0] == PASS_SSAA && plan[1] == PASS_BILINEAR, "post: supersampled, brought down, then shown");
     n = post_plan(UPSCALE_NIS, AA_FXAA, 1280, 768, 1920, 1080, plan);
     check(n == 4 && plan[0] == PASS_FXAA && plan[1] == PASS_NIS_EDGES && plan[2] == PASS_NIS_ROWS &&
               plan[3] == PASS_NIS_SCALE,
@@ -3293,6 +3368,13 @@ static void test_guard(void)
     up = UPSCALE_ANIME4K;
     aa = AA_OFF;
     check(post_lighter(&up, &aa) && up == UPSCALE_SMOOTH, "guard: Anime4K steps down to bilinear");
+    /* Supersampled: half the pixels, then one for each of the picture's with FXAA, then none. */
+    up = UPSCALE_SMOOTH;
+    aa = AA_SSAA_4X;
+    int half = post_lighter(&up, &aa) && aa == AA_SSAA_2X;
+    int single = post_lighter(&up, &aa) && aa == AA_FXAA;
+    check(half && single && post_lighter(&up, &aa) && aa == AA_OFF && !post_lighter(&up, &aa),
+          "guard: four pixels for each to two, to FXAA, to off");
     up = UPSCALE_OFF;
     aa = AA_OFF;
     check(!post_lighter(&up, &aa), "guard: nearest is as light as it goes");
@@ -3300,6 +3382,8 @@ static void test_guard(void)
     note_words(0, 1, AA_FXAA, 60, words, sizeof words);
     check(!strcmp(words, "Picture quality lowered to keep 60 FPS: now FXAA"),
           "guard: the note says why, then what the picture is now (never in brackets, read as a cause)");
+    note_words(0, 1, AA_SSAA_2X, 60, words, sizeof words);
+    check(!strcmp(words, "Picture quality lowered to keep 60 FPS: now SSAA 2x"), "guard: the note of fewer pixels drawn");
     note_words(1, 0, AA_OFF, 60, words, sizeof words);
     check(!strcmp(words, "60 FPS를 지키려고 화질을 낮췄습니다. 지금은 부드럽게 확대"), "guard: the note in Korean");
     /* At the native rate the note says the rate its frames ran at (none given: 60). */
@@ -4749,6 +4833,7 @@ int main(void)
     test_settings();
     test_engine();
     test_render_size();
+    test_ssaa();
     test_pass_times();
     test_post();
     test_pacer();

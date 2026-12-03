@@ -218,9 +218,7 @@ class LauncherState:
 
     def set_value(self, name, value):
         """Change one choice; a value the launcher does not offer raises ChoiceError and changes nothing."""
-        merged = dict(self.values)
-        merged[name] = value
-        self.values = choices.normalize(merged)
+        self.values = choices.changed(self.values, name, value)
         # A sound value goes to the file the game reads too (only its line: the game's own changes stay), with any
         # change still waiting from before.
         if name in choices.SOUND_FILE_VALUES:

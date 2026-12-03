@@ -28,7 +28,8 @@
   openDMT3.exe --set name=value ...    change a setting (the names are in core/cabinet/values.py; unlock=on|off too)
                                        the SCREEN page's picture: upscale=off|smooth|fsr1|nis|anime4k,
                                        sharpness=0..100,
-                                       antialiasing=off|fxaa|smaa-low|smaa-medium|smaa-high|smaa-ultra,
+                                       antialiasing=off|fxaa|smaa-low|smaa-medium|smaa-high|smaa-ultra|
+                                       ssaa-2x|ssaa-4x (the ssaa ones turn render_size=display on),
                                        frame_pacing=music|even|game, show_fps=on|off,
                                        fps_position=top_left|top_right|bottom_left|bottom_right,
                                        picture_shape=keep|fill, render_size=game|display (the game
@@ -741,7 +742,10 @@ def parse(argv):
                         # lags behind them.
                         + "; upscale takes " + "|".join(choices.UPSCALES)
                         + ", sharpness %d to %d" % choices.SHARPNESS_RANGE
-                        + ", antialiasing " + "|".join(choices.ANTIALIASINGS)
+                        # Too many for one line of the help: with spaces, where it may break. Supersampling goes with the
+                        # game drawn at the screen's size (values.changed).
+                        + ", antialiasing " + " | ".join(choices.ANTIALIASINGS)
+                        + " (ssaa turns render_size display on)"
                         # The frame rate chip's corners, as the Screen page offers them.
                         + ", fps_position " + "|".join(choices.FPS_POSITIONS)
                         # The picture's shape: the game's own kept (the default) or the window filled.

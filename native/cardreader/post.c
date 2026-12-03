@@ -112,6 +112,10 @@ static IDirect3DSurface9 *g_real_bb;        /* the real back buffer (held while 
 static IDirect3DSurface9 *g_depth;          /* the game's depth surface, at its size, as multisampled as the proxy */
 static IDirect3DSurface9 *g_depth_plain;    /* with samples: one with none, for the game's other targets */
 static IDirect3DTexture9 *g_src;            /* the game's frame: the proxy's own texture, or resolved from it */
+/* Supersampled: the texture the game draws its larger picture into (the proxy its surface), g_big_w x g_big_h (0: not
+ * supersampled), brought down into g_src at the start of the chain (bring_down). */
+static IDirect3DTexture9 *g_big;
+static int g_big_w, g_big_h;
 static IDirect3DTexture9 *g_aa_out;         /* the anti-aliased frame */
 static IDirect3DTexture9 *g_smaa_edges, *g_smaa_weights;
 static IDirect3DTexture9 *g_area, *g_search; /* managed */
@@ -160,6 +164,15 @@ static IDirect3DStateBlock9 *g_state;
 #define QUERIES 4
 static IDirect3DQuery9 *g_q_disjoint[QUERIES], *g_q_freq[QUERIES], *g_q_begin[QUERIES], *g_q_end[QUERIES];
 static int g_q_issued[QUERIES], g_q_next;
+/* Supersampled: the game's frame on the card from its first clear, then the bringing down, from and to. The game's
+ * drawing grows with the pixels, so its share over one pixel each is the supersampling's cost (g_ss_ms), which the
+ * safety net adds to the chain's. */
+static IDirect3DQuery9 *g_q_game[QUERIES], *g_q_down0[QUERIES], *g_q_down1[QUERIES];
+static int g_q_game_issued[QUERIES], g_q_down_issued[QUERIES];
+static double g_q_share[QUERIES];
+static double g_ss_ms = -1;
+/* This frame's first clear timed already (a frame drawn again for the smooth line clears again: never timed). */
+static int g_game_begun;
 /* The layer's own GPU time, only with the diagnostic switch OPENDMT3_LAYER_TIMING=on (a player's game issues none of
  * these): a timestamp before and after its blur pass, one before its parts and one after each, read four frames late
  * with the chain's, never waited on. */
@@ -316,7 +329,7 @@ static DWORD *compile(CompileFn fn, const char *source, size_t length, const D3D
 }
 
 /* The entry point of post.hlsl for each pass (SMAA's are in smaa.hlsl). */
-static const char *const ENTRY[PASS_KINDS] = {"ps_fxaa", NULL, NULL, NULL, "ps_nearest", "ps_copy",
+static const char *const ENTRY[PASS_KINDS] = {"ps_fxaa", "ps_ssaa", NULL, NULL, NULL, "ps_nearest", "ps_copy",
                                               "ps_easu_len", "ps_easu", "ps_rcas", "ps_nis_edges", "ps_nis_rows",
                                               "ps_nis_scale", NULL /* Anime4K's: A4K_ENTRY */,
                                               "ps_ui_down", "ps_ui_blur", "ps_ui_glass", "ps_ui_compose"};
@@ -370,7 +383,7 @@ static int compile_all(void)
         /* SMAA's three passes are compiled per preset below; the window may also need bilinear (it shrinks), and the
          * safety net's lighter choices (bilinear, and FXAA after SMAA) are ready before they are needed, so a step
          * down never waits for the compiler. */
-        int lighter = k == PASS_BILINEAR || (k == PASS_FXAA && aa_smaa_preset(g_aa) >= 0);
+        int lighter = k == PASS_BILINEAR || (k == PASS_FXAA && (aa_smaa_preset(g_aa) >= 0 || aa_pixels(g_aa) > 1));
         if (!ENTRY[k] || g_code_ps[k] || !(needs(k, plan, count) || lighter))
             continue;
         ok &= (g_code_ps[k] = compile(fn, post, post_len, NULL, ENTRY[k], "ps_3_0")) != NULL;
@@ -582,7 +595,14 @@ static void make_queries(IDirect3DDevice9 *dev)
         g_q_issued[i] = 0;
         g_q_blur_issued[i] = 0;
         g_q_parts_n[i] = 0;
+        g_q_game_issued[i] = g_q_down_issued[i] = 0;
     }
+    /* Supersampled: the game's own drawing and the bringing down, for the safety net. */
+    for (int i = 0; i < QUERIES && g_gpu_timing && g_big; i++)
+        g_gpu_timing = SUCCEEDED(IDirect3DDevice9_CreateQuery(dev, D3DQUERYTYPE_TIMESTAMP, &g_q_game[i])) &&
+                       SUCCEEDED(IDirect3DDevice9_CreateQuery(dev, D3DQUERYTYPE_TIMESTAMP, &g_q_down0[i])) &&
+                       SUCCEEDED(IDirect3DDevice9_CreateQuery(dev, D3DQUERYTYPE_TIMESTAMP, &g_q_down1[i]));
+    g_ss_ms = -1;
     /* By pass, when the launcher's switch asks (and the chain's own timestamps could be made). */
     g_pass_times = g_settings.pass_times && g_gpu_timing;
     for (int i = 0; i < QUERIES && g_pass_times; i++) {
@@ -624,6 +644,7 @@ static void release_default(void)
     DROP(g_depth);
     DROP(g_depth_plain);
     DROP(g_src);
+    DROP(g_big);
     /* The first screen's read-back surface: made again when next needed. */
     DROP(g_first_probe);
     DROP(g_aa_out);
@@ -645,6 +666,9 @@ static void release_default(void)
         DROP(g_q_freq[i]);
         DROP(g_q_begin[i]);
         DROP(g_q_end[i]);
+        DROP(g_q_game[i]);
+        DROP(g_q_down0[i]);
+        DROP(g_q_down1[i]);
         DROP(g_q_blur0[i]);
         DROP(g_q_blur1[i]);
         for (int k = 0; k <= LAYER_PARTS; k++)
@@ -686,11 +710,17 @@ static int make_default_at(IDirect3DDevice9 *dev)
     /* The frame's texture, which the chain reads: the size the game draws at, its format. */
     if (!rt_texture(dev, g_src_w, g_src_h, fmt, &g_src, "the frame's texture"))
         return 0;
+    /* Supersampled: the game's larger picture, a texture of its own, brought down into the frame's each frame (the
+     * game's own samples, when it asks for them, are then not used: ssaa_choose). */
+    if (g_big_w && !rt_texture(dev, g_big_w, g_big_h, fmt, &g_big, "the supersampled picture"))
+        return 0;
     /* The game's back buffer: with no samples, the frame's texture's own surface, so the game draws straight into
      * what the chain reads and no copy is made a frame; with samples, a multisampled render target of its size and
      * format, resolved into the texture each frame. */
-    g_proxy_is_src = ms == D3DMULTISAMPLE_NONE;
-    if (g_proxy_is_src)
+    g_proxy_is_src = !g_big && ms == D3DMULTISAMPLE_NONE;
+    if (g_big)
+        g_proxy = level0(g_big);
+    else if (g_proxy_is_src)
         g_proxy = level0(g_src);
     else if (FAILED(IDirect3DDevice9_CreateRenderTarget(dev, (UINT)g_src_w, (UINT)g_src_h, fmt, ms, 0, FALSE, &g_proxy,
                                                         NULL)))
@@ -702,7 +732,8 @@ static int make_default_at(IDirect3DDevice9 *dev)
     /* Its depth surface, when it asked for one: the proxy's size, the game's format, as many samples as the proxy. */
     if (g_game_pp.EnableAutoDepthStencil) {
         BOOL discard = (g_game_pp.Flags & D3DPRESENTFLAG_DISCARD_DEPTHSTENCIL) != 0;
-        if (FAILED(IDirect3DDevice9_CreateDepthStencilSurface(dev, (UINT)g_src_w, (UINT)g_src_h,
+        if (FAILED(IDirect3DDevice9_CreateDepthStencilSurface(dev, (UINT)(g_big ? g_big_w : g_src_w),
+                                                              (UINT)(g_big ? g_big_h : g_src_h),
                                                               g_game_pp.AutoDepthStencilFormat, ms, 0, discard,
                                                               &g_depth, NULL)))
             return 0;
@@ -717,7 +748,7 @@ static int make_default_at(IDirect3DDevice9 *dev)
         return 0;
     /* The anti-aliased frame; SMAA's and NIS's intermediates; EASU's result. */
     int plan[8], count = post_plan(g_upscale, g_aa, g_src_w, g_src_h, 1 << 14, 1 << 14, plan);
-    if ((g_every_pass || g_aa == AA_FXAA || aa_smaa_preset(g_aa) >= 0) &&
+    if ((g_every_pass || g_aa == AA_FXAA || aa_smaa_preset(g_aa) >= 0 || aa_pixels(g_aa) > 1) &&
         !rt_texture(dev, g_src_w, g_src_h, fmt, &g_aa_out, "the anti-aliased frame"))
         return 0;
     if (needs(PASS_SMAA_EDGES, plan, count) &&
@@ -811,6 +842,7 @@ static int make_default_at(IDirect3DDevice9 *dev)
     make_queries(dev);
     /* The game draws into the proxy from now on, with its depth. */
     real_set_render_target(dev, 0, g_proxy);
+    render_viewport(dev);
     IDirect3DDevice9_SetDepthStencilSurface(dev, g_depth);
     return 1;
 }
@@ -843,6 +875,44 @@ static void render_size(IDirect3DDevice9 *dev, int *w, int *h)
     render_size_for(cw, ch, g_settings.fill, (int)caps.MaxTextureWidth, (int)caps.MaxTextureHeight, w, h);
 }
 
+/* The supersampled size for the choice now (g_big_w x g_big_h; 0 x 0: not supersampled): only where the game is drawn at
+ * the screen's size, with no samples of its own. */
+static void ssaa_choose(IDirect3DDevice9 *dev)
+{
+    g_big_w = g_big_h = 0;
+    int pixels = aa_pixels(g_aa);
+    if (pixels < 2)
+        return;
+    if (!g_settings.render_display || !g_render_hooked || g_game_pp.MultiSampleType != D3DMULTISAMPLE_NONE) {
+        ingame_log("post: no supersampling: %s", g_game_pp.MultiSampleType != D3DMULTISAMPLE_NONE
+                                                      ? "the game draws with samples of its own"
+                                                      : "the game is not drawn at the screen's size");
+        return;
+    }
+    D3DCAPS9 caps;
+    memset(&caps, 0, sizeof caps);
+    IDirect3DDevice9_GetDeviceCaps(dev, &caps);
+    int w, h;
+    if (ssaa_size(g_src_w, g_src_h, pixels, (int)caps.MaxTextureWidth, (int)caps.MaxTextureHeight, &w, &h)) {
+        g_big_w = w;
+        g_big_h = h;
+    } else {
+        ingame_log("post: no supersampling: the device's largest texture is %lux%lu", (unsigned long)caps.MaxTextureWidth,
+                   (unsigned long)caps.MaxTextureHeight);
+    }
+}
+
+/* The part of the supersampled back buffer the game draws into for anti-aliasing `aa` from its next frame on: its pixels
+ * for each of the picture's, or (a choice of one) exactly the picture's. Nothing when the game is not supersampled. */
+static void ssaa_use(int aa)
+{
+    int w, h;
+    if (!g_big)
+        return;
+    ssaa_size(g_src_w, g_src_h, aa_pixels(aa), g_big_w, g_big_h, &w, &h);
+    render_use(w, h);
+}
+
 /* Make the default pool objects for the device as it now is: the game drawn at the size chosen, and when anything at a
  * larger size cannot be made, everything again at the game's own size (today's path). 1 on success. */
 static int make_default(IDirect3DDevice9 *dev)
@@ -851,19 +921,32 @@ static int make_default(IDirect3DDevice9 *dev)
     int w, h;
     render_size(dev, &w, &h);
     render_size_after_reset(g_keep_render, g_src_w, g_src_h, w, h, &g_src_w, &g_src_h);
-    render_set(g_src_w, g_src_h);
-    /* Drawn at the picture's size, the chain only copies it there (bilinear when the window changes size after): the
-     * upscale filters' targets are not made. Otherwise the player's filter. */
-    g_upscale = render_on() ? UPSCALE_SMOOTH : g_upscale_chosen;
-    if (make_default_at(dev))
-        return 1;
+    for (;;) {
+        ssaa_choose(dev);
+        render_set(g_src_w, g_src_h, g_big_w ? g_big_w : g_src_w, g_big_w ? g_big_h : g_src_h);
+        /* Drawn at the picture's size, the chain only copies it there (bilinear when the window changes size after): the
+         * upscale filters' targets are not made. Otherwise the player's filter. */
+        g_upscale = render_on() ? UPSCALE_SMOOTH : g_upscale_chosen;
+        if (make_default_at(dev))
+            return 1;
+        if (!g_big_w)
+            break;
+        /* Not made that large (the card's memory): the next lighter choice, kept for the run as the safety net's steps
+         * are. */
+        int was = g_aa;
+        release_default();
+        post_lighter(&g_upscale, &g_aa);
+        ingame_log("post: the supersampled picture could not be made at %dx%d: %s in place of %s", g_big_w, g_big_h,
+                   AA_NAMES[g_aa], AA_NAMES[was]);
+        layer_not_made(was, g_aa);
+    }
     if (!render_on())
         return 0;
     ingame_log("post: the game's targets could not be made at %dx%d: drawn at its own size", g_src_w, g_src_h);
     release_default();
     g_src_w = GAME_W;
     g_src_h = GAME_H;
-    render_set(GAME_W, GAME_H);
+    render_set(GAME_W, GAME_H, GAME_W, GAME_H);
     g_upscale = g_upscale_chosen;
     return make_default_at(dev);
 }
@@ -917,6 +1000,9 @@ static HRESULT STDMETHODCALLTYPE our_set_render_target(IDirect3DDevice9 *dev, DW
     if (s && s == g_real_bb)
         s = g_proxy;
     HRESULT hr = real_set_render_target(dev, index, s);
+    /* Supersampled and stepped down: the part of the proxy the game draws into (a target just set has all of it). */
+    if (g_big && s == g_proxy && SUCCEEDED(hr))
+        render_viewport(dev);
     if (g_depth_plain && SUCCEEDED(hr))
         IDirect3DDevice9_SetDepthStencilSurface(dev, s == g_proxy ? g_depth : g_depth_plain);
     return hr;
@@ -960,6 +1046,9 @@ int post_attach(IDirect3DDevice9 *dev)
     ingame_log("post: on, timing %s, the game drawn at %dx%d", g_gpu_timing ? "CPU and GPU (timestamps)"
                                                                            : "CPU (no GPU timestamps here)", g_src_w,
                g_src_h);
+    if (g_big)
+        ingame_log("post: supersampled, %d pixels drawn for each of the picture's: %dx%d brought down to %dx%d",
+                   aa_pixels(g_aa), g_big_w, g_big_h, g_src_w, g_src_h);
     return 1;
 }
 
@@ -977,7 +1066,7 @@ void post_before_reset(IDirect3DDevice9 *dev)
      * the chain does not follow (post_prepare refused it) leaves the game's targets at their own size. A reset of
      * openDMT3's own keeps the size: the game's targets made at it live on, and render.c knows them by it. */
     if (!g_keep_render)
-        render_set(0, 0);
+        render_set(0, 0, 0, 0);
     if (!g_resets_failed || log_repeat_due(g_resets_failed + 1))
         ingame_log("post: the game resets its device: the chain's objects released");
 }
@@ -1088,6 +1177,31 @@ static IDirect3DSurface9 *level0(IDirect3DTexture9 *t)
     IDirect3DSurface9 *s = NULL;
     IDirect3DTexture9_GetSurfaceLevel(t, 0, &s);
     return s;
+}
+
+/* Supersampled: the larger picture the game drew (the part of it drawn into) brought down into the frame's texture, at
+ * the picture's size; everything after reads that, as it does with no supersampling. */
+static void bring_down(IDirect3DDevice9 *dev)
+{
+    if (!g_big || !g_ps[PASS_SSAA])
+        return;
+    int w, h;
+    render_drawn(&w, &h);
+    /* c2: the drawn part's size, and one texel of the whole texture. c3: the cubic's B and C, between
+     * the sharpest (0 and a half) and the smoothest without a halo (a third each): what stands still keeps its detail, and
+     * the halo is too faint to see. For a picture drawn at this size (stepped down to no supersampling), the sharpest,
+     * which copies it exactly. */
+    int more = w != g_src_w || h != g_src_h;
+    float k[8] = {(float)w, (float)h, 1.0f / (float)g_big_w, 1.0f / (float)g_big_h, more ? SSAA_B : 0.0f,
+                  more ? SSAA_C : 0.5f};
+    IDirect3DSurface9 *out = level0(g_src);
+    bind(dev, 0, g_big, 1);
+    IDirect3DDevice9_SetPixelShaderConstantF(dev, 2, k, 2);
+    draw(dev, g_ps[PASS_SSAA], out, g_src_w, g_src_h, (float)w, (float)h);
+    step(dev, "ssaa");
+    /* Let go: the game draws into it next frame. */
+    IDirect3DDevice9_SetTexture(dev, 0, NULL);
+    DROP(out);
 }
 
 /* Run anti-aliasing `aa` on `in` (the game's size); the texture holding the result. */
@@ -2235,6 +2349,7 @@ static void dump(IDirect3DDevice9 *dev, int w, int h)
                 g_upscale_chosen = u;
                 g_upscale = render_on() ? UPSCALE_SMOOTH : u;
                 g_aa = a;
+                ssaa_use(a);
                 g_sharpness = sharp;
                 if (read_n >= 4)
                     g_settings.fill = !lstrcmpiA(shape, "fill");
@@ -2258,6 +2373,15 @@ static void dump(IDirect3DDevice9 *dev, int w, int h)
     IDirect3DSurface9 *src = level0(g_src);
     write_bmp(dev, src, g_src_w, g_src_h, name);
     DROP(src);
+    /* "big": the supersampled picture the game drew too, before it is brought down (the part of it drawn into). */
+    if (!strcmp(mode, "big") && g_big) {
+        int bw, bh;
+        render_drawn(&bw, &bh);
+        IDirect3DSurface9 *big = level0(g_big);
+        snprintf(name, sizeof name, "%s-big.bmp", label);
+        write_bmp(dev, big, bw, bh, name);
+        DROP(big);
+    }
     if (!strcmp(mode, "all")) {
         /* Each upscale filter with no anti-aliasing, then each anti-aliasing pass at the game's size and enlarged with
          * the filter chosen. */
@@ -2328,6 +2452,14 @@ static void read_gpu_time(void)
         IDirect3DQuery9_GetData(g_q_end[i], &t1, sizeof t1, 0) == S_OK && !disjoint && freq && t1 >= t0) {
         /* The chain's own passes: its two timestamps bracket them alone (the layer's blur before, its parts after). */
         g_gpu_us = (double)(t1 - t0) * 1e6 / (double)freq;
+        /* Supersampled: the bringing down counted with them, and the supersampling's share of the game's own drawing. */
+        UINT64 g0 = 0, d0 = 0, d1 = 0;
+        if (g_q_down_issued[i] && IDirect3DQuery9_GetData(g_q_down0[i], &d0, sizeof d0, 0) == S_OK &&
+            IDirect3DQuery9_GetData(g_q_down1[i], &d1, sizeof d1, 0) == S_OK && d1 >= d0) {
+            g_gpu_us += (double)(d1 - d0) * 1e6 / (double)freq;
+            if (g_q_game_issued[i] && IDirect3DQuery9_GetData(g_q_game[i], &g0, sizeof g0, 0) == S_OK && d0 >= g0)
+                g_ss_ms = (double)(d0 - g0) * 1e3 / (double)freq * g_q_share[i];
+        }
         /* With the diagnostic switch: the layer's blur pass(es) and each part, by kind. */
         UINT64 b0 = 0, b1 = 0, p0 = 0, p1 = 0;
         if (g_q_blur_issued[i] && IDirect3DQuery9_GetData(g_q_blur0[i], &b0, sizeof b0, 0) == S_OK &&
@@ -2382,6 +2514,25 @@ static void read_gpu_time(void)
     g_q_issued[i] = 0;
     g_q_blur_issued[i] = 0;
     g_q_parts_n[i] = 0;
+    g_q_game_issued[i] = g_q_down_issued[i] = 0;
+}
+
+void post_game_begins(void)
+{
+    /* Its frame's first clear on the card: once a frame, not again for a frame drawn again (g_game_begun goes back after
+     * the frame's presents), and only into a slot read already (post_after_present). */
+    int q = g_q_next;
+    if (g_game_begun || !g_big || !g_gpu_timing || !g_slot_read || !g_q_game[q])
+        return;
+    g_game_begun = 1;
+    IDirect3DQuery9_Issue(g_q_game[q], D3DISSUE_END);
+    g_q_game_issued[q] = 1;
+}
+
+double post_supersampling_ms(void)
+{
+    /* With no timestamps a late frame cannot be told from a stall of the game's own by the card's time: not known. */
+    return g_active && g_big ? g_ss_ms : 0.0;
 }
 
 /* The game's first screen: until a frame with something on it is seen, every 15th frame's picture is averaged 8 x 8
@@ -2468,6 +2619,7 @@ void post_target(IDirect3DDevice9 *dev, int ours)
     } else {
         /* The game's back buffer as it knows it, and its depth surface, as the chain leaves them after its passes. */
         real_set_render_target(dev, 0, g_proxy);
+        render_viewport(dev);
         IDirect3DDevice9_SetDepthStencilSurface(dev, g_depth);
     }
 }
@@ -2541,13 +2693,14 @@ const RECT *post_present_again(IDirect3DDevice9 *dev)
     /* The game's state, put back exactly after, as post_present does. */
     IDirect3DStateBlock9_Capture(g_state);
     /* The frame drawn again in the proxy, its samples resolved on the way as the game's own. */
-    if (!g_proxy_is_src) {
+    if (!g_proxy_is_src && !g_big) {
         IDirect3DSurface9 *src = level0(g_src);
         IDirect3DDevice9_StretchRect(dev, g_proxy, NULL, src, NULL, D3DTEXF_NONE);
         DROP(src);
     }
     IDirect3DDevice9_BeginScene(dev);
     pass_state(dev);
+    bring_down(dev);
     /* The bars and the chain's passes as the frame's own (no timestamps, no steps: the frame's own measures stand),
      * then the layer's parts the frame drew (their textures made in it), never a blur of the glass again. */
     fill_bars(dev);
@@ -2606,8 +2759,11 @@ const RECT *post_present(IDirect3DDevice9 *dev)
     if (w != said_w || h != said_h) {
         said_w = w;
         said_h = h;
-        ingame_log("post: the picture %dx%d in the window's client %dx%d, drawn at %dx%d, upscale %s", w, h, cw, ch,
-                   g_src_w, g_src_h, UPSCALE_NAMES[g_upscale]);
+        int dw = g_src_w, dh = g_src_h;
+        if (g_big)
+            render_drawn(&dw, &dh);
+        ingame_log("post: the picture %dx%d in the window's client %dx%d, drawn at %dx%d, upscale %s", w, h, cw, ch, dw, dh,
+                   UPSCALE_NAMES[g_upscale]);
     }
     /* The oldest frame's timestamps (read already when the game's own frame was timed from the last present). */
     if (!g_slot_read)
@@ -2626,7 +2782,7 @@ const RECT *post_present(IDirect3DDevice9 *dev)
     int nready = 0, nparts = layer_prepare(dev, w, h, parts, ready, &nready);
     /* The game's frame out of the proxy, its samples resolved on the way, when the game asked for samples; without
      * them the game drew into the frame's texture itself. */
-    if (!g_proxy_is_src) {
+    if (!g_proxy_is_src && !g_big) {
         IDirect3DSurface9 *src = level0(g_src);
         IDirect3DDevice9_StretchRect(dev, g_proxy, NULL, src, NULL, D3DTEXF_NONE);
         DROP(src);
@@ -2645,6 +2801,20 @@ const RECT *post_present(IDirect3DDevice9 *dev)
         DROP(one);
         g_pass_count--;
         step(dev, "empty pass");
+    }
+    /* Supersampled: the game's larger picture brought down first (the glass reads the frame it makes), between two
+     * timestamps of its own, with the share of the game's drawing that is the supersampling's: all but one pixel of each
+     * of the picture's. */
+    if (g_big) {
+        int dw, dh;
+        render_drawn(&dw, &dh);
+        g_q_share[q] = 1.0 - (double)g_src_w * g_src_h / ((double)dw * dh);
+        if (g_gpu_timing)
+            IDirect3DQuery9_Issue(g_q_down0[q], D3DISSUE_END);
+        bring_down(dev);
+        if (g_gpu_timing)
+            IDirect3DQuery9_Issue(g_q_down1[q], D3DISSUE_END);
+        g_q_down_issued[q] = 1;
     }
     /* The glass's blurred frame first, when due, so the parts after the upscale go straight into its target (the passes
      * at the frame's end instead measured no cheaper on Wine's software renderer: the bar +1.0 ms a frame against
@@ -2766,11 +2936,14 @@ const RECT *post_present(IDirect3DDevice9 *dev)
 void post_after_present(IDirect3DDevice9 *dev)
 {
     (void)dev;
-    if (!g_pass_times || !g_active || !g_q_pre[g_q_next])
+    g_game_begun = 0;
+    if (!g_active || !(g_pass_times || g_big))
         return;
     /* The slot the next frame will use, read now (its frame is four old), then the game's own frame begins. */
     read_gpu_time();
     g_slot_read = 1;
+    if (!g_pass_times || !g_q_pre[g_q_next])
+        return;
     IDirect3DQuery9_Issue(g_q_pre[g_q_next], D3DISSUE_END);
     g_q_pre_issued[g_q_next] = 1;
 }
@@ -2864,6 +3037,8 @@ int post_lighten(int *upscale, int *aa, int *aa_changed)
     if (!render_on())
         g_upscale_chosen = up;
     g_aa = a;
+    /* Supersampled: fewer pixels drawn from the game's next frame on, into the same target. */
+    ssaa_use(a);
     *upscale = up;
     *aa = a;
     return 1;

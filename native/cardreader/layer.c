@@ -1275,6 +1275,18 @@ static void note_for_launcher(int upscale, int aa, int fps)
     fclose(f);
 }
 
+void layer_not_made(int was, int aa)
+{
+    WCHAR path[MAX_PATH * 4];
+    if (!ingame_beside(L"openDMT3-picture.txt", path, MAX_PATH * 4))
+        return;
+    FILE *f = _wfopen(path, L"a");
+    if (!f)
+        return;
+    fprintf(f, "anti-aliasing %s could not be made on this graphics card: %s in its place\n", AA_NAMES[was], AA_NAMES[aa]);
+    fclose(f);
+}
+
 void layer_toast(const char *words)
 {
     if (!g_game || g_quitting)

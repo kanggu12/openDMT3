@@ -138,7 +138,7 @@ catches up after a stall.
   </picture>
 </p>
 
-The picture is enlarged with AMD FSR 1, NVIDIA NIS or Anime4K, with FXAA or SMAA if you want them, and steps down by
+The picture is enlarged with AMD FSR 1, NVIDIA NIS or Anime4K, with FXAA, SMAA or supersampling if you want them, and steps down by
 itself when frames come late. The sound goes in Windows' shortest steps, or through OpenAL Soft on a shorter way
 ([the picture and the sound](docs/install.md#frame-pacing-the-picture-the-fps-counter-and-the-sound-device)).
 

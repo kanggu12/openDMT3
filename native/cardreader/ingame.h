@@ -144,8 +144,19 @@ struct _D3DSURFACE_DESC;
  * size when asked (once a device; nothing changes until render_set). 0 when its tables could not be changed. */
 int render_attach(struct IDirect3DDevice9 *dev);
 /* The render size from now on (the game's own, or 0 x 0: every call passes as it is): the targets the game makes after
- * this at 1280x768 are made at w x h. */
-void render_set(int w, int h);
+ * this at 1280x768 are made at w x h, and the back buffer it draws into is back_w x back_h (the same, or larger when
+ * supersampled: the chain made it, and brings the picture in it down to w x h). */
+void render_set(int w, int h, int back_w, int back_h);
+/* Supersampled: the part of that back buffer the game draws into from its next frame on, from its top left; and the part
+ * it draws into now. */
+void render_use(int w, int h);
+void render_drawn(int *w, int *h);
+/* The device's viewport made that part, after the back buffer was set as the target (nothing when it is all of it). */
+void render_viewport(struct IDirect3DDevice9 *dev);
+/* Supersampled: the game's frame begins on the card now (its first clear; post.c times it for the safety net). */
+void post_game_begins(void);
+/* Supersampled: the part of the game's own drawing that is the supersampling's, in ms (negative: not known). */
+double post_supersampling_ms(void);
 /* Whether the game's targets are made at a render size larger than its own now. */
 int render_on(void);
 /* A surface's real size and kind, for the chain's own code (the game is answered its own size). */
@@ -362,6 +373,9 @@ void layer_first_screen(void);
  * frames a second (the rate its frames ran at): a toast on the game's screen for a few seconds, the log, and a line for
  * the launcher in openDMT3-picture.txt beside the DLL. */
 void layer_stepped_down(int upscale, int aa, int aa_changed, int fps);
+/* The supersampling chosen (`was`) could not be made on this card: `aa` runs in its place (one line for the launcher's
+ * log, as the safety net's steps have). */
+void layer_not_made(int was, int aa);
 /* The game's window got a press of the mouse's button (input latency, measured with OPENDMT3_LATENCY_WATCH). */
 void ingame_press(void);
 /* A toast with these words, hanging from the game's top edge for a few seconds (from the bar's foot while the bar is

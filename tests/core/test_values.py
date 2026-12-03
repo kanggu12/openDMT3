@@ -205,11 +205,37 @@ class PictureChoicesTest(unittest.TestCase):
                          values.ini_changes({}))
         self.assertTrue({"upscale", "sharpness", "antialiasing"} <= set(values.LAYER_CHOICES))
 
+    def test_supersampling_goes_with_the_game_drawn_at_the_screens_size(self):
+        self.assertEqual(set(values.SUPERSAMPLED), {"ssaa-2x", "ssaa-4x"})
+        for name, pixels in values.SUPERSAMPLED.items():
+            with self.subTest(name=name):
+                # Chosen over the game's own size: the size moves with it, and the layer is told both.
+                out = values.changed(values.normalize({}), "antialiasing", name.upper())
+                self.assertEqual((out["antialiasing"], out["render_size"]), (name, "display"))
+                env = values.layer_environment(out)
+                self.assertEqual((env["OPENDMT3_ANTIALIASING"], env["OPENDMT3_RENDER"]), (name, "display"))
+                # The name says the pixels the layer draws for each of the screen's.
+                self.assertIn(str(pixels), name)
+                # The game's own size again: supersampling goes, since it has nothing to draw there.
+                back = values.changed(out, "render_size", "game")
+                self.assertEqual((back["antialiasing"], back["render_size"]), ("off", "game"))
+                # Another anti-aliasing leaves the size where it is.
+                other = values.changed(out, "antialiasing", "smaa-high")
+                self.assertEqual((other["antialiasing"], other["render_size"]), ("smaa-high", "display"))
+        # Any other anti-aliasing stands beside either size.
+        kept = values.changed(values.normalize({"antialiasing": "fxaa", "render_size": "display"}), "render_size", "game")
+        self.assertEqual((kept["antialiasing"], kept["render_size"]), ("fxaa", "game"))
+        # A file that says both (written by hand) is read as the layer reads it.
+        self.assertEqual(values.normalize({"antialiasing": "ssaa-4x", "render_size": "game"})["render_size"], "display")
+        # A value not offered changes nothing (the caller keeps what it had).
+        with self.assertRaises(values.ChoiceError):
+            values.changed(values.normalize({}), "antialiasing", "ssaa-8x")
+
     def test_values_the_page_does_not_offer_are_refused(self):
         # A misspelling or an out-of-range strength fails loudly rather than being stored and ignored.
         for bad in ({"upscale": "fsr2"}, {"upscale": "dlss"}, {"upscale": ""}, {"sharpness": "101"},
                     {"sharpness": "-1"}, {"sharpness": "sharp"}, {"sharpness": "50.5"}, {"antialiasing": "msaa4"},
-                    {"antialiasing": "smaa"}, {"antialiasing": "taa"}):
+                    {"antialiasing": "smaa"}, {"antialiasing": "taa"}, {"antialiasing": "ssaa"}):
             with self.assertRaises(values.ChoiceError, msg=bad):
                 values.normalize(bad)
 

@@ -80,6 +80,60 @@ float4 ps_nearest(float2 vpos : VPOS) : COLOR
     return float4(fetch(s0, c * c_in.zw).rgb, 1.0);
 }
 
+/* --------------------------------------------------------------------------------- the supersampled picture */
+
+/* The larger picture the game drew brought down to this one's size by a cubic (Mitchell and Netravali's family) over four
+ * of this picture's pixels each way: more shades along a slanted edge than the plain average of the drawn pixels under
+ * each, and as much detail in what stands straight. s0 bilinear; c_p2 the part of it drawn into (pixels) and one of its
+ * texels; c_p3 the cubic's B and C (with B 0 and a picture of this one's own size, an exact copy). postmath.c ssaa_reads is
+ * the same sums, checked by the native tests. */
+float4 cubic4(float4 d)
+{
+    /* The weight at a distance of `d` pixels: one polynomial within one, another to two, nothing from there. */
+    float B = c_p3.x, C = c_p3.y;
+    float4 x = abs(d), x2 = x * x, x3 = x2 * x;
+    float4 near = (12.0 - 9.0 * B - 6.0 * C) * x3 + (12.0 * B + 6.0 * C - 18.0) * x2 + (6.0 - 2.0 * B);
+    float4 far = (-B - 6.0 * C) * x3 + (6.0 * B + 30.0 * C) * x2 + (-12.0 * B - 48.0 * C) * x + (8.0 * B + 24.0 * C);
+    return x < 1.0 ? near : (x < 2.0 ? far : 0.0);
+}
+
+/* One way's eight drawn pixels around the middle `t` (in drawn pixels), two to a bilinear read: each read's place in `at`
+ * (drawn pixels) and its weight, all four together 1. */
+float4 cubic_reads(float t, float ratio, float last, out float4 at)
+{
+    /* The first of the eight: three before the one just under the middle. */
+    float first = floor(t - 0.5) - 3.0;
+    float4 a = first + float4(0.5, 2.5, 4.5, 6.5), b = a + 1.0;
+    float4 wa = cubic4((a - t) / ratio), wb = cubic4((b - t) / ratio);
+    float4 w = wa + wb;
+    /* Between the two by their weights. Where the cubic crosses zero between them they cancel: the place held to the two,
+     * their sum as it is. */
+    at = a + saturate(wb / (abs(w) < 1e-5 ? 1.0 : w));
+    /* Nothing from beyond what was drawn into. */
+    at = clamp(at, 0.5, last - 0.5);
+    return w / dot(w, 1.0);
+}
+
+float4 ps_ssaa(float2 vpos : VPOS) : COLOR
+{
+    float2 ratio = c_p2.xy * c_out.zw;
+    float2 t = (floor(vpos) + 0.5) * ratio;
+    float4 x, y;
+    float4 wx = cubic_reads(t.x, ratio.x, c_p2.x, x);
+    float4 wy = cubic_reads(t.y, ratio.y, c_p2.y, y);
+    x *= c_p2.z;
+    y *= c_p2.w;
+    /* Four rows of four reads. */
+    float3 c = 0.0;
+    [unroll] for (int j = 0; j < 4; j++) {
+        float3 row = 0.0;
+        [unroll] for (int i = 0; i < 4; i++)
+            row += fetch(s0, float2(x[i], y[j])).rgb * wx[i];
+        c += row * wy[j];
+    }
+    return float4(saturate(c), 1.0);
+}
+
 /* ---------------------------------------------------------------------------------- FSR 1's float bit tricks */
 
 /* A positive float's bits as Windows would read them as an unsigned integer, divided by 2^23: its biased exponent plus

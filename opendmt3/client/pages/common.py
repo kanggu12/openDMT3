@@ -147,8 +147,9 @@ class Sections:
         self.made[name] = [build, holder]
         return holder
 
-    def redo(self, name):
-        """Make the card `name` again where it stands, the keyboard kept on the control it was on in it."""
+    def redo(self, name, rows_above=False):
+        """Make the card `name` again where it stands, the keyboard kept on the control it was on in it. `rows_above`:
+        the rows that come or go are above the changed one (else they are under it)."""
         from opendmt3.client import widgets
         build, old = self.made[name]
         if not old.winfo_exists():
@@ -180,9 +181,12 @@ class Sections:
             if total > 0:
                 area.canvas.yview_moveto(top / total)
         if index is not None:
-            # The rows before the changed one are the same, so the same place in the order is the same control.
+            # The rows on the other side of the changed one are the same, so the same place in the order, counted from
+            # that side, is the same control.
             after = widgets.focus_order(holder)
-            if index < len(after):
+            if rows_above:
+                index += len(after) - len(before)
+            if 0 <= index < len(after):
                 after[index].focus_set()
 
 

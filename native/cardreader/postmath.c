@@ -13,7 +13,8 @@
 #include <string.h>
 
 const char *const UPSCALE_NAMES[UPSCALE_COUNT] = {"off", "smooth", "fsr1", "nis", "anime4k"};
-const char *const AA_NAMES[AA_COUNT] = {"off", "fxaa", "smaa-low", "smaa-medium", "smaa-high", "smaa-ultra"};
+const char *const AA_NAMES[AA_COUNT] = {"off", "fxaa", "smaa-low", "smaa-medium", "smaa-high", "smaa-ultra",
+                                         "ssaa-2x", "ssaa-4x"};
 
 /* Text equal to `word`, whatever its case (the launcher writes lower case; a hand-set variable may not). */
 static int same(const char *a, const char *word)
@@ -51,6 +52,86 @@ int aa_smaa_preset(int aa)
     return aa >= AA_SMAA_LOW && aa <= AA_SMAA_ULTRA ? aa - AA_SMAA_LOW : -1;
 }
 
+int aa_pixels(int aa)
+{
+    return aa == AA_SSAA_4X ? 4 : aa == AA_SSAA_2X ? 2 : 1;
+}
+
+int ssaa_size(int w, int h, int pixels, int max_w, int max_h, int *out_w, int *out_h)
+{
+    *out_w = w;
+    *out_h = h;
+    if (pixels < 2 || w <= 0 || h <= 0)
+        return 0;
+    /* The pixels a side: their number's square root, less where the device's largest texture is smaller than that. */
+    double k = sqrt((double)pixels);
+    if (max_w > 0 && k * w > max_w)
+        k = (double)max_w / w;
+    if (max_h > 0 && k * h > max_h)
+        k = (double)max_h / h;
+    if (k < 1.2)
+        return 0;
+    /* Rounded to whole pixels, twice a side to exactly two each. */
+    *out_w = (int)(k * w + 0.5);
+    *out_h = (int)(k * h + 0.5);
+    return 1;
+}
+
+/* The cubic's weight at `d` of the picture's pixels: one polynomial within one, another to two, nothing from there. */
+static float cubic(float d, float b, float c)
+{
+    float x = fabsf(d);
+    if (x < 1)
+        return ((12 - 9 * b - 6 * c) * x + (12 * b + 6 * c - 18)) * x * x + (6 - 2 * b);
+    if (x < 2)
+        return (((-b - 6 * c) * x + (6 * b + 30 * c)) * x + (-12 * b - 48 * c)) * x + (8 * b + 24 * c);
+    return 0;
+}
+
+void ssaa_reads(float t, float ratio, float last, float b, float c, float at[4], float weight[4])
+{
+    /* Eight drawn pixels from three before the one just under the middle, two to a read. */
+    float first = floorf(t - 0.5f) - 3, sum = 0;
+    for (int i = 0; i < 4; i++) {
+        float p = first + 0.5f + 2 * i;
+        float wa = cubic((p - t) / ratio, b, c), wb = cubic((p + 1 - t) / ratio, b, c), w = wa + wb;
+        float between = fabsf(w) < 1e-5f ? wb : wb / w;
+        p += between < 0 ? 0 : between > 1 ? 1 : between;
+        at[i] = p < 0.5f ? 0.5f : p > last - 0.5f ? last - 0.5f : p;
+        weight[i] = w;
+        sum += w;
+    }
+    for (int i = 0; i < 4; i++)
+        weight[i] /= sum;
+}
+
+int fvf_uv_at(unsigned fvf)
+{
+    /* The fields in the format's own order: a position (three floats, or four when it is in screen pixels), a normal, a
+     * point size, two colours. Blend weights (the position's other kinds) are not used by anything drawn here. */
+    unsigned position = fvf & 0x400e;
+    int at = position == 0x002 ? 12 : position == 0x004 ? 16 : -1;
+    if (at < 0 || !(fvf & 0xf00))
+        return -1;
+    at += (fvf & 0x010 ? 12 : 0) + (fvf & 0x020 ? 4 : 0) + (fvf & 0x040 ? 4 : 0) + (fvf & 0x080 ? 4 : 0);
+    /* The first set's own two bits: 0 is two floats. */
+    return (fvf >> 16) & 3 ? -1 : at;
+}
+
+int uv_inside(const void *vertices, int n, int stride, int at)
+{
+    /* A hair outside is a rounding of 0 or 1. */
+    const float low = -1.0f / 4096, high = 1.0f + 1.0f / 4096;
+    for (int i = 0; i < n; i++) {
+        float uv[2];
+        memcpy(uv, (const char *)vertices + (size_t)i * (size_t)stride + at, sizeof uv);
+        /* Written so that what is no number is outside. */
+        if (!(uv[0] >= low && uv[0] <= high && uv[1] >= low && uv[1] <= high))
+            return 0;
+    }
+    return n > 0;
+}
+
 int post_wanted(int upscale, int aa)
 {
     /* Bilinear and no anti-aliasing is what Direct3D's own stretch already shows: no pass of ours is needed. */
@@ -61,7 +142,10 @@ int post_plan(int upscale, int aa, int in_w, int in_h, int out_w, int out_h, int
 {
     int n = 0;
     /* Anti-aliasing first, on the game's own pixels: it finds the game's edges where they are one pixel wide. */
-    if (aa == AA_FXAA) {
+    if (aa_pixels(aa) > 1) {
+        /* Supersampled: the larger picture brought down to this one's size. */
+        out[n++] = PASS_SSAA;
+    } else if (aa == AA_FXAA) {
         out[n++] = PASS_FXAA;
     } else if (aa_smaa_preset(aa) >= 0) {
         /* SMAA 1x is three passes: the edges, their blending weights, the blend. */
@@ -342,7 +426,11 @@ const float NIS_COEF_USM[NIS_PHASES][NIS_TAPS] = {
 int post_lighter(int *upscale, int *aa)
 {
     /* Anti-aliasing first: the picture keeps its sharpness and size, only its edges change. */
-    if (aa_smaa_preset(*aa) >= 0) {
+    if (*aa == AA_SSAA_4X) {
+        *aa = AA_SSAA_2X;
+        return 1;
+    }
+    if (aa_smaa_preset(*aa) >= 0 || *aa == AA_SSAA_2X) {
         *aa = AA_FXAA;
         return 1;
     }

@@ -2262,13 +2262,20 @@ class LauncherTest(FolderCase):
         self.assertEqual(main.main(["--set", "render_size=display"]), 0)
         self.assertEqual(st.LauncherState.load().values["render_size"], "display")
         self.assertEqual(main.main(["--set", "render_size=4k"]), 2)
+        # Supersampling brings the screen's size with it, and the game's own size ends it: the last one said is kept.
+        self.assertEqual(main.main(["--set", "render_size=game", "--set", "antialiasing=ssaa-2x"]), 0)
+        saved = st.LauncherState.load().values
+        self.assertEqual((saved["antialiasing"], saved["render_size"]), ("ssaa-2x", "display"))
+        self.assertEqual(main.main(["--set", "render_size=game"]), 0)
+        saved = st.LauncherState.load().values
+        self.assertEqual((saved["antialiasing"], saved["render_size"]), ("off", "game"))
 
     def test_the_picture_rows_have_words_in_both_languages(self):
         from opendmt3.client import i18n
         # Every row, its hint and every value's label, in English and Korean, none falling back to the key.
         # (The hints that only said what a row is went: upscaling's, anti-aliasing's, the counter's when it is off.)
         keys = ["screen.upscale", "screen.sharpness", "screen.sharpness.hint",
-                "screen.antialiasing", "screen.fps",
+                "screen.antialiasing", "screen.antialiasing.hint.ssaa", "screen.fps",
                 "screen.fps.hint.on", "screen.fps.position", "screen.fps.position.hint", "screen.shape",
                 "screen.shape.hint", "screen.pass_times", "screen.pass_times.hint"]
         keys += ["screen.fps.position." + value for value in values.FPS_POSITIONS]

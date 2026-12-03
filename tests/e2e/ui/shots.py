@@ -3726,6 +3726,29 @@ def main():
     shot(app, args.out, tag + "_screen-display")
     measure(app, tag + "_screen-display", problems)
     app.changed("render_size", choices.RENDER_SIZE_DEFAULT)
+    # ---- supersampling chosen in the drop-down, as a person does: Drawn at moves to the screen's size, the upscale
+    # filter's rows leave, the line under the drop-down says how it draws; then the game's own size ends it
+    app.go("screen")
+    settle(app)
+    select = [x for x in widgets_of(app.root) if isinstance(x, widgets.Select) and x.winfo_viewable()][-1]
+    select.focus_force()
+    wait_out(app, 0.1)
+    select.choose([value for value, _ in select.options].index("ssaa-4x"))
+    wait_out(app, 0.3)
+    shot(app, args.out, tag + "_screen-ssaa")
+    measure(app, tag + "_screen-ssaa", problems)
+    if (app.state.values["antialiasing"], app.state.values["render_size"]) != ("ssaa-4x", "display"):
+        problems.append("%s_screen-ssaa: kept as %s at %s" % (tag, app.state.values["antialiasing"],
+                                                              app.state.values["render_size"]))
+    if not any(app.words("screen.antialiasing.hint.ssaa", n=4) in t for t in labels(app)):
+        problems.append("%s_screen-ssaa: the row does not say how it draws" % tag)
+    if app.words("screen.upscale") in labels(app):
+        problems.append("%s_screen-ssaa: the upscale filter's row is still there" % tag)
+    if not isinstance(app.root.focus_get(), widgets.Select):
+        problems.append("%s_screen-ssaa: the keyboard left the drop-down (on %r)" % (tag, app.root.focus_get()))
+    app.changed("render_size", "game")
+    if app.state.values["antialiasing"] != "off":
+        problems.append("%s_screen-ssaa: the game's own size kept %s" % (tag, app.state.values["antialiasing"]))
     # ---- the keyboard: a switch and a button take the focus (their rings); Space flips the switch, and back
     app.go("screen")
     settle(app)

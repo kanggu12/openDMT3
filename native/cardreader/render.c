@@ -15,6 +15,13 @@
  * render size (its real size is the render size and it is a render target or a depth surface: nothing of the game's
  * own has that size).
  *
+ * Supersampled (OPENDMT3_ANTIALIASING=ssaa-2x or ssaa-4x), the game's back buffer and its depth surface are made larger
+ * still, and the chain brings the picture drawn there down to the render size (post.c). The game's own render-target
+ * textures stay at the render size: its glow copies the frame into one and blurs it, and more pixels there would only
+ * set its blur's reads further apart. The part of that back buffer the game draws into can be made smaller between two
+ * frames (its viewport, and every rectangle turned to it), so the safety net steps the supersampling down with no target
+ * made again.
+ *
  * Measured on the game (docs/architecture.md): it reads its back buffer's size and the viewport once each when it
  * starts; its sprites and its glow composite are drawn in its own pixels through its projection, which the viewport
  * maps onto the whole larger target; its videos (Bink's frames) are drawn with screen-space vertices from 0,0 to
@@ -27,6 +34,7 @@
  */
 #include "ingame.h"
 #include "methods.h"
+#include "postmath.h"
 
 #include <d3d9.h>
 #include <stddef.h>
@@ -38,8 +46,16 @@
 
 /* Whether the game's targets are made at the render size now (0: the game's own, every call passed as it is). */
 static int g_on;
-/* The render size: the picture's size in the window when the device was made or reset. */
+/* The render size: the picture's size in the window when the device was made or reset. The game's render-target
+ * textures are made at it. */
 static int g_rw, g_rh;
+/* The back buffer it draws into, and the depth surface with it: the render size, or larger when supersampled. */
+static int g_bw, g_bh;
+/* The part of that back buffer the game draws into, from its top left (the whole of it until the safety net steps the
+ * supersampling down), and the part it draws into from its next frame on (its first clear takes it over). */
+static int g_uw, g_uh, g_next_uw, g_next_uh;
+/* Only a part of it drawn into at some time since it was made: its viewport set at each frame's first clear. */
+static int g_parted;
 /* This DLL's own image in memory: a call returning into it is ours, never the game's. */
 static const BYTE *g_us_lo, *g_us_hi;
 
@@ -134,28 +150,64 @@ static HRESULT real_desc(IDirect3DSurface9 *s, D3DSURFACE_DESC *d)
     return fn && fn != our_surface_desc ? fn(s, d) : D3DERR_INVALIDCALL;
 }
 
-/* Whether a real size and usage are those of a target made at the render size. */
-static int big(UINT w, UINT h, DWORD usage)
+/* Whether a real size and usage are those of the back buffer the game draws into, or of the depth surface with it. */
+static int is_back(UINT w, UINT h, DWORD usage)
 {
-    return g_on && (int)w == g_rw && (int)h == g_rh && (usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL));
+    return g_on && (int)w == g_bw && (int)h == g_bh && (usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL));
 }
 
-/* Whether a surface is one made at the render size (read with the real method: never the answer the game gets). */
-static int surface_big(IDirect3DSurface9 *s)
+/* Whether a real size and usage are those of a target made larger than the game's own size, and then the part of it the
+ * game's 1280x768 covers (`part`, when given): all of a texture's, the part drawn into of the back buffer's. */
+static int big(UINT w, UINT h, DWORD usage, SIZE *part)
+{
+    if (!g_on || !(usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL)))
+        return 0;
+    int back = is_back(w, h, usage);
+    if (!back && ((int)w != g_rw || (int)h != g_rh))
+        return 0;
+    if (part) {
+        part->cx = back ? g_uw : g_rw;
+        part->cy = back ? g_uh : g_rh;
+    }
+    return 1;
+}
+
+/* Whether a surface is one made larger, and the part of it the game's picture covers (read with the real method: never
+ * the answer the game gets). */
+static int surface_big(IDirect3DSurface9 *s, SIZE *part)
 {
     D3DSURFACE_DESC d;
-    return s && SUCCEEDED(real_desc(s, &d)) && big(d.Width, d.Height, d.Usage);
+    return s && SUCCEEDED(real_desc(s, &d)) && big(d.Width, d.Height, d.Usage, part);
 }
 
-/* Whether the device's first render target now is one made at the render size. */
-static int target_big(IDirect3DDevice9 *dev)
+/* The same of the device's first render target now. */
+static int target_big(IDirect3DDevice9 *dev, SIZE *part)
 {
     IDirect3DSurface9 *s = NULL;
     /* Through the device's table: the chain's getter answers its proxy for the real back buffer, as the game sees
      * it. */
     if (FAILED(IDirect3DDevice9_GetRenderTarget(dev, 0, &s)) || !s)
         return 0;
-    int yes = surface_big(s);
+    int yes = surface_big(s, part);
+    IDirect3DSurface9_Release(s);
+    return yes;
+}
+
+/* Whether the part of a surface the game's picture covers is less than all of it. */
+static int part_of(IDirect3DSurface9 *s, SIZE part)
+{
+    D3DSURFACE_DESC d;
+    return SUCCEEDED(real_desc(s, &d)) && ((int)d.Width != part.cx || (int)d.Height != part.cy);
+}
+
+/* Whether the device's first render target now is the game's back buffer. */
+static int target_back(IDirect3DDevice9 *dev)
+{
+    IDirect3DSurface9 *s = NULL;
+    D3DSURFACE_DESC d;
+    if (FAILED(IDirect3DDevice9_GetRenderTarget(dev, 0, &s)) || !s)
+        return 0;
+    int yes = SUCCEEDED(real_desc(s, &d)) && is_back(d.Width, d.Height, d.Usage);
     IDirect3DSurface9_Release(s);
     return yes;
 }
@@ -191,13 +243,13 @@ static LONG down(LONG v, int game, int real)
     return (LONG)scale_edge(v, real, game);
 }
 
-/* A rectangle of the game's pixels to the render target's, in place. */
-static void rect_up(RECT *r)
+/* A rectangle of the game's pixels to a target's, whose part `part` the game's picture covers, in place. */
+static void rect_up(RECT *r, SIZE part)
 {
-    r->left = up(r->left, GAME_W, g_rw);
-    r->right = up(r->right, GAME_W, g_rw);
-    r->top = up(r->top, GAME_H, g_rh);
-    r->bottom = up(r->bottom, GAME_H, g_rh);
+    r->left = up(r->left, GAME_W, part.cx);
+    r->right = up(r->right, GAME_W, part.cx);
+    r->top = up(r->top, GAME_H, part.cy);
+    r->bottom = up(r->bottom, GAME_H, part.cy);
 }
 
 /* Put `ours` in entry `index` of an object's method table, keeping the method that was there in *real (once: every
@@ -244,7 +296,7 @@ static HRESULT STDMETHODCALLTYPE our_surface_desc(IDirect3DSurface9 *s, D3DSURFA
     HRESULT hr = real_desc(s, d);
     const void *ret = caller(__builtin_return_address(0));
     /* A target made at the render size, asked by the game (or by D3DX for it): its own size answered. */
-    if (SUCCEEDED(hr) && d && !from_us(ret) && big(d->Width, d->Height, d->Usage)) {
+    if (SUCCEEDED(hr) && d && !from_us(ret) && big(d->Width, d->Height, d->Usage, NULL)) {
         d->Width = GAME_W;
         d->Height = GAME_H;
         note_caller(ASK_SURFACE_DESC, ret);
@@ -263,7 +315,7 @@ static HRESULT STDMETHODCALLTYPE our_level_desc(IDirect3DTexture9 *t, UINT level
     D3DSURFACE_DESC top = *d;
     if (level > 0 && FAILED(real_level_desc(t, 0, &top)))
         return hr;
-    if (!big(top.Width, top.Height, top.Usage))
+    if (!big(top.Width, top.Height, top.Usage, NULL))
         return hr;
     d->Width = (GAME_W >> level) > 0 ? (UINT)(GAME_W >> level) : 1u;
     d->Height = (GAME_H >> level) > 0 ? (UINT)(GAME_H >> level) : 1u;
@@ -275,12 +327,13 @@ static HRESULT STDMETHODCALLTYPE our_get_viewport(IDirect3DDevice9 *dev, D3DVIEW
 {
     HRESULT hr = real_get_viewport(dev, vp);
     const void *ret = caller(__builtin_return_address(0));
-    /* On a target made at the render size: the viewport in the game's own pixels (the whole target is its 1280x768). */
-    if (SUCCEEDED(hr) && vp && g_on && !from_us(ret) && target_big(dev)) {
+    SIZE p;
+    /* On a target made larger: the viewport in the game's own pixels (the part drawn into is its 1280x768). */
+    if (SUCCEEDED(hr) && vp && g_on && !from_us(ret) && target_big(dev, &p)) {
         /* Its two corners turned back to the game's pixels (the same sum the game's own viewport was turned by, the
          * other way, so a viewport it set reads back as it set it). */
-        LONG x0 = down((LONG)vp->X, GAME_W, g_rw), y0 = down((LONG)vp->Y, GAME_H, g_rh);
-        LONG x1 = down((LONG)(vp->X + vp->Width), GAME_W, g_rw), y1 = down((LONG)(vp->Y + vp->Height), GAME_H, g_rh);
+        LONG x0 = down((LONG)vp->X, GAME_W, p.cx), y0 = down((LONG)vp->Y, GAME_H, p.cy);
+        LONG x1 = down((LONG)(vp->X + vp->Width), GAME_W, p.cx), y1 = down((LONG)(vp->Y + vp->Height), GAME_H, p.cy);
         /* The corner and the size between the two (the depth range as it is). */
         vp->X = (DWORD)x0;
         vp->Y = (DWORD)y0;
@@ -294,14 +347,14 @@ static HRESULT STDMETHODCALLTYPE our_get_viewport(IDirect3DDevice9 *dev, D3DVIEW
 static HRESULT STDMETHODCALLTYPE our_set_viewport(IDirect3DDevice9 *dev, D3DVIEWPORT9 *vp)
 {
     const void *ret = caller(__builtin_return_address(0));
-    /* The game's viewport in its own pixels, on a target made at the render size: the same part of the larger
-     * target. */
-    if (vp && g_on && !from_us(ret) && target_big(dev)) {
+    SIZE p;
+    /* The game's viewport in its own pixels, on a target made larger: the same part of that target. */
+    if (vp && g_on && !from_us(ret) && target_big(dev, &p)) {
         /* A copy (the game's own stays as it gave it), its depth range kept. */
         D3DVIEWPORT9 v = *vp;
         /* Its two corners turned, each edge rounded as a clear's or a scissor's is, so they meet the same pixels. */
-        LONG x0 = up((LONG)vp->X, GAME_W, g_rw), y0 = up((LONG)vp->Y, GAME_H, g_rh);
-        LONG x1 = up((LONG)(vp->X + vp->Width), GAME_W, g_rw), y1 = up((LONG)(vp->Y + vp->Height), GAME_H, g_rh);
+        LONG x0 = up((LONG)vp->X, GAME_W, p.cx), y0 = up((LONG)vp->Y, GAME_H, p.cy);
+        LONG x1 = up((LONG)(vp->X + vp->Width), GAME_W, p.cx), y1 = up((LONG)(vp->Y + vp->Height), GAME_H, p.cy);
         v.X = (DWORD)x0;
         v.Y = (DWORD)y0;
         v.Width = (DWORD)(x1 - x0);
@@ -315,9 +368,10 @@ static HRESULT STDMETHODCALLTYPE our_set_viewport(IDirect3DDevice9 *dev, D3DVIEW
 static HRESULT STDMETHODCALLTYPE our_set_scissor(IDirect3DDevice9 *dev, RECT *r)
 {
     const void *ret = caller(__builtin_return_address(0));
-    if (r && g_on && !from_us(ret) && target_big(dev)) {
+    SIZE p;
+    if (r && g_on && !from_us(ret) && target_big(dev, &p)) {
         RECT s = *r;
-        rect_up(&s);
+        rect_up(&s, p);
         InterlockedIncrement(&g_asked[ASK_RECTS]);
         return real_set_scissor(dev, &s);
     }
@@ -328,11 +382,12 @@ static HRESULT STDMETHODCALLTYPE our_get_scissor(IDirect3DDevice9 *dev, RECT *r)
 {
     HRESULT hr = real_get_scissor(dev, r);
     const void *ret = caller(__builtin_return_address(0));
-    if (SUCCEEDED(hr) && r && g_on && !from_us(ret) && target_big(dev)) {
-        r->left = down(r->left, GAME_W, g_rw);
-        r->right = down(r->right, GAME_W, g_rw);
-        r->top = down(r->top, GAME_H, g_rh);
-        r->bottom = down(r->bottom, GAME_H, g_rh);
+    SIZE p;
+    if (SUCCEEDED(hr) && r && g_on && !from_us(ret) && target_big(dev, &p)) {
+        r->left = down(r->left, GAME_W, p.cx);
+        r->right = down(r->right, GAME_W, p.cx);
+        r->top = down(r->top, GAME_H, p.cy);
+        r->bottom = down(r->bottom, GAME_H, p.cy);
         note_caller(ASK_SCISSOR, ret);
     }
     return hr;
@@ -388,15 +443,15 @@ static HRESULT STDMETHODCALLTYPE our_create_ds(IDirect3DDevice9 *dev, UINT w, UI
     const void *ret = caller(__builtin_return_address(0));
     /* A depth surface of the game's own size goes with a target of it: as large as the targets it is used with. */
     if (g_on && !from_us(ret) && w == GAME_W && h == GAME_H) {
-        HRESULT hr = real_create_ds(dev, (UINT)g_rw, (UINT)g_rh, f, ms, q, discard, out, share);
+        HRESULT hr = real_create_ds(dev, (UINT)g_bw, (UINT)g_bh, f, ms, q, discard, out, share);
         if (SUCCEEDED(hr)) {
             /* Counted; the first eight in the log. */
             if (InterlockedIncrement(&g_asked[ASK_MADE]) <= 8)
-                ingame_log("render: the game's depth surface (format %d) made at %dx%d", f, g_rw, g_rh);
+                ingame_log("render: the game's depth surface (format %d) made at %dx%d", f, g_bw, g_bh);
             return hr;
         }
         /* Not made that large: at its own size, said (a target made larger needs one as large to be drawn with). */
-        ingame_log("render: the game's depth surface not made at %dx%d (0x%08lx): at its own size", g_rw, g_rh,
+        ingame_log("render: the game's depth surface not made at %dx%d (0x%08lx): at its own size", g_bw, g_bh,
                    (unsigned long)hr);
     }
     return real_create_ds(dev, w, h, f, ms, q, discard, out, share);
@@ -408,15 +463,25 @@ static HRESULT STDMETHODCALLTYPE our_clear(IDirect3DDevice9 *dev, DWORD n, const
                                            D3DCOLOR colour, float z, DWORD stencil)
 {
     const void *ret = caller(__builtin_return_address(0));
-    /* Rectangles of the game's pixels on a target made at the render size: the same parts of it (64 at most, as
-     * many as a game clears in one call; more pass as they are). */
-    if (n && n <= 64 && rects && g_on && !from_us(ret) && target_big(dev)) {
+    SIZE p;
+    /* Supersampled, the clear its frame begins with: the part it draws into from now on (the safety net's, or the one
+     * before) as its viewport, which is what a clear with no rectangles covers; and the card's time of its frame begins
+     * here (post.c). */
+    if (!n && g_on && (g_bw != g_rw || g_bh != g_rh) && !from_us(ret) && target_back(dev)) {
+        g_uw = g_next_uw;
+        g_uh = g_next_uh;
+        render_viewport(dev);
+        post_game_begins();
+    }
+    /* Rectangles of the game's pixels on a target made larger: the same parts of it (64 at most, as many as a game clears
+     * in one call; more pass as they are). */
+    if (n && n <= 64 && rects && g_on && !from_us(ret) && target_big(dev, &p)) {
         D3DRECT r[64];
         for (DWORD i = 0; i < n; i++) {
-            r[i].x1 = up(rects[i].x1, GAME_W, g_rw);
-            r[i].x2 = up(rects[i].x2, GAME_W, g_rw);
-            r[i].y1 = up(rects[i].y1, GAME_H, g_rh);
-            r[i].y2 = up(rects[i].y2, GAME_H, g_rh);
+            r[i].x1 = up(rects[i].x1, GAME_W, p.cx);
+            r[i].x2 = up(rects[i].x2, GAME_W, p.cx);
+            r[i].y1 = up(rects[i].y1, GAME_H, p.cy);
+            r[i].y2 = up(rects[i].y2, GAME_H, p.cy);
         }
         InterlockedIncrement(&g_asked[ASK_RECTS]);
         return real_clear(dev, n, r, flags, colour, z, stencil);
@@ -432,22 +497,32 @@ static HRESULT STDMETHODCALLTYPE our_stretch(IDirect3DDevice9 *dev, IDirect3DSur
                                              IDirect3DSurface9 *dst, const RECT *dr, D3DTEXTUREFILTERTYPE filter)
 {
     const void *ret = caller(__builtin_return_address(0));
-    /* A copy's rectangles in the game's pixels: each turned on the side made at the render size (no rectangle: the
-     * whole surface, already right). */
-    if (g_on && !from_us(ret) && (sr || dr)) {
+    /* A copy's rectangles in the game's pixels: each turned on a side made larger. With none on a side (the whole of it),
+     * the part of the back buffer the game draws into when that is not all of it. */
+    if (g_on && !from_us(ret)) {
         RECT s, d;
         const RECT *ps = sr, *pd = dr;
-        if (sr && surface_big(src)) {
-            s = *sr;
-            rect_up(&s);
+        SIZE a = {0, 0}, b = {0, 0};
+        int from = surface_big(src, &a), to = surface_big(dst, &b);
+        if (from && (sr || part_of(src, a))) {
+            SetRect(&s, 0, 0, GAME_W, GAME_H);
+            if (sr)
+                s = *sr;
+            rect_up(&s, a);
             ps = &s;
         }
-        if (dr && surface_big(dst)) {
-            d = *dr;
-            rect_up(&d);
+        if (to && (dr || part_of(dst, b))) {
+            SetRect(&d, 0, 0, GAME_W, GAME_H);
+            if (dr)
+                d = *dr;
+            rect_up(&d, b);
             pd = &d;
         }
-        if (ps != sr || pd != dr)
+        /* From a supersampled back buffer into a texture at the render size (its glow's copy, which it asks for with no
+         * filter, the two being one size to it): averaged on the way down. */
+        if (from && to && (a.cx != b.cx || a.cy != b.cy) && filter != D3DTEXF_LINEAR)
+            filter = D3DTEXF_LINEAR;
+        if (sr || dr)
             InterlockedIncrement(&g_asked[ASK_RECTS]);
         return real_stretch(dev, src, ps, dst, pd, filter);
     }
@@ -458,9 +533,10 @@ static HRESULT STDMETHODCALLTYPE our_color_fill(IDirect3DDevice9 *dev, IDirect3D
                                                 D3DCOLOR colour)
 {
     const void *ret = caller(__builtin_return_address(0));
-    if (r && g_on && !from_us(ret) && surface_big(s)) {
+    SIZE p;
+    if (r && g_on && !from_us(ret) && surface_big(s, &p)) {
         RECT f = *r;
-        rect_up(&f);
+        rect_up(&f, p);
         InterlockedIncrement(&g_asked[ASK_RECTS]);
         return real_color_fill(dev, s, &f, colour);
     }
@@ -473,13 +549,16 @@ static HRESULT STDMETHODCALLTYPE our_read_back(IDirect3DDevice9 *dev, IDirect3DS
     D3DSURFACE_DESC dr, ds;
     /* A target made at the render size read back into a surface of the game's own size (a screenshot of its own): the
      * target copied at that size first, then read back from the copy. */
-    if (g_on && !from_us(ret) && rt && sys && SUCCEEDED(real_desc(rt, &dr)) && big(dr.Width, dr.Height, dr.Usage) &&
+    SIZE p;
+    if (g_on && !from_us(ret) && rt && sys && SUCCEEDED(real_desc(rt, &dr)) && big(dr.Width, dr.Height, dr.Usage, &p) &&
         SUCCEEDED(real_desc(sys, &ds)) && ds.Width == GAME_W && ds.Height == GAME_H) {
         IDirect3DSurface9 *small = NULL;
         HRESULT hr = IDirect3DDevice9_CreateRenderTarget(dev, GAME_W, GAME_H, dr.Format, D3DMULTISAMPLE_NONE, 0, FALSE,
                                                          &small, NULL);
+        /* The part of it the game draws into. */
+        RECT drawn = {0, 0, p.cx, p.cy};
         if (SUCCEEDED(hr))
-            hr = real_stretch(dev, rt, NULL, small, NULL, D3DTEXF_LINEAR);
+            hr = real_stretch(dev, rt, &drawn, small, NULL, D3DTEXF_LINEAR);
         if (SUCCEEDED(hr))
             hr = real_read_back(dev, small, sys);
         if (small)
@@ -536,7 +615,7 @@ static UINT vertex_count(D3DPRIMITIVETYPE type, UINT count)
  * the render target's, the same way the viewport turns every projected draw (x times the width's ratio, y the
  * height's); NULL when there is no memory. The copy is the caller's to free unless it is the kept buffer. */
 static BYTE g_turned[64 * 1024];
-static BYTE *turned_copy(const void *v, UINT n, UINT stride, int at)
+static BYTE *turned_copy(const void *v, UINT n, UINT stride, int at, SIZE part)
 {
     size_t bytes = (size_t)n * stride;
     /* A quad's or a video frame's vertices fit the kept buffer; a longer list gets memory of its own. */
@@ -545,7 +624,7 @@ static BYTE *turned_copy(const void *v, UINT n, UINT stride, int at)
         return NULL;
     memcpy(copy, v, bytes);
     /* The viewport's own sum: the game's 1280 pixels across are the target's width, its 768 down its height. */
-    const float sx = (float)g_rw / GAME_W, sy = (float)g_rh / GAME_H;
+    const float sx = (float)part.cx / GAME_W, sy = (float)part.cy / GAME_H;
     for (UINT k = 0; k < n; k++) {
         /* Each vertex's x and y (its z and rhw, its colour and texture coordinates as they are). */
         float *p = (float *)(copy + (size_t)k * stride + at);
@@ -555,23 +634,62 @@ static BYTE *turned_copy(const void *v, UINT n, UINT stride, int at)
     return copy;
 }
 
+/* The game sets no addressing, so the card wraps a texture round at its edges. At its own size that never shows: a pixel
+ * reads the middle of a texel. Drawn larger, a pixel within half a texel of the edge would read the far side's texels with
+ * its own, which is a light or a dark line along a sprite's edge and where two parts of one picture meet (its panels are
+ * cut at 1024 pixels). So a draw of the game's whose texture coordinates all lie inside the texture is clamped to it; one
+ * that repeats its texture keeps the wrap. 1 when it was set, the game's own addressing in `was`. */
+static int clamp_inside(IDirect3DDevice9 *dev, const void *v, UINT n, UINT stride, DWORD was[2])
+{
+    DWORD fvf = 0;
+    if (FAILED(IDirect3DDevice9_GetFVF(dev, &fvf)) || !fvf)
+        return 0;
+    int at = fvf_uv_at(fvf);
+    if (at < 0 || (UINT)at + 8 > stride || !uv_inside(v, (int)n, (int)stride, at))
+        return 0;
+    if (FAILED(IDirect3DDevice9_GetSamplerState(dev, 0, D3DSAMP_ADDRESSU, &was[0])) ||
+        FAILED(IDirect3DDevice9_GetSamplerState(dev, 0, D3DSAMP_ADDRESSV, &was[1])) ||
+        (was[0] != D3DTADDRESS_WRAP && was[1] != D3DTADDRESS_WRAP))
+        return 0;
+    /* Only a wrap: another addressing is the game's own choice. */
+    IDirect3DDevice9_SetSamplerState(dev, 0, D3DSAMP_ADDRESSU, was[0] == D3DTADDRESS_WRAP ? D3DTADDRESS_CLAMP : was[0]);
+    IDirect3DDevice9_SetSamplerState(dev, 0, D3DSAMP_ADDRESSV, was[1] == D3DTADDRESS_WRAP ? D3DTADDRESS_CLAMP : was[1]);
+    return 1;
+}
+
+/* One draw of the game's from its own memory, its addressing as clamp_inside has it, then the game's again. */
+static HRESULT drawn_up(IDirect3DDevice9 *dev, D3DPRIMITIVETYPE type, UINT count, const void *v, UINT stride)
+{
+    DWORD was[2];
+    int clamped = clamp_inside(dev, v, vertex_count(type, count), stride, was);
+    HRESULT hr = real_draw_up(dev, type, count, v, stride);
+    if (clamped) {
+        IDirect3DDevice9_SetSamplerState(dev, 0, D3DSAMP_ADDRESSU, was[0]);
+        IDirect3DDevice9_SetSamplerState(dev, 0, D3DSAMP_ADDRESSV, was[1]);
+    }
+    return hr;
+}
+
 static HRESULT STDMETHODCALLTYPE our_draw_up(IDirect3DDevice9 *dev, D3DPRIMITIVETYPE type, UINT count, const void *v,
                                              UINT stride)
 {
     const void *ret = caller(__builtin_return_address(0));
     int at;
-    /* The game's vertices in its own screen pixels, drawn on a target made at the render size: a turned copy drawn. */
+    SIZE p;
+    /* The game's vertices in its own screen pixels, drawn on a target made larger: a turned copy drawn. */
     if (g_on && v && stride >= 16 && !from_us(ret) && (at = screen_positions(dev)) >= 0 && (UINT)at + 8 <= stride &&
-        target_big(dev)) {
-        BYTE *copy = turned_copy(v, vertex_count(type, count), stride, at);
+        target_big(dev, &p)) {
+        BYTE *copy = turned_copy(v, vertex_count(type, count), stride, at, p);
         if (copy) {
-            HRESULT hr = real_draw_up(dev, type, count, copy, stride);
+            HRESULT hr = drawn_up(dev, type, count, copy, stride);
             if (copy != g_turned)
                 free(copy);
             InterlockedIncrement(&g_asked[ASK_SCREEN]);
             return hr;
         }
     }
+    if (g_on && v && !from_us(ret))
+        return drawn_up(dev, type, count, v, stride);
     return real_draw_up(dev, type, count, v, stride);
 }
 
@@ -581,10 +699,11 @@ static HRESULT STDMETHODCALLTYPE our_draw_indexed_up(IDirect3DDevice9 *dev, D3DP
 {
     const void *ret = caller(__builtin_return_address(0));
     int at;
+    SIZE p;
     /* The same for an indexed draw: every vertex up to the last one the indices may name turned. */
     if (g_on && v && stride >= 16 && !from_us(ret) && (at = screen_positions(dev)) >= 0 && (UINT)at + 8 <= stride &&
-        target_big(dev)) {
-        BYTE *copy = turned_copy(v, min_index + vertices, stride, at);
+        target_big(dev, &p)) {
+        BYTE *copy = turned_copy(v, min_index + vertices, stride, at, p);
         if (copy) {
             HRESULT hr = real_draw_indexed_up(dev, type, min_index, vertices, count, indices, format, copy, stride);
             if (copy != g_turned)
@@ -601,7 +720,7 @@ static HRESULT STDMETHODCALLTYPE our_draw(IDirect3DDevice9 *dev, D3DPRIMITIVETYP
     const void *ret = caller(__builtin_return_address(0));
     /* Screen-space vertices from a buffer are not turned (the buffer is the game's, written once): counted, so the
      * log says if the game ever draws so on a larger target. */
-    if (g_on && !from_us(ret) && screen_positions(dev) >= 0 && target_big(dev))
+    if (g_on && !from_us(ret) && screen_positions(dev) >= 0 && target_big(dev, NULL))
         InterlockedIncrement(&g_asked[ASK_SCREEN_BUFFER]);
     return real_draw(dev, type, start, count);
 }
@@ -611,7 +730,7 @@ static HRESULT STDMETHODCALLTYPE our_draw_indexed(IDirect3DDevice9 *dev, D3DPRIM
 {
     const void *ret = caller(__builtin_return_address(0));
     /* The same for an indexed draw from buffers: counted, not turned. */
-    if (g_on && !from_us(ret) && screen_positions(dev) >= 0 && target_big(dev))
+    if (g_on && !from_us(ret) && screen_positions(dev) >= 0 && target_big(dev, NULL))
         InterlockedIncrement(&g_asked[ASK_SCREEN_BUFFER]);
     return real_draw_indexed(dev, type, base, min_index, vertices, start, count);
 }
@@ -684,14 +803,43 @@ int render_attach(IDirect3DDevice9 *dev)
            real_draw_indexed;
 }
 
-void render_set(int w, int h)
+void render_set(int w, int h, int back_w, int back_h)
 {
-    /* The game's own size (or none): every call passes as it is. */
-    g_on = w > 0 && h > 0 && (w != GAME_W || h != GAME_H);
+    /* The game's own size for both (or none): every call passes as it is. */
+    g_on = w > 0 && h > 0 && (w != GAME_W || h != GAME_H || back_w != w || back_h != h);
     g_rw = g_on ? w : GAME_W;
     g_rh = g_on ? h : GAME_H;
-    if (g_on)
+    g_bw = g_uw = g_next_uw = g_on ? back_w : GAME_W;
+    g_bh = g_uh = g_next_uh = g_on ? back_h : GAME_H;
+    g_parted = 0;
+    if (g_on && (g_bw != g_rw || g_bh != g_rh))
+        ingame_log("render: the game's back buffer made at %dx%d, its other targets at %dx%d, its own sizes answered when "
+                   "it asks", g_bw, g_bh, g_rw, g_rh);
+    else if (g_on)
         ingame_log("render: the game's targets made at %dx%d, its own sizes answered when it asks", g_rw, g_rh);
+}
+
+void render_use(int w, int h)
+{
+    /* Never more than the back buffer has, never nothing. */
+    g_next_uw = w > 0 && w < g_bw ? w : g_bw;
+    g_next_uh = h > 0 && h < g_bh ? h : g_bh;
+    g_parted |= g_next_uw != g_bw || g_next_uh != g_bh;
+}
+
+void render_drawn(int *w, int *h)
+{
+    *w = g_uw;
+    *h = g_uh;
+}
+
+void render_viewport(IDirect3DDevice9 *dev)
+{
+    /* A target just set has the whole of it as its viewport: right when all of it is drawn into. */
+    if (!g_on || !real_set_viewport || !g_parted)
+        return;
+    D3DVIEWPORT9 v = {0, 0, (DWORD)g_uw, (DWORD)g_uh, 0.0f, 1.0f};
+    real_set_viewport(dev, &v);
 }
 
 int render_on(void)

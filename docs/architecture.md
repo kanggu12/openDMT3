@@ -494,7 +494,8 @@ in-game layer is drawn in it:
   pushed past their neighbours' range than NIS; its passes cost about 1.7 times FSR 1's at 1920x1080 and 0.6 times at
   3840x2160, since its network runs once a game pixel whatever the window's size ([measured](testing.md#anime4k)).
 - **Anti-aliasing**: FXAA 3.11 Quality (preset 39) or SMAA 1x at its four presets, SMAA's luma edges (its edge pass
-  reads the picture with the point filter: it reads whole pixels only).
+  reads the picture with the point filter: it reads whole pixels only); or the game drawn with more pixels than the
+  picture has ([supersampling](#supersampling)).
 - **Written from their published sources in floats**: shader model 3.0 has no integer or bit operations, so FSR's
   fast reciprocals, bit tricks in its source, are worked out in floats to the same values. Against those sources'
   maths run in numpy on the same game frames at 3840x2160, bilinear within 1 level, FSR 1 at 71.5 to 75.5 dB PSNR and
@@ -530,8 +531,9 @@ in-game layer is drawn in it:
   the game's own never counts, nor do the game's first 10 seconds (its loading), nor the frame after one left unshown
   to catch up with the music (it may go out late in its refresh, two frames' work done in one).
   - Two windows of a second's frames in a row (60 at 60, R at R; a new rate starts them again) with half of them so
-    each step the chain down for the rest of the run, one step each time: SMAA to FXAA (compiled with the chain, so a
-    step never waits for the compiler), FXAA to none, then FSR 1 or NIS to bilinear.
+    each step the chain down for the rest of the run, one step each time: SSAA's four pixels to two, to FXAA with one,
+    SMAA to FXAA (compiled with the chain, so a step never waits for the compiler), FXAA to none, then FSR 1 or NIS to
+    bilinear.
   - Each step is logged, shown once for six seconds as the layer's toast at the top of the game with the rate it kept
     (a step during a song waits for the song's end), and written to `openDMT3-picture.txt` beside the DLL, which the
     launcher puts in its own log when the game ends and then removes.
@@ -570,6 +572,12 @@ one:
   reaches the game pixel under it as before (it is read against the picture's place, not the size the game draws at).
 - **The upscale filter does not run**: the frame is the window's picture already (when the window grows past the size
   the game drew at, bilinear). Anti-aliasing runs at that size.
+- **A sprite's edge keeps to its own texture**: the game sets no addressing, so the card wraps a texture round at its
+  edges. Drawn at 1280x768 every pixel reads the middle of a texel and that never shows; drawn larger, a pixel within
+  half a texel of an edge mixed in the texture's far side: a light or a dark line down a panel where its two textures
+  meet (the score's plate, cut at 1024 pixels) and along sprites' edges. A draw of the game's whose texture coordinates
+  all lie inside the texture is clamped to it for that draw (`render.c` `clamp_inside`); one that repeats its texture
+  keeps the wrap.
 - **Checked** on every screen of a guest's play (the title, the mode select, the tutorial, the song select with its
   preview, a song with its video and notes, the result, the end), each against the same screen drawn at 1280x768:
   every part in its place and at its size. `tests/e2e/windows/render.sh` checks the sizes the game is answered and
@@ -582,6 +590,32 @@ one:
 - **What it shows**: the game's art is made for 1280x768, so art that stands still is that art enlarged bilinearly as
   it is drawn, as **Smooth** enlarges it (FSR 1 sharpens its edges a little more); what moves, scales or turns lands on
   the screen's own pixels, and a video's frames are enlarged once, from their own size.
+
+### Supersampling
+
+**SSAA 2x** and **SSAA 4x** (`OPENDMT3_ANTIALIASING=ssaa-2x`, `ssaa-4x`) draw the game at the screen's size with more
+pixels still, and bring the picture down to it. Multisampling adds samples at a shape's edges only, and this game's
+edges are in its textures; here every pixel of a texture that is turned, slanted or scaled is read more often too.
+
+- **Two sizes**: the game's back buffer (a texture of the chain's) and its depth surface are made twice as wide and high
+  as the picture for four pixels, 1.41 times for two (`postmath.c` `ssaa_size`; held to the device's largest texture in
+  the picture's shape, and with less than a fifth more each side, nothing is supersampled). Its glow's two render-target
+  textures stay at the picture's size: the copy of the frame into the first is averaged on the way, and the glow looks
+  as it does with none. `render.c` answers the game its own 1280x768 for all of them and turns its viewports and
+  rectangles by whichever it draws into.
+- **Bringing it down** (`post.hlsl` `ps_ssaa`): a cubic of Mitchell and Netravali's family (B 0.1, C 0.4) over four of
+  the picture's pixels each way, in 16 bilinear reads, worked out in the gamma space the game blends in. The plain
+  average of the drawn pixels under each gives a slanted edge only two shades between its sides with four pixels each;
+  this gives it more, with 3 % less contrast between neighbours in still words than that average and a halo of 3.4 %
+  of a hard edge's height beside it (3.8 % with two pixels each; a Lanczos filter's is 8 to 9 %). The result is the
+  frame's texture as the chain has it with no supersampling: the glass and the copy to the window read that.
+- **The safety net**: here the cost is in the game's own drawing, which the chain's timestamps do not hold. The frame's
+  first clear is stamped on the card too, and the part of the time from it to the bringing down that is there for the
+  added pixels (three quarters of it with four for each, a half with two) counts with the chain's. A step down makes no
+  target again: from the game's next frame its viewport, and every rectangle turned for it, covers a smaller part of the
+  same back buffer (`render_use`), and with one pixel for each the bringing down is an exact copy.
+- **When the back buffer cannot be made that large** (the card's memory), the next lighter choice is tried, and the
+  launcher's log says so; when the game asks for samples of its own, nothing is supersampled.
 
 ### The layer in the chain
 

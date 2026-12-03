@@ -250,9 +250,12 @@ is read as late as the frame's own work allows.
   then fitted to the window (on a window up to 1.2 times the game's picture it is Smooth).
 - **Sharpness** (**Screen**, shown for **AMD FSR 1** and **NVIDIA NIS**): how much those two sharpen, from 0 to 100
   (50 by default).
-- **Anti-aliasing** (**Screen**): smooths the game's jagged edges before the picture is enlarged (with **Screen size**,
-  in the picture the game draws): **Off** (the default), **FXAA**, **SMAA Low**, **SMAA Medium**, **SMAA High** or
-  **SMAA Ultra**.
+- **Anti-aliasing** (**Screen**): smooths the game's jagged edges: **Off** (the default); **FXAA**, **SMAA Low**,
+  **SMAA Medium**, **SMAA High** or **SMAA Ultra** on the picture the game drew, before it is enlarged (with **Screen
+  size**, in that picture); or **SSAA 2x** and **SSAA 4x**, where the game draws twice or four times as many pixels as the
+  screen has and openDMT3 brings them down to it: the edges of what turns, slants and scales, and thin lines, come out
+  even. The SSAA ones draw at the screen's size and above, so choosing one sets **Drawn at** to **Screen size**, and
+  **1280×768** there sets **Anti-aliasing** back to **Off**.
 - **FPS counter** (**Screen**, off by default): a small card over the game, the frames a second (white, amber with
   the line under it in a half second short of 60) and the frame's length, updated twice a second; where a song stays
   at 60 while its judgement line moves at the display's refresh, the pictures shown a second beside them (`60 · 240`).
@@ -313,9 +316,9 @@ is read as late as the frame's own work allows.
   first moments (a third of a second for 80 ms, two seconds for 500), moving at three quarters of their pace until
   then.
 When the upscale filter or the anti-aliasing chosen makes frames late on this PC's graphics card, the game steps it
-down one step at a time (SMAA to FXAA to off, then AMD FSR 1, NVIDIA NIS or Anime4K to Smooth) for the rest of the
-run, says so in a notice at the top of the game (after the song, when it steps during one), and the launcher's log
-says which step it took.
+down one step at a time (SSAA 4x to 2x to FXAA, SMAA to FXAA, FXAA to off, then AMD FSR 1, NVIDIA NIS or Anime4K to
+Smooth) for the rest of the run, says so in a notice at the top of the game (after the song, when it steps during
+one), and the launcher's log says which step it took.
 
 **Measure the picture's GPU time** (**Screen**, **Advanced**, off by default) times each step of the picture on the
 graphics card while the game runs: the game's own frame, the glass behind the in-game panels, the bars, each
@@ -514,7 +517,7 @@ The settings `--set` takes, each as its page keeps it:
 | `render_size` | `game`, `display` | **Screen**, **Drawn at** |
 | `upscale` | `off`, `smooth`, `fsr1`, `nis`, `anime4k` | **Screen**, **Upscale filter** |
 | `sharpness` | 0 to 100 | **Screen**, **Sharpness** |
-| `antialiasing` | `off`, `fxaa`, `smaa-low`, `smaa-medium`, `smaa-high`, `smaa-ultra` | **Screen**, **Anti-aliasing** |
+| `antialiasing` | `off`, `fxaa`, `smaa-low`, `smaa-medium`, `smaa-high`, `smaa-ultra`, `ssaa-2x`, `ssaa-4x` (the last two with `render_size` at `display`) | **Screen**, **Anti-aliasing** |
 | `pass_times` | `on`, `off` | **Screen**, **Measure the picture's GPU time** |
 | `motion_clarity` | `off`, `crt`, `bfi` | **Screen**, **Motion clarity**: **Off**, **CRT beam**, **Black frames** |
 | `flip_model` | `on`, `off` | **Screen**, **Flip model** |

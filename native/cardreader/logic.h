@@ -35,7 +35,7 @@ typedef struct {
     int low_latency;       /* OPENDMT3_LOW_LATENCY=off: Windows' sound engine left at its own period; on by default,
                             * the shortest one the game's output offers asked for while the game runs (engine.c) */
     int sound_path;        /* OPENDMT3_SOUND_PATH: SOUND_PATH_* below (Windows' DirectSound unless chosen) */
-    int render_display;    /* OPENDMT3_RENDER=display: the game drawn at the picture's size in the window (render.c),
+    int render_display;    /* OPENDMT3_RENDER=display (or a supersampled anti-aliasing, which needs it): the game drawn at the picture's size in the window (render.c),
                             * not at its own 1280x768 enlarged after (game, the default) */
     int audio_offset;      /* OPENDMT3_AUDIO_OFFSET: milliseconds a song's notes and their judging are held behind its
                             * music, for a sound device that plays late (Sound page, Audio offset; 0 to

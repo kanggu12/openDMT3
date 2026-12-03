@@ -1387,6 +1387,10 @@ static void safety(double frame_ms)
     /* The GPU's own time for the passes where the device measures it; the CPU's otherwise (the layer's left out of
      * both: post_cost gives the picture's own). */
     double chain_ms = gpu >= 0 ? gpu / 1000.0 : (double)cpu * 1000.0 / (double)g_frequency.QuadPart;
+    /* Supersampled, the game's own drawing costs more too: the supersampling's share of it counts with the chain (the
+     * whole frame where the card's time is not known, so a late one steps it down all the same). */
+    double drawn = post_supersampling_ms();
+    chain_ms += drawn >= 0 ? drawn : frame_ms;
     /* A frame with a glass panel on the screen (the bar, the menu or the question, a toast) is not judged: a panel is the
      * player's doing (or the net's own toast), never a reason to make the picture lighter. The chip alone is judged:
      * its cost is a fraction of a millisecond. */

@@ -93,6 +93,10 @@ void settings_read(Settings *s, const char *name, const char *value)
         int a = aa_from_name(value);
         if (a >= 0)
             s->antialiasing = a;
+        /* Supersampled, the game draws at the screen's size and above: whatever OPENDMT3_RENDER says (the launcher says
+         * the same). */
+        if (aa_pixels(s->antialiasing) > 1)
+            s->render_display = 1;
     } else if (!strcmp(name, "OPENDMT3_SHARPNESS")) {
         /* Whole numbers 0 to 100 only; anything else leaves the default. */
         char *end = NULL;
@@ -120,7 +124,7 @@ void settings_read(Settings *s, const char *name, const char *value)
         s->pass_times = same(value, "on");
     } else if (!strcmp(name, "OPENDMT3_RENDER")) {
         /* "display" draws the game at the picture's size in the window; anything else at its own (the default). */
-        s->render_display = same(value, "display");
+        s->render_display = same(value, "display") || aa_pixels(s->antialiasing) > 1;
     } else if (!strcmp(name, "OPENDMT3_SOUND_DEVICE")) {
         /* A GUID: that device; empty or not a GUID: Windows' default output. */
         s->has_device = parse_guid(value, s->device);
@@ -1717,7 +1721,7 @@ void note_words(int korean, int aa_changed, int aa, int fps, char *out, int size
      * lowered", as the Korean says (화질을 낮췄습니다): "lightened" read as a brighter picture. */
     const char *what;
     if (aa_changed)
-        what = aa == AA_FXAA ? "FXAA" : korean ? "안티에일리어싱 끔" : "Anti-aliasing off";
+        what = aa == AA_SSAA_2X ? "SSAA 2x" : aa == AA_FXAA ? "FXAA" : korean ? "안티에일리어싱 끔" : "Anti-aliasing off";
     else
         what = korean ? "부드럽게 확대" : "Smooth upscale";
     /* The rate its frames ran at (60 unless a song's native rate). */

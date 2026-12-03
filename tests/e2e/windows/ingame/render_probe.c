@@ -10,8 +10,12 @@
  * bottom-right one through an orthographic projection, the frame copied whole into its texture and that drawn back over
  * the left half, and a yellow square of screen-space vertices (XYZRHW, as the game's videos are drawn) in the top-right
  * corner, 128 of its pixels wide. The chain's measuring dump (dump.now, frame 20) writes the frame as the game drew it
- * (probe-src.bmp, at the larger size): render_probe.py checks where each colour landed. Then a device reset, as the
- * game makes one when its window turns between full screen and a window, and all of it again (after-src.bmp).
+ * (probe-src.bmp, at the larger size): render_probe.py checks where each colour landed. A texture white down its first
+ * column and purple elsewhere is drawn once whole and once repeated, with the addressing the game leaves (a wrap): the
+ * whole one's last column stays purple to its edge, the repeated one shows its white column in the middle. Then a device
+ * reset, as the game makes one when its window turns between full screen and a window, and all of it again
+ * (after-src.bmp). Supersampled (OPENDMT3_ANTIALIASING=ssaa-2x or ssaa-4x), then each lighter choice the safety net steps
+ * to, with no target made again: half-src.bmp, one-src.bmp.
  *
  *   wine render_probe.exe       (OPENDMT3_RENDER, OPENDMT3_INGAME_LOG and OPENDMT3_POSTFX_DUMP in the environment)
  * Prints one line a finding; exits 0 when the game is answered its own sizes everywhere, 1 when it is not.
@@ -88,6 +92,53 @@ static void sizes(IDirect3DDevice9 *d, IDirect3DSurface9 *bb, IDirect3DTexture9 
     say(vp.X == 320 && vp.Y == 192 && vp.Width == 640 && vp.Height == 384, what, vp.X, vp.Y, vp.Width, vp.Height);
 }
 
+/* The texture drawn whole and repeated: 16 x 16, its first column white, the rest purple. */
+static IDirect3DTexture9 *g_striped;
+static void make_striped(IDirect3DDevice9 *d)
+{
+    D3DLOCKED_RECT lr;
+    if (FAILED(IDirect3DDevice9_CreateTexture(d, 16, 16, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_MANAGED, &g_striped, NULL)) ||
+        FAILED(IDirect3DTexture9_LockRect(g_striped, 0, &lr, NULL, 0)))
+        return;
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++)
+            ((DWORD *)((BYTE *)lr.pBits + y * lr.Pitch))[x] = x ? D3DCOLOR_XRGB(128, 0, 128) : D3DCOLOR_XRGB(255, 255, 255);
+    IDirect3DTexture9_UnlockRect(g_striped, 0);
+}
+
+/* It drawn from (x0, y0), 128 of the game's pixels each way, `times` over, read between its texels. */
+static void striped(IDirect3DDevice9 *d, float x0, float y0, float times)
+{
+    V v[4] = {{x0, y0, 0, 0, 0, 0}, {x0 + 128, y0, 0, 0, times, 0}, {x0, y0 + 128, 0, 0, 0, times},
+              {x0 + 128, y0 + 128, 0, 0, times, times}};
+    IDirect3DDevice9_SetTexture(d, 0, (IDirect3DBaseTexture9 *)g_striped);
+    IDirect3DDevice9_SetSamplerState(d, 0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+    IDirect3DDevice9_SetSamplerState(d, 0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+    IDirect3DDevice9_SetSamplerState(d, 0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
+    IDirect3DDevice9_SetSamplerState(d, 0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
+    IDirect3DDevice9_DrawPrimitiveUP(d, D3DPT_TRIANGLESTRIP, 2, v, sizeof v[0]);
+    /* The addressing the game set is the one it reads back after its draw. */
+    DWORD u = 0, w = 0;
+    IDirect3DDevice9_GetSamplerState(d, 0, D3DSAMP_ADDRESSU, &u);
+    IDirect3DDevice9_GetSamplerState(d, 0, D3DSAMP_ADDRESSV, &w);
+    static int said;
+    if (u != D3DTADDRESS_WRAP || w != D3DTADDRESS_WRAP || !said++)
+        say(u == D3DTADDRESS_WRAP && w == D3DTADDRESS_WRAP, "its own addressing kept after a draw", u, w, 0, 0);
+}
+
+/* A file of the chain's measuring folder written with `words` (dump.now, choice.now). */
+static void tell(const char *name, const char *words)
+{
+    char dir[MAX_PATH], path[MAX_PATH + 16];
+    DWORD got = GetEnvironmentVariableA("OPENDMT3_POSTFX_DUMP", dir, sizeof dir);
+    snprintf(path, sizeof path, "%s\\%s", got && got < sizeof dir ? dir : ".", name);
+    FILE *f = fopen(path, "w");
+    if (f) {
+        fprintf(f, "%s\n", words);
+        fclose(f);
+    }
+}
+
 /* `count` frames drawn in the game's own 1280x768 coordinates as the game draws (see the top), the chain's dump of the
  * frame `dump_at` frames in asked for under `label` (it looks every tenth frame). */
 static void frames(IDirect3DDevice9 *d, IDirect3DSurface9 *bb, IDirect3DTexture9 *t, IDirect3DSurface9 *ts, int count,
@@ -95,14 +146,9 @@ static void frames(IDirect3DDevice9 *d, IDirect3DSurface9 *bb, IDirect3DTexture9
 {
     for (int frame = 0; frame < count; frame++) {
         if (frame == dump_at) {
-            char dir[MAX_PATH], path[MAX_PATH + 16];
-            DWORD got = GetEnvironmentVariableA("OPENDMT3_POSTFX_DUMP", dir, sizeof dir);
-            snprintf(path, sizeof path, "%s\\dump.now", got && got < sizeof dir ? dir : ".");
-            FILE *f = fopen(path, "w");
-            if (f) {
-                fprintf(f, "%s one\n", label);
-                fclose(f);
-            }
+            char words[32];
+            snprintf(words, sizeof words, "%s one", label);
+            tell("dump.now", words);
         }
         IDirect3DDevice9_SetRenderTarget(d, 0, bb);
         IDirect3DDevice9_BeginScene(d);
@@ -131,6 +177,9 @@ static void frames(IDirect3DDevice9 *d, IDirect3DSurface9 *bb, IDirect3DTexture9
         IDirect3DDevice9_SetSamplerState(d, 0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
         V v[4] = {{0, 0, 0, 0, 0, 0}, {640, 0, 0, 0, 0.5f, 0}, {0, 768, 0, 0, 0, 1}, {640, 768, 0, 0, 0.5f, 1}};
         IDirect3DDevice9_DrawPrimitiveUP(d, D3DPT_TRIANGLESTRIP, 2, v, sizeof v[0]);
+        /* The striped texture whole, then twice each way. */
+        striped(d, 200, 500, 1);
+        striped(d, 400, 500, 2);
         IDirect3DDevice9_SetTexture(d, 0, NULL);
         /* A square of screen-space vertices in the top-right corner, as the game's videos are drawn: its own pixels,
          * which no projection turns. */
@@ -208,6 +257,7 @@ int main(void)
     IDirect3DDevice9_GetBackBuffer(d, 0, 0, D3DBACKBUFFER_TYPE_MONO, &bb);
     IDirect3DDevice9_CreateTexture(d, 1280, 768, 1, D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT, &t, NULL);
     IDirect3DTexture9_GetSurfaceLevel(t, 0, &ts);
+    make_striped(d);
     sizes(d, bb, t, ts, "");
     frames(d, bb, t, ts, 40, 20, "probe");
     screenshot(d, bb, "");
@@ -228,6 +278,22 @@ int main(void)
     sizes(d, bb, t, ts, " after a reset");
     frames(d, bb, t, ts, 40, 20, "after");
     screenshot(d, bb, " after a reset");
+    /* Supersampled: the lighter choices in the same targets, as the safety net steps to them while the game plays. */
+    char aa[16] = "";
+    GetEnvironmentVariableA("OPENDMT3_ANTIALIASING", aa, sizeof aa);
+    if (!strncmp(aa, "ssaa", 4)) {
+        static const char *const LIGHTER[2][3] = {{"ssaa-2x", "half", " with two pixels for each"},
+                                                  {"off", "one", " with one pixel for each"}};
+        for (int i = 0; i < 2; i++) {
+            char words[48];
+            snprintf(words, sizeof words, "smooth 50 %s keep", LIGHTER[i][0]);
+            tell("choice.now", words);
+            frames(d, bb, t, ts, 60, 40, LIGHTER[i][1]);
+            sizes(d, bb, t, ts, LIGHTER[i][2]);
+            frames(d, bb, t, ts, 2, -1, "");
+            screenshot(d, bb, LIGHTER[i][2]);
+        }
+    }
     /* Its exit code is the run's verdict (render.sh writes it after these lines). */
     return g_bad ? 1 : 0;
 }
