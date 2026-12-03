@@ -7,10 +7,14 @@ import shutil
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
+from unittest import mock
 
 from opendmt3.server import db
+from opendmt3.server import server as srv
 from opendmt3.server.db import baseline, errors
+from opendmt3.server.services import accounts as acc, activity as act, crews, records as rec
 from opendmt3.server.services import spool as sp
 from tests.e2e.web import results
 
@@ -176,10 +180,6 @@ class SpoolTest(unittest.TestCase):
         bare.close()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class GameServerSpoolTest(unittest.TestCase):
     """The game server's results through the spool (server.keep_results): the database held past SPOOL_PATIENCE (here
     by another connection on the same file, as another program would), the results kept in the spool and the next ones
@@ -188,10 +188,6 @@ class GameServerSpoolTest(unittest.TestCase):
 
     def test_results_wait_in_the_spool_and_are_written_once_in_order_at_their_time(self):
         # SPOOL-07
-        import time
-        from unittest import mock
-        from opendmt3.server import server as srv
-        from opendmt3.server.services import accounts as acc, activity as act, records as rec
         data = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, data)
         path = os.path.join(data, "openDMT3.sqlite")
@@ -229,3 +225,37 @@ class GameServerSpoolTest(unittest.TestCase):
         self.assertEqual(plays[0][2], stage(56, 1000)["raw"])
         self.assertTrue(all(sent - 2 <= at <= sent + 1 for (at,) in shared.execute("SELECT played_at FROM plays")))
         self.assertEqual(spool.replay(game._replay_one), {"done": 0, "refused": 0, "left": 0})
+
+    def test_the_points_a_session_earned_wait_with_its_results(self):
+        # A session's MAX points and crew points come just before its results: none is lost while the database is held.
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data)
+        path = os.path.join(data, "openDMT3.sqlite")
+        with mock.patch.object(db, "BUSY_SECONDS", 0.05):
+            shared, holder = db.connect(path), db.connect(path)
+        self.addCleanup(holder.close)
+        self.addCleanup(shared.close)
+        nova = acc.Accounts(shared).create("NOVA", "pass1234", "NOVA")
+        crew = crews.Crews(shared).make(nova["id"], "FIRST", "NOVA")
+        spool = sp.Spool(sp.path_for(data))
+        self.addCleanup(spool.close)
+        game = srv.GameServer(accounts=acc.Accounts(shared), records=rec.Records(shared),
+                              activity=act.Activity(shared), spool=spool)
+        holder.execute("BEGIN IMMEDIATE")
+        with mock.patch.object(srv, "SPOOL_PATIENCE", 0.3):
+            self.assertEqual(game.keep_points("NOVA", nova["id"], 120, 0), (srv.SPOOLED, None))
+        holder.execute("ROLLBACK")
+        self.assertEqual(game.keep_crew_points("NOVA", nova["id"], 15, 30, (0, 0), None), (srv.SPOOLED, None))
+        # Another player's number is refused at the replay as it would have been at once.
+        self.assertEqual(game.keep_points("NOVA", nova["id"] + 1, 500, 120), (srv.SPOOLED, None))
+        sent = int(time.time())
+        with mock.patch("time.time", return_value=sent + 30):
+            self.assertEqual(spool.replay(game._replay_one), {"done": 3, "refused": 0, "left": 0})
+        self.assertEqual(shared.execute("SELECT max_points FROM accounts").fetchone()[0], 120)
+        kept = [tuple(r) for r in shared.execute("SELECT crew_id, points, max_points, source, at FROM crew_points")]
+        self.assertEqual([r[:4] for r in kept], [(crew, 15, 30, "game")])
+        self.assertTrue(sent - 2 <= kept[0][4] <= sent + 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

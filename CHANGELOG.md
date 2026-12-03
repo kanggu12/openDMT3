@@ -7,7 +7,7 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 ## [Unreleased]
 
 What the result screen shows is kept and shown: each play's rank, trophy, max combo and judgements, and CLUB's DJ sets,
-which were not kept before.
+which were not kept before. The game shows the player's crew and plays with the note skin they chose.
 
 ### Added
 
@@ -17,6 +17,10 @@ which were not kept before.
 - Each play's rank (S++ to C), trophy (gold, silver, bronze, ALL COMBO, PERFECT PLAY), max combo and judgements: on Home,
   a DJ's page, a song's boards, the plays log with its CSV file, the API, and the launcher's **Play** and **Records** pages.
 - In the game, the song select shows your max combo and the trophy of each chart beside MY RECORD.
+- Your crew in the game: its name and emblem on the song select and beside the notes, and its points on the result screen,
+  as the game counts them.
+- The note skins: the notes and the light of a hit in one of the game's thirteen looks, chosen with the DJ card (**My
+  account**, the admin's page of a player, the API).
 
 ### Changed
 
@@ -25,9 +29,16 @@ which were not kept before.
   beside them. Every best and every ranking is then of the same scores.
 - A DJ's level counts each stage by its pattern and rank, as the game's own table has it. Before, every stage counted as an
   A and by its chart's level, so levels may change at the first start.
-- The song list holds the CLUB sets and every rank's experience. The launcher reads it again by itself at the next start;
-  on a server, read the client data once more (**Song list**, or `./dmt3 catalog`): until then sets show by their numbers and
-  levels count by an A. A song list saved by this version needs a server of this version.
+- The song list holds the CLUB sets, the note skins and every rank's experience. The launcher reads it again by itself at
+  the next start; on a server, read the client data once more (**Song list**, or `./dmt3 catalog`): until then sets show by
+  their numbers, levels count by an A and there are no note skins to choose. A song list saved by this version needs a
+  server of this version.
+- Crew points are the game's own count for a player it knows to be in a crew. The server counts by the game's table only for
+  one who joined a crew after the card login.
+
+### Fixed
+
+- The MAX points a session earned are kept, as its plays were, while the database server is away for a moment.
 
 ## [0.7.1] - 2026-12-03
 

@@ -97,9 +97,10 @@ own server for the PCs on one network.
 - **Plays your client data as it is**, only reading it, with the screen filled at any Windows scaling, FREE PLAY and
   the patterns the cabinet hid.
 - **Logs in by card without a reader**: openDMT3's own card reader library hands the game the player you picked.
-- **Records, rankings and the DJ card** on the launcher and on the site, and each player's best in the song select.
+- **Records, rankings and the DJ card** on the launcher and on the site, and each player's best in the song select; the
+  card's icon, plate and comment and the note skin are each player's choice.
 - **Crews**, as the Platinum Crew service had them: players make and lead them, invite DJs and earn crew points
-  with their sessions, with a ranking of their own.
+  with their sessions, with a ranking of their own; the game shows the crew's name and emblem.
 - **A site for the players** with songs, rankings, DJ pages, the launcher's installer and admin pages, and an API for
   all of it, in English and Korean.
 - **Plays with others**: on someone's server, on one PC opened to its network, or without internet.
@@ -156,7 +157,7 @@ cache](docs/server.md#a-cache)).
   </picture>
 </p>
 
-**Not yet:** the crew and the note skins in the game, crew races and challenges, and missions. Every finger on a touch screen plays, but no real touch screen has tried it yet. Motion clarity and the flip model are
+**Not yet:** crew races and challenges, and missions. Every finger on a touch screen plays, but no real touch screen has tried it yet. Motion clarity and the flip model are
 experiments, off by default.
 
 ## How it works

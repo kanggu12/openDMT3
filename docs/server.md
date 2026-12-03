@@ -495,6 +495,8 @@ When a player logs in at the cabinet, the server sends what the game shows of th
   the plate, the plate pattern and the comment under **My account**, **DJ card**, from the pictures in your game
   files (the song list holds them; without them, every DJ card keeps the basic icon and plate). The level comes from
   the stages the player cleared, each by its pattern and rank, by the game's own tables.
+- **The note skin**: one of the game's looks for the notes and the light of a hit, chosen with the card, from the
+  pictures in your game files too.
 - **The song select's records**: for the chart under the cursor, the player's own best score (MY RECORD), max combo
   and trophy, and the server's first place with its DJ (BEST RECORD).
 
@@ -507,12 +509,13 @@ two crews of one name in any letter case), up to 30 members unless an admin sets
 leads it: the leader invites players, and a player joins on an invite (it waits seven days; declining one keeps that
 crew from asking again for seven days); the leader hands the crew over before leaving it.
 
-A crew earns crew points from its members' sessions: a session that kept a stage earns its mode's bonus by the game's
-own table, read from your game files with the DJ cards (the song list holds it), once a card login. A member's points
-stay with the crew when they leave or are removed; disbanding a crew takes its members, invites and points with it;
-resetting plays takes the points those plays earned. The crews' emblems are the game's own pictures, from the same
-files. Each crew's page and the crews' ranking (**Rankings**, **Crews**) show them; the game itself shows nothing of a
-crew at the cabinet yet.
+The game shows a player's crew at the cabinet: its name and emblem on the song select and beside the notes, its points
+with a session's result. A crew earns crew points from its members' sessions, as the game counts them: once a card login,
+at the session's end, by the mode and by the crew's place. For a player who joined a crew after the card login the server
+counts the mode's bonus by the game's own table (the song list holds it). A member's points stay with the crew when they
+leave or are removed; disbanding a crew takes its members, invites and points with it; resetting plays takes the points
+those plays earned. The crews' emblems are the game's own pictures, from your game files. Each crew's page and the crews'
+ranking (**Rankings**, **Crews**) show them.
 
 ## The data folder
 

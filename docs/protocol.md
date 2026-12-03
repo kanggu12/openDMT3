@@ -75,8 +75,7 @@ its hash and counts its tries for the admin. The connection
 stays online. The client takes the records
 over as it reads 0x65, and shows the DJ card on its success screen. The song select then shows, for the chart under
 the cursor, BEST RECORD with its DJ, MY RECORD, MAX COMBO and a trophy on the tile. openDMT3 sends the records of
-STAR and POP (the modes the client keeps them for) with no trophy and a max combo of 0: the results do not say
-them yet.
+STAR and POP, the modes the client keeps them for.
 
 0x65, as the client reads it from its body (the message after the 8-byte head):
 
@@ -89,15 +88,24 @@ them yet.
 | 46 | 4 | The title plate: the plate's number low (from 32768), a pattern drawn over it high (0 for none), by the game's title tables; a number in neither leaves the "NEED IDCARD" plate |
 | 50 | 4 | The comment's letters: 1 white with an outline; 0 draws them clear |
 | 54 | 24 | The comment over the plate, UTF-16LE, up to 12 characters |
-| 78 | 4 | The note skin, from the client's code (a folder 0 to 12; a number with no folder crashed the client) |
+| 78 | 4 | The note skin: the number of the folders its notes and their judgements are drawn from (0 to 12; a number with no folder crashed the client) |
 | 82 | 4 | MAX points, beside the name on the song select |
-| 86 | 4 | The crew, from the client's code (0: none; the crew's name, emblem and points follow it) |
+| 86 | 4 | The crew's number; 0 for none, and the client reads none of the next five |
+| 90 | 20 | The crew's name, UTF-16LE, up to 10 characters |
+| 114 | 4 | The crew's emblem: its plate low, the pattern over it high, by the game's crew emblem tables |
+| 118 | 4 | The crew's points |
+| 126 | 4 | The crew's last place, 1 the first: the client shows one to 32 as platinum, to 65 as gold, the rest as silver |
+| 130 | 4 | The crew's place before that: the client takes the crew points a session earns from its table by it |
+| 134 | 4 | The crew races won |
+| 138 | 4 | Above 0: a gift of MAX points, told after the login |
+| 142 | 24 | Boosts, the player's own three and the crew's three (10, 15, 20, 25 or 30 per cent) |
 
 openDMT3 sends the experience of the stages cleared (with an admin's change of the level on top), the player's icon,
-plate, pattern and comment (chosen on the site, from the numbers the game's tables have pictures for), the MAX points
-the server keeps for the player (the game's currency; 999999 while an admin made them unlimited), and zero for the
-rest. Each value was checked on the
-client's screen; Hangul shows in the name, the comment and a first place's DJ name.
+plate, pattern, comment and note skin (chosen on the site, from the numbers the client data has pictures for), the MAX
+points the server keeps for the player (the game's currency; 999999 while an admin made them unlimited), the player's
+crew, and zero for the rest. The crew's last place is its place by all its points, the one before by the points it had
+before this week; 0 for a crew without points. Each value was checked on the client's screen; Hangul shows in the name,
+the comment and a first place's DJ name.
 After a login the client asks the server nothing until it plays: songs and patterns come from its own song lists.
 
 ## Results
@@ -117,13 +125,11 @@ whole set's rank, and counts a set of one long song as four stages. 0x7B carries
 | 12 | 4 | The crew points the session earned: the client's own count, once a session at its total result, from its table of bonuses by mode |
 | 16 | 4 | The crew MAX points the session earned, from its table by chart level and rank |
 
-The client counts them only for a player its login named a crew member (0x65 at 86 not 0). openDMT3's 0x65 names no
-crew yet, so the client sends the player and two zeros, and openDMT3 counts a session's crew points itself: when the
-player is in a crew and the session kept a stage, its result adds the bonus the client data's table gives the session's
-mode, once a card login, in the same write as the stages. When a 0x7B brings a count of the client's own, openDMT3
-keeps that one instead (when the number is the logged-in player's and a card login's stays within 100 crew points and
-400 crew MAX points, the tables' most with the client's bonuses, doubled), and that login's results add none. Crew points
-are credited to the crew the player is in.
+The client counts them for a player its login named a crew (0x65 at 86 not 0). openDMT3 keeps them when the number is
+the logged-in player's and a card login's stay within 100 crew points and 400 crew MAX points (the tables' most with the
+client's bonuses, doubled). For a player who was in no crew at the login the client sends two zeros: when they are in one
+by the session's end and it kept a stage, openDMT3 adds the bonus the client data's table gives the session's mode, once
+a card login, in the same write as the stages. Crew points are credited to the crew the player is in.
 
 STAR's and POP's result, 0x6E:
 

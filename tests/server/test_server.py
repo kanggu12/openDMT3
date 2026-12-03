@@ -787,6 +787,14 @@ class MessagesTest(unittest.TestCase):
         self.assertEqual(msg[50:82], bytes(32))
         self.assertEqual(struct.unpack_from("<I", messages.user_info(1, "DJ", title=0x00018001), 46)[0], 0x00018001)
 
+    def test_the_note_skin_and_the_crew_are_where_the_game_reads_them(self):
+        crew = {"id": 7, "name": "열글자크루이름입니다", "emblem": 0x00DE0053, "points": 1 << 40, "place": 3, "before": 0}
+        msg = messages.user_info(1, "DJ", skin=12, crew=crew)
+        self.assertEqual(struct.unpack_from("<III", msg, 78), (12, 0, 7))
+        self.assertEqual(msg[90:110].decode("utf-16-le"), crew["name"])
+        # Nothing between the name and the emblem, nor after the points: the game reads neither.
+        self.assertEqual(struct.unpack_from("<IIIIIII", msg, 110), (0, 0x00DE0053, 0x7FFFFFFF, 0, 3, 0, 0))
+
     def test_variable_message_reads_its_own_size(self):
         first = bytearray(8)
         first[0] = 0x55

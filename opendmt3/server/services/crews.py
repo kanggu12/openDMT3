@@ -3,12 +3,11 @@ invites players, who join on their invite; a crew has a leader and members, a na
 pattern drawn over it, from the game's crew emblem tables: cards.py), and crew points, which its members earn by
 playing (the crews' rankings, all of them and this week's).
 
-Crew points come from the game itself when it counts them: at a session's end it sends its count (0x7B), but only for
-a player the server named a crew member at the login (0x65 at 86), which openDMT3 does not do yet. Until then the
-server counts them itself by the game's own table (cards.py, crew_points: the bonus of the session's mode) for a
-session that kept a stage. Each earned amount is a row of a ledger (crew_points), as is an admin's change: a crew's
-points are the sum of its rows (never shown below 0), its week's the sum since the week's first moment, a member's
-share the sum of theirs.
+Crew points come from the game itself: the login names the player's crew (0x65 at 86), and at a session's end the game
+sends what it counted (0x7B). For a player who was in no crew at the login and is in one when the session ends, the
+server counts by the game's own table (cards.py, crew_points: the bonus of the session's mode), for a session that kept
+a stage. Each earned amount is a row of a ledger (crew_points), as is an admin's change: a crew's points are the sum of
+its rows (never shown below 0), its week's the sum since the week's first moment, a member's share the sum of theirs.
 
 Every rule that reads and then writes (the last free place, one crew a player, one leader a crew, one invite a player
 and crew, the leader's own right to a change) runs in one write transaction taken at once (db.immediate), so two
@@ -508,6 +507,30 @@ class Crews:
         return self.db.execute("SELECT %s FROM crew_points WHERE crew_id = ? AND at >= ? AND at < ?"
                                % db.dialect_of(self.db).greatest("COALESCE(SUM(points), 0)", "0"),
                                (crew_id, since, until)).fetchone()[0]
+
+    def places(self, since):
+        """{crew: (its place by all its points, its place by the points it had before `since`)}, 1 the first, equal
+        points sharing the better place; a place is 0 for a crew without points then (shown as no place in the game)."""
+        rows = self.db.execute("SELECT crew_id, SUM(points), SUM(CASE WHEN at < ? THEN points ELSE 0 END) FROM crew_points"
+                               " GROUP BY crew_id", (since,)).fetchall()
+        found = {}
+        for which in (1, 2):
+            place, last = 0, None
+            for i, (crew, points) in enumerate(sorted(((r[0], int(r[which] or 0)) for r in rows), key=lambda r: -r[1])):
+                if points != last:
+                    place, last = i + 1, points
+                found.setdefault(crew, []).append(place if points > 0 else 0)
+        return {crew: tuple(both) for crew, both in found.items()}
+
+    def shown(self, account_id, places):
+        """A player's crew as a card login shows it in the game: its number, name, emblem's plate and pattern, points
+        and places (`places`, as places() gives them); None in none."""
+        mine = self.of(account_id)
+        if mine is None:
+            return None
+        place, before = places.get(mine["id"], (0, 0))
+        return {"id": mine["id"], "name": mine["name"], "plate": mine["plate"], "pattern": mine["pattern"],
+                "points": int(self.points(mine["id"])), "place": place, "before": before}
 
     def newest_point(self):
         """The ledger's newest row's number (0 before any): what the crews' kept lists are made from, beside the count

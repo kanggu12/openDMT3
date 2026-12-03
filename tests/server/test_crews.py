@@ -11,12 +11,13 @@ import shutil
 import struct
 import tempfile
 import threading
+import time
 import unittest
 
 from opendmt3.core import errors
 from opendmt3.server import db
 from opendmt3.server.server import GameServer
-from opendmt3.server.services import accounts, cards, crews, records
+from opendmt3.server.services import accounts, activity, cards, crews, records
 # The game server's tests, by their module: a class named here would be found and run again in this file.
 from tests.server import test_server as game
 
@@ -412,8 +413,9 @@ def crew_points(user, points, max_points):
 
 
 class CrewPointsGameTest(game.LoopTest):
-    """The crew points a session earns at the game server: the game's own count (0x7B) when it sends one, else the
-    server's by the game's table with the session's results (0x6E), once a login, for a player in a crew."""
+    """A player's crew at the game server: the login names it, and the crew points a session earns: the game's own count
+    (0x7B) for a player it named a crew, else the server's by the game's table with the session's results (0x6E), once a
+    login, for a player who joined one since."""
 
     # The card login's own steps (test_server.py), without its tests.
     card = game.CardLoginTest.card
@@ -468,18 +470,68 @@ class CrewPointsGameTest(game.LoopTest):
     def ledger(self):
         return [(r["points"], r["max_points"], r["source"]) for r in self.crews.ledger(self.crew)]
 
-    async def test_a_session_that_kept_a_stage_earns_its_modes_bonus_once_a_login(self):
+    async def joined_since(self, name):
+        """A login in no crew, and a crew made after it: the game counts nothing for it."""
+        if self.crews.of(self.row["id"]) is not None:
+            self.crews.disband(self.crew, "BOSS")
         await self.logged_in()
+        self.crew = self.crews.make(self.row["id"], name, "NOVA")
+
+    async def test_the_login_names_the_players_crew(self):
+        # RIO's crew is first of all the points, NOVA's was first of those from before this week.
+        rio = self.accounts.create("RIO", "pass1234", "RIO")
+        self.crews.make(rio["id"], "FIRST", "RIO")
+        week = activity.week_start(time.time())
+        self.crews.credit(self.row["id"], 40, "game", now=week - 60)
+        self.crews.credit(rio["id"], 30, "game", now=week - 60)
+        self.crews.credit(rio["id"], 900, "game", now=week)
+        await self.card(self.row["card"])
+        info = (await self.login_answer())["info"]
+        self.assertEqual(struct.unpack_from("<I", info, 86)[0], self.crew)
+        self.assertEqual(info[90:110].decode("utf-16-le").rstrip("\0"), "MADE UP")
+        # The basic plate and pattern, 40 points, second of all the points, first before this week.
+        self.assertEqual(struct.unpack_from("<III", info, 114), (0x00010001, 40, 0))
+        self.assertEqual(struct.unpack_from("<II", info, 126), (2, 1))
+        # What follows is no one's yet: the crew races won, a gift, the boosts.
+        self.assertEqual(info[134:], bytes(32))
+
+    async def test_a_player_in_no_crew_gets_none(self):
+        self.crews.disband(self.crew, "BOSS")
+        await self.card(self.row["card"])
+        info = (await self.login_answer())["info"]
+        self.assertEqual(info[86:], bytes(80))
+
+    async def test_the_crews_places_are_counted_once_a_minute_and_the_points_at_every_login(self):
+        await self.logged_in()
+        self.crews.credit(self.row["id"], 25, "game")
+        await self.card(self.row["card"])
+        info = (await self.login_answer())["info"]
+        self.assertEqual(struct.unpack_from("<III", info, 118), (25, 0, 0))
+        # A minute on: the place these points took.
+        made = self.server._crew_places
+        self.server._crew_places = (made[0] - 61,) + made[1:]
+        await self.card(self.row["card"])
+        info = (await self.login_answer())["info"]
+        self.assertEqual(struct.unpack_from("<III", info, 118), (25, 0, 1))
+
+    async def test_who_joined_a_crew_since_the_login_earns_the_modes_bonus_once(self):
+        await self.joined_since("FIRST")
         await self.send(crew_points(self.row["id"], 0, 0), self.results(mode=1), plays=1)
-        # The game counted nothing (it names no crew at the login yet): the server's own count, POP's win bonus.
+        # The login named no crew, so the game counted nothing: the server's own count, POP's win bonus.
         self.assertEqual(self.ledger(), [(9, 0, "server")])
         # A second results message in the same login earns nothing more (the game counts once a session).
         await self.send(self.results(mode=0, songs=((12, 2, 99000),)), plays=2)
         self.assertEqual(self.ledger(), [(9, 0, "server")])
-        # The next login's session earns again: STAR's bonus.
-        await self.logged_in()
+        # The next one's session earns STAR's bonus.
+        await self.joined_since("SECOND")
         await self.send(self.results(mode=0, songs=((12, 3, 99000),)), plays=3)
-        self.assertEqual(self.ledger(), [(7, 0, "server"), (9, 0, "server")])
+        self.assertEqual(self.ledger(), [(7, 0, "server")])
+
+    async def test_a_session_the_game_counted_nothing_for_earns_nothing(self):
+        # The login named the crew: the game's nothing is its count (a session without a total result).
+        await self.logged_in()
+        await self.send(crew_points(self.row["id"], 0, 0), self.results(), plays=1)
+        self.assertEqual(self.ledger(), [])
 
     async def test_the_games_own_count_is_kept_and_the_server_adds_none_of_its_own(self):
         await self.logged_in()
@@ -495,7 +547,7 @@ class CrewPointsGameTest(game.LoopTest):
 
     async def test_no_crew_no_table_a_guest_or_a_stage_not_kept_earn_nothing(self):
         # A stage the game cannot have sent (a mode it does not have) is not kept, and earns nothing.
-        await self.logged_in()
+        await self.joined_since("MADE UP")
         await self.send(self.results(mode=9), self.results(songs=((12, 2, 99000),)), plays=1)
         self.assertEqual(self.ledger(), [(7, 0, "server")])
         # A crew disbanded between the login and the results: the plays are kept, nothing else happens.
@@ -514,9 +566,8 @@ class CrewPointsGameTest(game.LoopTest):
         await asyncio.sleep(0.2)
         guest_writer.close()
         # No table: a crew member's session earns nothing (no value is made up).
-        self.crew = self.crews.make(self.row["id"], "AGAIN", "NOVA")
         os.remove(os.path.join(self.tmp, cards.FILE))
-        await self.logged_in()
+        await self.joined_since("AGAIN")
         await self.send(self.results(songs=((12, 1, 99000),)), plays=3)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM crew_points").fetchone()[0], 0)
 
