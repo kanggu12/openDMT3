@@ -34,7 +34,7 @@ The other guides for server owners: [Playing from outside your home](internet.md
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/ways-to-host-dark.svg">
-    <img alt="Three ways to run a server, each the same server: in the launcher, by turning on Open this PC's server on its Online page, for the other PCs on its network while the launcher is open; the server's package for Windows, Linux or macOS, on x64 or arm64, without Docker or Python, opendmt3-server start, or its one-line install; the published image, with Docker Compose from a copy of this repository, ./dmt3 setup, a wizard in the terminal, or with the Helm chart on Kubernetes. Each way it is the game on port 4725, the site and its API on port 4730, one SQLite file and its backups in a data folder, and the song list read once from the client data." src="images/ways-to-host-light.svg" width="100%">
+    <img alt="Three ways to run a server, each the same server: in the launcher, by turning on Open this PC's server on its Online page, for the other PCs on its network while the launcher is open; the server's package for Windows, Linux or macOS, on x64 or arm64, without Docker or Python, opendmt3-server start, or its one-line install; the published image, with Docker Compose from a copy of this repository, ./dmt3 setup, a wizard in the terminal, or with the Helm chart on Kubernetes. Each way it is the game on port 4725, the site and its API on port 4730, one SQLite file or a database server, and the song list read once from the client data." src="images/ways-to-host-light.svg" width="100%">
   </picture>
 </p>
 
@@ -676,6 +676,13 @@ at once shared through it. The Server tab's Cache row and `./dmt3 cache` say it 
 One process runs every part of the server, and stays the simple way. On a database server the parts can also run
 apart, each in a process (a container, a pod) of its own, so the cabinets' game and the site never share a process
 and one restarts without the other:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/services-dark.svg">
+    <img alt="The server as one process, and its services apart. One process, the usual way, answers the cabinets on port 4725, the site and its API on port 4730 and the admin pages on port 4731, its data in one SQLite file or on a database server. Apart, game, site and admin are each a container or a pod of its own with its port, on one database, a PostgreSQL, MySQL or MariaDB, with one data folder for the three (the song list, the pictures, the backups) and, if you want one, a Redis or Valkey that the site's lists go through. With Docker Compose, ./dmt3 layout split moves the data and takes them apart, and ./dmt3 layout one goes back to one process on the same database." src="images/services-light.svg" width="100%">
+  </picture>
+</p>
 
 | Service | `--role` | Listens | Runs |
 |---|---|---|---|
