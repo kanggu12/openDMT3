@@ -53,7 +53,8 @@ typedef struct Picture {
 static Picture *g_slots[SLOTS];
 /* Those whose texture went: freed at a frame's end, by the thread that draws. */
 static Picture *g_gone;
-/* The textures' thread and the drawing one's may be two. */
+/* The textures' thread and the drawing one's may be two. Nothing of Direct3D's is let go of under this lock: a texture
+ * the game lets go of on its own thread comes here from inside Direct3D's lock, and the two would wait for each other. */
 static CRITICAL_SECTION g_lock;
 
 /* The choice (0: nothing here is used), and the measuring switch that has the game's own drawn all the same. */
@@ -82,16 +83,18 @@ static Picture *find(const void *t)
     return p;
 }
 
-/* A picture's larger one let go of (under the lock, on the thread that draws). */
-static void let_go(Picture *p)
+/* A picture's larger one taken from it, for the caller to let go of outside the lock; NULL when it has none. Only the
+ * thread that draws does this, so a larger one in use by a draw is never taken. */
+static IDirect3DTexture9 *take(Picture *p)
 {
-    if (!p->big)
-        return;
-    IDirect3DTexture9_Release(p->big);
+    IDirect3DTexture9 *big = p->big;
+    if (!big)
+        return NULL;
     p->big = NULL;
     g_bytes -= texture_2x_bytes(p->w, p->h);
     g_made--;
     g_dropped++;
+    return big;
 }
 
 /* ------------------------------------------------------------------------- the object a game's texture holds */
@@ -241,20 +244,22 @@ int textures_bind(IDirect3DDevice9 *dev, TextureDraw *was)
     EnterCriticalSection(&g_lock);
     Picture *p = find(t);
     IDirect3DTexture9 *big = NULL;
+    int noted = 0;
     if (p) {
         p->drawn = g_frame;
         if (p->big && !p->stale) {
             big = p->big;
         } else if (!p->no && !p->wanted) {
-            /* Noted for the frame's end, with a hold of its own until then. */
+            /* Noted for the frame's end, held until then by the hold GetTexture gave. */
             p->wanted = p->of;
-            IDirect3DTexture9_AddRef(p->wanted);
             g_waiting++;
+            noted = 1;
         }
     }
     LeaveCriticalSection(&g_lock);
     if (!big || g_plain) {
-        IDirect3DBaseTexture9_Release(t);
+        if (!noted)
+            IDirect3DBaseTexture9_Release(t);
         return 0;
     }
     g_bound++;
@@ -282,21 +287,16 @@ void textures_unbind(IDirect3DDevice9 *dev, TextureDraw *was)
 
 /* ----------------------------------------------------------------------------------------- the frame's end */
 
-/* Room for `bytes` more: the larger pictures not drawn with for a while let go of, the longest first, until it fits. */
-static int make_room(LONGLONG bytes)
+/* The larger picture longest not drawn with, taken to make room (under the lock); NULL when all are still drawn with: the
+ * next picture then waits, instead of two taking turns. */
+static IDirect3DTexture9 *take_oldest(void)
 {
-    while (g_bytes + bytes > TEXTURE_2X_ROOM) {
-        Picture *oldest = NULL;
-        for (int i = 0; i < SLOTS; i++)
-            for (Picture *p = g_slots[i]; p; p = p->next)
-                if (p->big && (!oldest || p->drawn - oldest->drawn < 0))
-                    oldest = p;
-        /* One still drawn with stays: the next picture waits instead of two taking turns. */
-        if (!oldest || g_frame - oldest->drawn < TEXTURE_2X_IDLE)
-            return 0;
-        let_go(oldest);
-    }
-    return 1;
+    Picture *oldest = NULL;
+    for (int i = 0; i < SLOTS; i++)
+        for (Picture *p = g_slots[i]; p; p = p->next)
+            if (p->big && (!oldest || p->drawn - oldest->drawn < 0))
+                oldest = p;
+    return oldest && g_frame - oldest->drawn >= TEXTURE_2X_IDLE ? take(oldest) : NULL;
 }
 
 int textures_next(TextureJob *job)
@@ -309,7 +309,9 @@ int textures_next(TextureJob *job)
         LeaveCriticalSection(&g_lock);
         while (gone) {
             Picture *next = gone->next;
-            let_go(gone);
+            IDirect3DTexture9 *big = take(gone);
+            if (big)
+                IDirect3DTexture9_Release(big);
             free(gone);
             gone = next;
         }
@@ -317,30 +319,39 @@ int textures_next(TextureJob *job)
     /* A few a frame: enough pixels for a screen's pictures in a fraction of a second, and no frame that waits for them. */
     if (!g_waiting || job->pixels >= TEXTURE_2X_A_FRAME || g_full_until - g_frame > 0)
         return 0;
-    EnterCriticalSection(&g_lock);
-    Picture *pick = NULL;
-    for (int i = 0; i < SLOTS && !pick; i++)
-        for (Picture *p = g_slots[i]; p && !pick; p = p->next)
-            if (p->wanted && (!job->pixels || job->pixels + p->w * p->h <= TEXTURE_2X_A_FRAME))
-                pick = p;
-    if (pick) {
-        /* What it had is of the picture it was. */
-        let_go(pick);
-        if (!make_room(texture_2x_bytes(pick->w, pick->h))) {
-            g_full_until = g_frame + TEXTURE_2X_IDLE;
-            pick = NULL;
+    Picture *pick;
+    IDirect3DTexture9 *off;
+    /* The next one waiting, once what stands in its way is let go of, one a turn and outside the lock. */
+    do {
+        off = NULL;
+        pick = NULL;
+        EnterCriticalSection(&g_lock);
+        for (int i = 0; i < SLOTS && !pick; i++)
+            for (Picture *p = g_slots[i]; p && !pick; p = p->next)
+                if (p->wanted && (!job->pixels || job->pixels + p->w * p->h <= TEXTURE_2X_A_FRAME))
+                    pick = p;
+        if (pick && pick->big) {
+            /* What it had is of the picture it was. */
+            off = take(pick);
+        } else if (pick && g_bytes + texture_2x_bytes(pick->w, pick->h) > TEXTURE_2X_ROOM) {
+            off = take_oldest();
+            if (!off) {
+                g_full_until = g_frame + TEXTURE_2X_IDLE;
+                pick = NULL;
+            }
+        } else if (pick) {
+            job->of = pick->wanted;
+            job->w = pick->w;
+            job->h = pick->h;
+            job->colour = pick->colour;
+            job->alpha = pick->alpha;
+            job->pixels += pick->w * pick->h;
+            pick->stale = 0;
         }
-    }
-    if (pick) {
-        job->of = pick->wanted;
-        job->w = pick->w;
-        job->h = pick->h;
-        job->colour = pick->colour;
-        job->alpha = pick->alpha;
-        job->pixels += pick->w * pick->h;
-        pick->stale = 0;
-    }
-    LeaveCriticalSection(&g_lock);
+        LeaveCriticalSection(&g_lock);
+        if (off)
+            IDirect3DTexture9_Release(off);
+    } while (off);
     return pick != NULL;
 }
 
@@ -377,21 +388,22 @@ void textures_drop(void)
     /* Every hold and every larger picture; the game's own pictures stay known, and are made again as they are drawn. */
     for (int i = 0; i < SLOTS; i++)
         for (;;) {
-            IDirect3DTexture9 *held = NULL;
+            IDirect3DTexture9 *off = NULL;
             EnterCriticalSection(&g_lock);
-            for (Picture *p = g_slots[i]; p && !held; p = p->next) {
-                let_go(p);
+            for (Picture *p = g_slots[i]; p && !off; p = p->next) {
                 p->no = 0;
-                if ((held = p->wanted) != NULL) {
+                off = take(p);
+                if (!off && p->wanted) {
+                    off = p->wanted;
                     p->wanted = NULL;
                     g_waiting--;
                 }
             }
             LeaveCriticalSection(&g_lock);
-            /* Outside the lock: the last hold takes the picture out of the slot being walked. */
-            if (!held)
+            /* Outside the lock, and the slot from its start again: a last hold takes its picture out of it. */
+            if (!off)
                 break;
-            IDirect3DTexture9_Release(held);
+            IDirect3DTexture9_Release(off);
         }
     g_full_until = g_frame;
 }

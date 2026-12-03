@@ -656,7 +656,8 @@ card, and the game's draws read that one. Nothing is made beforehand, shipped or
   drawn at half its size or less is read from what it was read from before (linear between the two levels, with the bias
   that has the larger one alone from a sprite's own size up).
 - **How long it is kept**: an object of the layer's is the game's texture's private data, which Direct3D lets go of with
-  the texture, and the larger one goes with it; a texture filled again, or unlocked, has its larger one made again. All of
+  the texture, and the larger one goes with it; a texture filled again, or unlocked, has its larger one made again. The game
+  may do either on a thread of its own while another draws, so nothing is let go of under the list's own lock. All of
   them together have 256 MB of the card's memory (a 1280x768 picture takes 19 MB); past that the one longest not drawn with
   goes, if that is two seconds or more, and what finds no room is drawn as it is. They are textures of the default pool:
   none of it is in the game's 32-bit address space, and all of them go before a device's reset and are made again as the

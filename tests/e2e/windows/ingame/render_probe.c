@@ -24,7 +24,8 @@
  * with the larger one and with its own (picture-2x-src.bmp, picture-own-src.bmp), filled again with another picture
  * (again-2x-src.bmp) and after a reset (after-2x-src.bmp); and a page of letters, 512 x 512 of alpha, drawn while it is
  * empty and again when a letter was written into it (again-2x-src.bmp); textures_probe.py works the larger picture out and
- * compares.
+ * compares. Then one thread loads pictures, fills them again and lets go of them for 8 s while the other draws with them:
+ * neither may hold the other up.
  *
  *   wine render_probe.exe       (OPENDMT3_RENDER, OPENDMT3_INGAME_LOG and OPENDMT3_POSTFX_DUMP in the environment)
  * Prints one line a finding; exits 0 when the game is answered its own sizes everywhere, 1 when it is not.
@@ -172,14 +173,14 @@ static void letters(IDirect3DDevice9 *d, int write)
  * memory. `which` is the picture: a disc with a slanted line through it on nothing (as a note is), or its colours turned.
  * textures_probe.py makes the same from the same sums. */
 static IDirect3DTexture9 *g_picture;
-static void fill_picture(IDirect3DDevice9 *d, int which)
+static void fill(IDirect3DDevice9 *d, IDirect3DTexture9 **picture, int which)
 {
     IDirect3DTexture9 *twin = NULL;
     D3DLOCKED_RECT lr;
-    if (!g_picture)
-        IDirect3DDevice9_CreateTexture(d, PICTURE, PICTURE, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &g_picture, NULL);
+    if (!*picture)
+        IDirect3DDevice9_CreateTexture(d, PICTURE, PICTURE, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, picture, NULL);
     IDirect3DDevice9_CreateTexture(d, PICTURE, PICTURE, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &twin, NULL);
-    if (!g_picture || !twin || FAILED(IDirect3DTexture9_LockRect(twin, 0, &lr, NULL, 0))) {
+    if (!*picture || !twin || FAILED(IDirect3DTexture9_LockRect(twin, 0, &lr, NULL, 0))) {
         say(0, "a picture of its own made", 0, 0, 0, 0);
         return;
     }
@@ -193,8 +194,13 @@ static void fill_picture(IDirect3DDevice9 *d, int which)
                 which ? D3DCOLOR_ARGB(a, blue, red, green) : D3DCOLOR_ARGB(a, red, green, blue);
         }
     IDirect3DTexture9_UnlockRect(twin, 0);
-    IDirect3DDevice9_UpdateTexture(d, (IDirect3DBaseTexture9 *)twin, (IDirect3DBaseTexture9 *)g_picture);
+    IDirect3DDevice9_UpdateTexture(d, (IDirect3DBaseTexture9 *)twin, (IDirect3DBaseTexture9 *)*picture);
     IDirect3DTexture9_Release(twin);
+}
+
+static void fill_picture(IDirect3DDevice9 *d, int which)
+{
+    fill(d, &g_picture, which);
 }
 
 /* `part` of the texture's side (from its corner) drawn `across` of the screen's pixels each way from the pixel (px, py) of
@@ -320,6 +326,86 @@ static void frames(IDirect3DDevice9 *d, IDirect3DSurface9 *bb, IDirect3DTexture9
     }
 }
 
+/* Pictures loaded and let go of by one thread while another draws with them, as a game may (its device is made for more
+ * than one thread). Each place holds one, taken whole by whoever uses it. */
+#define PLACES 16
+static IDirect3DTexture9 *volatile g_places[PLACES];
+static volatile LONG g_loading, g_loaded, g_shown;
+static IDirect3DTexture9 *swap_place(int i, IDirect3DTexture9 *t)
+{
+    return (IDirect3DTexture9 *)InterlockedExchangePointer((void *volatile *)&g_places[i], t);
+}
+
+static DWORD WINAPI loads(void *d)
+{
+    for (LONG n = 0; g_loading; n++) {
+        IDirect3DTexture9 *t = swap_place((int)(n % PLACES), NULL);
+        /* Two of three filled again (a larger one that is no longer right), the third let go of and another made. */
+        if (t && n % 3 == 0) {
+            IDirect3DTexture9_Release(t);
+            t = NULL;
+        }
+        fill((IDirect3DDevice9 *)d, &t, (int)(n & 1));
+        t = swap_place((int)(n % PLACES), t);
+        if (t)
+            IDirect3DTexture9_Release(t);
+        InterlockedIncrement(&g_loaded);
+    }
+    return 0;
+}
+
+/* The two held up by each other never come back: said, and the program ended, when neither has moved for 10 s. */
+static DWORD WINAPI watches(void *unused)
+{
+    (void)unused;
+    for (LONG was = -1, still = 0; g_loading; Sleep(100)) {
+        LONG now = g_loaded + g_shown;
+        still = now == was ? still + 1 : 0;
+        was = now;
+        if (still >= 100) {
+            say(0, "pictures loaded by one thread while another draws (pictures, frames)", (unsigned)g_loaded,
+                (unsigned)g_shown, 0, 0);
+            fflush(stdout);
+            TerminateProcess(GetCurrentProcess(), 1);
+        }
+    }
+    return 0;
+}
+
+static void two_threads(IDirect3DDevice9 *d, IDirect3DSurface9 *bb)
+{
+    g_loading = 1;
+    HANDLE both[2] = {CreateThread(NULL, 0, loads, d, 0, NULL), CreateThread(NULL, 0, watches, NULL, 0, NULL)};
+    for (DWORD end = GetTickCount() + 8000; (LONG)(end - GetTickCount()) > 0; InterlockedIncrement(&g_shown)) {
+        IDirect3DDevice9_SetRenderTarget(d, 0, bb);
+        IDirect3DDevice9_BeginScene(d);
+        IDirect3DDevice9_SetTransform(d, D3DTS_PROJECTION, &PROJ);
+        IDirect3DDevice9_SetFVF(d, FVF);
+        for (int i = 0; i < PLACES; i++) {
+            IDirect3DTexture9 *t = swap_place(i, NULL);
+            if (!t)
+                continue;
+            IDirect3DDevice9_SetTexture(d, 0, (IDirect3DBaseTexture9 *)t);
+            picture_at(d, 100 * i, 100, 2 * PICTURE, 1);
+            IDirect3DDevice9_SetTexture(d, 0, NULL);
+            t = swap_place(i, t);
+            if (t)
+                IDirect3DTexture9_Release(t);
+        }
+        IDirect3DDevice9_EndScene(d);
+        IDirect3DDevice9_Present(d, NULL, NULL, NULL, NULL);
+    }
+    g_loading = 0;
+    WaitForMultipleObjects(2, both, TRUE, 10000);
+    for (int i = 0; i < PLACES; i++) {
+        IDirect3DTexture9 *t = swap_place(i, NULL);
+        if (t)
+            IDirect3DTexture9_Release(t);
+    }
+    say(g_loaded > 100 && g_shown > 30, "pictures loaded by one thread while another draws (pictures, frames)",
+        (unsigned)g_loaded, (unsigned)g_shown, 0, 0);
+}
+
 /* A screenshot of its own: the back buffer read into a 1280x768 surface in memory (red at 100,100, green at
  * 1200,700). */
 static void screenshot(IDirect3DDevice9 *d, IDirect3DSurface9 *bb, const char *when)
@@ -371,8 +457,9 @@ int main(void)
     pp.AutoDepthStencilFormat = D3DFMT_D24S8;
     pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
     IDirect3DDevice9 *d = NULL;
-    if (!d3d || FAILED(IDirect3D9_CreateDevice(d3d, 0, D3DDEVTYPE_HAL, win, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp,
-                                               &d))) {
+    /* For more than one thread, as the game makes it. */
+    if (!d3d || FAILED(IDirect3D9_CreateDevice(d3d, 0, D3DDEVTYPE_HAL, win, D3DCREATE_HARDWARE_VERTEXPROCESSING |
+                                               D3DCREATE_MULTITHREADED, &pp, &d))) {
         printf("FAIL no device\n");
         return 1;
     }
@@ -425,6 +512,7 @@ int main(void)
         frames(d, bb, t, ts, 40, 20, "new-2x");
         IDirect3DTexture9_Release(g_picture);
         g_picture = NULL;
+        two_threads(d, bb);
     }
     sizes(d, bb, t, ts, "");
     frames(d, bb, t, ts, 40, 20, "probe");
