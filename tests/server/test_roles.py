@@ -1,4 +1,4 @@
-"""SPLIT-05 and SPLIT-06: the server's services run apart (--role, DESIGN 11). Each role opens its own listeners alone
+"""SPLIT-05 and SPLIT-06: the server's services run apart (--role). Each role opens its own listeners alone
 (game: the cabinets' port; site: the players' site; admin: the admin site), and the start refuses in one line, with
 its next step, what a split cannot run on: SQLite's file (one process's), or a data folder whose data is still in it
 (three services would each copy it). On SQLite here for the listeners (the refusal is the command's, before serve);

@@ -1,5 +1,5 @@
 #!/bin/bash
-# The services apart under faults, with a light load (DESIGN 12): the server's image built from this tree, a PostgreSQL
+# The services apart under faults, with a light load: the server's image built from this tree, a PostgreSQL
 # and a Valkey beside it (each a container of its own, its data in memory), and the game, site and admin services each
 # a container of the image (2 processors each) on one data volume, told the cache is faults.py's proxy so it can be
 # slowed. A load container runs faults.py: cabinets on the game service, a visitor signed in on the site, the admin

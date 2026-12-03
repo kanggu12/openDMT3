@@ -35,7 +35,7 @@ START, NOW = "start", "now"
 SOURCES = ("command line", "environment", "file", "default")
 
 
-# The server's services (DESIGN 11): "all" runs every one in this process; a split runs "game" (the cabinets' port),
+# The server's services: "all" runs every one in this process; a split runs "game" (the cabinets' port),
 # "site" (the players' pages, the API, downloads and updates) and "admin" (the admin pages, the jobs, the daily
 # backup), each a process of its own on one database server.
 ROLES = ("all", "game", "site", "admin")
@@ -220,7 +220,7 @@ register(
 )
 
 
-# A cache the services share (services/cache.py, DESIGN 10): Redis 6.2 or later, or Valkey 7.2 or later, at one
+# A cache the services share (services/cache.py): Redis 6.2 or later, or Valkey 7.2 or later, at one
 # address; none by default. The deployment's whole address (OPENDMT3_CACHE, redis:// or rediss://, its password apart),
 # or the Server tab's fields; the password a secret (OPENDMT3_CACHE_PASSWORD, or its _FILE). TLS checks the server's
 # certificate against the trusted authorities (the Trust tab's and the system's) with verify.

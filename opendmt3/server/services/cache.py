@@ -1,4 +1,4 @@
-"""The cache: a Redis or Valkey server the server's services share (DESIGN 10), optional. The database stays the record
+"""The cache: a Redis or Valkey server the server's services share, optional. The database stays the record
 of everything: a write goes there first and the cache is told after, and every read the cache cannot answer is made
 from the database. So a cache that is away, slow or restarted never stops the server: each call waits WAIT seconds at
 most, and a failure marks the cache away for a pause (AWAY: 5 s, then 30 s while it stays away), every call answered

@@ -323,7 +323,7 @@ class Site:
         return presence_mod.Local(self.game_server)
 
     def split(self, role):
-        """This Site runs one service of a split (--role site or admin, DESIGN 11): the game server read from the game
+        """This Site runs one service of a split (--role site or admin): the game server read from the game
         service's rows of presence, the launchers heard kept in the database (their unsigned count, on the admin
         service, from the site services' rows), and the lists and the logins following the database's shared count of
         changes."""

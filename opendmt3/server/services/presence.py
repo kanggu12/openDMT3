@@ -1,6 +1,6 @@
 """What the site and the admin site know of the game server: its links (who is connected, who is logged in), when it
 started, the messages it kept for the log page, whether it listens, and its hold while a restore or a reset rewrites
-the database (STATE_AUDIT A4-A7).
+the database.
 
 The pages read the game server through this alone (tests/test_architecture.py refuses any other way from web/), so
 that the services can run apart: in one process (`--role all`, the default) it is the game server of this process,

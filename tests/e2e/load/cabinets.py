@@ -532,7 +532,7 @@ def main():
     parser.add_argument("--no-bad", dest="bad", action="store_false", help="without the bad cabinet")
     parser.add_argument("--keep-log", default=None, help="a file to keep the server's log in once the run ends")
     parser.add_argument("--split", action="store_true",
-                        help="the server as its three services apart (--role game, site and admin, DESIGN 11) on the "
+                        help="the server as its three services apart (--role game, site and admin) on the "
                              "--database named: the history moved there first by one start of the one process")
     parser.add_argument("--database", default=None,
                         help="a server database's address for the server (postgresql://, mysql://, mariadb://): the "

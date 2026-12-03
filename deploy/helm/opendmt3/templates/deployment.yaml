@@ -143,7 +143,7 @@ spec:
             {{- end }}
           env:
             {{- if ne $role "all" }}
-            # The service this pod runs of the split (DESIGN 11): its own listener alone.
+            # The service this pod runs of the split: its own listener alone.
             - name: OPENDMT3_ROLE
               value: {{ $role | quote }}
             {{- end }}

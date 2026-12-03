@@ -46,7 +46,7 @@ from opendmt3.server.server import DEFAULT_PORT, GameServer
 from opendmt3.core import errors, language
 from opendmt3.server.services import accounts, activity, backups, catalog, notify, presence, records, songlist
 from opendmt3.server.services import sources, spool
-# The cache the services share (DESIGN 10), when the settings name one.
+# The cache the services share, when the settings name one.
 from opendmt3.server.services import cache as shared_cache
 
 WEB_PORT = 4730
@@ -323,7 +323,7 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
     # the handler it finds.
     terminated = asyncio.Event()
     handled = on_terminate(terminated.set)
-    # The services this process runs (DESIGN 11): every one (all, the default), or one of a split.
+    # The services this process runs: every one (all, the default), or one of a split.
     role = getattr(args, "role", None) or "all"
     runs_game, runs_site, runs_admin = (role in ("all", "game"), role in ("all", "site"), role in ("all", "admin"))
     if role == "all":

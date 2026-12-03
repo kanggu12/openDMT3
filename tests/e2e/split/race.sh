@@ -1,5 +1,5 @@
 #!/bin/bash
-# The server's three services apart (DESIGN 11) started at the same moment on an empty database server, round after
+# The server's three services apart started at the same moment on an empty database server, round after
 # round: the server's image built from this tree, a database in a container of its own (its data in memory), and the
 # game, site and admin services each a container of the image (2 processors each, --role by OPENDMT3_ROLE) on one data
 # volume, all started at once. A round passes when every service is ready (its operations port's /health/ready) with no

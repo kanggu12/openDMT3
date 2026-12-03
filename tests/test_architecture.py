@@ -117,7 +117,7 @@ class ArchitectureTest(unittest.TestCase):
 
 
     def test_the_pages_read_the_game_server_through_presence_alone(self):
-        # REPO-118: the services run apart in the split (DESIGN 11), where a site or an admin service has no game server
+        # REPO-118: the services run apart in the split, where a site or an admin service has no game server
         # of its own: every page reads the game server's links, start, messages and hold through
         # services/presence.py. The Site keeps the object it was given (web/app.py, which makes its presence of it);
         # no other module of web/ names game_server.

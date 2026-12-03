@@ -1,4 +1,4 @@
-"""CACHE-01..05: the cache (services/cache.py, DESIGN 10) without a server: its address read and shown without its
+"""CACHE-01..05: the cache (services/cache.py) without a server: its address read and shown without its
 password, the settings' cache (none by default, the deployment's address, the page's fields), the releases taken, the
 calls under the database's prefix, a failure marking it away for 5 s then 30 s (every call None meanwhile, said once,
 counted), a limit's counter with its window, and a reset deleting this server's keys alone. A small stand-in for

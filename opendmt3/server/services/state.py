@@ -1,5 +1,5 @@
 """The running server's rows of state (the table server_state, made by step 14): a counter or a line by its name,
-with when it last changed. The services of a split share what they change through them (DESIGN 11, STATE_AUDIT A2):
+with when it last changed. The services of a split share what they change through them:
 the count of changes to players and plays that the site's lists and the game's logins are kept by, which one service
 bumps and every other reads.
 

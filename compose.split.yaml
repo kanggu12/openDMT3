@@ -1,4 +1,4 @@
-# The openDMT3 server as three services apart (DESIGN 11, docs/server.md "The services apart"), each a container of
+# The openDMT3 server as three services apart (docs/server.md "The services apart"), each a container of
 # its own from the same image, on one database server they all reach: game (the cabinets' port), site (the players'
 # pages, the API, downloads and updates) and admin (the admin pages, the jobs, the daily backup). One process
 # (compose.yaml) stays the simple way; the split is for a server whose site and game should not share a process.

@@ -1,4 +1,4 @@
-"""The services apart under faults, with a light load (tests/e2e/split/faults.sh drives it, DESIGN 12).
+"""The services apart under faults, with a light load (tests/e2e/split/faults.sh drives it).
 
   python tests/e2e/split/faults.py run OUT       the load and the probes, until OUT/stop is made (or an hour passes)
   python tests/e2e/split/faults.py judge OUT     each fault in OUT/events.txt against what the probes saw
