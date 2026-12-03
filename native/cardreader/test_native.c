@@ -1516,12 +1516,22 @@ static void test_sound_file(void)
     read_sound_file(path, text, sizeof text);
     check(held != INVALID_HANDLE_VALUE && waited && strstr(text, "key_volume=30"),
           "sound file: a change waits out a held lock, then is written");
-    /* Another writer's value comes in; one of ours still waiting is never replaced by the file's. */
+    /* Another writer's value comes in; one of ours still waiting is never replaced by the file's. The other writer holds
+     * the lock while it writes, as the launcher does: without it the layer's own try could come between the file made
+     * writable and its new lines, and what each then found was the moment's. */
     SetFileAttributesW(path, FILE_ATTRIBUTE_READONLY);
     soundset_change(SOUND_EQ0 + 2, 5);
     Sleep(800);
+    HANDLE theirs = INVALID_HANDLE_VALUE;
+    for (int i = 0; i < 200 && theirs == INVALID_HANDLE_VALUE; i++) {
+        theirs = CreateFileW(lock_path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_ALWAYS,
+                             FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+        if (theirs == INVALID_HANDLE_VALUE)
+            Sleep(10);      /* the layer's try holds it for this moment */
+    }
     SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
     put_file(path, "# mine\nmaster_volume=40\nkey_volume=30\nmusic_volume=55\neq_1k=-7\n");
+    CloseHandle(theirs);
     Sleep(1500);
     soundset_frame();
     read_sound_file(path, text, sizeof text);
