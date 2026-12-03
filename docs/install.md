@@ -264,7 +264,7 @@ is read as late as the frame's own work allows.
   even. The SSAA ones draw at the screen's size and above, so choosing one sets **Drawn at** to **Screen size**, and
   **1280×768** there sets **Anti-aliasing** back to **Off**.
 - **Color** (**Screen**): the finished picture's **Brightness**, **Contrast**, **Saturation** and **Gamma**, each from
-  -50 to 50 with the game's own picture at 0. **Brightness** is every colour's share of light, half as much to half as
+  -50 to 50 with the game's own picture at 0. **Brightness** is every color's share of light, half as much to half as
   much again; **Contrast** the distance from the middle grey; **Saturation** at -50 is a grey picture; **Gamma** moves the
   middle tones and leaves black and white where they are. The overlay's bar, menu and notices keep their own colors.
 - **FPS counter** (**Screen**, off by default): a small card over the game, the frames a second (white, amber with

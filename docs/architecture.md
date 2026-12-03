@@ -509,7 +509,7 @@ in-game layer is drawn in it:
   on as the picture goes to the window. Where the chain ends in a plain copy (Smooth, Anime4K, the game drawn at the
   screen's size) that copy's shader does it, so it costs no pass; where a filter's own last pass draws the picture (FSR 1,
   NIS, Off) that pass draws into a texture of the window's size and one more takes it from there. With all four at 0 none
-  of it is compiled, made or run. The layer's parts are drawn after it and keep their own colours; the game's picture in
+  of it is compiled, made or run. The layer's parts are drawn after it and keep their own colors; the game's picture in
   their glass is averaged with the tone, as the picture around it is.
 - **Written from their published sources in floats**: shader model 3.0 has no integer or bit operations, so FSR's
   fast reciprocals, bit tricks in its source, are worked out in floats to the same values. Against those sources'
@@ -626,6 +626,10 @@ edges are in its textures; here every pixel of a texture that is turned, slanted
   this gives it more, with 3 % less contrast between neighbours in still words than that average and a halo of 3.4 %
   of a hard edge's height beside it (3.8 % with two pixels each; a Lanczos filter's is 8 to 9 %). The result is the
   frame's texture as the chain has it with no supersampling: the glass and the copy to the window read that.
+- **What it costs**: at the card's boost clock the bringing down takes 35, 54 and 114 microseconds at 1920x1080, 2560x1440
+  and 3840x2160 with two pixels for each, 45, 73 and 145 with four, and the game's own drawing grows with its pixels: the
+  whole frame at 3840x2160 came from 631 to 1141 and 1569 thousand of the card's cycles
+  ([measured](testing.md#supersampling-textures-bars-and-color)).
 - **The safety net**: here the cost is in the game's own drawing, which the chain's timestamps do not hold. The frame's
   first clear is stamped on the card too, and the part of the time from it to the bringing down that is there for the
   added pixels (three quarters of it with four for each, a half with two) counts with the chain's. A step down makes no
@@ -653,7 +657,7 @@ card, and the game's draws read that one. Nothing is made beforehand, shipped or
   picture under 8 texels or over 1280x1024, the game's own is drawn.
 - **How one is made**: the network works on a picture's light, and once more on its alpha as if that were a picture, and
   what it makes of each is added to the picture read bilinearly. The result is held to the darkest and lightest of the nine
-  texels around, colour by colour and in the alpha: no halo at an edge, no tint in what is clear, and a plain colour stays
+  texels around, color by color and in the alpha: no halo at an edge, no tint in what is clear, and a plain color stays
   itself.
 - **How it is drawn with** (`render.c`, `textures_bind`): for one draw of the game's the larger texture is set in place of
   the game's, and the game's is put back after it. The larger one's second level is the game's own picture, so a sprite
@@ -669,7 +673,7 @@ card, and the game's draws read that one. Nothing is made beforehand, shipped or
 - **What it shows**: 54 of the game's pictures halved and enlarged back, against the pictures themselves: 25.8 dB for
   bilinear, 27.1 for Catmull-Rom, 27.5 for Lanczos, 29.2 for the network held as above. In the game's frames its words have
   even strokes in place of soft stairs, and a note's ring and a panel's slanted edges are lines; the larger the screen, the
-  more of it shows.
+  more of it shows. What it costs is [measured](testing.md#supersampling-textures-bars-and-color).
 - **The background video is not enlarged by anything better.** It can be told apart (the one draw a frame with a pixel
   shader of the game's and screen-space vertices, from three planes of alpha it locks for every picture), but a song's video
   is 1280x720 and a menu's 1280x768: nearly the game's own size, and soft from its compression. At 3840x2160 the network

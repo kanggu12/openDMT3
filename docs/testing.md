@@ -699,6 +699,64 @@ video and notes, the result, the end) at 1920x1080, the title, the mode select, 
 2560x1440 and the title, the mode select and two moments of a song at 3840x2160: every part in its place and at its
 size, and the click on TOUCH to START reached the game's button.
 
+#### Supersampling, textures, bars and color
+
+On 2026-12-03 and 04, the same card, a whole song of 123 seconds as a guest on the GPU image (`gpu/song.sh` with no presses,
+`OPENDMT3_PASS_TIMES=on`, the safety net off so that each run keeps its choice), once for every choice at each screen
+size, the game drawn at the screen's size (**Drawn at**): the release before, this one with nothing chosen, SSAA 2x,
+SSAA 4x, and **Textures**, **Bars** and the four sliders of **Color** together. Thousands of the card's cycles a frame,
+each two-second line at its own clock (`gpu/clocks.py`; most at 2535 or 2760 MHz) and the medians of a song's 59 or 60
+lines: the game, the chain and layer, both. The game's step holds the gaps where the card waited for the CPU, as above:
+at 1920x1080 it is mostly those (260 and 407 for the same drawing), so what supersampling adds to it shows at the larger
+sizes.
+
+| Screen | Before | Nothing chosen | SSAA 2x | SSAA 4x | Textures, bars, color |
+|---|---|---|---|---|---|
+| 1920x1080 (the picture 1800x1080) | 407, 91, 498 | 260, 90, 347 | 200, 195, 393 | 522, 221, 742 | 410, 121, 531 |
+| 2560x1440 (2400x1440) | 432, 99, 531 | 437, 102, 537 | 523, 263, 785 | 664, 308, 972 | 435, 138, 570 |
+| 3840x2160 (3600x2160) | 537, 136, 673 | 498, 132, 631 | 683, 457, 1141 | 1020, 548, 1569 | 543, 175, 718 |
+
+At its own 1280x768 with FSR 1 at 1920x1080 the game came to 384, 212, 596 before and 387, 215, 602 after. The heaviest
+choice, four pixels for each of 3600x2160 (7200x4320), is 0.57 ms a frame at the card's boost clock, with a sixtieth of a second to
+spend. Pass by pass at that clock:
+
+- **Bringing the picture down** takes 35, 54 and 114 microseconds at the three sizes with SSAA 2x, and 45, 73 and 145 with
+  4x.
+- **The blurred bars** take 22 to 28 microseconds, their picture's blur included, against 11 to 13 for the dark ones.
+- **The color** is put on by the copy to the window, which took 11, 14 and 26 microseconds with it and without it.
+- **The larger textures** are made after the frame's picture, in the frames that first draw with one: 30 to 54
+  microseconds there by the median of those lines, 1.1 ms by the longest. They took up to 256 MB of the card's memory in
+  the song select, which is their room, and 55 MB in the song, where five draws in six read one.
+
+The game's address space had the same left at its least in every run of a size, with the choices and without: 2995, 2989
+and 2975 MB of its 4 GB.
+
+How long a frame takes is decided by the rest of the test there: Wine reads every picture back from the card to the
+virtual screen (9.3 ms at 3840x2160 by itself, above), and the PC had a load average of 15 to 40 from other work while the
+songs ran, at 54 to 60 frames a second at 1920x1080, 40 to 57 at 2560x1440 and 29 to 35 at 3840x2160, which moved with that
+load from one run to the next more than with the choice. So the tutorial was played twice more in ways where that work
+falls on all alike:
+
+- **Three games at once** at 1920x1080 for two minutes, twice: the release before, this one with nothing chosen and this
+  one with the larger textures. Each held 16.7 ms a frame, and a frame's work on the processor came to 4.40, 4.59 and
+  4.60 ms the first time, 3.86, 3.84 and 4.21 ms the second.
+- **One game with the choices in turns**, seven seconds each, six times over (`choice.now`, `tone.now` and `textures.now`
+  in the measuring folder), under a load average of 12 to 14: the frame's length and the length 99 % were within, the
+  medians of the two-second lines in ms. Under twice that load the same turns came to 16.7 to 16.9, 18.9 to 21.0 and 28.5
+  to 29.7 ms a frame at the three sizes.
+
+| Screen | Nothing chosen | SSAA 2x | SSAA 4x | Textures, bars, color |
+|---|---|---|---|---|
+| 1920x1080 | 16.7, 17.0 | 16.7, 19.0 | 16.7, 17.0 | 16.7, 17.0 |
+| 2560x1440 | 16.7, 17.0 | 16.7, 17.0 | 16.7, 17.5 | 16.7, 17.5 |
+| 3840x2160 | 21.4, 28.9 | 22.6, 30.5 | 21.8, 28.5 | 18.1, 25.8 |
+
+The chain's dumps of each choice were looked at side by side, whole and at four times their size: supersampling on the
+title, the mode select, the tutorial, the song select and a song, the larger textures on the title, the tutorial, the
+song select, a song and its result. With SSAA the edges of turned and slanted parts and thin lines are even, and the
+art that stands still looks as it did; with the larger textures words, the notes' rings and the panels' edges are
+finer, a little at 1920x1080 and plainly at 3840x2160.
+
 #### Anime4K
 
 The shader passes (`third_party/anime4k/generate.py`, from Anime4K's own mpv shader of its CNN x2 S) were held against
