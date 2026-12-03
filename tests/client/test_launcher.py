@@ -1921,6 +1921,50 @@ class LauncherTest(FolderCase):
             self.assertEqual(main.main(["--records", "--text"]), 0)
         self.assertIn("DJ NOVA: 0 stages cleared", out.getvalue())
 
+    def a_play(self, host):
+        """A player with one play on this PC's server, an all combo of S+ rank; the moment before it."""
+        from tests.e2e.web import results
+        accounts, records = host.accounts(), host.records()
+        before = int(time.time()) - 1
+        try:
+            row = accounts.create("NOVA", "pass1234", "DJ NOVA")
+            records.add(row["id"], "127.0.0.1", 0, results.stage(0, 9, 2, 280000, (0, 0, 0, 10, 990), 1000, 500, 10000))
+        finally:
+            accounts.db.close()
+            records.db.close()
+        self.state.mode, self.state.player = "this_pc", "NOVA"
+        self.state.save()
+        return before
+
+    def test_records_as_text_name_each_plays_result(self):
+        from opendmt3.client import hosting, main
+        self.a_play(hosting.BuiltinServer())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(main.main(["--records", "--text"]), 0)
+        # The score as the result screen shows it (its bonuses in), the rank, the chart, the max combo, the mark.
+        line = next(x for x in out.getvalue().splitlines() if "290,500" in x)
+        for part in ("S++", "STAR", "pattern 2", "1,000 combo", "all combo"):
+            self.assertIn(part, line)
+
+    @unittest.skipUnless(TK, "needs Tk, the launcher's window toolkit")
+    def test_the_plays_of_the_last_game_are_kept_as_play_shows_them(self):
+        from opendmt3.client import app, hosting
+        started = self.a_play(hosting.BuiltinServer())
+        shown = []
+        window = mock.Mock(state=self.state, host=hosting.BuiltinServer(), post=lambda work: work(),
+                           _plays_collected=shown.append)
+        # The reading's thread, run here at its start.
+        at_once = lambda target, **_: mock.Mock(start=target)  # noqa: E731
+        with mock.patch.object(app.threading, "Thread", at_once):
+            app.LauncherApp._collect_plays(window, started)
+            app.LauncherApp._collect_plays(window, int(time.time()) + 60)
+        # What the page shows and no more (they are kept in the launcher's settings); nothing of an earlier session.
+        self.assertEqual([set(play) for play in shown[0]], [set(app.PLAY_SHOWN)])
+        self.assertEqual({key: shown[0][0][key] for key in ("score", "combo", "rank", "trophy", "pattern")},
+                         {"score": 290500, "combo": 1000, "rank": "S++", "trophy": "all_combo", "pattern": 2})
+        self.assertEqual(shown[1], [])
+
     # ------------------------------------------------------------------------- command line twins
 
     def test_play_on_the_command_line_stops_where_the_window_does(self):
