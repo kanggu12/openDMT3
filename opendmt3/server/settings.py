@@ -27,6 +27,8 @@ import os
 import re
 import threading
 
+from opendmt3.server.services import files
+
 # The files in the data folder: the values, and the secrets apart (0600).
 FILE, SECRETS = "settings.json", "secrets.json"
 # What a change waits for: the next start, or nothing.
@@ -475,8 +477,7 @@ def _read(path):
     a table, is refused with what to do about it (the server never starts on defaults the owner did not choose)."""
     try:
         # utf-8-sig: a file an editor saved with a byte-order mark (Windows' Notepad did) reads as one without.
-        with open(path, encoding="utf-8-sig") as f:
-            text = f.read()
+        text = files.read(path).decode("utf-8-sig")
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as e:
@@ -513,7 +514,7 @@ def _write(path, content, mode):
             pass
         raise
     os.chmod(partial, mode)
-    os.replace(partial, path)
+    files.swap(partial, path)
 
 
 def database_config(settings):

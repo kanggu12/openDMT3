@@ -30,6 +30,8 @@ import ssl
 import time
 import warnings
 
+from opendmt3.server.services import files
+
 # The folder in the data folder, and its client certificates' own.
 FOLDER = "certs"
 CLIENT = "client"
@@ -210,11 +212,7 @@ def add(data, pem, now=None):
     where = folder(data)
     os.makedirs(where, mode=0o700, exist_ok=True)
     for block, each in zip(found, facts):
-        path = os.path.join(where, each["fingerprint"] + ".pem")
-        part = path + ".part"
-        with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="ascii") as f:
-            f.write(block)
-        os.replace(part, path)
+        files.put(os.path.join(where, each["fingerprint"] + ".pem"), block)
     return facts
 
 
@@ -317,15 +315,12 @@ def client_files(data, name, cert, key):
         path = os.path.join(where, "%s.%s" % (name, suffix))
         text = text if text.endswith("\n") else text + "\n"
         try:
-            with open(path, encoding="utf-8") as f:
-                same = f.read() == text
+            same = files.read(path).decode("utf-8", "replace") == text
         except OSError:
             same = False
         if not same:
-            part = path + ".part"
-            with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-                f.write(text)
-            os.replace(part, path)
+            # A split's services may each find it missing at the same moment (files.put: each through a file of its own).
+            files.put(path, text)
         paths.append(path)
     return tuple(paths)
 

@@ -39,7 +39,7 @@ def _write(data_dir, on, who="system", now=None):
     if not on:
         try:
             # Off: no file. One that could not be read goes too.
-            os.remove(path)
+            files.take_away(path)
         except FileNotFoundError:
             pass
         return None, kept is not None
@@ -51,7 +51,7 @@ def _write(data_dir, on, who="system", now=None):
     partial = path + ".new"
     with open(partial, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False)
-    os.replace(partial, path)
+    files.swap(partial, path)
     return state, True
 
 

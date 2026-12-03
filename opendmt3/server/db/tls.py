@@ -17,6 +17,8 @@ presents a client certificate and its key when the server asks for one (mTLS). T
 import datetime
 import ssl
 
+from opendmt3.server.services import files
+
 MODES = ("off", "prefer", "on", "verify")
 
 # OpenSSL's verification codes (X509_V_ERR_*), by what they mean to an owner.
@@ -85,7 +87,8 @@ def load_client(made, certfile, keyfile):
         raise TLSError("unreadable", WORDS["unreadable"] % "a client certificate needs its key, and a key its "
                                                             "certificate")
     try:
-        made.load_cert_chain(certfile, keyfile)
+        # A split's service may be moving its own copy of them into place (files.py: Windows refuses for that moment).
+        files.patiently(lambda: made.load_cert_chain(certfile, keyfile))
     except ssl.SSLError as e:
         if "KEY_VALUES_MISMATCH" in str(e) or "key values mismatch" in str(e).lower():
             raise TLSError("key_mismatch", WORDS["key_mismatch"]) from None

@@ -229,7 +229,7 @@ def import_jackets(game, songs, data_dir):
                 # Never through a link left at the name (files.open_new).
                 with files.open_new(path + ".new") as f:
                     f.write(data)
-                os.replace(path + ".new", path)
+                files.swap(path + ".new", path)
                 saved += 1
                 # How far through the songs, for the admin page's job (the songs left out count as gone by).
                 progress.step("jackets", min(len(songs), saved), len(songs))
@@ -336,7 +336,7 @@ def _write_json(path, data, **kwargs):
     """A JSON file written whole or not at all, never through a link left at its name (files.open_new)."""
     with files.open_new(path + ".new", text=True) as f:
         json.dump(data, f, **kwargs)
-    os.replace(path + ".new", path)
+    files.swap(path + ".new", path)
 
 
 # ------------------------------------------------------------------------------------------- looking first

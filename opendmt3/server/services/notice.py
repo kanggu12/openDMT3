@@ -57,7 +57,7 @@ def _write(data_dir, text, who="system", now=None):
     if not text:
         # Cleared: no file, no notice.
         try:
-            os.remove(path)
+            files.take_away(path)
         except FileNotFoundError:
             pass
         return ""
@@ -67,7 +67,7 @@ def _write(data_dir, text, who="system", now=None):
     with open(partial, "w", encoding="utf-8") as f:
         json.dump({"text": text, "at": int(now if now is not None else time.time()), "by": who}, f,
                   ensure_ascii=False)
-    os.replace(partial, path)
+    files.swap(partial, path)
     return text
 
 

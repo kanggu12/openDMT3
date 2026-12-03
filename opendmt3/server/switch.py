@@ -23,13 +23,13 @@ import json
 import logging
 import os
 import sqlite3
-import tempfile
 import time
 
 from opendmt3.core.errors import Worded
 from opendmt3.server import settings as settings_mod
 from opendmt3.server.db import config as dbconfig
 from opendmt3.server.db import errors as db_errors
+from opendmt3.server.services import files
 
 # The files in the data folder: the database the last run served from, why the last switch failed, and the target
 # a Replace was ticked for.
@@ -49,31 +49,20 @@ def _path(data, name):
 
 def _read(data, name):
     try:
-        with open(_path(data, name), encoding="utf-8") as f:
-            return json.load(f)
+        return json.loads(files.read(_path(data, name)).decode("utf-8"))
     except (OSError, ValueError):
         return None
 
 
 def _write(data, name, value):
-    """A small file of the data folder, its owner's alone, written whole then moved into place, through a file of its
-    own name (mkstemp: made for this writer alone, its owner's): a split's services each write it at their start at
-    the same moment, and one's move never takes another's file away under it."""
-    path = _path(data, name)
-    fd, part = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + ".", suffix=".part")
-    try:
-        with open(fd, "w", encoding="utf-8") as f:
-            json.dump(value, f)
-        os.replace(part, path)
-    except BaseException:
-        if os.path.exists(part):
-            os.remove(part)
-        raise
+    """A small file of the data folder, its owner's alone (files.put: a split's services each write it at their start at
+    the same moment)."""
+    files.put(_path(data, name), json.dumps(value))
 
 
 def _remove(data, name):
     try:
-        os.remove(_path(data, name))
+        files.take_away(_path(data, name))
     except FileNotFoundError:
         pass
 

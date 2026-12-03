@@ -269,7 +269,7 @@ def import_from(game, data_dir):
             # Never through a link left at the name (files.open_new).
             with files.open_new(target + ".new") as f:
                 f.write(data)
-            os.replace(target + ".new", target)
+            files.swap(target + ".new", target)
             offered[kind].append({"number": number, "grade": grade if grade not in ("-",) else ""})
             saved += 1
     # A pattern of 0 is "none", always there (its picture is an empty one); a crew emblem's pattern 0 the same.
@@ -288,7 +288,7 @@ def import_from(game, data_dir):
     tmp = os.path.join(data_dir, FILE + ".new")
     with files.open_new(tmp, text=True) as f:
         json.dump(data, f)
-    os.replace(tmp, os.path.join(data_dir, FILE))
+    files.swap(tmp, os.path.join(data_dir, FILE))
     return saved
 
 

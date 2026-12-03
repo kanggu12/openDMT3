@@ -65,6 +65,63 @@ class SplitFilesTest(unittest.TestCase):
         self.assertEqual(switch.in_use(self.data)["kind"], "postgresql")
         self.assertEqual(sorted(os.listdir(self.data)), [switch.IN_USE])
 
+    def test_a_file_another_has_for_a_moment_is_replaced_and_removed_a_moment_later_on_windows(self):
+        # SPLIT-36: Windows refuses to replace or remove a file another is reading or moving into place: the write waits
+        # that out (before, a service of a split did not start, or an admin's change failed). Elsewhere, and once
+        # REFUSED_WAIT has passed, a refusal is a real one.
+        from unittest import mock
+        from opendmt3.server.services import files
+        path = os.path.join(self.data, "kept.json")
+        for name, act in (("replace", lambda: files.put(path, "new")), ("remove", lambda: files.take_away(path))):
+            real, refused = getattr(os, name), []
+
+            def refusing(*args, times=2, real=real, refused=refused):
+                # The refusals of a reader's moment, then the system's own call.
+                if args[-1] == path and len(refused) < times:
+                    refused.append(args)
+                    raise PermissionError(13, "Permission denied", path)
+                return real(*args)
+            with mock.patch.object(files, "_on_windows", return_value=True), mock.patch.object(os, name, refusing):
+                act()
+            self.assertEqual(len(refused), 2)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("old")
+            for windows in (True, False):
+                with mock.patch.object(files, "_on_windows", return_value=windows), \
+                        mock.patch.object(files, "REFUSED_WAIT", 0.02), \
+                        mock.patch.object(os, name, lambda *args: refusing(*args, times=10 ** 9)), \
+                        self.assertRaises(PermissionError):
+                    act()
+            # The old file as it was, nothing half made beside it.
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "old")
+            self.assertEqual(os.listdir(self.data), ["kept.json"])
+
+    def test_a_connections_client_certificate_is_written_by_every_service_at_once(self):
+        # SPLIT-36: the three start on one data folder that has not the connection's certificate files yet: each finds
+        # them whole, none fails (before, they wrote one file between them).
+        from opendmt3.server import trust
+        from opendmt3.server.services import files
+        cert, key = "CERT\n" * 4000, "KEY\n" * 4000
+        for _ in range(10):
+            failed, start = [], threading.Barrier(8)
+
+            def one():
+                start.wait()
+                try:
+                    paths = trust.client_files(self.data, "database", cert, key)
+                    if files.read(paths[0]).decode("utf-8") != cert:
+                        failed.append("cut")
+                except OSError as e:
+                    failed.append(e)
+            workers = [threading.Thread(target=one) for _ in range(8)]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join()
+            self.assertEqual(failed, [])
+            shutil.rmtree(trust.folder(self.data))
+
     def test_each_service_writes_a_requests_log_of_its_own(self):
         site = requestlog.RequestLog(self.data, name="requests.site.log", most_bytes=200, files=3)
         admin = requestlog.RequestLog(self.data, name="requests.admin.log", most_bytes=200, files=3)

@@ -14,6 +14,8 @@ import os
 import secrets
 import time
 
+from opendmt3.server.services import files
+
 SECRET_FILE = "web.secret"
 SECRET_BYTES = 32
 MIN_SECRET_BYTES = 16       # a shorter one (a file cut short, typed by hand) is replaced
@@ -30,7 +32,7 @@ def _make_secret(path, replace=False):
     with os.fdopen(fd, "w") as f:
         f.write(secrets.token_hex(SECRET_BYTES))
     if replace:
-        os.replace(tmp, path)
+        files.swap(tmp, path)
         return
     try:
         # Atomic where no file is: two at once, one link wins.
@@ -40,10 +42,11 @@ def _make_secret(path, replace=False):
     except OSError:
         # A file system without links (some network ones): the first to move its own into place wins, as before.
         if not os.path.exists(path):
-            os.replace(tmp, path)
+            files.swap(tmp, path)
             return
     if os.path.exists(tmp):
-        os.remove(tmp)
+        # The same file by its other name while it was linked: one that reads it there holds this name too, on Windows.
+        files.take_away(tmp)
 
 
 def load_secret(folder):
@@ -56,8 +59,7 @@ def load_secret(folder):
     os.makedirs(folder, exist_ok=True)
     for _ in range(2):
         if os.path.isfile(path):
-            with open(path) as f:
-                text = f.read().strip()
+            text = files.read(path).decode("utf-8", "replace").strip()
             try:
                 secret = bytes.fromhex(text)
             except ValueError:

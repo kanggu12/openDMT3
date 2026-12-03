@@ -45,6 +45,12 @@ Valkey. One process stays the default, and the simple way.
   the packages carry the cache's driver (redis-py 8.1.0).
 - On the server's command line, in the terminal's language: `--count-accounts`, `--switch-only` and `--cache-check`.
 
+### Fixed
+
+- On Windows, a change made on the admin pages (the notice, maintenance, a setting, a picture) no longer fails when the
+  server reads that file at the same moment: the system refuses to replace a file being read, and the write now waits
+  that moment out.
+
 ## [0.6.0] - 2026-12-03
 
 The server's data on a database server, PostgreSQL, MySQL or MariaDB, beside its own SQLite file and moved there from

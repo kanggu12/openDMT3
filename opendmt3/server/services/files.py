@@ -10,6 +10,7 @@ dict() and list() of them give a copy that can be changed.
 import json
 import os
 import stat
+import tempfile
 import threading
 import time
 
@@ -71,7 +72,9 @@ KEPT_FILES = 32
 _LOCK = threading.Lock()
 # On Windows a file refuses to open (PermissionError) while os.replace moves a new copy into its place, as every file
 # here is written: the handle it moves it by shares nothing with a reader, for a moment. A read waits that out, trying
-# again every REFUSED_PAUSE seconds for REFUSED_WAIT at most (a login that raised it lost its cabinet's link).
+# again every REFUSED_PAUSE seconds for REFUSED_WAIT at most (a login that raised it lost its cabinet's link). The other
+# way round too: a file that is being read, or moved into place by another of a split's services, refuses to be replaced
+# or removed for that moment, and swap() and take_away() wait it out.
 REFUSED_WAIT, REFUSED_PAUSE = 1.0, 0.002
 
 
@@ -97,20 +100,53 @@ def _on_windows():
     return os.name == "nt"
 
 
-def _read(path):
-    """The file's bytes, read whole and the file closed before they are parsed: on Windows a file open in a reader
-    cannot be replaced, so it is held no longer than the read. A refusal while a new copy is moved into its place is
-    waited out on Windows (REFUSED_WAIT); anywhere else, or for longer, it is raised."""
+def patiently(act):
+    """act()'s answer, a refusal while another has the file waited out on Windows (REFUSED_WAIT); anywhere else, or for
+    longer, it is raised."""
     given_up = time.monotonic() + REFUSED_WAIT
     while True:
         try:
-            with open(path, "rb") as f:
-                return f.read()
+            return act()
         except PermissionError:
             # Windows' moment of a replace passes at once; another system, or a refusal that stays, is a real one.
             if not _on_windows() or time.monotonic() >= given_up:
                 raise
             time.sleep(REFUSED_PAUSE)
+
+
+def read(path):
+    """The file's bytes, read whole and the file closed before they are parsed: on Windows a file open in a reader
+    cannot be replaced, so it is held no longer than the read."""
+    def whole():
+        with open(path, "rb") as f:
+            return f.read()
+    return patiently(whole)
+
+
+def swap(part, path):
+    """The written file `part` moved into `path`'s place, over the one there."""
+    patiently(lambda: os.replace(part, path))
+
+
+def take_away(path):
+    """The file at `path` removed (FileNotFoundError: there is none)."""
+    patiently(lambda: os.remove(path))
+
+
+def put(path, text):
+    """`text` as the file at `path`, its owner's alone, written whole then moved into place, through a file of this
+    writer's own name (mkstemp): a split's services may each write it at the same moment, and one's move never takes
+    another's file away under it. Nothing half made stays beside it."""
+    fd, part = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + ".", suffix=".part")
+    try:
+        # The text's own line ends (newline=""): read back as it was given, on Windows too.
+        with open(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        swap(part, path)
+    except BaseException:
+        if os.path.exists(part):
+            os.remove(part)
+        raise
 
 
 def load(path, make=lambda data: data, missing=None):
@@ -129,8 +165,8 @@ def load(path, make=lambda data: data, missing=None):
     if kept is not None and kept[0] == stamp:
         # The same file as last time: what was made of it then.
         return kept[1]
-    # The bytes first (_read: closed again at once), then the JSON, in UTF-8 as every one of these files is written.
-    value = frozen(make(json.loads(_read(path).decode("utf-8"))))
+    # The bytes first (read: closed again at once), then the JSON, in UTF-8 as every one of these files is written.
+    value = frozen(make(json.loads(read(path).decode("utf-8"))))
     with _LOCK:
         # Pages read on the server's loop and the launcher's worker threads: one change of the table at a time.
         if len(_KEPT) >= KEPT_FILES and path not in _KEPT:

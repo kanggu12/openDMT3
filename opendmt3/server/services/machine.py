@@ -20,6 +20,8 @@ import sys
 import threading
 import time
 
+from opendmt3.server.services import files
+
 # Seconds between two looks at the processors.
 EVERY = 10
 # Seconds one kept point covers, and the points kept: a day in five-minute points.
@@ -192,8 +194,7 @@ class Sampler:
             return
         self._loaded = True
         try:
-            with open(self.path, encoding="utf-8") as f:
-                kept = json.load(f).get("points", [])
+            kept = json.loads(files.read(self.path).decode("utf-8")).get("points", [])
         except (OSError, ValueError, AttributeError):
             # No file yet, or one cut short: the day starts now.
             return
@@ -285,7 +286,7 @@ class Sampler:
         try:
             with open(part, "w", encoding="utf-8") as f:
                 json.dump({"points": points}, f, separators=(",", ":"))
-            os.replace(part, self.path)
+            files.swap(part, self.path)
         except OSError:
             # A data folder that cannot be written (full, read-only) costs the charts their restart, nothing else.
             pass

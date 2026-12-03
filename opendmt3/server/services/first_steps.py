@@ -43,7 +43,7 @@ def _hide(data_dir, who="system", now=None):
     partial = path + ".new"
     with open(partial, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False)
-    os.replace(partial, path)
+    files.swap(partial, path)
     return state, True
 
 

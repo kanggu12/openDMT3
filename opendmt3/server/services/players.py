@@ -315,4 +315,4 @@ def save_picture(data_dir, account_id, png):
     # Never through a link left at the name (files.open_new), then moved over the old one.
     with files.open_new(path + ".new") as f:
         f.write(png)
-    os.replace(path + ".new", path)
+    files.swap(path + ".new", path)
