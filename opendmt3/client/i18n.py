@@ -210,9 +210,9 @@ TEXT = {
     "sound.master.hint": ("All of the game's sound, the same value as the game's own menu under SOUND.",
                          "게임 소리 전체입니다. 게임 안 메뉴의 사운드와 같은 값입니다."),
     "sound.music": ("Music", "음악"),
-    # Measured (the review's L7): the game applies its own music volume to a song's music only, and none to its key
+    # Measured: the game applies its own music volume to a song's music only, and none to its key
     # sounds; the rows say what that leaves to the player.
-    # One fact each (the final review): the menus' music follows Master, which a person would not guess.
+    # One fact each: the menus' music follows Master, which a person would not guess.
     "sound.music.hint": ("A song's music; the menus' music follows Master.",
                          "곡의 음악입니다. 메뉴 음악은 전체 음량을 따릅니다."),
     # The in-game sound panel's word for the same row (its column has room for KEYS, not KEYSOUNDS): both say Keys.
@@ -354,7 +354,7 @@ TEXT = {
     "online.pick": ("Choose", "고르기"),
     "online.add": ("Add a player", "플레이어 추가"),
     "online.id": ("ID", "ID"),
-    # A form's fields (FORMS.md): an example of what to type in an empty field, in the faint grey, and what each takes
+    # A form's fields: an example of what to type in an empty field, in the faint grey, and what each takes
     # under it, in the hint's ink (the accounts' own limits).
     "online.id.example": ("NOVA", "NOVA"),
     "online.dj.example": ("DJ NOVA", "DJ NOVA"),
@@ -363,7 +363,7 @@ TEXT = {
     "online.password.hint": ("{min} to {max} letters or digits.", "영문과 숫자 {min}~{max}자."),
     "online.dj.hint": ("Up to {max} characters.",
                        "{max}자까지."),
-    # The sign-in (FORMS.md's door): the server it signs in to, Remember my ID, a wrong ID or password in one sentence
+    # The sign-in (the sites' door): the server it signs in to, Remember my ID, a wrong ID or password in one sentence
     # (as the site says it), the way back when the password is gone, a banned account's plate, signed in.
     # Under the choice of another server, after the server connected to: its address opened again, to connect to
     # another one.
@@ -803,7 +803,7 @@ TEXT = {
     "about.legal": ("About", "정보"),
     # The licence alone: the notice under it says what the software holds and how to use it.
     "about.license": ("openDMT3 is MIT licensed.", "openDMT3는 MIT 라이선스입니다."),
-    # Two notice lines (the site's footer has the same two). The second is the owner's sentence word for word, and its
+    # Two notice lines (the site's footer has the same two). The second is kept word for word, and its
     # "game data" / "게임 데이터" is the one place those words stand: what openDMT3 does not contain.
     "about.notice": ("An unofficial, non-commercial project, not affiliated with or endorsed by NEOWIZ. DJMAX and "
                      "TECHNIKA belong to NEOWIZ.\nopenDMT3 contains no game data. If the copyright holder requests it, "
@@ -818,7 +818,7 @@ TEXT = {
     "guide.next": ("Next", "다음"),
     "guide.1.name": ("POWER ON", "POWER ON"),
     "guide.1.title": ("Welcome to openDMT3", "openDMT3에 오신 것을 환영합니다"),
-    # The owner's own sentences, as the LAUNCHER page's notice has them (no advice to the player).
+    # The same sentences as the LAUNCHER page's notice has (no advice to the player).
     "guide.1.notice": ("openDMT3 contains no game data. If the copyright holder requests it, this project may be made "
                        "private or shut down.",
                        "openDMT3에는 게임 데이터가 포함되어 있지 않습니다. 저작권자의 요청이 있는 경우 본 프로젝트는 "
@@ -969,7 +969,7 @@ TEXT = {
 # A no-break space: a line is never broken at it (Tk breaks lines only at plain spaces).
 NBSP = "\u00a0"
 # Korean breaks a line at any space, and a line broken inside a phrase reads as machine-set: "설치 / 프로그램",
-# "준비하는 / 중입니다", "할 수 / 없습니다", "(약 / 14 MB)" (the final review's C-03). The spaces inside these stay.
+# "준비하는 / 중입니다", "할 수 / 없습니다", "(약 / 14 MB)". The spaces inside these stay.
 KO_NOUNS = ("클라이언트 데이터", "곡 목록", "압축 파일", "게임 파일", "설치 프로그램", "설치 파일", "서버 운영자",
             "게임 포트", "DJ 카드", "DJ 이름", "관리 페이지", "배경 영상", "준비 점검", "창 모드", "화면 모드",
             "데이터베이스 파일", "키음 음량", "입력 장치", "출력 장치", "그래픽 드라이버", "문제 해결", "로그 파일",
@@ -1050,8 +1050,8 @@ _ENGLISH = {}
 
 def english_of(text):
     """The English words of `text`'s entry (its own when Words gave it, else the first entry whose words in either
-    language are `text`), or the text as it is: a card's and a dialog's name are English capitals in both languages
-    (THEME.md: "이름표는 영어 대문자, 내용은 한국어"), as the menu's and the game's own labels are."""
+    language are `text`), or the text as it is: a card's and a dialog's name are English capitals in both languages,
+    what they hold in the page's own, as the menu's and the game's own labels are."""
     english = getattr(text, "english", None)
     if english:
         # Words from Words: their own entry's English, whichever other entry has the same words.

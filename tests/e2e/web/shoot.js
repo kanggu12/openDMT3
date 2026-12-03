@@ -30,7 +30,7 @@ const {layout, gaps, layers, frame, record: recorded, compose} = require('/w/mea
 const shellGaps = require('/w/shell.js');
 
 const base = process.env.SITE || 'http://site:4730';
-// The admin site, a site of its own on its own port (ADMIN-SITE.md), signed in to on its own door.
+// The admin site, a site of its own on its own port, signed in to on its own door.
 const admin = process.env.ADMIN || 'http://site:4731';
 // The server by its address on the network (run.sh: the container's own), as a player on the LAN reaches it: plain http,
 // so the browser gives the page no clipboard of its own (navigator.clipboard is a secure context's).

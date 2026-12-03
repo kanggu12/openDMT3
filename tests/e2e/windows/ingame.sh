@@ -546,7 +546,7 @@ wait_log "quit: the player chose Quit the game" 5 || fail "Quit the game was not
 end=$((SECONDS + 30)); while game_alive && [ $SECONDS -lt $end ]; do wait_s 1; done
 game_alive && fail "the game did not end after Quit the game"
 # The game's own close request, then its window's own close: ended within a few seconds, never by the layer's last resort
-# (the review's finding 1: it took 10 s, the song playing on). Held still and silent until it ended.
+# (it took 10 s, the song playing on). Held still and silent until it ended.
 grep -E "^[0-9]+ (quit|hold): " "$OUT/ingame.log" | tail -4 | sed 's/^/  /'
 grep -q "quit: the game had not ended" "$OUT/ingame.log" && fail "the game's own close did not end it: the layer ended it after 10 s"
 end=$((SECONDS + 30)); until x "grep -q 'the game closed after' $LOG" 2>/dev/null || [ $SECONDS -gt $end ]; do wait_s 1; done
@@ -629,7 +629,7 @@ docker exec "$C" grep -q "^master_volume=85$" "$SOUND_FILE" || fail "the sound f
 x "xdotool key Escape"; wait_s 0.8
 wait_log "layer: back to the menu from the sound panel" 3 || fail "Esc in the sound panel did not go back to the menu"
 x "xdotool key Escape"; wait_s 1; away
-# A double-click on the menu's Sound (the review's finding 2): its second press lands on the panel that took the menu's
+# A double-click on the menu's Sound: its second press lands on the panel that took the menu's
 # place, over a track; it is kept from it, and no value changes. The panel's title tab goes back to the menu.
 sets=$(seen "layer: sound [a-z_0-9]+ set to")
 show_bar; x "xdotool mousemove $MENU_AT sleep 0.4 click 1"; wait_s 1
@@ -785,7 +785,7 @@ drew h1 bar question '!chip' || fail "the question is not under the X while the 
 focus
 grep -E "^[0-9]+ sound: [0-9]+ buffers held" "$OUT/ingame.log" | tail -1 | sed 's/^/  /'
 x "xdotool key Return"
-# 3, 2, 1 in the middle (the review's finding 4), the song still held, then it goes on: the countdown's line, and the
+# 3, 2, 1 in the middle, the song still held, then it goes on: the countdown's line, and the
 # hold's end 1.5 s after it.
 wait_s 0.4; shot 11e-countdown
 wait_log "hold: the game goes on at frame" 5 || fail "Keep playing did not let the song go on"
@@ -937,9 +937,9 @@ PY
 under=$(grep -c "sound: underrun on stream" "$OUT/ingame.log")
 echo "  the game's streams' underruns with the last stage on: $under"
 [ "$under" = 0 ] || fail "the game's sound ran dry $under times with the last stage on"
-# A menu's music plays at the game's own volume, never the key sounds' (the review's M3: a loop whose volume the game
+# A menu's music plays at the game's own volume, never the key sounds' (a loop whose volume the game
 # sets before its first play was taken for a key sound) nor the music's (the game's own bgm_volume leaves the menus'
-# loops as they are: measured, the review's L7): after the launcher moved the key sounds' volume (to 50 %), every loop
+# loops as they are: measured): after the launcher moved the key sounds' volume (to 50 %), every loop
 # the game started plays at the game's own volume. Judged on the loops started after the move (the screens between the
 # title and the tutorial start theirs); none started is no proof, and fails.
 python3 - "$OUT/ingame.log" <<'PY' || fail "a menu's music did not play at the game's own volume, or no loop started after the move to judge"
@@ -1024,7 +1024,7 @@ if [ $software = 1 ]; then
 else
   python3 "$HERE/ingame/costs.py" turns "$OUT/ingame.log" "$OUT/pace-marks.txt" || fail "the chip adds over 0.2 ms to a frame"
 fi
-# The overlay in Korean (the review's coverage note: never drawn in a run before): the bar, the menu, the sound panel
+# The overlay in Korean (never drawn in a run before): the bar, the menu, the sound panel
 # and the question, each looked at in its picture; the sound panel's Esc back to the menu, then Esc and Enter back to
 # the game.
 grep -q "start: language ko" "$OUT/ingame.log" || fail "the layer did not start in Korean ($(grep 'start: language' "$OUT/ingame.log"))"
@@ -1142,7 +1142,7 @@ sys.exit(0 if len(lines) >= 5 and len(even) >= 4 else 1)
 EOF
 fi
 echo "== the game's own music volume curve and the music's move, measured at the last stage of the sound"
-# The review's L7, measured: the tutorial's song in this game, started with the music at 50 % (setting.ini's
+# The music's curve, measured: the tutorial's song in this game, started with the music at 50 % (setting.ini's
 # bgm_volume 64, from the sound file the second game left), against the same seconds of the first game's (100 %,
 # untouched for 40 s): its 1.5 to 5.5 s must be the game's own curve down, 40 log10(64 / 127) = -11.90 dB, within 1 dB.
 # Then the launcher sets the music to 100 % while the song plays, and the 4 s from 1.5 s after the move was heard must
@@ -1165,7 +1165,7 @@ wait_song $((${moved_at:-0} + 7000)) 30 || fail "the third game's song did not g
 # both games (levels.py), the same content whatever the device's pace or the game's frames.
 python3 "$HERE/ingame/levels.py" "$OUT/ingame-1.log" "$OUT/ingame.log" \
   || fail "the game's own volume curve, or the music's move by it, is not within 1 dB at the last stage"
-# Quit the game in the song (the review's finding 1): held still and silent until the game has ended, never the song
+# Quit the game in the song: held still and silent until the game has ended, never the song
 # going on again (no end of the hold after the choice, and the mix as the game makes it silent from the hold's fade
 # on), ended by the game's own close, not the layer's ten seconds.
 quit_by_x

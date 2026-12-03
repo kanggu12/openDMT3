@@ -22,7 +22,7 @@ ACCOUNT_FIELDS = {"error.account.id": "online.id", "error.account.taken": "onlin
                   "error.account.password": "online.password", "error.account.dj": "online.dj"}
 SIGN_IN_FIELDS = {"error.api.wrong_sign_in": "online.password", "error.account.id": "online.id",
                   "error.account.password": "online.password"}
-# How many characters a form's fields are wide (FORMS.md: as wide as the longest real value plus room): an ID and a
+# How many characters a form's fields are wide (as wide as the longest real value plus room): an ID and a
 # DJ name 12, a password 16 (and Show), an address 32; and the sign-in's width (logical pixels: the site's door holds
 # its fields 364 px wide in a 420 px card; at the launcher's scale, 340).
 ID_CHARS, PASSWORD_CHARS, ADDRESS_CHARS, SIGN_IN_WIDTH = 12, 16, 32, 340
@@ -45,7 +45,7 @@ def said(form, error, w, fields, action=None):
 
 
 def player_form(app, parent, on_added, bg=None):
-    """A player made on this PC (FORMS.md's side-by-side form): the ID, the password with Show and the DJ name in one
+    """A player made on this PC (a side-by-side form): the ID, the password with Show and the DJ name in one
     row, each named over its field with what it takes under it (the accounts' own limits: services/accounts.py), and
     Add a player in the fields' row; on_added(login_id) after the account is made. Typing goes ID, Tab, the password,
     Tab (its Show), Tab, the DJ name; Enter in any field adds the player. What is wrong is said under the field it is
@@ -241,7 +241,7 @@ def _server_rows(app, parent, rerender, test_link, changing=False):
 
 def _sign_in_rows(app, parent, remote_state, rerender, test_link):
     """The sign-in, a part of Where you play (`parent`, its card's body) under the server it signs in to (said under
-    the choice), as the site's door (FORMS.md): the ID with the person's mark and the password with the lock's and
+    the choice), as the site's door: the ID with the person's mark and the password with the lock's and
     Show inside, each named over its field, Remember my ID on this PC, and Sign in, a main key sized for its words;
     under a seam, what to do when the password is gone. The ID kept by Remember my ID is there already and the
     password takes the keyboard. Enter in either field signs in; while the server is asked the fields wait and the key
@@ -256,7 +256,7 @@ def _sign_in_rows(app, parent, remote_state, rerender, test_link):
     remembered = remote_state.get("remember_id") or (remote_state.get("login_id") if remote_state.get("game") else "")
     remembered = remembered or ""
     # Remember my ID shows what the person chose: ticked only when they kept an ID, not because the server's refusal
-    # left the ID they signed in with in the field (review round 2, #4).
+    # left the ID they signed in with in the field.
     ticked = bool(remote_state.get("remember_id"))
 
     def form_again(keep_id=True):
@@ -495,7 +495,7 @@ def _sign_in_form(app, parent, remembered, rerender, test_link, banned, ticked=F
 
 
 def _banned_plate(app, parent, reason, again):
-    """A banned account (FORMS.md): a plate on the slot's dark with a pink edge, the problem's lamp and "This account is
+    """A banned account: a plate on the slot's dark with a pink edge, the problem's lamp and "This account is
     banned", the owner's reason after "Reason", that the owner can lift the ban, and one quiet key, Sign in with
     another ID, which brings the form back with the ID empty."""
     ui, w = app.ui, app.words
@@ -677,8 +677,8 @@ def test_card(app, where, parent, typed, rerender=None):
             said = (w("server_test.failed", step=w("server_test." + failed[0].key + ".in")) if failed
                     else w("server_test.passed"))
             colour = theme.PINK if failed else theme.NET
-            # The whole result as text, for a message to the server's owner: a key, as every action on a card is (the
-            # final review's B-13: grey words read as a caption).
+            # The whole result as text, for a message to the server's owner: a key, as every action on a card is (grey
+            # words read as a caption).
             widgets.Button(foot, ui, w("server_test.copy"), copy).pack(side="right", anchor="n")
         widgets.label(foot, ui, said, fg=colour, wrap_margin=0).pack(side="left", fill="x", expand=True)
 
@@ -796,7 +796,7 @@ def build_online(app, parent):
         app.refresh_checks()
         app.go("online")
 
-    # The page's lead (CARDS.md): a status panel cut twice as deep, its lamp for where the game plays as it stands. The
+    # The page's lead: a status panel cut twice as deep, its lamp for where the game plays as it stands. The
     # group's gap under it only when another card follows (this PC's players; another server's test is under its own
     # gap when it shows).
     where = card(parent, ui, w("online.where"), last=mode != "this_pc", kind="status", lead=True)
@@ -907,7 +907,7 @@ def _player_line(app, parent, r, changed):
             app.state.player = None
             app.state.save()
         changed()
-        # The ID CARD lamp goes out with the card at once (review round 2, #5).
+        # The ID CARD lamp goes out with the card at once.
         app.player_changed()
 
     widgets.Button(line, ui, w("online.remove"), remove, kind="danger").pack(side="right")

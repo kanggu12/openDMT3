@@ -182,14 +182,14 @@ for what, key in (("pages stick out", "sticking"), ("pages cut words off", "cut"
                   ("pages have boxes touching, words nearer than their padding, a gap off the scale or words on the "
                    "bare page", "spacing"), ("pages have a floating layer off the screen or under something",
                                              "layer_faults"),
-                  ("pages have a form part out of its design (FORMS.md)", "form_faults"),
+                  ("pages have a form part out of its design", "form_faults"),
                   ("pages have their bar, the menu item showing or the side menu off the screen or under something "
                    "(at the top or halfway down), or the other site's frame", "frame_faults"),
                   ("pages break a number or a date over two lines, or part a figure from its unit or a time from its "
                    "date, or break a word inside itself", "wrap_faults"),
                   ("pages have a gap inside a number (a step between its characters off the face's own advance)",
                    "gap_faults"),
-                  # The composition (measure.js: compose; the owner's rules of 11-19).
+                  # The composition (measure.js: compose).
                   ("pages have a key off its role's height or side padding, or wider than its words want", "key_faults"),
                   ("pages have a key's words off its middle", "ink_faults"),
                   ("pages have words off the type scale, or a paragraph's lines too close or too far apart", "type_faults"),

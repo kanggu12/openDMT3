@@ -376,8 +376,8 @@ body.lang-ko .side-nav a { font: 600 14px/1.2 var(--text-face); letter-spacing: 
 /* ---------------------------------------------------------------------------------------------- pages */
 main { flex: 1; }
 /* ---------------------------------------------------------------------------------------------- card kinds */
-/* Each box takes the kind that fits what it holds (_work/theme/CARDS.md, the owner's "each card's shape and colour fitting
-   its content"): one modifier class on the card (k-<kind>), its face and its shape; the family stays (the seam ring
+/* Each box takes the kind that fits what it holds (its shape and its colour): one modifier class on the card
+(k-<kind>), its face and its shape; the family stays (the seam ring
    drawn by the shape, the cut, light from above, opaque reading faces). A card with no kind is a settings plate. */
 :root {
   /* A sunken screen (an instrument panel's), the shade along its top inside and the light caught at its foot. */
@@ -434,7 +434,7 @@ body.console .card.k-danger > h3:first-child { background: #1d2228; color: var(-
 /* One's own row in a list: openDMT3's blue, a flat tint (never a section's pink). */
 .card .rows > .row.me { background: rgba(42, 95, 240, 0.14); }
 /* ------------------------------------------------------------------------------------------ composition */
-/* A page is composed, not a stack of boxes (the owner's rule, 11-19): its head's facts large on one plate under its
+/* A page is composed, never a stack of boxes: its head's facts large on one plate under its
    title, the groups that go together side by side at one height, a group's settings and facts as rows (the name in a
    column of its own, the value or the control beside it, a hairline between two rows), and never a box that holds one
    key or one fact. */
@@ -575,7 +575,7 @@ body.lang-ko .btn { word-spacing: 0.1em; }
 .btn.warn.fill:hover { filter: brightness(1.1); }
 .btn.danger.fill:hover { filter: brightness(1.1); }
 /* ---------------------------------------------------------------------------------------------- forms */
-/* One design for every form of the site, the admin pages and the launcher (_work/webux/FORMS.md): a field is a slot sunk
+/* One design for every form of the site, the admin pages and the launcher: a field is a slot sunk
    into its plate (square: plates and keys are cut, slots are not), its label above it, its hint or what is wrong under
    it; the keyboard's cyan while typing, the problem's pink when wrong; one main key per form in the section's colour. */
 /* Fields stacked, one under the other, 16 px apart; a stacked form keeps its fields to a readable width. */
@@ -1116,7 +1116,7 @@ body.lang-ko .signin h2 { font: 700 15px/1 var(--text-face); letter-spacing: 0; 
 .signin .held + .form-actions { margin-top: 20px; }
 
 /* -------------------------------------------------------------------------------------------- console */
-/* The admin site's frame (_console.html, ADMIN-SITE.md): the server's control room, in the launcher's family. Its own
+/* The admin site's frame (_console.html): the server's control room, in the launcher's family. Its own
    surfaces: an opaque band a step darker than the cards (nothing scrolls under a control room's panel), a live state
    rail under it on every page, the pages' names as the game's leaning mode keys, title rows, and opaque cards with the
    launcher's dark tab head at their top left; no perforated metal, no hero, no shards. TECHNIKA 3's blue lights
@@ -2091,7 +2091,7 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 
 /* -------------------------------------------------------------------------------------------- sign-in */
 /* The Sign-in tab, a provider's page and an account's ways in (admin_sign_in*.html, _ways.html, _signin_parts.html).
-   Pages of facts, never walls of fields (the owner, 11-24 and 11-26): the tab shows each way in as the Server tab's
+   Pages of facts, never walls of fields: the tab shows each way in as the Server tab's
    tiles beside the players' sign-in page as it will look, an empty state drawn when no service is there yet; a
    provider's page is its head (what it is, its lamp, its figures) and its settings as rows that read as sentences.
    Every change opens the shared sheet (the Server tab's: _wizard.html), whose own rules are the ones above. */

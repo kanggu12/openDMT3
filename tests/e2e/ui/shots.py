@@ -304,7 +304,7 @@ def make_intake(desktop, downloads, table, rng):
         f.write(whole[:len(whole) // 2])
     made["broken"] = os.path.join(downloads, "technika3-broken.7z")
     # openDMT3's own portable zip, renamed as a player may: its program and a library's .zip inside, as the real one
-    # holds them. The search never offers it (the final review's W-01): it is not on the list at all.
+    # holds them. The search never offers it: it is not on the list at all.
     import zipfile
     made["own"] = os.path.join(downloads, "dmt3-launcher.zip")
     with zipfile.ZipFile(made["own"], "w") as zf:
@@ -673,7 +673,7 @@ def signin_ways_check(app, out, tag, problems):
 def signin_states_check(app, out, tag, problems):
     """ONLINE's sign-in card as a server answers it (remote.sign_in made up here: no network), in each state a person
     meets: the key busy while the server is asked, a wrong ID or password, a server that does not answer, too many
-    tries and a banned account. Each is shot and measured, and must say what FORMS.md says where it says it: a wrong ID
+    tries and a banned account. Each is shot and measured, and must say its own words in their own place: a wrong ID
     or password in one sentence under the password (emptied, the ID kept), the server's trouble and too many tries in
     the form's line above the key (the former with the way to the connection test), a ban on its plate with the
     owner's reason and Sign in with another ID, which brings the form back."""
@@ -687,7 +687,7 @@ def signin_states_check(app, out, tag, problems):
         ("wrong", remote.RemoteError("wrong", code="wrong_sign_in", key="error.api.wrong_sign_in")),
         ("unreachable", remote.RemoteError("unreachable", key="error.remote.unreachable", base=base)),
         ("too-many", remote.RemoteError("too many", code="too_many_tries", key="error.api.too_many_tries")),
-        # Something answers there, but no site: the game's port typed for the site's (review round 2, #9).
+        # Something answers there, but no site: the game's port typed for the site's.
         ("not-a-site", remote.RemoteError("not a site", key="error.remote.not_a_site", base=base)),
         ("banned", remote.RemoteError("banned", code="banned", key="error.api.banned",
                                       reason="Played on another person's card.")))
@@ -711,7 +711,7 @@ def signin_states_check(app, out, tag, problems):
                 problems.append("%s: no sign-in form on ONLINE while connected and not signed in" % label)
                 return
             if name == "busy":
-                # Tab goes as the screen reads (review round 2, #6): the connection test's key at the group's title,
+                # Tab goes as the screen reads: the connection test's key at the group's title,
                 # the choice of where you play under it, then the sign-in's ID and its key.
                 tests = [x for x in widgets_of(app.root) if isinstance(x, widgets.Button) and x.winfo_ismapped()
                          and x.words in (w("server_test.run"), w("server_test.again"))]
@@ -905,7 +905,7 @@ def server_test_check(app, out, tag, problems):
                 if outcome not in said:
                     problems.append("%s: the card does not say %r" % (label, outcome))
                 if name == "signed-out":
-                    # The server no longer takes the sign-in (review L5): forgotten, the sign-in card gives way to its
+                    # The server no longer takes the sign-in: forgotten, the sign-in card gives way to its
                     # form with the ID kept, and PLAY says why it cannot start.
                     forms = [x for x in widgets_of(app.root) if isinstance(x, widgets.Form) and "online.id" in x.fields
                              and "online.dj" not in x.fields]
@@ -917,7 +917,7 @@ def server_test_check(app, out, tag, problems):
                                         % (label, forms[0].fields["online.id"].get()))
                     if app.play_lit():
                         problems.append("%s: PLAY is lit after the server refused the sign-in" % label)
-                    # Remember my ID as the person left it: never ticked, it shows unticked (review round 2, #4).
+                    # Remember my ID as the person left it: never ticked, it shows unticked.
                     ticks = [x for x in widgets_of(forms[0]) if isinstance(x, widgets.Tick)] if forms else []
                     if ticks and ticks[0].value:
                         problems.append("%s: Remember my ID shows ticked though the player never ticked it" % label)
@@ -983,7 +983,7 @@ def admin_link_check(app, out, tag, problems):
             if opened or app.status_tone != "bad" or app.status_text != wanted:
                 problems.append("%s: without the web libraries, Admin pages said %r (%s)"
                                 % (label, app.status_text, app.status_tone))
-            # The page as it is once the admin site has opened (the final review's C-14: no picture had it): the
+            # The page as it is once the admin site has opened (no picture had it): the
             # site's link made up, the rest the launcher's own.
             actions.admin_link = lambda state, host: ("http://127.0.0.1:47000/signin/once/made-up", None)
             keys = [x for x in widgets_of(app.root) if isinstance(x, widgets.Button) and x.winfo_ismapped()
@@ -1047,7 +1047,7 @@ def admin_link_check(app, out, tag, problems):
 
 
 def lamps_check(app, out, tag, problems):
-    """The cabinet's lamps at the column's foot follow who plays at once (review round 2, #5): the chosen player
+    """The cabinet's lamps at the column's foot follow who plays at once: the chosen player
     deleted on ONLINE's Players card, ID CARD goes out with the card, not at the next line of the status."""
     from opendmt3.client import dialogs
     w = app.words
@@ -1160,7 +1160,7 @@ def interactions_check(app, out, tag, problems):
         fields = [form.fields[k] for k in ("online.id", "online.password", "online.dj")]
         fields[0].insert(0, "NEWDJ")
         fields[1].insert(0, "1")
-        # Where the fields stand before the error, to hold that an error under one never moves the others (B-08).
+        # Where the fields stand before the error, to hold that an error under one never moves the others.
         places = [f.winfo_rootx() for f in fields] + [form.winfo_width()]
         # Add a player, as a click on it does.
         form.submit_button.press()
@@ -1299,7 +1299,7 @@ def measure(app, name, problems):
     # Below the visible area with no scroll to bring it up: counted, so a run that looked at nothing says so.
     HIDDEN_LOOKS.append(hidden(app, name, problems))
     rail_problems(app, name, problems)
-    # A row of choices cut by its card's edge: a choice that cannot be seen or clicked (the final review's B-01).
+    # A row of choices cut by its card's edge: a choice that cannot be seen or clicked.
     for row in widgets_of(root):
         if isinstance(row, widgets.Segmented) and row.winfo_ismapped() and \
                 row.winfo_width() + 1 < row.opendmt3_picture.width:
@@ -1508,7 +1508,7 @@ def through_dialog(app, out, name, press, answer, problems, extra=None):
             return
         seen["dialog"] = dialog
         # The pointer off the dialog's keys first (a click on an earlier dialog leaves it where this one's main key
-        # comes): the shot shows the dialog as it opens, and a hover shot after it differs (the final review's C-14).
+        # comes): the shot shows the dialog as it opens, and a hover shot after it differs.
         dialog.canvas.event_generate("<Motion>", x=2, y=2, warp=True)
         wait_out(app, 0.4)
         if dialog.hover is not None:
@@ -1617,7 +1617,7 @@ def dialogs_check(app, out, tag, problems):
     if answer is not False or not kept:
         problems.append("%s: Enter on the remove dialog removed the player (answer %r)" % (tag, answer))
     # A resize while it is open draws it again for the new size; then the run's own size again, so that every dialog
-    # after it is shot at the size this run is about (the final review's C-14: they were all at 960).
+    # after it is shot at the size this run is about (they were all at 960).
     def resized(dialog):
         back = app.root.geometry()
         app.root.geometry("960x640")
@@ -1637,7 +1637,7 @@ def dialogs_check(app, out, tag, problems):
     store.db.close()
     if answer is not True or not gone:
         problems.append("%s: clicking Remove did not remove the player (answer %r)" % (tag, answer))
-    # The restore question starts on Cancel, so Enter alone changes nothing (C-02); the pointer over Put back lights
+    # The restore question starts on Cancel, so Enter alone changes nothing; the pointer over Put back lights
     # it; clicking it puts the files back.
     app.go("help")
     settle(app)
@@ -1648,7 +1648,7 @@ def dialogs_check(app, out, tag, problems):
                                      warp=True)
         wait_out(app, 0.15)
         shot(app, out, "%s_dialog-restore-hover" % tag)
-        # The pointer really over Put back (the shot once equalled the one without it: C-14), and the ring still
+        # The pointer really over Put back (the shot once equalled the one without it), and the ring still
         # on Cancel, where the question starts.
         if dialog.hover != 1 or dialog.focus != 0:
             problems.append("%s_dialog-restore-hover: the pointer over Put back is %r, the ring on %r"
@@ -1680,7 +1680,7 @@ def dialogs_check(app, out, tag, problems):
         shot(app, out, "%s_about-%s" % (tag, name))
         measure(app, "%s_about-%s" % (tag, name), problems)
         if app.status_text == put_back_said:
-            # Another page: HELP's result left the foot (the final review's C-12, B-15).
+            # Another page: HELP's result left the foot.
             problems.append("%s_about-%s: the foot still says HELP's result %r" % (tag, name, put_back_said))
     # The update's button sits right under the words about it, not at the end of the page.
     said = [x for x in widgets_of(app.root) if x.winfo_class() == "Label" and x.cget("text") == w("about.available", v="9.9.9")]
@@ -1759,7 +1759,7 @@ def repair_check(app, out, tag, problems):
                                       "error.repair.not_installed")),
     ]
     real = repair.run
-    # The launcher's own files put back: its one key starts it again (C-10); here the start is only noted.
+    # The launcher's own files put back: its one key starts it again; here the start is only noted.
     restarted, real_restart = [], app.restart
     app.restart = lambda: restarted.append(True)
     try:
@@ -1977,7 +1977,7 @@ def damaged_database_check(app, out, tag, problems):
                 button(app, app.words("db.broken.open"))
             except AssertionError:
                 problems.append("%s: no word of the damaged database where the players are listed" % name)
-            # PLAY waits, and the foot says so in the check's pink (the final review's B-05).
+            # PLAY waits, and the foot says so in the check's pink.
             if app.ready() or app.status_tone != "bad":
                 problems.append("%s: with the database damaged PLAY is %s and the foot says %r (%s)"
                                 % (name, "lit" if app.ready() else "off", app.status_text, app.status_tone))
@@ -1989,7 +1989,7 @@ def damaged_database_check(app, out, tag, problems):
 
 
 def help_links_check(app, out, tag, problems):
-    """HELP's lines lead to the setting they name (the final review's C-09): each link, right after its sentence,
+    """HELP's lines lead to the setting they name: each link, right after its sentence,
     opens SCREEN with that setting's row in view and the keyboard on its control."""
     w = app.words
     for link_key, setting_key in (("help.crash.1.go", "screen.mode"), ("help.crash.2.go", "screen.videos")):
@@ -2016,8 +2016,8 @@ def help_links_check(app, out, tag, problems):
 
 
 def failed_action_check(app, out, tag, problems):
-    """A click whose error nothing caught: said in the launcher's own dialog, naming the key that started it (the
-    final review's C-15), and the window goes on."""
+    """A click whose error nothing caught: said in the launcher's own dialog, naming the key that started it, and the
+    window goes on."""
     w = app.words
     app.go("help")
     settle(app)
@@ -2084,7 +2084,7 @@ def song_list_check(app, out, tag, problems):
         seen["chosen"] = (app.root.focus_get() in (dialog.entry, getattr(dialog.entry, "entry", None))
                           and dialog.entry.selection_present())
         if dialog.ring:
-            # One keyboard mark on the screen: the path's box has it, so no button wears the ring (C-07).
+            # One keyboard mark on the screen: the path's box has it, so no button wears the ring.
             problems.append("%s_dialog-save-song-list: two keyboard rings, the path's box and a button" % tag)
         # Typing replaces the whole path, as it was chosen.
         dialog.entry.delete(0, "end")
@@ -2132,8 +2132,7 @@ def song_list_check(app, out, tag, problems):
             dialog.canvas.event_generate("<Return>")
         app.root.after(200, look)
 
-    # The work itself held until the dialog of work under way is shot (the shot once showed the page after it closed:
-    # the final review's C-14).
+    # The work itself held until the dialog of work under way is shot (the shot once showed the page after it closed).
     from opendmt3.client import actions
     gate = threading.Event()
     real_work = (actions.save_song_list, actions.send_song_list)
@@ -2225,7 +2224,7 @@ def stopped_check(out, tag, lang, problems):
         problems.extend("%s_%s: %s" % (tag, name, p) for p in dialog.layout_problems())
         keys = getattr(root, "opendmt3_keys", None)
         if name == "installer-stopped" and keys:
-            # Esc with the keyboard on the header's close key does what it does in the dialog (review round 2, #7).
+            # Esc with the keyboard on the header's close key does what it does in the dialog.
             keys[-1].focus_force()
             root.update()
             keys[-1].event_generate("<Escape>")
@@ -2446,7 +2445,7 @@ def installer_check(out, tag, problems):
     run_until(inst, 0.6)
     shot(Shot(inst.root), out, "%s_setup-failed" % tag, root=inst.root)
     problems.extend("%s_setup-failed: %s" % (tag, p) for p in inst.dialog.layout_problems())
-    # Velopack's known cause in the person's own words (the final review's D-05), never its English line under Korean.
+    # Velopack's known cause in the person's own words, never its English line under Korean.
     if inst.words("setup.cause.space") not in (inst.dialog.detail or "") or \
             (inst.words.language == "ko" and "Not enough space" in (inst.dialog.detail or "")):
         problems.append("%s: the failure did not say Velopack's cause in its words: %r" % (tag, inst.dialog.detail))
@@ -2706,7 +2705,7 @@ def unpack_check(app, out, tag, made, problems):
     locked, checking = w.error(intake.said("error.source.password")), w("unpack.checking")
     def kept_inside(dialog):
         """Tab and Shift+Tab go round inside the dialog: never to the page under it, whose keys would change it with
-        the dialog still up (review round 2, #2)."""
+        the dialog still up."""
         page = app.page
         dialog.entry().entry.focus_force()
         app.root.update()
@@ -2943,7 +2942,7 @@ def play_states_check(app, out, tag, made, problems):
         cabinet = w.error(g.GameError("The cabinet's client: does not work here, the PC client is needed.",
                                       "error.game.cabinet_client"))
         said = show("cabinet", os.path.join(desktop, "Venue cabinet", "game"))
-        # The foot says it short and in the check's pink: the sentence is on the card above (A-05, A-06).
+        # The foot says it short and in the check's pink: the sentence is on the card above.
         held("cabinet", said, cabinet, w("play.go.game") + " \u203a", status=w("status.fix_check"), tone="bad")
         # A copy without the file with the tutorial: what the game would do, and the one thing to do.
         said = show("no-tutorial", os.path.join(desktop, "Without tutorial", "game"))
@@ -3512,7 +3511,7 @@ def main():
         dropdowns_check(app, args.out, name, problems)
         if args.smallest:
             at_smallest(app, args.out, name, problems)
-    # The pages that stand together share one column for their settings' controls (the final review's B-17, C-08).
+    # The pages that stand together share one column for their settings' controls.
     from opendmt3.client import pages as page_modules
     for group in page_modules.common.GROUPS:
         seen = {page: columns.get(page) for page in group if columns.get(page)}
@@ -3538,7 +3537,7 @@ def main():
     if len(notice) != 1 or len(app.words("about.notice").split("\n")) != 2:
         problems.append("%s: the Launcher page does not show the two notice lines" % tag)
     # ---- the PLAY page after a session with cleared stages (a long title wraps beside its score): six kept, three
-    #      listed, six where the window is tall (the final review's A-17)
+    #      listed, six where the window is tall
     app.state.last_session = {"seconds": 754, "exit_code": 0, "dumps": 0, "crashed": False, "plays": [
         {"title": "An Extremely Long Made-up Song Title That Wraps Over Lines (Extended Mix)", "pattern": 3,
          "score": 987654},
@@ -3628,8 +3627,7 @@ def main():
         shot(app, args.out, tag + name)
         measure(app, tag + name, problems)
         if mixer == "openal":
-            # The mixer that did not open is said on a line of its own with the amber lamp, not in the grey hint
-            # (the final review's B-07).
+            # The mixer that did not open is said on a line of its own with the amber lamp, not in the grey hint.
             lines = [x for x in widgets_of(app.root) if isinstance(x, widgets.Said) and x.winfo_ismapped()
                      and x.text == app.words("sound.mixer.fell_back")]
             if not lines or lines[0].tone != "warn":
@@ -3735,7 +3733,7 @@ def main():
     pressable = [x for x in widgets_of(app.root) if isinstance(x, widgets.Button) and x.winfo_ismapped()
                  and str(x).startswith(str(app.body.inner) + ".")]
     # The page's last key reached by Tab from the one before it, as a person reaches it: the page scrolls the least
-    # that shows it (the final review's B-02: the ring was under the window's foot, out of sight).
+    # that shows it (the ring was under the window's foot, out of sight).
     pressable[-2].focus_force()
     wait_out(app, 0.1)
     pressable[-2].event_generate("<Tab>")

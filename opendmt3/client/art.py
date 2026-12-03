@@ -592,7 +592,7 @@ def plain_plate(width, height, fill, top=None, cut_left=True):
     return img.resize((width, height), Image.LANCZOS)
 
 
-# A field is a slot sunk into its plate (FORMS.md): the well's dark, one pixel of machined edge, a shade along its top
+# A field is a slot sunk into its plate: the well's dark, one pixel of machined edge, a shade along its top
 # inside. Its edge by state: at rest, a step lighter under the pointer, the keyboard's cyan (two pixels, drawn inward)
 # while it is typed in, the problem's pink while what was typed there is refused, quieter while it cannot be used.
 FIELD_EDGES = {"normal": theme.SLOT_EDGE, "hover": theme.SLOT_EDGE_HOVER, "focus": theme.CYAN, "error": theme.PINK,
@@ -608,7 +608,7 @@ def _mixed(colour, other, amount):
 
 
 def field_face(width, height, state="normal", scale=1.0, bg=None):
-    """A text field's (or a drop-down's) face, as FORMS.md draws the slot: square (plates and keys are cut, slots are
+    """A text field's (or a drop-down's) face, drawn as a slot: square (plates and keys are cut, slots are
     not), the well's dark, one pixel of edge in the state's colour (FIELD_EDGES; two pixels of the keyboard's cyan,
     drawn inward, while it is typed in; the pink edge with a faint pink line inside it while wrong), and one pixel of
     shade along its top inside (none while it cannot be used). Returns an RGB picture of the field's size (`bg` is
@@ -625,7 +625,7 @@ def field_face(width, height, state="normal", scale=1.0, bg=None):
     for ring in range((2 if state == "focus" else 1) * e):
         draw.rectangle([ring, ring, width - 1 - ring, height - 1 - ring], outline=edge)
     if state == "error":
-        # The faint pink halo (FORMS.md), drawn inside: the field keeps its box.
+        # The faint pink halo, drawn inside: the field keeps its box.
         halo = _mixed(fill, theme.PINK, 0.18)
         for ring in range(e, 2 * e):
             draw.rectangle([ring, ring, width - 1 - ring, height - 1 - ring], outline=halo)
@@ -655,7 +655,7 @@ def slot_key(width, height, state="normal", scale=1.0, focused=False):
 
 
 def field_mark(kind, size, colour, scale=1.0):
-    """A mark at a slot's left end (FORMS.md): the sign-in's person and lock, a search's magnifier, drawn in lines of
+    """A mark at a slot's left end: the sign-in's person and lock, a search's magnifier, drawn in lines of
     1.8 logical pixels in `colour`, `size` logical pixels square. Returns an RGBA picture."""
     k = SS * 2
     px = int(round(size * scale))
@@ -826,7 +826,7 @@ def play_button(width, height, state="normal"):
 # A tick box's looks: ticked or not, by the pointer and the keyboard, in a section's colour.
 @_kept(32)
 def tick_box(checked, state="normal", scale=1.0, colours=None, focused=False):
-    """A tick box (FORMS.md): a 20 px square slot, its edge a step lighter than a field's (it is small), lighter still
+    """A tick box: a 20 px square slot, its edge a step lighter than a field's (it is small), lighter still
     under the pointer; ticked, filled in the section's colour with the tick in its ink; the keyboard's cyan ring two
     pixels out while it has the keyboard; quieter while it cannot be used. The picture has room round the box for the
     ring (RING_ROOM logical pixels each side). Returns an RGBA picture."""
@@ -874,7 +874,7 @@ TICK_RING_ROOM = 4
 # A switch's looks: every switch of a page shares them (SCREEN has seven).
 @_kept(32)
 def switch(on, state="normal", scale=1.0, colours=None, focused=False):
-    """A switch (FORMS.md): a 42 by 24 round track (only switches, lamps and badges are round); off, the slot with the
+    """A switch: a 42 by 24 round track (only switches, lamps and badges are round); off, the slot with the
     knob in the ash's grey at its left; on, the track in the section's colour with the knob in its ink at its right;
     the edge lighter under the pointer; the keyboard's cyan ring two pixels out; quieter while it cannot be used. The
     picture keeps TICK_RING_ROOM round the track for the ring. Returns an RGBA picture."""
@@ -913,7 +913,7 @@ def switch(on, state="normal", scale=1.0, colours=None, focused=False):
 # A slider's four knobs: every slider shares them (SOUND has nine sliders, each made all four).
 @_kept(16)
 def slider_knob(scale=1.0, state="normal", focused=False):
-    """A slider's knob (FORMS.md): 10 by 22, chalk, standing upright, a pixel of ink round it and a soft shadow under
+    """A slider's knob: 10 by 22, chalk, standing upright, a pixel of ink round it and a soft shadow under
     it; white under the pointer; the metal while it cannot be used; the keyboard's cyan ring round it. The picture
     keeps 4 logical pixels round the knob for the ring and the shadow. Returns an RGBA picture."""
     k = SS
@@ -937,7 +937,7 @@ def slider_knob(scale=1.0, state="normal", focused=False):
 
 
 def busy_stripes(width, height, phase, scale=1.0):
-    """The game's moving stripes over a key at work (FORMS.md's busy key): white bands 7 px wide every 14 px leaning
+    """The game's moving stripes over a key at work (a busy key): white bands 7 px wide every 14 px leaning
     at 60 degrees, at 16 %, shifted `phase` (0 to 1) along one period. Returns an RGBA picture to lay over the key's
     face."""
     k = 2
@@ -956,7 +956,7 @@ def busy_stripes(width, height, phase, scale=1.0):
 
 
 def busy_frames(face, scale=1.0, count=8):
-    """A key at work (FORMS.md's busy key): its own face a little dimmer, with the game's moving stripes over it inside
+    """A key at work (a busy key): its own face a little dimmer, with the game's moving stripes over it inside
     its leaning outline, as `count` pictures one period apart, to be shown in turn. `face` is the key's face at rest
     (button_face, margin 0). Returns RGB pictures."""
     w, h = face.size
@@ -1069,7 +1069,7 @@ def level_gem(tier, scale=1.0, size=12):
 # of what it is kept by): each visit drew them again.
 @_kept(48)
 def choice_row(texts, chosen, hover, colours, scale=1.0, focused=None, enabled=True, room=None):
-    """A row of 2 to 4 choices of which one is on (FORMS.md's segmented keys): the game's leaning keys side by side, 2
+    """A row of 2 to 4 choices of which one is on (segmented keys): the game's leaning keys side by side, 2
     px apart, 34 px tall, the metal with words in the ash's grey, the metal's lighter shade with chalk words under the
     pointer, the chosen one filled in the section's colour with its ink; the keyboard's cyan two pixels inside the key
     it is on (`focused`); quieter while it cannot be used.
@@ -1254,9 +1254,9 @@ BUTTON_LOOKS = {
                      "pressed": (theme.PINK, "#d93684"), "disabled": ("#20262e", "#1c2128"),
                      "edge": ("#7a4d6c", "#4b3044"), "text": "#ffb8d9", "hover_text": theme.INK},
 }
-# The section a page belongs to gives its main buttons their look: the settings' lime (THEME.md: STAR's colour for
+# The section a page belongs to gives its main buttons their look: the settings' lime (STAR's colour for
 # the settings' keys), elsewhere openDMT3's blue. Never the pink of what failed or the amber of something to look at
-# (ONLINE's Connect and Sign in were pink, LAUNCHER's update amber: the final review's colour rule).
+# (ONLINE's Connect and Sign in were pink, LAUNCHER's update amber before).
 SECTION_LOOKS = {"technika": "info", "star": "star", "pop": "info", "console": "info"}
 
 
@@ -1318,7 +1318,7 @@ def mark(size):
     return img.resize((size, size), Image.LANCZOS)
 
 
-# The member's platinum card (CARDS.md, "member"): the sites' .djcard in the launcher, as a picture. Its stops are the
+# The member's platinum card: the sites' .djcard in the launcher, as a picture. Its stops are the
 # sites' platinum, toned to a mid platinum so that it does not glare on the dark page (a band of shade across its
 # middle, as brushed metal holds the light), its rim the sites' platinum rim.
 PLATINUM_STOPS = ((0.0, "#d9dfe3"), (0.46, "#c5ccd2"), (0.50, "#b3bbc2"), (0.72, "#c1c8ce"), (1.0, "#cfd5da"))

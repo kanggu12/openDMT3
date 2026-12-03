@@ -184,7 +184,7 @@ class Site:
         # The run's settings (server/settings.py) for the Server tab: the server's start gives the ones it read; a Site
         # made without them (a test's, a command's) reads them when the tab asks (server_tab.settings_of).
         self.settings = settings
-        # Where the admin pages are (ADMIN-SITE.md). admin_address: the admin site's address as this PC reaches it
+        # Where the admin pages are. admin_address: the admin site's address as this PC reaches it
         # (http://127.0.0.1:4731/, the server's --admin-port), None when it has none. admin_on_site_port: the site's own
         # port serves the admin pages too (--admin-on-site-port; True for a Site made without an admin site, as every
         # Site was before it, so a caller that starts no admin listener keeps its admin pages). admin_open: the admin
@@ -707,7 +707,7 @@ def create_app(site):
 
 
 def create_admin_app(site):
-    """The admin site's ASGI app for one Site (its own port, --admin-port: ADMIN-SITE.md): the admin pages, its own
+    """The admin site's ASGI app for one Site (its own port, --admin-port): the admin pages, its own
     door (the sign-in, the first run, the language), the pictures and the Licenses page they show, and the API as on
     the site's port. Its requests are marked as the admin site's (Side), so every part reads its own cookies
     (common.cookies) and draws its own frame (base.html's console)."""

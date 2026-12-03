@@ -410,7 +410,7 @@ class LauncherTest(FolderCase):
         self.assertEqual([(c.key, c.ok) for c in checks], [("folder", False)])
 
     def test_a_server_that_did_not_answer_stops_play_and_says_so(self):
-        # The final review's A-02, B-04: the foot said the server could not be reached while the check was all green
+        # As it was: the foot said the server could not be reached while the check was all green
         # and PLAY bright. What the window learned (reached) is what the check says.
         from opendmt3.client import i18n
         self.state.mode, self.state.server_url = "server", "http://192.0.2.1:4730"
@@ -426,7 +426,7 @@ class LauncherTest(FolderCase):
         self.assertTrue(actions.can_play(actions.readiness(self.state, reached=True)))
 
     def test_another_server_with_no_address_asks_to_connect_first(self):
-        # A-08, B-16: no green "server address" line and no sign-in before there is a server to sign in to.
+        # no green "server address" line and no sign-in before there is a server to sign in to.
         from opendmt3.client import i18n
         self.state.mode, self.state.server_url, self.state.remote = "server", None, None
         checks = {c.key: c for c in actions.readiness(self.state)}
@@ -436,7 +436,7 @@ class LauncherTest(FolderCase):
         self.assertEqual(actions.why_not(checks["server"], i18n.Words("en")), "Connect to a server first.")
 
     def test_a_damaged_database_stops_play_on_this_pc(self):
-        # B-05: PLAY stayed bright and the foot green while this PC's players could not be read.
+        # PLAY stayed bright and the foot green while this PC's players could not be read.
         from opendmt3.client import hosting
         error = hosting.HostingError("the server's database cannot be opened", "error.host.db")
         self.state.mode = "this_pc"
@@ -1153,7 +1153,7 @@ class LauncherTest(FolderCase):
             self.assertEqual(made, "NOVA")
             self.assertTrue(any("NOVA is now this PC's server's admin" in line for line in logged.output),
                             logged.output)
-            # The admin site on this PC's own address, its listener beside the players' site (ADMIN-SITE.md).
+            # The admin site on this PC's own address, its listener beside the players' site.
             self.assertTrue(host.admin_url.startswith("http://127.0.0.1:"), host.admin_url)
             self.assertNotEqual(host.admin_url, host.web_url)
             self.assertTrue(link.startswith(host.admin_url + "signin/once/") and link.endswith("?lang=ko"), link)
@@ -1212,7 +1212,7 @@ class LauncherTest(FolderCase):
                          "needs the web libraries")
     def test_two_presses_before_this_pcs_server_runs_start_it_once(self):
         # Admin pages pressed twice (or with My records, PLAY) before this PC's server runs: one start, the other
-        # waits for it; one game server; both links work; the first player made the admin once (review round 2, #1).
+        # waits for it; one game server; both links work; the first player made the admin once.
         from opendmt3.client import hosting
         host = hosting.BuiltinServer(path=os.path.join(self.config, "server", "openDMT3.sqlite"), port=0, web_port=0)
         store = host.accounts()
@@ -2006,7 +2006,7 @@ class LauncherTest(FolderCase):
         self.assertEqual(sound_file.merge("# x\nmaster_volume=55\nkey_volume=90\nkey_volume=91\n",
                                           {"key_volume": 40, "eq_12k": 0}),
                          "# x\nmaster_volume=55\nkey_volume=40\neq_12k=0\n")
-        # An upgrade, as measured (the review's L7): the game applies setting.ini's bgm_volume to a song's music, so the
+        # An upgrade, as measured: the game applies setting.ini's bgm_volume to a song's music, so the
         # music a player had in launcher.json comes into the new file unchanged and the game plays it as loud as before
         # (setting.ini from the same value); it never applied sfx_volume, so the key sounds a player had set were always
         # at full: they start at 100 %, as loud as before, said in the log.
@@ -2494,7 +2494,7 @@ class StartupAndUpdateTest(unittest.TestCase):
                 st.LauncherState.load()
 
     def test_a_read_only_job_makes_no_sound_file(self):
-        # --status reads; on a first start it leaves no sound.ini (nor its lock) behind (review round 2, #10).
+        # --status reads; on a first start it leaves no sound.ini (nor its lock) behind.
         from opendmt3.client import main
         with contextlib.redirect_stdout(io.StringIO()):
             main.main(["--status"])
@@ -2503,7 +2503,7 @@ class StartupAndUpdateTest(unittest.TestCase):
     def test_a_sound_file_that_cannot_be_read_stops_nothing(self):
         # A folder where sound.ini goes (as a file this user may not read, or one held without sharing): every job and
         # the window go on from the launcher's own values, said in the log, the thing kept beside under another name
-        # so that a new file can be made (review round 2, #3).
+        # so that a new file can be made.
         from opendmt3.client import main
         from opendmt3.client import state as st
         from opendmt3.core.cabinet import values as choices

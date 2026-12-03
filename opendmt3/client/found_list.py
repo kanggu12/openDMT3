@@ -27,8 +27,8 @@ ARCHIVE_TYPES = (("Archives", "*.zip *.7z *.rar *.001 *.iso"), ("All files", "*.
 
 def jackets(game):
     """A ready folder's three jackets for its card: the day's pick, as the PLAY head reads it (app.load_discs) and the
-    GAME page's card shows its first three, so the same folder shows the same jackets everywhere (the final review's
-    A-15; the first ones of a day's pick are the same however many are drawn)."""
+    GAME page's card shows its first three, so the same folder shows the same jackets everywhere (the
+    first ones of a day's pick are the same however many are drawn)."""
     return art.read_discs(game, 3)
 
 class FoundList:
@@ -131,7 +131,7 @@ class FoundList:
         if nothing and (self.none is None or not self.none.winfo_exists()):
             if drawn_empty:
                 # The list's place drawn empty, the two ways to choose one under it, in place of the keys under the
-                # list (the final review's A-07: keys never stand alone on the page).
+                # list (keys never stand alone on the page).
                 self.none = self._empty_state(box)
                 if self.keys is not None and self.keys.winfo_exists():
                     self.keys.pack_forget()

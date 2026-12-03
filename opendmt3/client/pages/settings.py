@@ -68,8 +68,7 @@ def _state_row(card_, ui, title, text, key=None):
 
 def _not_as_set(card_, ui, text):
     """A line under the row just made, with the amber lamp of something to look at: what did not go as the row is set
-    (the device chosen is gone, the last game's mixer fell back), never folded into the row's grey hint (the final
-    review's B-07)."""
+    (the device chosen is gone, the last game's mixer fell back), never folded into the row's grey hint."""
     widgets.Said(card_.body, ui).set(text, "warn").pack(fill="x", pady=(ui.px(6), 0))
 
 
@@ -462,7 +461,7 @@ def build_game(app, parent):
                    note=w("game.songlist.hint") if ready else None).pack(fill="x")
     elif opened is None:
         # Nothing chosen yet: the list to choose from, with its two ways to choose one, is the card's whole content
-        # (one card, one sentence: the final review's A-07).
+        # (one card, one sentence).
         opened = app.game_list = found_list.FoundList(app, on_pick=close_list, hide_chosen=True)
     if opened is not None:
         # The list to change to, under the card in use, on the same card of the page (a rule between the two only

@@ -1,8 +1,8 @@
-"""Tests for the API's edge, from the final review of the API as a service (the 0.4.0 release candidate): each value a
+"""Tests for the API's edge: each value a
 call keeps is of its JSON kind or refused in words with its field named (a switch true or false, text a string, a
 number a number), a body no program sends (nested past any depth, too large) is a JSON error and never a failure, a
 long job's quick answer is its id, paging values that cannot be read are refused, a read-only token signs itself out,
-the ban's sentence names its reason for an older launcher, and the small answers the review found apart from the rest.
+the ban's sentence names its reason for an older launcher, and the small answers that stood apart from the rest.
 
 They need the web libraries (Starlette, Jinja2, httpx for the test client); without them they are skipped.
 """
@@ -34,7 +34,7 @@ class KindsTest(ApiBase):
         return r
 
     def test_a_switch_is_true_or_false_alone(self):
-        # The review's: "false" and "no" made admins. Text, numbers and null are no switch, whatever they say.
+        # "false" and "no" made admins once. Text, numbers and null are no switch, whatever they say.
         for value in ("false", "no", 0, 1, None, "true"):
             with self.subTest(value=value):
                 self.bad("POST", "/api/v1/players", {"login_id": "TMP4", "is_admin": value}, "is_admin")
@@ -52,7 +52,7 @@ class KindsTest(ApiBase):
     def test_text_is_a_string_alone(self):
         self.make()
         player = self.token()
-        # The review's: a name became "None" or "123", a reason "['x']", a password the text of a number.
+        # As it was: a name became "None" or "123", a reason "['x']", a password the text of a number.
         self.bad("POST", "/api/v1/me/dj_name", {"dj_name": None}, "dj_name", player)
         self.bad("POST", "/api/v1/me/dj_name", {"dj_name": 123}, "dj_name", player)
         self.bad("POST", "/api/v1/players/NOVA/dj_name", {"dj_name": None}, "dj_name")
@@ -131,7 +131,7 @@ class BodiesTest(ApiBase):
         deep = "[" * 30000 + "]" * 30000
         # Nothing for the log: no traceback for each such body.
         with self.assertNoLogs("opendmt3", level=logging.ERROR):
-            # The review's: anonymous, the sign-in.
+            # Anonymous, the sign-in.
             r = self.client.post("/api/v1/session", content=deep, headers={"Content-Type": "application/json"})
             self.refused(r, 400, "bad_request")
             # A signed-in change, through the same reader.
@@ -175,7 +175,7 @@ class BodiesTest(ApiBase):
 
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class AnswersTest(ApiBase):
-    """The small answers the review found apart from the rest."""
+    """The small answers that stood apart from the rest."""
 
     def test_a_long_jobs_quick_answer_is_its_id(self):
         from starlette.testclient import TestClient
@@ -228,7 +228,7 @@ class AnswersTest(ApiBase):
         # A folder's reading on its jackets (counted), then its cards (not), again and again on the work's thread,
         # while a reader asks for the job as GET /api/v1/jobs/{id} gives it, the threads switched as often as Python
         # lets them: each answer is of one moment, its step one of its steps with that step's count and words (read
-        # apart, the review's "check" came with the steps of another reading).
+        # apart, "check" once came with the steps of another reading).
         job = jobs.Job("song_list", "BOSS")
         job.say("songs")
         stop, torn = threading.Event(), []
@@ -261,7 +261,7 @@ class AnswersTest(ApiBase):
     def test_paging_that_cannot_be_read_is_refused(self):
         self.make("BOSS", dj="BOSS", admin=True)
         boss = self.token("BOSS")
-        # The review's (clamped or left out in silence), and digits of other scripts: outside "1 to 200", "1 and up".
+        # Those clamped or left out in silence before, and digits of other scripts: outside "1 to 200", "1 and up".
         for query in ("per=0", "per=-1", "per=abc", "per=201", "per=1&page=-1", "per=1&page=0", "per=1&page=abc",
                       "per=1&page=99999999999999999999", "per=%C2%B2", "per=1&page=%C2%B2", "per=%EF%BC%91"):
             with self.subTest(query=query):
@@ -289,7 +289,7 @@ class AnswersTest(ApiBase):
     def test_a_folders_path_with_a_nul_is_refused(self):
         self.make("BOSS", dj="BOSS", admin=True)
         boss = self.token("BOSS")
-        # Refused in words, nothing for the log (the review's was a 500 with the system's ValueError).
+        # Refused in words, nothing for the log (it was a 500 with the system's ValueError).
         with self.assertNoLogs("opendmt3", level=logging.ERROR):
             # The NUL alone, and inside a path.
             self.refused(self.call("GET", "/api/v1/server/folders?path=%00", boss), 400, "refused")
@@ -329,7 +329,7 @@ class AnswersTest(ApiBase):
 
     def test_one_second_is_said_as_one(self):
         from opendmt3.server.web import app as web_app
-        # One second said as one ("1 seconds" was the review's); more in the plural.
+        # One second said as one ("1 seconds" once); more in the plural.
         self.assertEqual(web_app.share_said(1), "this caller asked for more than its share of the server's work; "
                                                 "try again in 1 second")
         self.assertTrue(web_app.share_said(3).endswith("in 3 seconds"))

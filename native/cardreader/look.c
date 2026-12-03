@@ -636,7 +636,7 @@ void look_toast(Sprite *s, float u, const char *words, TextFn text, void *ctx)
 
 /* ------------------------------------------------------------------------------------------- the frame rate chip */
 
-/* The chip is a small card of the launcher's (art.py name_plate, tube; CARDS.md): its name tag at the left, a dark slab
+/* The chip is a small card of the launcher's (art.py name_plate, tube): its name tag at the left, a dark slab
  * with a light line along its top and its right end on the slant, FPS on it in the display face (DMT3 Wide: the
  * launcher's titles, the sites' result figures); joined to it the value plate, the overlay's glass in the card's panel
  * tone (post.c tints a chip FPS_TINT) with its top right cut and a light line along its top, holding the frames a

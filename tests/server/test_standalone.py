@@ -348,8 +348,8 @@ class OwnCertificateTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(other, "Caddyfile")))
 
 
-class OperationsReviewTest(unittest.TestCase):
-    """What the operations review of 0.4.0 found in the server's own command line, each kept from coming back: the
+class CommandLineTest(unittest.TestCase):
+    """Running the server by its own command line, each case once wrong and kept from coming back: the
     players' address on a new port, the last backup's rights, the firewall step that kept the data, and the address
     after expose --off. A data folder of the test's own; Windows' firewall and its administrator question made up."""
 
@@ -677,9 +677,9 @@ class AdminPublicTest(unittest.TestCase):
         self.assertIn("The admin pages: https://dmt3.example.org:4731/ (through Caddy).", said)
 
 
-class OperationsReview2Test(unittest.TestCase):
-    """What the second operations review of 0.4.0 found in the server's own program (review040/ops2.md), each kept from
-    coming back: --admin-port 0, the owner's account typed at the terminal, a restart onto a port another program
+class CommandLineEdgesTest(unittest.TestCase):
+    """More of the server's own program, each case once wrong and kept from coming back:
+    --admin-port 0, the owner's account typed at the terminal, a restart onto a port another program
     holds, and the banner under Wine. A data folder of the test's own; Windows and its firewall made up."""
 
     def setUp(self):
@@ -775,7 +775,7 @@ class OperationsReview2Test(unittest.TestCase):
 
 
 class FirstWordsTest(unittest.TestCase):
-    """The server's words at a first install, as the first-run audit of 0.5.0 found them: a password the owner typed
+    """The server's words at a first install: a password the owner typed
     was printed back, and the commands were named by a name that no PATH found (the one-line install's ~/.local/bin,
     a package run by hand). A data folder of the test's own; PATH's answer made up."""
 

@@ -27,8 +27,8 @@ PANEL_HI = "#232931"    # a hovered or chosen row, the top of a card
 RAIL = "#2b323b"        # quiet metal: buttons and tracks
 RAIL_UP = "#3a434e"     # the same under the pointer
 LINE = "#343c47"        # 1-pixel seams and rules
-FIELD = "#0d1014"       # inside inputs and lists: a form's slot (FORMS.md)
-# A form's slot (FORMS.md, the site's --slot-*): its edge at rest and under the pointer, the shade along its top inside,
+FIELD = "#0d1014"       # inside inputs and lists: a form's slot
+# A form's slot (the site's --slot-*): its edge at rest and under the pointer, the shade along its top inside,
 # and the slot that cannot be used now (between the well and the plate, its edge quieter than the plate's seam).
 SLOT_EDGE = "#3a434e"
 SLOT_EDGE_HOVER = "#56616e"
@@ -37,15 +37,15 @@ SLOT_OFF = "#14181d"
 SLOT_OFF_EDGE = "#2b323b"
 # A tick box's and a switch's edge under the pointer (a step past the slot's).
 TICK_EDGE_HOVER = "#8a95a1"
-# A banned account's plate: its edge, the problem's pink at 55 % over the slot (FORMS.md).
+# A banned account's plate: its edge, the problem's pink at 55 % over the slot.
 BAN_EDGE = "#923361"
 DIVIDER = "#2b3035"     # the faint line between two rows of a card (white at 7.5 % on the card, as OpenDMTQ's)
 
 # Text.
 TEXT = "#eef2f6"        # body text
-MUTED = "#aab4bf"       # hints under a setting, a field's name (FORMS.md's ash)
-HINT = "#939eaa"        # what a field takes, under it: dimmer than its name (FORMS.md: 6:1 on a card)
-BAD_INK = "#ff9cc8"     # what is wrong with a field, under it: a pink light enough to read (FORMS.md: 8:1)
+MUTED = "#aab4bf"       # hints under a setting, a field's name (the forms' ash)
+HINT = "#939eaa"        # what a field takes, under it: dimmer than its name (6:1 on a card)
+BAD_INK = "#ff9cc8"     # what is wrong with a field, under it: a pink light enough to read (8:1)
 FAINT = "#7a8592"       # disabled text and small labels (4.5:1 on the page)
 STEP_TO_COME = "#6b7581"  # the guide's big numbers of the steps to come: dimmer than their names, so that only the blue
 #                           ones read as taken or on show (3:1 and more on the page, as large text)
@@ -60,7 +60,7 @@ PINK = "#ff4fa0"        # POP MIXING: a crash, an error, removing for good
 AMBER = "#ffb33d"       # something PLAY will change, a warning
 CYAN = "#5fd3ff"        # the keyboard's place (focus rings)
 
-# The theme's details (_work/theme/THEME.md), measured from TECHNIKA 3's screens and the Platinum Crew site.
+# The theme's details, measured from TECHNIKA 3's screens and the Platinum Crew site.
 # A card's edge as one line: a hairline round it, lit along its top (the light follows the cut corner down its
 # diagonal), a step darker along its foot (the raised plate in one pixel).
 SEAM = "#2b3139"
@@ -123,8 +123,8 @@ FONT_FILES = {(DISPLAY, "normal"): WIDE_FILE, (TEXT_FONT, "normal"): TEXT_FILE, 
 TYPE_STEPS = (9, 10, 11, 12, 13, 17, 18, 19, 21)
 
 # The kinds of card the pages are made of, each page naming its own (widgets.Card's kind), each with a background and
-# a shape of its own so that the kinds tell apart at a glance and in grey (the card identity, _work/theme/CARDS.md, the
-# owner 2026-11-19: "each card a shape and colour fitting its content"): a status panel with lamps (the ready check, the
+# a shape of its own so that the kinds tell apart at a glance and in grey, each
+# shape and colour fitting what the card holds: a status panel with lamps (the ready check, the
 # checks), the member's card (who plays, a DJ's summary), a result panel (the last game, the scores), a settings plate
 # of rows, a step rail (the connection test), an info plate (what openDMT3 is, what to try, a page's word of what
 # stands), a destructive tray (what puts back and takes away), a list sheet (the players). Every kind's look is here
@@ -239,14 +239,14 @@ class Fonts:
         # Scores and counts in the game's heavy figures (Pretendard Bold, bundled; one width each where it has them).
         self.figures = tkfont.Font(root, family=TEXT_FONT, size=11, weight="bold")
         self.small = tkfont.Font(root, family=TEXT_FONT, size=9)                     # hints
-        # A form's words (FORMS.md's launcher mapping): a field's name small and semibold, what is typed in the
-        # sign-in's large fields a step larger than the page's text, a key inside a field (Show) small and semibold,
-        # the sign-in's large key a step larger than a page's.
+        # A form's words (as the sites' forms, in the launcher's sizes): a field's name small and semibold, what is
+        # typed in the sign-in's large fields a step larger than the page's text, a key inside a field (Show) small and
+        # semibold, the sign-in's large key a step larger than a page's.
         self.label = tkfont.Font(root, family=TEXT_BOLD, size=9)                     # a field's name over it
         self.field = tkfont.Font(root, family=TEXT_FONT, size=11)                    # typed in a large field
         self.key = tkfont.Font(root, family=TEXT_BOLD, size=9)                       # a key inside a field
         self.button_lg = tkfont.Font(root, family=TEXT_BOLD, size=11)                # the sign-in's key
-        # A dialog's title tab: English capitals in the wide face in both languages (THEME.md, as the cards' tabs are),
+        # A dialog's title tab: English capitals in the wide face in both languages (as the cards' tabs are),
         # as large as the body by its capitals (a heading is never smaller than the words under it: name_points, the
         # step that is on this screen); a tab with Hangul (a title with no English words) in Pretendard a step larger
         # (tab_font). A list's band and an info plate's caption name their card in it too.
@@ -274,7 +274,7 @@ class Fonts:
 
     def by_script(self, text, wide, hangul):
         """`wide` (a DMT3 Wide font, which has no Hangul) for words it can draw whole, `hangul` (Pretendard at the
-        same height) for words with Hangul: a word's face follows its own letters (the final review's A-13)."""
+        same height) for words with Hangul: a word's face follows its own letters."""
         return hangul if self.has_hangul(text) else wide
 
 

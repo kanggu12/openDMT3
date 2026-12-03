@@ -93,7 +93,7 @@ const adminPages = ['/admin/players', '/admin/crews', '/admin/cabinets', '/admin
       await page.setViewport({width, height});
       // The players' site's top: the server PC is sent on to the admin site's first run.
       await go('/');
-      // Each field's rule under it (FORMS.md): the ID's and the password's hints.
+      // Each field's rule under it: the ID's and the password's hints.
       const hint = await page.evaluate(() => [...document.querySelectorAll('.field-hint')].map(e => e.textContent).join(' ') || null);
       await look(lang, width, 'first-run', '/owner', 'console');
       // The rules of an ID, a DJ name and a password stand under the form before one is broken.

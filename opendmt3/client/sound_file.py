@@ -182,7 +182,7 @@ def unreadable(path, error):
     """A sound file that cannot be read (a folder in its place, no right to read it): the launcher's own values serve,
     said in the log, and the thing is kept beside under another name (core/saving.set_aside, as launcher.json's) so
     that the next write makes a new file the game reads. One another program holds without sharing it (Windows'
-    sharing and lock violations) is left as it is: it reads again in a moment (review round 2)."""
+    sharing and lock violations) is left as it is: it reads again in a moment."""
     if getattr(error, "winerror", None) in (32, 33):
         log.warning("the sound file cannot be read now (%s): the launcher's own values serve this time", error)
         return

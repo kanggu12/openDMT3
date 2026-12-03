@@ -54,7 +54,7 @@ def ask_password(app, found):
     """The password, asked in the launcher's dialog until it opens the archive: (the password, what the archive is
     with it), or (None, None) when the player cancels."""
     w = app.words
-    # Under the field (FORMS.md): nothing at first, then why the last try did not open the archive.
+    # Under the field: nothing at first, then why the last try did not open the archive.
     wrong = None
     while True:
         dialog = dialogs.Dialog(app.root, app.ui, "info", w("unpack.password.title"),

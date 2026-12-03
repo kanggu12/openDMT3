@@ -18,7 +18,7 @@
   </span>
 </div>
 {# The comment: its label with the count of what is typed at its right end (site.js keeps it), and the game's limit
-   under it, as every field's rule stands under its field (FORMS.md). #}
+   under it, as every field's rule stands under its field. #}
 <div class="field comment-field">
   <label class="label" for="card-comment">{{ w("me.card.comment") }}<span class="count" id="comment-count" data-count-for="card-comment" aria-live="polite">{{ comment|length }} / {{ comment_max }}</span></label>
   <input id="card-comment" name="comment" value="{{ comment }}" maxlength="{{ comment_max }}" aria-describedby="comment-count comment-hint">

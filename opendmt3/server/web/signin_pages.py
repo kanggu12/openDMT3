@@ -2,7 +2,7 @@
 pages of signin_tab.py's model, whose API twins are api_signin.py's. Every action is a form post with the page's form
 token; what is done or refused is said by the page's toast.
 
-The pages show facts, not fields (the owner, 11-24 and 11-26): the tab is the ways in as tiles (an icon, a lamp, one
+The pages show facts, not fields: the tab is the ways in as tiles (an icon, a lamp, one
 plain sentence, two facts, the key that opens its page) beside the players' sign-in page as it will look, an empty
 state drawn when there is no service yet, and the invitations as lines; a provider's page is its head (what it is,
 its lamp, its figures) and its settings as rows read as sentences. Every change is made a step at a time in the sheet

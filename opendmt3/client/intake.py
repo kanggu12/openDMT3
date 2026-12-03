@@ -109,8 +109,7 @@ class Found:
 
 def size_words(size):
     """A size for a sentence: "41 GB", "1.5 GB", "720 MB", "1.2 MB" (the same in both languages): one decimal under 10,
-    so that a small archive's progress never reads "1 MB of 1 MB" while its bar is under way (the final review's
-    D-10)."""
+    so that a small archive's progress never reads "1 MB of 1 MB" while its bar is under way."""
     if size >= 10 << 30:
         return "%d GB" % round(size / float(1 << 30))
     if size >= 1 << 30:

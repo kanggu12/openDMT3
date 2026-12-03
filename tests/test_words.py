@@ -81,7 +81,7 @@ CONTRIBUTORS = ("architecture.md", "testing.md", "test-cases.md", "protocol.md")
 # repository's own form of it in the README and the notice).
 ALLOWED = ("openDMT3 contains no game data", "This repository contains no game data",
            "openDMT3에는 게임 데이터가 포함되어 있지 않습니다")
-# The owner's notice word for word, in each language, and the wordings it replaced, which must not come back.
+# The notice word for word, in each language, and the wordings it replaced, which must not come back.
 NOTICE = {"en": "contains no game data. If the copyright holder requests it, this project may be made private or "
                 "shut down.",
           "ko": "openDMT3에는 게임 데이터가 포함되어 있지 않습니다. 저작권자의 요청이 있는 경우 본 프로젝트는 비공개되거나 "

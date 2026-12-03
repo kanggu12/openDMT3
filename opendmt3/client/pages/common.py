@@ -26,8 +26,8 @@ ROWS_THAT_COME = {
 
 
 # The pages that stand together in the menu share one column for their settings' names, as wide as the widest name of
-# any of them in either language: the controls start on one line from page to page, never jumping sideways (the final
-# review's B-17, C-08). By their names' keys (tests/e2e/ui/shots.py checks that the controls line up).
+# any of them in either language: the controls start on one line from page to page, never jumping sideways. By their
+# names' keys (tests/e2e/ui/shots.py checks that the controls line up).
 GROUPS = (("screen", "sound", "controls", "game"), ("about", "help"))
 GROUP_NAMES = {
     "screen": ("screen.mode", "screen.size", "screen.vsync", "screen.pacing", "screen.motion", "screen.songs",
@@ -223,7 +223,7 @@ def database_trouble(app, parent, error, bg=None):
     ui, w = app.ui, app.words
     if app.checks is not None and not any(c.key == "database" for c in app.checks):
         # The page found what the ready check has not yet: the check is made again, and PLAY and the foot follow it
-        # (the final review's B-05: PLAY stayed bright and the foot green under this line).
+        # (PLAY stayed bright and the foot green under this line).
         app.refresh_checks()
     # On the card or the page it is said on.
     bg = bg or parent.cget("bg")

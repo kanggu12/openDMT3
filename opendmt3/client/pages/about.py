@@ -71,8 +71,8 @@ def build_about(app, parent):
     # The version and the look for updates: GENERAL's last row (a card for one key said little but its name).
     widgets.divider(general.body, ui)
     version = updates.shown_version()
-    # The version as the row's name and Check for updates as its control, in the column the rows above use (the
-    # final review's C-08: the button once stood right after the words, on a line of its own).
+    # The version as the row's name and Check for updates as its control, in the column the rows above use (the button
+    # once stood right after the words, on a line of its own).
     box = widgets.setting_row(general.body, ui, w("about.version", v=version),
                               # check is made below: looked up when pressed.
                               lambda p: widgets.Button(p, ui, w("about.check"), lambda: check()))

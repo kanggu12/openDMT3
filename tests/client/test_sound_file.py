@@ -97,7 +97,7 @@ class SoundFileTest(unittest.TestCase):
             self.assertEqual(state.values["master_volume"], 40)
             self.assertEqual(state.sound_waiting, {"master_volume": 40})
             # A sync while the lock is still held (the Sound page drawn, PLAY): the file's older 100 never takes its
-            # place (the review found the slider jumping back here).
+            # place (the slider jumped back here once).
             state.sync_sound()
             self.assertEqual(state.values["master_volume"], 40)
         finally:

@@ -1,4 +1,4 @@
-// The forms (FORMS.md), in the site's own look and words instead of the browser's: a form marked novalidate is checked
+// The forms, in the site's own look and words instead of the browser's: a form marked novalidate is checked
 // here before it goes (a field it needs left empty, data-missing; one its own rules refuse, data-invalid), and what is
 // wrong is said right under that field (.field-error), the field marked for screen readers and given the focus; the
 // server checks the same again and answers the same way. A form that goes shows it on its key (aria-busy, the game's

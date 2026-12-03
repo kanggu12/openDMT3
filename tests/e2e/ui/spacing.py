@@ -4,7 +4,7 @@ and its foot), words over a box they are no part of or right against one beside 
 the box they sit in than its padding, words lying on the page's own field outside any card, and gaps between boxes
 stacked one after another that are off the launcher's spacing scale (SCALE). Also an opened drop-down's list
 (check_list): on the screen whole, clear of its field, over everything at its corners, inside its own card and the
-page's view, and across no other card's edge (CONTEXT.md: what floats never crosses another box's edge).
+page's view, and across no other card's edge (what floats never crosses another box's edge).
 
 shots.py runs check() on every screen it measures, at every size and in both languages; it reads the widgets' places
 from Tk, never from the code that put them there.

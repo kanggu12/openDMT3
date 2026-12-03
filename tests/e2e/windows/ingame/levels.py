@@ -1,5 +1,5 @@
-"""The mix's level at openDMT3's last stage over the same seconds of a song in two games (tests/e2e/windows/ingame.sh,
-the review's L7): the game's own music volume curve, and the music's move by it while the song plays.
+"""The mix's level at openDMT3's last stage over the same seconds of a song in two games (tests/e2e/windows/ingame.sh):
+the game's own music volume curve, and the music's move by it while the song plays.
 
     python3 levels.py REFERENCE_LOG MEASURED_LOG
 

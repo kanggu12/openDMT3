@@ -44,7 +44,7 @@ class Shown:
 
 def failure(w, text):
     """The dialog's words for an update that was not put in: its title, the fact as the heading and what to do (or
-    what followed) under it, never "failed" twice in one glued sentence (the final review's C-05)."""
+    what followed) under it, never "failed" twice in one glued sentence."""
     heading, _, rest = text.partition(". ")
     return w("about.update_failed.title"), heading + ("." if rest else ""), rest or None
 

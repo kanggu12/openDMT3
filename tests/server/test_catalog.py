@@ -350,7 +350,7 @@ class CatalogTest(FolderCase):
 
 @unittest.skipUnless(os.name == "posix", "links and owners as a Linux server has them")
 class LinksTest(FolderCase):
-    """Links someone left in a data folder (the security review's proof 4): the server never writes through one, never
+    """Links someone left in a data folder: the server never writes through one, never
     gives one or what it leads to away, and run as root it writes a folder someone else owns as that owner alone."""
 
     def setUp(self):
@@ -458,7 +458,7 @@ class LinksTest(FolderCase):
 
 
 class SwapTest(unittest.TestCase):
-    """A reading's parts moved into place together or not at all (the security review's proof 6): whatever move fails,
+    """A reading's parts moved into place together or not at all: whatever move fails,
     the song list, the jackets, the DJ cards and the report are all the ones before."""
 
     NAMES = ("catalog.json", "jackets/1.png", "cards.json", "cards/icon/1.png", catalog.READ_FILE)

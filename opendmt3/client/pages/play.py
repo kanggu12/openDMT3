@@ -20,8 +20,8 @@ def where_play_plays(app):
     if state.mode == "server":
         # The server by its address as the player typed it, without the scheme ("192.168.0.10:4730").
         name = urlsplit(state.server_url or "").netloc
-        # No server chosen yet: where the player is going to play, by the choice's own name (the final review's
-        # A-08: the project's tagline said nothing of it).
+        # No server chosen yet: where the player is going to play, by the choice's own name (the project's tagline said
+        # nothing of it).
         return w("play.on.server", name=name) if name else w("online.mode.server")
     return w("play.on.offline")
 
@@ -41,7 +41,7 @@ def _who_plays(app, parent, changed):
             # The database cannot be read: said in place of the list, below.
             trouble = e
     remote_state = app.state.remote or {}
-    # The one whose card goes in, held as the member's platinum card (CARDS.md "member"): this PC's chosen player, or
+    # The one whose card goes in, held as the member's platinum card: this PC's chosen player, or
     # the player signed in on another server; none for a guest, offline or before a sign-in.
     member = None
     if app.state.mode == "this_pc":
@@ -163,8 +163,8 @@ def build_play(app, parent):
 
 def plays_shown(app):
     """How many of the last session's cleared stages LAST GAME lists: three, six where the window is tall (900 logical
-    pixels and more), so a large window shows more of the session rather than an empty half (the final review's
-    A-17); the launcher's own size keeps its three, the most that fit it whole."""
+    pixels and more), so a large window shows more of the session rather than an empty half; the launcher's own size
+    keeps its three, the most that fit it whole."""
     return 6 if app.root.winfo_height() >= app.ui.px(900) else 3
 
 
@@ -188,7 +188,7 @@ def refresh_checks(app):
     for child in box.winfo_children():
         child.destroy()
     ui, w = app.ui, app.words
-    # The status panel's lamp for the whole check (CARDS.md "status"), as the foot says it: an outline while it is
+    # The status panel's lamp for the whole check, as the foot says it: an outline while it is
     # made, pink when something went wrong, amber when something is still to do, green when PLAY can go.
     panel = getattr(app, "check_card", None)
     if panel is not None and panel.winfo_exists() and _inside(box, panel):
@@ -221,7 +221,7 @@ def refresh_checks(app):
     for check in app.checks:
         name = w("check." + check.key)
         # The folder line shows where the game is, which is what a player wants to confirm: under its name, broken
-        # after its folders' separators, never inside a folder's name ("TECHNIKA / 3" once: the final review's W-07).
+        # after its folders' separators, never inside a folder's name ("TECHNIKA / 3" once).
         path = check.detail if check.key == "folder" and check.ok else None
         link = None
         if check.ok:
@@ -234,7 +234,7 @@ def refresh_checks(app):
             name = "%s  ·  %s" % (name, w("play.will_change"))
         else:
             # Pink for what went wrong; amber, lit, for what is still to do (signing in, choosing a server, closing
-            # the game): the foot says it in the same colour (app.not_ready_tone; the final review's A-05).
+            # the game): the foot says it in the same colour (app.not_ready_tone).
             state = "bad" if actions.failing(check) else "todo"
             action = (lambda p=check.page: app.go(p)) if check.page else None
             # The link is named after where it leads: the GAME page's client data, the ONLINE page's sign-in.

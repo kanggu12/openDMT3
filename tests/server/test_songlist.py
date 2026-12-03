@@ -31,7 +31,7 @@ def tree(folder):
 
 def many(path, count, said=None):
     """A zip of one stored empty entry and `count` central directory records naming it, whose end records say `said`
-    entries (`count` by default), with zip64's records past 65535: the security review's proof 7 made smaller."""
+    entries (`count` by default), with zip64's records past 65535."""
     import struct
     said = count if said is None else said
     name = b"a"

@@ -28,7 +28,7 @@ ADDRESS = "127.0.0.1"
 EVERY_ADDRESS = "0.0.0.0"
 # The site's port, as on a server; when another program holds it, any free port (the launcher passes the address).
 WEB_PORT = 4730
-# The admin site's usual port (ADMIN-SITE.md): on this PC's own address only, the next free one when it is taken.
+# The admin site's usual port: on this PC's own address only, the next free one when it is taken.
 ADMIN_PORT = 4731
 
 
@@ -216,7 +216,7 @@ class BuiltinServer:
         except OSError:
             # Another program (a server, another launcher's site) has the usual port: any free one will do.
             listener.bind((self.listen_address, 0))
-        # The admin site on this PC's own address only, whatever the site listens on (ADMIN-SITE.md), its usual port or
+        # The admin site on this PC's own address only, whatever the site listens on, its usual port or
         # any free one.
         admin = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:

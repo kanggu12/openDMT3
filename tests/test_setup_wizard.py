@@ -577,7 +577,7 @@ class PlainPromptsTest(unittest.TestCase):
 
 
 class RunAgainTest(unittest.TestCase):
-    """The wizard on a server set up before (the second operations review of 0.4.0, M2 and L1): every answer starts as
+    """The wizard on a server set up before: every answer starts as
     the server has it, so Enter through every page changes nothing, and the pages say this server's own ports and
     what its image step did."""
 

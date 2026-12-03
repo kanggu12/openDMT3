@@ -13,7 +13,7 @@
 //   askew         a button whose words are not in its middle or are larger than it (a link made to look like a button
 //                 lost the box that centres its words, and they rose to its top edge beside two buttons that kept it);
 //   forms         a field with no label, a slot not of the forms' heights (34, 42, 44, 48), the browser's own list or
-//                 tick, a rule in a bracketed placeholder, a field marked wrong with no words under it (FORMS.md);
+//                 tick, a rule in a bracketed placeholder, a field marked wrong with no words under it;
 //   wraps         a number or a date that breaks over two lines (2026-11- over 17 09:30, 1 over 2), a figure parted
 //                 from its unit (7.8 over GB) or a time from its date: each is read whole, so it lies on one line; and
 //                 a word broken inside itself (syste over m), its column or part squeezed under it;
@@ -208,7 +208,7 @@ const layout = page => page.evaluate(() => {
                    ' than its padding (' + Math.round(near[0][1]) + ' of ' + parseFloat(near[0][2]) + ' px)');
     }
   }
-  // ---- forms (FORMS.md): every field a person types in or picks from has its label, the slot's own heights, the
+  // ---- forms: every field a person types in or picks from has its label, the slot's own heights, the
   // site's own list and tick (never the browser's), no rule written as a placeholder in brackets, and a field marked
   // wrong has its words under it.
   const forms = [];
@@ -440,7 +440,7 @@ const frame = async (page, kind) => {
   return faults;
 };
 
-// The page's composition, measured (the owner's rules of 11-19: a page is composed, not boxes stacked; every text and key
+// The page's composition, measured (a page is composed, not boxes stacked; every text and key
 // measured), in the browser. Each is a short list of what was found (empty: nothing):
 //
 //   keys      a key not of its role's height or side padding (main and ordinary keys are the page's controls' height,

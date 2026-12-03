@@ -1022,8 +1022,8 @@ class WizardDockerPageTest(unittest.TestCase):
         self.assertEqual([c[0] for c in self.checks(image_here=True)], ["docker", "compose", "image", "port"])
 
 
-class OperationsReviewTest(RecordedDocker):
-    """What the operations review of 0.4.0 found in ./dmt3, each kept from coming back: the setup's image, the players'
+class OperationsTest(RecordedDocker):
+    """Running a server with ./dmt3, each case once wrong and kept from coming back: the setup's image, the players'
     address on a new port, the last backup's rights, Caddy's volumes on removal, the address after expose --off, the
     router's ports, and the setup's own failures."""
 
@@ -1309,8 +1309,8 @@ class AdminSiteTest(RecordedDocker):
         self.assertIn("The admin pages: y.", " ".join(self.said))
 
 
-class OperationsReview2Test(RecordedDocker):
-    """What the second operations review of 0.4.0 found in ./dmt3 (review040/ops2.md), each kept from coming back: what
+class OperationsEdgesTest(RecordedDocker):
+    """More of running a server with ./dmt3, each case once wrong and kept from coming back: what
     the container is told about the admin port, a site's or game's port of 4731 from before the admin pages, the
     image of a setup that could get none, an image older than its clone, the admin line's address, and Caddy's ports
     beside the admin port. .env, the Caddyfile's folder and Docker are the test's own, as in RecordedDocker."""

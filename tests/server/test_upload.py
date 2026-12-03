@@ -377,7 +377,7 @@ def streamed(app, path, cookie, content_type, pieces, client=("203.0.113.5", 500
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class FormBodyTest(ApiBase):
     """A form's body read as it comes, never past the room it has: a player's picture forms and the admin's upload
-    forms stop reading a few bytes past it, whatever the client goes on sending (the review's attack sent hundreds of
+    forms stop reading a few bytes past it, whatever the client goes on sending (an attack sends hundreds of
     megabytes in chunks; here each piece is counted as the app reads it)."""
 
     # A piece of a body as the network brings it.

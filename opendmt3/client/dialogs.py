@@ -24,7 +24,7 @@ from opendmt3.client import art, snapshot, theme, widgets
 log = logging.getLogger("opendmt3.launcher")
 
 # Each kind: its colour (the stripes along the track of work under way), its tab (top and bottom of the gradient;
-# dark words on it) and the look of its main button (art.BUTTON_LOOKS). The colours by meaning (the final review): the
+# dark words on it) and the look of its main button (art.BUTTON_LOOKS). The colours by meaning: the
 # main key is always blue, as openDMT3's own parts are; the tab carries the tone: blue for a step, amber for something
 # to look at before going on (a question that changes or removes something), pink only for what went wrong. A question
 # that removes something for good ("danger") starts on Cancel.
@@ -128,7 +128,7 @@ class Dialog:
         self.title, self.message, self.detail = title, message, detail
         self.buttons = list(buttons)
         # A text field in the panel (a password: its words hidden), whose words the main button takes (value), and what
-        # is wrong with what was typed there last, under it (FORMS.md: the problem's lamp, then the words).
+        # is wrong with what was typed there last, under it (the problem's lamp, then the words).
         self.field, self.value, self._entry, self.field_error = field, "", None, field_error
         # Where Tab stops in the dialog's field (its words, then a password's Show key), so that Tab and Shift+Tab go
         # round inside the dialog: never to the page under it (_trap_field).
@@ -391,7 +391,7 @@ class Dialog:
 
     def _track(self, track):
         """The progress track: while the share done is not known, the whole track in the dialog's colour with the
-        game's moving stripes over it, as a busy key has them (FORMS.md): work going on, never a part done (a light
+        game's moving stripes over it, as a busy key has them: work going on, never a part done (a light
         sweeping part of the track read as a bar a third full)."""
         c = self.canvas
         left, top, right, bottom = track
@@ -454,7 +454,7 @@ class Dialog:
         # The ring shows where the keyboard is: off the buttons while it is in the dialog's field or on the window's own
         # keys (one keyboard mark on the screen, never two).
         # Tk tells the canvas of focus that goes to its field too (a FocusIn "on the way" to a child): the ring follows
-        # where the keyboard really is, never the event alone (the final review's C-07: two rings, field and Save).
+        # where the keyboard really is, never the event alone (two rings, field and Save).
         c.bind("<FocusIn>", lambda e: self._ring_follows_focus(), add="+")
         c.bind("<FocusOut>", lambda e: self._ring_follows_focus(), add="+")
         # The page underneath must not scroll while the dialog is up.
@@ -500,7 +500,7 @@ class Dialog:
         self._jobs.clear()
 
     def tab_words(self):
-        """The tab's name: English capitals in both languages, as a card's name (THEME.md), one word set for every
+        """The tab's name: English capitals in both languages, as a card's name, one word set for every
         window."""
         from opendmt3.client import i18n
         return i18n.english_of(self.title).upper()
@@ -530,7 +530,7 @@ class Dialog:
     def _trap_field(self, field):
         """Tab from the dialog's field goes on inside the dialog: from its words to a password's Show key, then to the
         buttons, and Shift+Tab back; the buttons' Tab comes round to the field (tab). Tk's own order would go on to the
-        page under the dialog, whose keys the dialog's grab does not hold (review round 2)."""
+        page under the dialog, whose keys the dialog's grab does not hold."""
         stops = [field.entry if hasattr(field, "entry") and not callable(field.entry) else field]
         if getattr(field, "toggle", None) is not None:
             stops.append(field.toggle)
@@ -795,7 +795,7 @@ def window_root(title="openDMT3", language="en", label="LAUNCHER"):
         key.bind("<Tab>", lambda e, i=i: _tab_from_key(root, keys, i, 1))
         for back in ("<Shift-Tab>", "<ISO_Left_Tab>"):
             key.bind(back, lambda e, i=i: _tab_from_key(root, keys, i, -1))
-        # Esc does what it does elsewhere in the window: the dialog's (review round 2, #7).
+        # Esc does what it does elsewhere in the window: the dialog's.
         key.bind("<Escape>", lambda e: _escape_from_key(root))
     for grip in (head, mark):
         grip.bind("<ButtonPress-1>", lambda e: _drag(root))
@@ -997,7 +997,7 @@ class PathDialog(Dialog):
         px, c, fonts = self.ui.px, self.canvas, self.ui.fonts
         panel_w, panel_h = lay["panel"]
         top = lay["buttons"][0][1]
-        # FORMS.md's stacked field: its name in the forms' small semibold ash, 6 px over a page's slot (34 px), and the
+        # A stacked field: its name in the forms' small semibold ash, 6 px over a page's slot (34 px), and the
         # dialog's gap under it to the buttons.
         name_h = fonts.label.metrics("linespace")
         box = px(widgets.Field.HEIGHTS["md"])

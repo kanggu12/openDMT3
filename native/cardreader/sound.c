@@ -849,7 +849,7 @@ void sound_summary(void)
     if (!g_watch)
         return;
     /* Every stream playing now: how far it is (in ms) and against which frame it started, and its volume: the game's
-     * own (how it applies setting.ini's bgm_volume to a song's music: the review's L7) and the one it plays at. */
+     * own (how it applies setting.ini's bgm_volume to a song's music) and the one it plays at. */
     int streams = 0;
     for (int k = 0; k < g_nmusic; k++) {
         Watched *w = &g_w[g_music[k]];

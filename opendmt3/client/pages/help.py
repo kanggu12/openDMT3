@@ -44,8 +44,8 @@ def build_help(app, parent):
         said = widgets.label(line, ui, w(key))
         said.pack(side="left")
         if page:
-            # The setting the line names, by its own name on its page, right after the sentence (the final review's
-            # C-09: a page's name at the card's far end said nothing of what it does); it opens the page on it.
+            # The setting the line names, by its own name on its page, right after the sentence (a page's name at the
+            # card's far end said nothing of what it does); it opens the page on it.
             to = widgets.link(line, ui, w(key + ".go"), lambda p=page, s=setting: app.go_to_setting(p, w(s)))
             to.pack(side="left", anchor="n", padx=(ui.px(8), 0))
             beside = (to,)

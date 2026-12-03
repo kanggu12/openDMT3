@@ -47,7 +47,7 @@ from opendmt3.core import errors, language
 from opendmt3.server.services import accounts, activity, backups, catalog, notify, records, songlist, sources, spool
 
 WEB_PORT = 4730
-# The admin pages' own port (ADMIN-SITE.md): the players' site's next.
+# The admin pages' own port: the players' site's next.
 ADMIN_PORT = 4731
 # The words an environment variable says "on" with (OPENDMT3_ADMIN_ON_SITE_PORT), in any case.
 ON_WORDS = ("1", "true", "yes", "on")
@@ -339,7 +339,7 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
         from opendmt3.server.web.app import Site, create_admin_app, create_app
         # The game folder only when it is there: an empty mount point offers no button.
         game_folder = args.game if args.game and os.path.isdir(args.game) else None
-        # Where the admin pages are (ADMIN-SITE.md): a site of their own on --admin-port (the site's port answers
+        # Where the admin pages are: a site of their own on --admin-port (the site's port answers
         # their old addresses), and on the site's port too with --admin-on-site-port.
         admin = admin_address(args)
         site = Site(data, game_server=game, game_port=game.port, game_folder=game_folder,
@@ -703,7 +703,7 @@ def parser():
     p.add_argument("--web-port", type=int, default=int(os.environ.get("OPENDMT3_WEB_PORT") or WEB_PORT),
                    help="the site's port, for the players' site and the API (0: no site, and no admin pages; or "
                         "OPENDMT3_WEB_PORT)")
-    # The admin pages, a site of their own (ADMIN-SITE.md): on this PC alone unless the owner opens them.
+    # The admin pages, a site of their own: on this PC alone unless the owner opens them.
     p.add_argument("--admin-port", type=int, default=int(os.environ.get("OPENDMT3_ADMIN_PORT") or ADMIN_PORT),
                    help="the admin pages' own port (0: none; or OPENDMT3_ADMIN_PORT)")
     p.add_argument("--admin-host", metavar="ADDRESS", default=os.environ.get("OPENDMT3_ADMIN_HOST") or "127.0.0.1",

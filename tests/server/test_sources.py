@@ -107,7 +107,7 @@ def seven_z(path):
 def twice_zip(path, second):
     """A zip of a game folder's three telling entries (a program, the settings' file, the song list's file), and
     `second`, one more entry of the song list's file under the same name or one differing in letter case (None:
-    none), as the security review's proof 5 made it."""
+    none)."""
     import warnings
     with warnings.catch_warnings():
         # Python's zip writer warns of a name twice; the archive is made so on purpose.
@@ -123,7 +123,7 @@ def twice_zip(path, second):
 
 def lying_gzip(path, real=8 << 20, said=1000):
     """A gzip of `real` zero bytes whose last bytes say `said` (its check of the real bytes kept, so only the size
-    lies), as the security review's proof made it."""
+    lies)."""
     import struct
     import zlib as z
     packer = z.compressobj(9, z.DEFLATED, -15)
@@ -455,7 +455,7 @@ class FormsTest(GameCase):
 class SevenZipRunsTest(unittest.TestCase):
     """7-Zip as the reading runs it: the password on its standard input, never on its command line; every name after
     "--" or in a list file, so none is read as a switch; and what it writes held to what the entries said (the
-    security review's proofs 1, 3 and 8, made up here)."""
+    archives made up here)."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

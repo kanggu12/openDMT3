@@ -1,4 +1,4 @@
-"""Tests for the pages composed rather than stacked (the owner's rules of 11-19), as the server's answers show them: the
+"""Tests for the pages composed rather than stacked, as the server's answers show them: the
 notices under the page's head (its stage flush under the bar), each admin page's head of figures before its groups, the
 Status page's groups in pairs and its two settings as rows of one group, the Backups page's main key in its title row,
 no box that holds one key or one fact (every play reset, the invite, the connected cabinets, a player deleted), the
@@ -245,7 +245,7 @@ class KeysAndTypeTest(unittest.TestCase):
 
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class CardKindsTest(AdminSiteBase):
-    """Each card takes its kind by one modifier (_work/theme/CARDS.md): its face and shape follow what it holds."""
+    """Each card takes its kind by one modifier: its face and shape follow what it holds."""
 
     def kinds(self, page):
         """Each card's kind on a page, in its order (a card with none is a settings plate)."""

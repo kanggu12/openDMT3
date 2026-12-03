@@ -409,8 +409,8 @@ class SongListPagesTest(SiteBase):
         self.assertEqual(r.status_code, 403)
 
     def test_an_archive_with_a_name_twice_is_refused_in_words_never_with_a_path(self):
-        # The security review's proof 5 through the API: refused (400) with the entry's line, where it was a 409 that
-        # said a FileExistsError with a path of the server's.
+        # The archive that holds a name twice, through the API: refused (400) with the entry's line, where it was a 409
+        # that said a FileExistsError with a path of the server's.
         from tests.server.test_sources import twice_zip
         self.admin()
         archive = twice_zip(os.path.join(self.tmp, "technika.zip"), "g/pack/DiscInfo.pak")
@@ -1310,7 +1310,7 @@ class SignInPageTest(SiteBase):
     def test_a_wrong_password_keeps_the_id_but_never_the_password(self):
         self.make()
         page = self.sign_in(self.client, password="wrongpass1").text
-        # One sentence for a wrong ID and a wrong password, under the password's field (FORMS.md: the site never tells
+        # One sentence for a wrong ID and a wrong password, under the password's field (the site never tells
         # which).
         self.assertIn('<span class="field-error" id="signin-password-error" role="alert">The ID or the password is '
                       'wrong.</span>', page)
@@ -1656,7 +1656,7 @@ class NewRecordsSqlTest(unittest.TestCase):
 
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class StatesTest(SiteBase):
-    """The pages in the states a first walk through the site meets (the words and screens review): each line true in
+    """The pages in the states a first walk through the site meets: each line true in
     the state it is shown in, and each change asked first that takes something away."""
 
     def api(self, method, path):

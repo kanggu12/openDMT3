@@ -239,7 +239,7 @@ TEXT = {
     "admin.players": ("Players", "플레이어"),
     "admin.cabinets": ("Cabinets", "기체"),
     "admin.connected": ("Connected", "접속"),
-    # The admin site (ADMIN-SITE.md): its door's line, the refusal of an account without admin rights, who is signed in,
+    # The admin site: its door's line, the refusal of an account without admin rights, who is signed in,
     # and the rail under its band (English in the band's capitals: site.css).
     "admin.door": ("The server's admin pages", "서버 관리 페이지"),
     "admin.signin.rights": ("This account has no admin rights.", "관리 권한이 없는 계정입니다."),

@@ -135,7 +135,7 @@ class Guide:
 
         question = question_of(key)
         # The line under the title as wide as the shards leave the head (no discs here), and the head one height for
-        # every step, the tallest's: Next never moves the cards up or down (the final review's A-10, W-03).
+        # every step, the tallest's: Next never moves the cards up or down.
         sub_width = max(px(300), int(width * 0.66))
         tallest = max(self.app.head_height(question_of(step), sub_width) for step in STEPS)
         # The same stage as every page's (one composition), in the title screen's blue.

@@ -868,7 +868,7 @@ unsigned sound_values_parse(const char *text, SoundValues *s, int *refused, cons
  * needed is at most strlen(old) + SOUND_VALUES * 24 + 1. */
 int sound_values_merge(const char *old, const SoundValues *s, unsigned changed, char *out, int size);
 
-/* The game's own volume curve, measured at the last stage (the review's L7: the tutorial's music at
+/* The game's own volume curve, measured at the last stage (the tutorial's music at
  * setting.ini's bgm_volume 96, 64 and 32 came out 4.88, 11.96 and 24.04 dB under 127, within 0.1 dB of this): the
  * value setting.ini gets for a percent (the launcher's values.to_game_volume: never 0), and its gain in dB,
  * 40 log10(value / 127), twice an amplitude's. The game applies bgm_volume to a song's music only (its menus' loops and

@@ -522,8 +522,8 @@ class SevenZipWordsTest(unittest.TestCase):
 class LauncherSevenZipTest(unittest.TestCase):
     """The launcher's own 7-Zip runs (unpack.Run): the password on 7-Zip's standard input, never on its command line;
     an entry's name never read as a switch; what 7-Zip writes held to what the entries said; a compressed stream that
-    says its size only at its end, and an entry without a size, refused on the card (the security review's proofs 1b,
-    3 and 8, made up here)."""
+    says its size only at its end, and an entry without a size, refused on the card (the archives
+    made up here)."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -667,7 +667,7 @@ class NamesTest(unittest.TestCase):
         self.assertEqual(intake.size_words(720 << 20), "720 MB")
 
     def test_small_sizes_keep_a_decimal(self):
-        # Under 10 MB a whole number said "1 MB of 1 MB" while the bar stood at 40 % (the final review's D-10).
+        # Under 10 MB a whole number said "1 MB of 1 MB" while the bar stood at 40 %.
         self.assertEqual(intake.size_words(int(0.4 * (1 << 20))), "0.4 MB")
         self.assertEqual(intake.size_words(int(1.2 * (1 << 20))), "1.2 MB")
         self.assertEqual(intake.size_words(int(9.94 * (1 << 20))), "9.9 MB")
@@ -920,7 +920,7 @@ class CommandLineTest(ArchivesCase):
 
 class OwnFilesTest(unittest.TestCase):
     """openDMT3's own downloads (the launcher's portable zip, the server's packages, the LGPL sources) are never client
-    data, told by what they hold, whatever their file is called (the final review's W-01: DISC CHECK offered the
+    data, told by what they hold, whatever their file is called (DISC CHECK offered the
     launcher's portable zip, which holds a library's .zip, as client data to unpack)."""
 
     def setUp(self):

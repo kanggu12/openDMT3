@@ -1,5 +1,5 @@
 """The stage behind every page head: one composition for the launcher and both sites, as TECHNIKA 3's backgrounds and
-the Platinum Crew site's page heads are drawn (measured, _work/theme/THEME.md): a faceted ground of charcoal
+the Platinum Crew site's page heads are drawn (measured): a faceted ground of charcoal
 triangles, long shards over it, most of it without colour, the section's colour in four pieces near the light, a
 spotlight from above behind the title, and a fade from the left so the title stands on plain metal.
 

@@ -783,7 +783,7 @@ class UpdateDialogsTest(unittest.TestCase):
                 self.assertEqual((self.told, app.closed), ([], [True]))
 
     def test_an_update_that_is_refused_is_told_in_the_launchers_own_dialog(self):
-        # The fact as the heading, what to do (or what followed) under it (the final review's C-05): never "failed"
+        # The fact as the heading, what to do (or what followed) under it: never "failed"
         # twice in one glued sentence.
         refusals = {
             UNSIGNED: {"en": ("The update to 9.9.9 is not signed by the openDMT3 project.", "It was not installed."),

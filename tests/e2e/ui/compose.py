@@ -1,7 +1,6 @@
-"""The page's composition and its words, measured, so that what the owner looks at on their own screen is a fault the
-UI check finds, not an opinion (the owner on the sister launcher at 150 %, 2026-11-19: keys and words sized, aligned
-and laid out as they should be, every word's size, padding, margin and alignment; the decoration never ending at a
-card's corner or in the gap between cards).
+"""The page's composition and its words, measured, so that what looks wrong on a screen is a fault the UI check
+finds, never an opinion: keys and words sized, aligned and laid out as they should be at 150 % too, every word's size,
+padding, margin and alignment; the decoration never ending at a card's corner or in the gap between cards.
 
   problems = compose.check(app, name, screen_pixel)     (a list of words, empty when all is well)
   problems = compose.check_dialog(dialog, ui, name)
@@ -393,7 +392,7 @@ def decoration(root, ui, name, screen_pixel):
 
 def corner_clear(root, ui, name):
     """No control (a key, a switch, a choice, a field) and no tag in a card's cut corner: each stays out of the square
-    at the card's top right as wide and as tall as the cut and the card's own padding together (the owner, twice: a key
+    at the card's top right as wide and as tall as the cut and the card's own padding together (a key
     in the 45-degree cut, or flush against it, is the corner handled awkwardly)."""
     problems = []
     room = ui.px(CARD_PAD)
@@ -447,7 +446,7 @@ def row_bottoms(root, ui, name):
 
 
 def status_lamp(app, name):
-    """A status panel's lamp says the whole check as the foot does (CARDS.md "status"): green when PLAY can go, amber
+    """A status panel's lamp says the whole check as the foot does ("status"): green when PLAY can go, amber
     when something is still to do, pink when something went wrong, an outline while the check is made."""
     from opendmt3.client import actions
     panel = getattr(app, "check_card", None)

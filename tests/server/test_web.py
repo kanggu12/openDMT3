@@ -1003,7 +1003,7 @@ class RankingsTest(WebBase):
 
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class AttackTest(WebBase):
-    """The site's answers to what the security review tried: each attack, then that it is refused."""
+    """The site's answers to attacks: each one, then that it is refused."""
 
     def api_sign_in(self, client, login_id="NOVA", password="pass1234"):
         return client.post("/api/v1/session", json={"login_id": login_id, "password": password})
@@ -1072,7 +1072,7 @@ class AttackTest(WebBase):
             busy = asyncio.ensure_future(pauses(done.is_set))
             transport = httpx.ASGITransport(app=self.app, client=(address, 50000))
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-                # The review's attack: ten sign-ins at once with a right password (never counted as wrong).
+                # An attack: ten sign-ins at once with a right password (never counted as wrong).
                 answers = await asyncio.gather(*[client.post("/api/v1/session", json={"login_id": "NOVA",
                                                                                        "password": "pass1234"})
                                                  for _ in range(10)])
@@ -1155,7 +1155,7 @@ class AttackTest(WebBase):
             checks.append(threading.get_ident())
             return real(stored, digest)
 
-        # The review's: a banned player at a game centre (one address) signing in with the right password, again and
+        # A banned player at a game centre (one address) signing in with the right password, again and
         # again, on the site and in the launcher.
         centre = self.client_at("198.51.100.50")
         tries = web_app.TRIES + 2
@@ -1166,7 +1166,7 @@ class AttackTest(WebBase):
                                  (403, "banned", "Made-up reason"))
                 page = self.sign_in(centre, "RIO")
                 self.assertEqual(page.status_code, 403)
-                # The sign-in page's plate for a banned account, with the owner's reason (FORMS.md).
+                # The sign-in page's plate for a banned account, with the owner's reason.
                 self.assertIn('<p class="held-head">This account is banned</p>', page.text)
                 self.assertIn("Made-up reason", page.text)
         # One check of the password each (the reason said from that check, never from a second one).
@@ -1218,7 +1218,7 @@ class AttackTest(WebBase):
     # ------------------------------------------------------------------------------ behind a proxy
 
     def test_a_forwarded_request_is_never_from_this_pc(self):
-        # The review's attack: from 127.0.0.1 (a proxy on this PC), saying it is 127.0.0.1, at 127.0.0.1.
+        # An attack: from 127.0.0.1 (a proxy on this PC), saying it is 127.0.0.1, at 127.0.0.1.
         forged = {"X-Forwarded-For": "127.0.0.1"}
         r = self.local.get("/owner", headers=forged, follow_redirects=False)
         self.assertEqual((r.status_code, r.headers["location"]), (303, "/signin"))

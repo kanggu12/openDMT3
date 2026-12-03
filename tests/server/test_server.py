@@ -631,7 +631,7 @@ class CardLoginTest(LoopTest):
         self.server.data = self.tmp
 
     def forged(self, i, mode=0, songs=None):
-        """A 0x6e as exp3 of the review sent: any mode, made-up songs, the highest score there is."""
+        """A made-up 0x6e: any mode, made-up songs, the highest score there is."""
         msg = bytearray(155)
         msg[0] = 0x6E
         struct.pack_into("<IBB", msg, 8, self.row["id"], mode, 1)
@@ -658,7 +658,7 @@ class CardLoginTest(LoopTest):
         await self.card(self.row["card"])
         await self.login_answer()
         with self.assertLogs("opendmt3.server", level="INFO") as logs:
-            # The review's attack: hundreds of results on one login, every mode the game has, the top score.
+            # An attack: hundreds of results on one login, every mode the game has, the top score.
             for i in range(200):
                 self.client.write(self.forged(i, mode=i % 5), flush=True)
             await self.client.writer.drain()

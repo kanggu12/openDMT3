@@ -567,9 +567,9 @@ class WrapTest(unittest.TestCase):
         self.assertGreaterEqual(dialogs.balanced_width(font, text, 600), font.measure(text.split("\n")[1]))
 
 
-class FinalReviewTest(unittest.TestCase):
-    """The launcher's final review (0.4.0): paths broken after their separators, the same jackets for the same folder,
-    the status line held to its lines, and a row of choices that fits its room."""
+class PathsAndLinesTest(unittest.TestCase):
+    """The launcher's words and pictures in their places: paths broken after their separators, the same jackets for the
+    same folder, the status line held to its lines, and a row of choices that fits its room."""
 
     class Font:
         """Every character 10 pixels wide."""
@@ -577,7 +577,7 @@ class FinalReviewTest(unittest.TestCase):
             return 10 * len(text)
 
     def test_a_path_breaks_after_a_separator_never_inside_a_name(self):
-        # W-07: "drive d" once came apart at its space.
+        # "drive d" once came apart at its space.
         path = "C:\\Games\\TECHNIKA 3 (International Final Version)\\drive d\\DMT3"
         lines = widgets.wrap_path(self.Font(), path, 420).split("\n")
         self.assertEqual("".join(lines), path)
@@ -590,7 +590,7 @@ class FinalReviewTest(unittest.TestCase):
         self.assertEqual(widgets.wrap_path(self.Font(), "C:\\a", 500), "C:\\a")
 
     def test_the_same_folder_shows_the_same_jackets(self):
-        # A-15: DISC CHECK draws three, the PLAY head four of which the GAME page's card shows three: the same day's
+        # DISC CHECK draws three, the PLAY head four of which the GAME page's card shows three: the same day's
         # pick starts with the same ones.
         import io
         from PIL import Image
@@ -627,7 +627,7 @@ class FinalReviewTest(unittest.TestCase):
         self.assertEqual(three, four[:3])
 
     def test_the_status_line_keeps_to_three_lines(self):
-        # A-01: the menu above keeps the room of three lines; a longer line ends in an ellipsis.
+        # the menu above keeps the room of three lines; a longer line ends in an ellipsis.
         from opendmt3.client import app
         text = " ".join(["word"] * 40)
         shown = app.clip_lines(self.Font(), text, 100)
@@ -636,7 +636,7 @@ class FinalReviewTest(unittest.TestCase):
         self.assertEqual(app.clip_lines(self.Font(), "short line", 100), "short line")
 
     def test_korean_lines_never_break_inside_a_phrase(self):
-        # C-03: "설치 / 프로그램", "준비하는 / 중입니다", "할 수 / 없습니다", "(약 / 14 MB)" came apart in dialogs.
+        # "설치 / 프로그램", "준비하는 / 중입니다", "할 수 / 없습니다", "(약 / 14 MB)" came apart in dialogs.
         from opendmt3.client import i18n
         ko = i18n.Words("ko")
         nbsp = i18n.NBSP
@@ -658,7 +658,7 @@ class FinalReviewTest(unittest.TestCase):
         self.assertEqual(i18n.english_of(ko("songlist.send.title")), i18n.TEXT["songlist.send.title"][0])
 
     def test_a_name_is_its_own_entrys_english_in_both_languages(self):
-        # A card's and a dialog's name are English capitals in both languages (THEME.md), read back from the words
+        # A card's and a dialog's name are English capitals in both languages, read back from the words
         # they were given. Two entries can share their Korean words (업데이트: Updates and Update; 설치: Setup and
         # Install; 게임 파일: The game's files and Game files; 플레이: You play and Play): the name is still its own
         # entry's, so the installer's first step says INSTALL and GAME's card GAME FILES in Korean as in English.
@@ -682,7 +682,7 @@ class FinalReviewTest(unittest.TestCase):
         self.assertEqual(art.SECTION_LOOKS["star"], "star")
 
     def test_a_row_of_choices_fits_its_room(self):
-        # B-01: the fifth upscale filter was cut by the card's edge at the smallest window.
+        # the fifth upscale filter was cut by the card's edge at the smallest window.
         texts = ["Nearest", "Bilinear", "Bicubic", "Lanczos", "Anime4K"]
         colours = theme.SECTION_COLOURS["technika"]
         wide, _ = art.choice_row(texts, 0, None, colours)
@@ -791,7 +791,7 @@ class ComposeTest(unittest.TestCase):
         self.assertGreater(hangul[1], bottom)
 
     def test_a_cards_name_is_no_smaller_than_the_body(self):
-        # The owner's rule (2026-11-19): no heading smaller than the body under it.
+        # No heading smaller than the body under it.
         for scale in (1.0, 1.5, 2.0):
             plate = art.ink_band(theme.WIDE_FILE, art.PLATE_TEXT * scale, "READY CHECK")
             body = art.ink_band(theme.TEXT_FILE, 10 * 96 / 72.0 * scale, "H")
@@ -832,7 +832,7 @@ class ComposeTest(unittest.TestCase):
         self.assertLessEqual(named, set(theme.CARD_KINDS), named - set(theme.CARD_KINDS))
 
     def test_the_kinds_tell_apart_in_grey_and_the_member_card_reads(self):
-        # CARDS.md: raised plates lit from above, sunken ones shaded at the top and lit at the foot.
+        # The kinds' faces: raised plates lit from above, sunken ones shaded at the top and lit at the foot.
         def grey(colour):
             r, g, b = (int(colour[i:i + 2], 16) for i in (1, 3, 5))
             return 0.2126 * r + 0.7152 * g + 0.0722 * b

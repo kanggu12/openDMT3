@@ -1,4 +1,4 @@
-"""Tests for the admin pages as a site of their own (ADMIN-SITE.md): the players' port answering their old addresses (a
+"""Tests for the admin pages as a site of their own: the players' port answering their old addresses (a
 308 on the server PC, the players' "not here" anywhere else), the admin site's own door that lets only admins in, each
 site's own cookies (neither opens the other), the round of sign-ins the two share, the admin site's headers, the API on
 both ports, the first run on the admin site, the players' footer's way to the admin pages, the admin site's links to the
@@ -350,13 +350,13 @@ def at(app, address, base="http://testserver"):
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class LockoutTest(AdminSiteBase):
     """Each site's door counts its own wrong passwords, and the admin door never holds back the visits the server knows
-    are this PC's own (the second review's V1: in Docker anyone could keep the owner out of the admin site)."""
+    are this PC's own (in Docker anyone could keep the owner out of the admin site)."""
 
     def test_wrong_passwords_at_one_door_never_hold_the_other(self):
         from opendmt3.server.web import app as web_app
         self.admin()
         self.make("RIO", dj="RIO")
-        # The review's: ten wrong passwords for BOSS at the players' door, from anyone's addresses.
+        # Ten wrong passwords for BOSS at the players' door, from anyone's addresses.
         for n in range(web_app.ID_TRIES):
             self.assertEqual(self.sign_in(at(self.app, "198.51.100.%d" % n), "BOSS", "nope1234").status_code, 401)
         # The players' door holds BOSS now; the admin door does not, from another PC of the network either.
@@ -472,7 +472,7 @@ class LockoutTest(AdminSiteBase):
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class InAContainerTest(AdminSiteBase):
     """In a container the server PC's browser comes from the Docker gateway: the name it asks for (this PC's own) says
-    it is the server PC, for the way to the admin site alone (the second review's V2)."""
+    it is the server PC, for the way to the admin site alone."""
 
     def setUp(self):
         super().setUp()
@@ -552,7 +552,7 @@ class OpenAdminSiteTest(AdminSiteBase):
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class FramesTest(AdminSiteBase):
     """No page of either site is framed by another site's, and the admin pages carry the admin site's headers whichever
-    listener serves them (the second review's V4 and V5)."""
+    listener serves them."""
 
     def test_the_admin_pages_carry_their_headers_on_the_sites_port_too(self):
         from opendmt3.server.web.app import Site, create_app
@@ -577,7 +577,7 @@ class FramesTest(AdminSiteBase):
 
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class OneOwnerTest(AdminSiteBase):
-    """The first run makes one owner, however many of its forms come at once (the second review's V6)."""
+    """The first run makes one owner, however many of its forms come at once."""
 
     def test_first_run_forms_sent_at_once_make_one_owner(self):
         import threading

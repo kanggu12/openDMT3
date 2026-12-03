@@ -37,7 +37,7 @@ class Ui:
 def choice_colours(ui):
     """The colours a chosen choice (a row of choices, a tick) takes: the page's section's, but openDMT3's blue on a page
     whose colour means a state elsewhere (the problem's pink on ONLINE and RECORDS, the something-to-look-at amber on
-    LAUNCHER and HELP): a choice is never read as wrong or as waiting (CARDS.md: pink only for what failed or what
+    LAUNCHER and HELP): a choice is never read as wrong or as waiting (pink only for what failed or what
     removes for good)."""
     if ui.section["accent"] in (theme.PINK, theme.AMBER):
         return theme.SECTION_COLOURS["technika"]
@@ -251,7 +251,7 @@ class Rail(tk.Frame):
             status = getattr(self.foot, "opendmt3_status", None)
             if status is not None and status[0].winfo_exists():
                 # The status line's room at its most lines, not its present height: the menu never moves when a
-                # message comes or goes (the final review's A-01).
+                # message comes or goes.
                 foot += status[1] - status[0].winfo_reqheight()
         self.list.fit(height - top - foot - px(self.ABOVE_FOOT))
 
@@ -524,7 +524,7 @@ class ScrollArea(tk.Frame):
         self.bind("<Enter>", lambda e: self._wheel(True))
         self.bind("<Leave>", lambda e: self._wheel(False))
         # The keyboard's place kept in sight: a control Tab reaches under the window's foot (or over its top) scrolls
-        # into view, the least it takes (the final review's B-02). Only after Tab: a page that puts the keyboard
+        # into view, the least it takes. Only after Tab: a page that puts the keyboard
         # somewhere itself keeps its own scroll.
         # Added after Tk's own Tab and Shift+Tab on every widget, which move the keyboard first: Tk 8.6 binds them as
         # <<NextWindow>> and <<PrevWindow>> (a binding of <Tab> itself would take Tab's place, not follow it).
@@ -766,7 +766,7 @@ def section(parent, ui, text, bg=None):
     song select): white words on a dark leaning plate (art.name_plate), on its parent's colour unless told."""
     bg = bg or parent.cget("bg")
     row = tk.Frame(parent, bg=bg)
-    # A name in English capitals in both languages, as a card's (THEME.md).
+    # A name in English capitals in both languages, as a card's.
     words = i18n.english_of(text).upper()
     # Black on a card, as the game's plates sit on its bright bars; a step lighter than the page on the page itself,
     # where black would not show.
@@ -953,7 +953,7 @@ class Button(tk.Canvas):
     BUSY_STEP = 88
 
     def busy(self, on):
-        """At work (FORMS.md's busy key): its words stay, the game's moving stripes run over its face, the pointer
+        """At work (a busy key): its words stay, the game's moving stripes run over its face, the pointer
         waits, and it cannot be pressed until the answer comes; off, it is itself again."""
         self.busy_now = bool(on)
         if on:
@@ -983,7 +983,7 @@ class Button(tk.Canvas):
 
 
 class Toggle(tk.Label):
-    """A switch (FORMS.md, art.switch): on or off at once, round (only switches, lamps and badges are); off, the slot
+    """A switch (art.switch): on or off at once, round (only switches, lamps and badges are); off, the slot
     with the knob in the ash's grey, on, the track in the page's section's colour with the knob in its ink; its edge
     lighter under the pointer, the keyboard's cyan ring two pixels out once Tab has reached it; Space or Enter flips
     it. On its parent's colour unless told; command(new_value) runs after each change."""
@@ -994,7 +994,7 @@ class Toggle(tk.Label):
         self.ui, self.value, self.command = ui, bool(value), command
         # On, in the page's section colour; on a page whose colour means a state elsewhere (the problem's pink on
         # ONLINE and RECORDS, the something-to-look-at amber on LAUNCHER and HELP), the cabinet's NET green, as every
-        # "on, fine" lamp: a switch that is on is never read as wrong or as waiting (the final review's B-03).
+        # "on, fine" lamp: a switch that is on is never read as wrong or as waiting.
         self.colours = ui.section if ui.section["accent"] not in (theme.PINK, theme.AMBER) else dict(
             ui.section, accent=theme.NET, fill=theme.NET, ink=theme.INK, light=theme.NET)
         # Where the track's visible edge starts inside the picture (the ring's room): setting rows line it up.
@@ -1037,7 +1037,7 @@ class Toggle(tk.Label):
 
 
 class Tick(tk.Frame):
-    """A line with a tick box (FORMS.md, art.tick_box): the box, then its words in the text's own size and ink;
+    """A line with a tick box (art.tick_box): the box, then its words in the text's own size and ink;
     ticked in the page's section's colour with the tick in its ink; the box's edge lighter under the pointer; the
     keyboard's cyan ring round the box once Tab has reached it; Space or Enter, or a click on the box or the words,
     ticks it or takes the tick away. A tick goes with its form's key (nothing happens until the form is sent).
@@ -1103,7 +1103,7 @@ class Tick(tk.Frame):
 
 
 class Segmented(tk.Label):
-    """A row of 2 to 4 choices of which one is on (FORMS.md's segmented keys, art.choice_row): the game's leaning keys
+    """A row of 2 to 4 choices of which one is on (segmented keys, art.choice_row): the game's leaning keys
     side by side, the chosen one filled in the page's section's colour; the metal's lighter shade under the pointer;
     once Tab has reached it, the keyboard's cyan two pixels inside the chosen key, and the arrows move the choice.
 
@@ -1195,7 +1195,7 @@ class Segmented(tk.Label):
 
 
 class Slider(tk.Frame):
-    """A slider (FORMS.md) from `low` to `high` (0 to 100 unless given): a 4 px track filled from its start in the
+    """A slider from `low` to `high` (0 to 100 unless given): a 4 px track filled from its start in the
     page's section's colour, an upright chalk knob (art.slider_knob), white under the pointer, and the value at its
     right in figures of one width, `unit` after the number (" ms", say). A drag or a click moves it; once Tab has
     reached it (the cyan ring round the knob) the arrows step it by one, Page Up and Page Down by a tenth, Home and End
@@ -1362,7 +1362,7 @@ class Select(tk.Canvas):
         self.delete("all")
         picture = Image.new("RGB", (width, height), art._rgb(theme.FIELD))
         draw = ImageDraw.Draw(picture)
-        # The slot's face (FORMS.md, as a field's): the keyboard's cyan two pixels wide with the keyboard on it or
+        # The slot's face (as a field's): the keyboard's cyan two pixels wide with the keyboard on it or
         # while its list is open, a step lighter under the pointer, the slot's edge at rest.
         state = "focus" if (self.focused or self.list is not None) else ("hover" if self.over else "normal")
         picture.paste(art.field_face(width, height, state, self.ui.scale), (0, 0))
@@ -1414,7 +1414,7 @@ class SelectList(tk.Toplevel):
     """A Select's open list: a window of its own with no frame, over everything, as wide as the field, under it, its
     choices drawn on a canvas (Select says how it looks and takes the keys).
 
-    It never crosses another box's edge (CONTEXT.md's rule for what floats): on a card, the list stays inside that
+    It never crosses another box's edge: on a card, the list stays inside that
     card, which grows under the field for as long as the list is open (the cards under it move down, never covered),
     and the page scrolls the least that shows the whole list. A field on no card opens it under it, or above it where
     the screen's foot is too near."""
@@ -1709,7 +1709,7 @@ def divider(parent, ui, pady=12):
 def wrap_path(font, path, width):
     """`path` over as many lines as `width` pixels of `font` need, each line broken just after a folder's separator
     ("\\" or "/"), never inside a folder's name: Tk wraps a label only at spaces, and "drive d" came apart as "\\drive"
-    / "d\\DMT3" (the final review's W-07). A folder's name wider than a whole line is broken where the line is full."""
+    / "d\\DMT3". A folder's name wider than a whole line is broken where the line is full."""
     if width <= 0 or font.measure(path) <= width:
         return path
     # The path in pieces that each end with their separator ("C:\\", "Games\\", "DMT3").
@@ -1765,7 +1765,7 @@ def link(parent, ui, text, command, fg=None, bg=None, chevron=True):
     click, or Enter or Space once Tab has reached them (a cyan ring). In link blue with a chevron after them
     by default, on the parent's colour unless told."""
     bg = bg or parent.cget("bg")
-    # Link blue on every page (the final review's A-13): a link is openDMT3's own way on, never a section's colour
+    # Link blue on every page: a link is openDMT3's own way on, never a section's colour
     # (pink on RECORDS and ONLINE read as a problem).
     words = tk.Label(parent, text=text + (" \u203a" if chevron else ""), font=ui.fonts.body_bold,
                      fg=fg or theme.BLUE_HI, bg=bg, cursor="hand2", takefocus=1,
@@ -1782,7 +1782,7 @@ class Card(tk.Frame):
     again, a small button) as OpenDMTQ's cards hold it at their title's right end.
 
     `kind` is what the card is (theme.CARD_KINDS), and its look comes from theme.CARD_LOOKS, drawn here and nowhere
-    else (the card identity, CARDS.md): a status panel holds its rows on a sunken screen and shows a lamp for the whole
+    else (the card identity): a status panel holds its rows on a sunken screen and shows a lamp for the whole
     of them after its name (state); a result panel is black glass cut at two opposite corners; a step rail has a rail
     down its left edge; an info plate is quiet and flat, its name a grey caption inside; a destructive tray is sunken,
     lit at its foot; a list sheet has its name on a band across its whole top. `lead`: the page's lead (ONLINE's where
@@ -1828,7 +1828,7 @@ class Card(tk.Frame):
             self.name_label.pack(side="left", padx=(ui.px(pad), 0), pady=ui.px(10))
             top_room = 12
         elif words and look["tab"] is not None:
-            # A card's name in the game's capitals, English in both languages as the menu's (THEME.md), the content in
+            # A card's name in the game's capitals, English in both languages as the menu's, the content in
             # the page's language, on the kind's tab.
             picture = art.name_plate(words, ui.scale, fill=look["tab"], colour=look["tab_ink"])
             image = ImageTk.PhotoImage(picture, master=self)
@@ -1841,7 +1841,7 @@ class Card(tk.Frame):
         # A card's action at the head's right end stands a little in from the seam, its top in line with the tab's.
         self.head_pad = (ui.px(pad - 8), ui.px(6))
         # The room a control keeps at the card's top right: the cut and the card's own padding, so that no key or tag
-        # stands in the 45-degree cut or flush against it (the owner, twice: the corner handled awkwardly).
+        # stands in the 45-degree cut or flush against it.
         self.corner_room = ui.px(self.cut + pad)
         if look.get("well"):
             # The status panel's sunken screen, set into the plate: a pixel of shade round it, its lower edge catching
@@ -2013,10 +2013,10 @@ def entry(parent, ui, width=18, secret=False, placeholder=None, size="md"):
 
 
 class Field(tk.Canvas):
-    """The launcher's one text field (FORMS.md's slot), used by every form, dialog and step: a slot sunk into its
+    """The launcher's one text field (a slot), used by every form, dialog and step: a slot sunk into its
     card (art.field_face), square, its edge in the state's colour: at rest, a step lighter under the pointer, the
     keyboard's cyan two pixels wide while it is typed in, the problem's pink while what was typed there is refused
-    (set_error), quieter while it cannot be used (enable). Three heights (`size`, FORMS.md's launcher mapping): "md" a
+    (set_error), quieter while it cannot be used (enable). Three heights (`size`): "md" a
     page's (34 logical pixels, a page's buttons' height, so a row of fields and keys has one height), "sm" a table
     row's (26, the small buttons'), "lg" the sign-in's (40, as its key: Button size "lg", the site's 48 px door at the
     launcher's scale). The typing goes to a plain Tk entry in the slot's flat middle (`entry`: Windows' own typing,
@@ -2140,7 +2140,7 @@ class Field(tk.Canvas):
         if not self.winfo_exists() or self._face is None:
             return
         # Refused wins over the keyboard's ring until the next key typed takes it away (_typed): after a wrong try the
-        # field itself says it, not only the line under it (the final review's D-09).
+        # field itself says it, not only the line under it.
         state = ("disabled" if not self.enabled else "error" if self.error else "focus" if self.focused
                  else "hover" if self.under else "normal")
         self.itemconfigure(self._face, image=self.images[state])
@@ -2246,7 +2246,7 @@ class Said(tk.Frame):
     """One line that says how something stands, in place: a small lamp in its tone's colour and the words, wrapping to
     the line's width; set() says it again. Tones: "ok" (lime), "warn" (amber), "bad" (pink, the words in the pink that
     reads: theme.BAD_INK), None (no lamp, the hint's ink). Under a field it says what is wrong with what was typed
-    there (FORMS.md: the problem's 7 px lamp, then the words) or what the field takes (a hint); under a form, how the
+    there (the problem's 7 px lamp, then the words) or what the field takes (a hint); under a form, how the
     form stands (too many tries, a server that does not answer), with a link under the words when there is a way on."""
 
     TONES = {"ok": theme.NET, "warn": theme.AMBER, "bad": theme.PINK}
@@ -2255,10 +2255,10 @@ class Said(tk.Frame):
         bg = bg or parent.cget("bg")
         super().__init__(parent, bg=bg)
         self.ui, self.tone, self.text, self.font = ui, None, "", font or ui.fonts.small
-        # FORMS.md's lamp before an error: the launcher's leaning one, 9 by 7.
+        # The lamp before an error: the launcher's leaning one, 9 by 7.
         self.lamp = Lamp(self, ui, theme.MUTED, bg=bg, size=(9, 7))
         # The words wrap at the line's width less the lamp and the 8 px after it (set()): with the lamp lit, the line is
-        # never wider than its box, so an error under a field never widens the field's column (the final review's B-08).
+        # never wider than its box, so an error under a field never widens the field's column.
         self.words = label(self, ui, "", font=self.font, fg=theme.HINT, bg=bg, wrap_margin=8, beside=(self.lamp,))
         self.words.pack(side="right", fill="x", expand=True)
         # A link after the words, when the line has a way on (Test the connection after a server that did not answer).
@@ -2287,7 +2287,7 @@ class Said(tk.Frame):
 
 
 class Form(tk.Frame):
-    """A form, as FORMS.md has every form of the launcher: each field named over it (small and semibold, in the ash's
+    """A form, as every form of the launcher is: each field named over it (small and semibold, in the ash's
     grey, 6 px over the slot), the field, and under it what the field takes (a hint, in the hint's ink) or, while it
     is wrong, what is wrong with it (the problem's lamp and words, in place of the hint); fields stacked one under
     another or side by side in columns (`field(..., row, column)`, columns top-aligned, so an error under one never
@@ -2301,7 +2301,7 @@ class Form(tk.Frame):
     # FORMS.md's).
     NAME_GAP, UNDER_GAP, FIELD_GAP, COLUMN_GAP, BUTTON_GAP, LINE_GAP = 6, 6, 16, 16, 24, 12
 
-    # A side-by-side form's columns are at least this wide (logical pixels: FORMS.md's 160), their fields filling them.
+    # A side-by-side form's columns are at least this wide (logical pixels), their fields filling them.
     COLUMN_LEAST = 160
 
     def __init__(self, parent, ui, bg=None, width=None):
@@ -2315,8 +2315,7 @@ class Form(tk.Frame):
         self.keys = None
         self.line = Said(self, ui)
         if width:
-            # The form's own line wraps at the form's width: a long line never makes the form (and its key) wider
-            # (the final review's B-09).
+            # The form's own line wraps at the form's width: a long line never makes the form (and its key) wider.
             self.line.words.configure(wraplength=max(1, ui.px(width) - self.line.lamp.winfo_reqwidth() - ui.px(8)))
 
     def field(self, key, name, width=24, secret=False, placeholder=None, row=None, column=0, size="md", mark=None,
@@ -2327,7 +2326,7 @@ class Form(tk.Frame):
         box = tk.Frame(self.grid_frame, bg=self.bg)
         box.grid(row=row, column=column, sticky="new", padx=(0 if column == 0 else px(self.COLUMN_GAP), 0),
                  pady=(0 if row == 0 else px(self.FIELD_GAP), 0))
-        # The column's width: the form's for a stacked one, at least FORMS.md's 160 side by side; the field fills it.
+        # The column's width: the form's for a stacked one, at least 160 side by side; the field fills it.
         side_by_side = row == 0 and column > 0 or any(f.opendmt3_place[1] > 0 for f in self.fields.values())
         least = px(self.width) if self.width else px(self.COLUMN_LEAST)
         self.grid_frame.columnconfigure(column, minsize=least)
@@ -2342,7 +2341,7 @@ class Form(tk.Frame):
         made.opendmt3_place = (row, column)
         error = Said(box, self.ui)
         # What is said under a field wraps at the field's own width: an error never widens its column and moves the
-        # fields beside it (the final review's B-08).
+        # fields beside it.
         error.words.configure(wraplength=max(1, made.winfo_reqwidth() - error.lamp.winfo_reqwidth() - px(8)))
         if hint:
             # What the field takes, under it until an error takes its place.
@@ -2369,7 +2368,7 @@ class Form(tk.Frame):
             spacer.pack(side="top")
             parent = holder
             # Where the card is too narrow for the fields and the key in one row (a small window), the key goes under
-            # the fields, at the left, 24 px down (FORMS.md: the form wraps when the card is narrow).
+            # the fields, at the left, 24 px down (the form wraps when the card is narrow).
             self._beside = (holder, spacer, row, column)
             tk.Misc.bind(self.master, "<Configure>", lambda e: self._wrap_key(), add="+")
             # On the root (later): the form may go with its page before the window is idle.

@@ -1282,7 +1282,7 @@ class LaunchersTwinTest(ApiBase):
         for n in range(20):
             record.heard("2001:db8::%x" % (n + 1), "9.9.9-fake")
         self.assertEqual(record.anonymous(), {"count": 1, "now": 1})
-        # The review's flood: anonymous calls naming a launcher, from more addresses than are kept.
+        # A flood: anonymous calls naming a launcher, from more addresses than are kept.
         for n in range(launchers.MOST + 44):
             record.heard("127.0.%d.%d" % (n // 250, n % 250 + 1), "9.9.9-fake")
         record.heard("198.51.100.7", "0.4.0", {"login_id": "NOVA", "dj_name": "DJ NOVA", "id": 2})

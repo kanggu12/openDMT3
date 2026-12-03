@@ -1488,7 +1488,7 @@ static void test_sound_file(void)
           "sound file: a read-only file refuses the write, with its error");
     SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
     /* The game's writer as it runs: started on the file, a change made while the file is read-only waits (kept, said
-     * in the log once) and is written when the file can be written again; the review found it dropped. */
+     * in the log once) and is written when the file can be written again, never dropped. */
     SetEnvironmentVariableW(L"OPENDMT3_SOUND_FILE", path);
     SetEnvironmentVariableA("OPENDMT3_SOUND_VALUES", "master_volume=70;key_volume=90");
     soundset_start();
@@ -1912,7 +1912,7 @@ static void test_sound_values(void)
     check(sound_values_merge(NULL, &s, 1u << SOUND_MUSIC, out, sizeof out) > 0 && !strcmp(out, "music_volume=100\n"),
           "sound: the first write makes the file");
     check(sound_values_merge("master_volume=55\n", &s, 1u << SOUND_MUSIC, out, 10) == -1, "sound: no room, no file");
-    /* The game's own volume curve, as measured at the last stage (the review's L7: the tutorial's music at setting.ini's
+    /* The game's own volume curve, as measured at the last stage (the tutorial's music at setting.ini's
      * bgm_volume 96, 64 and 32 came out 4.88, 11.96 and 24.04 dB under 127, within 0.1 dB of 40 log10(value / 127),
      * twice an amplitude's): the percent's value in setting.ini, and its gain. */
     check(game_volume_value(100) == 127 && game_volume_value(50) == 64 && game_volume_value(75) == 95 &&
@@ -1959,7 +1959,7 @@ static void test_sound_values(void)
     check(fabs(at - 1.0) < 0.03 && fabs(far - 0.501) < 0.04 && fabs(m.preamp_db + 6.0f) < 0.1f,
           "mix: +6 dB at 1 kHz, 6 dB over 100 Hz, with the preamp taking 6 dB off");
     /* Every band at +12: neighbouring peaks add up to +14 dB between them; the preamp takes all of it off, so the mix
-     * is never louder than it was (the review's 0.9 sine at 1 kHz came out at 4.6 before). */
+     * is never louder than it was (a 0.9 sine at 1 kHz came out at 4.6 before). */
     sound_values_default(&s);
     for (int b = 0; b < EQ_BANDS; b++)
         s.v[SOUND_EQ0 + b] = 12;

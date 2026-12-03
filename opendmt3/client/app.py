@@ -74,11 +74,11 @@ def break_long_words(font, text, width):
 
 
 # The last session's cleared stages kept for PLAY's LAST GAME card: it lists three, and more where the window is tall
-# (pages/play.py's plays_shown; the final review's A-17: at 1600 x 1000 the page used its top half).
+# (pages/play.py's plays_shown: at 1600 x 1000 three lines used the page's top half alone).
 PLAYS_KEPT = 6
 
 # The status line's most lines at the column's foot: the menu above keeps the room for them whatever the line says, so it
-# never moves when a message comes or goes (the final review's A-01); a longer line ends in "…" (the log has it).
+# never moves when a message comes or goes; a longer line ends in "…" (the log has it).
 STATUS_LINES = 3
 
 
@@ -702,9 +702,9 @@ class LauncherApp:
         content = tk.Frame(self.body.inner, bg=theme.BG)
         content.pack(fill="both", expand=True, padx=self.ui.px(PAGE_MARGIN), pady=(self.ui.px(4), self.ui.px(FOOT)))
         if moved and self.status_tone in ("ok", "bad"):
-            # Another page: an earlier action's result (done, or failed) leaves the foot, which says how PLAY stands
-            # (the final review's B-15, C-12); a line about how things stand stays, and the page may say its own. While
-            # the check is still being made, its answer takes the line's place (_checked).
+            # Another page: an earlier action's result (done, or failed) leaves the foot, which says how PLAY stands; a
+            # line about how things stand stays, and the page may say its own. While the check is still being made, its
+            # answer takes the line's place (_checked).
             self.status_from_check = True
             self._status_from_checks()
         pages.BUILDERS[page](self, content)
@@ -869,8 +869,8 @@ class LauncherApp:
             elif not self.ready():
                 self.set_status(self.why_not_ready(), self.not_ready_tone(), from_check=True)
             elif (self.status_from_check or self.status_tone not in ("ok", "bad")) and not self.status_sticky:
-                # Ready: a line that said why it was not goes with it (a server that answers again: the final
-                # review's B-04), as any line that is no action's result.
+                # Ready: a line that said why it was not goes with it (a server that answers
+                # again), as any line that is no action's result.
                 self.set_status(self.words("status.ready"), "ready")
         self._paint_play()
         # The PLAY page, the HELP page and the guide's last step each show the check when they are on screen.
@@ -998,8 +998,8 @@ class LauncherApp:
             target = os.path.expanduser("~")
         try:
             path = report.make(self.state, target)
-            # The file's name in the narrow foot (a whole path wrapped in the middle of a name: the final review's
-            # C-12); the log has the whole path.
+            # The file's name in the narrow foot (a whole path wrapped in the middle of a name); the
+            # log has the whole path.
             log.info("the report is %s", path)
             self.set_status(self.words("help.report.done", path=os.path.basename(path)), "ok")
         except OSError as e:

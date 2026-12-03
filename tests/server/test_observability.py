@@ -329,7 +329,7 @@ class AdminPagesTest(ApiBase):
         from starlette.testclient import TestClient
         from opendmt3.server.services import requestlog
         self.admin()
-        # The review's attack: anonymous requests whose methods are formulas (HTTP's tokens may hold + - ' | !), from
+        # An attack: anonymous requests whose methods are formulas (HTTP's tokens may hold + - ' | !), from
         # an address that is one too and very long (behind --proxy, what a forwarded header names).
         odd = TestClient(self.app, client=("=1+2" + "9" * 500, 50000))
         for method in ("+cmd|calc!A0", "-2+3", "@SUM(1)", "GET"):

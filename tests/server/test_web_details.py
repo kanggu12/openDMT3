@@ -1,4 +1,4 @@
-"""Tests for the final web review's findings (0.4.0) that the server's own answers show: the play-hours map's every step
+"""Tests for the pages' small parts that the server's own answers show: the play-hours map's every step
 drawn, a moment that never breaks from its date, the files a user saves named in lowercase with the tool, the kind and
 the date, a made account no longer in the form that made it, counts that say what they count, one size and two decimals
 for the machine's figures, the MAX points of a change line with separators, the doors' and the players' marks, and
@@ -248,7 +248,7 @@ class SongListPageTest(AdminSiteBase):
 
 @unittest.skipUnless(WEB, "needs starlette, jinja2, httpx and python-multipart")
 class WordsTest(SiteBase):
-    """The review's words: a field named for what it takes, Korean as it is said, nothing that reads unfinished."""
+    """The pages' words: a field named for what it takes, Korean as it is said, nothing that reads unfinished."""
 
     def test_the_review_words(self):
         from opendmt3.server.web import strings

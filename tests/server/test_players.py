@@ -91,7 +91,7 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(players.points_shown(self.row()), 4200)
 
     def test_numbers_are_ascii_digits_with_a_minus_only_where_one_may_be_below_0(self):
-        # The review's: digits of another script, a plus sign, a line break; and a space, a minus where none goes.
+        # Digits of another script, a plus sign, a line break; and a space, a minus where none goes.
         for wrong in ("\u0663", "+7", "42\n", " 42", "4 2", "-0", "\u0661\u0662", "4\u0662"):
             with self.subTest(wrong=wrong):
                 for change, key in ((lambda: self.players.set_points("NOVA", wrong), "error.player.points"),
@@ -390,8 +390,8 @@ class AdminPlayerPageTest(ApiBase):
     def test_numbers_of_other_scripts_or_with_signs_are_refused(self):
         admin = self.token("BOSS")
         points = "MAX points are 0 to 999999"
-        # The review's: {"amount": "\u0663"} set 3, {"add": "\u0663"} added 3, {"level": "\u0665"} set level 5. The API
-        # takes a number as JSON gives it, text never (the final API review): each is refused with its field named.
+        # As it was: {"amount": "\u0663"} set 3, {"add": "\u0663"} added 3, {"level": "\u0665"} set level 5. The API
+        # takes a number as JSON gives it, text never: each is refused with its field named.
         for path, body in (("max_points", {"amount": "\u0663"}), ("max_points", {"amount": "+7"}),
                            ("max_points", {"amount": "42\n"}), ("max_points", {"amount": "abc"}),
                            ("max_points", {"add": "\u0663"}), ("max_points", {"add": "+7"}),
