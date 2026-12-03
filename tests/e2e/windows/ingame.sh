@@ -287,6 +287,8 @@ fps_menu() {
   echo "  Show FPS: the chip $(grep -oE 'layer: frame rate chip (on|off)' "$OUT/ingame.log" | tail -1 | awk '{print $NF}') after $(python3 -c "print('%.1f' % (($(now_ms) - $t0) / 1000.0))") s"
 }
 # Quit through the bar's X: its question, Right to Quit the game, Enter.
+# Its answer is waited for a minute: the game reads no key while it loads the next song of its demonstration, which took
+# over 8 s on a busy machine.
 quit_by_x() { show_bar; x "xdotool mousemove $X_AT sleep 0.4 click 1"; wait_s 1.5; focus; x "xdotool key Right"; wait_s 0.5; x "xdotool key Return"; }
 # Ask the chain's measuring dump for this frame and the same frame with the layer, and wait for both.
 ask_dump() {
@@ -542,7 +544,7 @@ x "xdotool search --name '^ClientApp$' windowfocus --sync" 2>/dev/null
 # Right to Quit the game, as the keys choose, then a screenshot, then Enter.
 x "xdotool key Right"; wait_s 1.2; shot 07-question-quit-chosen
 x "xdotool key Return"
-wait_log "quit: the player chose Quit the game" 5 || fail "Quit the game was not taken"
+wait_log "quit: the player chose Quit the game" 60 || fail "Quit the game was not taken"
 end=$((SECONDS + 30)); while game_alive && [ $SECONDS -lt $end ]; do wait_s 1; done
 game_alive && fail "the game did not end after Quit the game"
 # The game's own close request, then its window's own close: ended within a few seconds, never by the layer's last resort
@@ -909,7 +911,7 @@ game_alive || fail "the game ended while the chip was turned"
 shot 10-offline-chip
 
 quit_by_x
-wait_log "quit: the player chose Quit the game" 5 || fail "Quit the game was not taken offline"
+wait_log "quit: the player chose Quit the game" 60 || fail "Quit the game was not taken offline"
 end=$((SECONDS + 40)); until grep -q "^exit " "$OUT/play-offline.txt" 2>/dev/null || [ $SECONDS -gt $end ]; do wait_s 1; done
 cat "$OUT/play-offline.txt"
 grep -q "^exit 0" "$OUT/play-offline.txt" || fail "openDMT3-cmd --play did not return after the game ended"
@@ -1057,7 +1059,7 @@ x "python3 /probe/picture.py /out" || fail "the frame shown is not the chain's"
 asked=$(seen "layer: question opened")
 quit_by_x
 wait_more "layer: question opened" "$asked" 5 || fail "the X did not ask the second time"
-wait_log "quit: the player chose Quit the game" 5 || fail "Quit the game was not taken the second time"
+wait_log "quit: the player chose Quit the game" 60 || fail "Quit the game was not taken the second time"
 end=$((SECONDS + 40)); until grep -q "^exit " "$OUT/play-picture.txt" 2>/dev/null || [ $SECONDS -gt $end ]; do wait_s 1; done
 cat "$OUT/play-picture.txt"
 grep -q "^exit 0" "$OUT/play-picture.txt" || fail "openDMT3-cmd --play did not return after the second game ended"
