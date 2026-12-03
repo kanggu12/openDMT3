@@ -141,3 +141,48 @@ the node's port with type NodePort when one is named, else the Service's port.
 {{ .Values.game.service.port }}
 {{- end -}}
 {{- end }}
+
+{{/* The database server and the trusted authorities as the server reads them: the authorities' file, the server's
+address without a password, the password and the client pair as files. The server's container and the first account's
+init container take the same, so the first account is made in the database the server serves from. */}}
+{{- define "opendmt3.databaseEnv" -}}
+{{- if include "opendmt3.trustSecret" . }}
+# The trusted authorities, from their Secret's file (the deployment's: fixed on the Server tab).
+- name: OPENDMT3_TRUST_CA_FILE
+  value: /etc/opendmt3/trust/ca.crt
+{{- end }}
+{{- with .Values.database.url }}
+# The database server, its address without a password; the password and the client pair from files.
+- name: OPENDMT3_DATABASE
+  value: {{ . | quote }}
+{{- end }}
+{{- if .Values.database.existingSecret }}
+- name: OPENDMT3_DB_PASSWORD_FILE
+  value: /etc/opendmt3/database/password
+{{- end }}
+{{- if .Values.database.clientSecret }}
+- name: OPENDMT3_DB_TLS_CERT_FILE
+  value: /etc/opendmt3/database-client/tls.crt
+- name: OPENDMT3_DB_TLS_KEY_FILE
+  value: /etc/opendmt3/database-client/tls.key
+{{- end }}
+{{- end -}}
+
+{{/* Where opendmt3.databaseEnv's files are: each Secret's volume, read only. */}}
+{{- define "opendmt3.databaseMounts" -}}
+{{- if include "opendmt3.trustSecret" . }}
+- name: trust
+  mountPath: /etc/opendmt3/trust
+  readOnly: true
+{{- end }}
+{{- if .Values.database.existingSecret }}
+- name: database-password
+  mountPath: /etc/opendmt3/database
+  readOnly: true
+{{- end }}
+{{- if .Values.database.clientSecret }}
+- name: database-client
+  mountPath: /etc/opendmt3/database-client
+  readOnly: true
+{{- end }}
+{{- end -}}

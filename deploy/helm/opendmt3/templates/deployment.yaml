@@ -62,23 +62,13 @@ spec:
           command: ["python", "-c"]
           args:
             - |
-              # The same count ./dmt3 setup makes before it makes the first account.
-              import os, sqlite3, sys
+              # The server's own count, in the database it serves from (the database server's when one is named,
+              # waited for while it starts beside the chart); in this process, so the password is on no command
+              # line, never printed back; refused (a bad password): the pod stops here, saying why in one line.
+              import os, sys
               from opendmt3.server.__main__ import main
-              path = "/data/openDMT3.sqlite"
-              count = 0
-              if os.path.exists(path):
-                  try:
-                      count = sqlite3.connect(path).execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
-                  except sqlite3.OperationalError:
-                      # A database made before its tables (a start cut short): no account in it.
-                      count = 0
-              if count:
-                  print("%d accounts already; none made" % count)
-                  sys.exit(0)
-              # In this process, so the password is on no command line; refused (a bad password): the pod stops here.
               sys.exit(main(["--data", "/data", "--add-player", os.environ["OPENDMT3_ADMIN_ID"], "--admin",
-                             "--password", os.environ["OPENDMT3_ADMIN_PASSWORD"]]))
+                             "--password", os.environ["OPENDMT3_ADMIN_PASSWORD"], "--if-no-accounts"]))
           env:
             - name: OPENDMT3_ADMIN_ID
               value: {{ .Values.admin.id | quote }}
@@ -88,6 +78,9 @@ spec:
                 secretKeyRef:
                   name: {{ include "opendmt3.adminSecret" . }}
                   key: password
+            {{- with (include "opendmt3.databaseEnv" .) }}
+            {{- . | trim | nindent 12 }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -96,6 +89,12 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            # Python's scratch files, as the server's.
+            - name: tmp
+              mountPath: /tmp
+            {{- with (include "opendmt3.databaseMounts" .) }}
+            {{- . | trim | nindent 12 }}
+            {{- end }}
       {{- end }}
       containers:
         - name: server
@@ -148,25 +147,8 @@ spec:
                   name: {{ . }}
                   key: token
             {{- end }}
-            {{- if include "opendmt3.trustSecret" . }}
-            # The trusted authorities, from their Secret's file (the deployment's: fixed on the Server tab).
-            - name: OPENDMT3_TRUST_CA_FILE
-              value: /etc/opendmt3/trust/ca.crt
-            {{- end }}
-            {{- with .Values.database.url }}
-            # The database server, its address without a password; the password and the client pair from files.
-            - name: OPENDMT3_DATABASE
-              value: {{ . | quote }}
-            {{- end }}
-            {{- if .Values.database.existingSecret }}
-            - name: OPENDMT3_DB_PASSWORD_FILE
-              value: /etc/opendmt3/database/password
-            {{- end }}
-            {{- if .Values.database.clientSecret }}
-            - name: OPENDMT3_DB_TLS_CERT_FILE
-              value: /etc/opendmt3/database-client/tls.crt
-            - name: OPENDMT3_DB_TLS_KEY_FILE
-              value: /etc/opendmt3/database-client/tls.key
+            {{- with (include "opendmt3.databaseEnv" .) }}
+            {{- . | trim | nindent 12 }}
             {{- end }}
             {{- with .Values.signIn.providers }}
             # The sign-in providers, the deployment's (fixed on the Sign-in tab): their keys in their order, each field
@@ -258,20 +240,8 @@ spec:
             # The one other place written to: Python's and 7-Zip's scratch files.
             - name: tmp
               mountPath: /tmp
-            {{- if include "opendmt3.trustSecret" . }}
-            - name: trust
-              mountPath: /etc/opendmt3/trust
-              readOnly: true
-            {{- end }}
-            {{- if .Values.database.existingSecret }}
-            - name: database-password
-              mountPath: /etc/opendmt3/database
-              readOnly: true
-            {{- end }}
-            {{- if .Values.database.clientSecret }}
-            - name: database-client
-              mountPath: /etc/opendmt3/database-client
-              readOnly: true
+            {{- with (include "opendmt3.databaseMounts" .) }}
+            {{- . | trim | nindent 12 }}
             {{- end }}
             {{- if include "opendmt3.signInFiles" . }}
             - name: sign-in

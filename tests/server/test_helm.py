@@ -203,6 +203,34 @@ class ChartTest(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("admin.password or admin.existingSecret", done.stderr)
 
+    def test_the_first_account_is_made_in_the_database_the_server_serves_from(self):
+        # DB-25: the first account's init container takes the server's database as the server does (its address,
+        # the password and the client pair as files, the trusted authorities), and the server's own count of accounts
+        # (--if-no-accounts), never a SQLite file's: before, it made the account in a SQLite file, whose presence kept
+        # a chart installed again with a new volume from serving the database that holds its players.
+        server = ["database.url=postgresql://opendmt3@db:5432/opendmt3", "database.existingSecret=db-pw",
+                  "database.clientSecret=db-client", "trust.existingSecret=our-ca", "admin.enabled=true",
+                  "admin.password=abc12345"]
+        out = render(*server)
+        deployments = [d for d in out.split("\n---") if "\nkind: Deployment" in d]
+        [made] = [d for d in deployments if "name: first-account" in d]
+        init = made.split("initContainers:", 1)[1].split("\n      containers:", 1)[0]
+        for name, value in (("OPENDMT3_DATABASE", '"postgresql://opendmt3@db:5432/opendmt3"'),
+                            ("OPENDMT3_DB_PASSWORD_FILE", "/etc/opendmt3/database/password"),
+                            ("OPENDMT3_DB_TLS_CERT_FILE", "/etc/opendmt3/database-client/tls.crt"),
+                            ("OPENDMT3_DB_TLS_KEY_FILE", "/etc/opendmt3/database-client/tls.key"),
+                            ("OPENDMT3_TRUST_CA_FILE", "/etc/opendmt3/trust/ca.crt")):
+            self.assertRegex(init, r"- name: %s\n\s+value: %s\n" % (name, re.escape(value)))
+        for mount in ("/etc/opendmt3/database", "/etc/opendmt3/database-client", "/etc/opendmt3/trust"):
+            self.assertIn("mountPath: %s\n              readOnly: true" % mount, init)
+        self.assertIn('"--if-no-accounts"', init)
+        self.assertNotIn("sqlite", init.lower())
+        # SQLite (no database named): the same command, no database variable.
+        init = render("admin.enabled=true", "admin.password=abc12345").split("initContainers:", 1)[1].split(
+            "\n      containers:", 1)[0]
+        self.assertIn('"--if-no-accounts"', init)
+        self.assertNotIn("OPENDMT3_DATABASE", init)
+
     def test_an_owners_secret_and_claim_replace_the_charts(self):
         text = render("admin.enabled=true", "admin.existingSecret=mine", "persistence.existingClaim=my-data")
         self.assertNotIn("kind: Secret", text)

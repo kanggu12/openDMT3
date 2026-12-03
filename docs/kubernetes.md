@@ -41,7 +41,9 @@ From a copy of the repository, the chart is `deploy/helm/opendmt3`. Each chart r
 
 On a cluster no visit to the site comes from the server's own PC, so the site's first-run page never shows. With
 `admin.enabled=true` the chart makes the first account, with the admin pages, before the server starts, but only
-while the database has no account at all. Later changes to these values change nothing.
+while the database has no account at all. Later changes to these values change nothing. It is made in the database
+the server serves from: the database server `database.*` names, waited for while it starts beside the chart. Its
+password is never printed in the pod's log.
 
 - `admin.id`: the account's ID (`BOSS` by default).
 - `admin.password`: its password, 6 to 16 letters and digits. The chart keeps it in a Secret of its own.
