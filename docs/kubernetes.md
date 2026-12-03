@@ -305,7 +305,9 @@ with [deploy/kind/values.yaml](https://github.com/kanggu12/openDMT3/blob/main/de
 - the admin pages through `kubectl port-forward`, and none of them on the site's port (asked by this PC's own name,
   it sends their addresses on to the admin site there);
 - after a restart, the same account, with none made again;
-- `helm test`, which asks `/health` from inside the cluster.
+- `helm test`, which asks `/health` from inside the cluster;
+- the chart on a PostgreSQL started beside it: its first account made in that database, and the same account there
+  when the chart is installed again on it with a new volume.
 
 Each check prints `PASS` or `FAIL`. The cluster stays up afterwards; `deploy/kind/up.sh --down` deletes it at the end,
 and `kind delete cluster --name odt3-srv-kind` does it later.

@@ -3,8 +3,9 @@
 # (odt3-srv-kind, or OPENDMT3_E2E_NAME's -kind; cluster.yaml), the chart installed with the test's values, then
 # /health and the site over the mapped port, the game's port taking a TCP connection, the first account from the
 # chart's Secret signing in through the API, the Server tab's runner (the cluster's commands), the sign-in provider
-# the values give (its password a file of the chart's Secret), and helm test. Each check prints PASS or FAIL; the exit
-# code is the number that failed.
+# the values give (its password a file of the chart's Secret), helm test, and the chart on a database server: its first
+# account made there, and found there when the chart is installed again with a new volume. Each check prints PASS or
+# FAIL; the exit code is the number that failed.
 #
 #   deploy/kind/up.sh          the cluster stays up afterwards (kubectl --context kind-odt3-srv-kind ...)
 #   deploy/kind/up.sh --down   the cluster is deleted at the end, passed or not
@@ -136,3 +137,61 @@ check "after a restart the account is kept and none is made again" again
 
 echo "== helm test"
 check "helm test" quiet helm --kube-context "$CTX" test dmt3 -n "$NS" --timeout 2m
+
+echo "== the chart on a database server"
+# A release of its own (dbd) beside the first, its database a PostgreSQL in the cluster, started at the same moment:
+# the first account is made in that database, waited for while it starts. Then the release is uninstalled with its
+# volume and installed again on the same database: the account is the one there (its password still signs in, with the
+# other password the second install is given refused), and the server serves from the database, never a new SQLite
+# file on the new volume. Asked inside the pods: no port of this PC is taken.
+DB_NS=$NS-db
+on_db() { kubectl --context "$CTX" -n "$DB_NS" "$@"; }
+# PostgreSQL's image from this PC onto the node, as the server's: how long a download takes is no part of the check.
+PG=postgres:17
+database() {
+  { docker image inspect "$PG" >/dev/null 2>&1 || docker pull -q "$PG" >/dev/null; } \
+    && kind load docker-image --name "$CLUSTER" "$PG" >/dev/null 2>&1 \
+    && { kubectl --context "$CTX" get namespace "$DB_NS" >/dev/null 2>&1 \
+         || kubectl --context "$CTX" create namespace "$DB_NS" >/dev/null; } \
+    && on_db create secret generic db --from-literal=password=kindtestdb >/dev/null \
+    && on_db run pg --image="$PG" --image-pull-policy=IfNotPresent --port=5432 --env=POSTGRES_USER=dmt3 \
+         --env=POSTGRES_PASSWORD=kindtestdb >/dev/null \
+    && on_db expose pod pg --port=5432 >/dev/null
+}
+install_on_db() {
+  # install_on_db PASSWORD: the chart on that database, its first account asked for with this password.
+  # Its game Service inside the cluster alone: kind has no load balancer (the chart's own kind of it), which --wait
+  # would wait for.
+  helm --kube-context "$CTX" upgrade --install dbd deploy/helm/opendmt3 -n "$DB_NS" --set persistence.size=256Mi \
+    --set image.repository=opendmt3-server --set image.tag="${IMAGE#*:}" --set image.pullPolicy=Never \
+    --set game.service.type=ClusterIP \
+    --set database.url=postgresql://dmt3@pg:5432/dmt3 --set database.existingSecret=db \
+    --set admin.enabled=true --set admin.id=BOSS --set admin.password="$1" --wait --timeout 5m
+}
+db_signin() {
+  # db_signin PASSWORD: 200 from the pod's own site for this password, else its status.
+  on_db exec deploy/dbd-opendmt3 -c server -- python -c '
+import sys, json, urllib.error, urllib.request
+ask = urllib.request.Request("http://127.0.0.1:4730/api/v1/session", json.dumps({"login_id": "BOSS", "password":
+                             sys.argv[1]}).encode(), {"Content-Type": "application/json"})
+try:
+    print(urllib.request.urlopen(ask, timeout=10).status)
+except urllib.error.HTTPError as e:
+    print(e.code)' "$1" 2>/dev/null
+}
+served_from() { on_db exec deploy/dbd-opendmt3 -c server -- python -m opendmt3.server --data /data --database-state 2>/dev/null; }
+first_on_db() { [ "$(db_signin kindtest1)" = 200 ] && served_from | grep -q "serves from: postgresql postgresql://dmt3@pg:5432/dmt3"; }
+gone() { helm --kube-context "$CTX" uninstall dbd -n "$DB_NS" --wait >/dev/null && on_db delete pvc --all --wait=true >/dev/null; }
+again_on_db() {
+  on_db logs deploy/dbd-opendmt3 -c first-account | grep -q "accounts already; none made" \
+    && [ "$(db_signin kindtest1)" = 200 ] && [ "$(db_signin kindtest2)" = 401 ] \
+    && served_from | grep -q "serves from: postgresql postgresql://dmt3@pg:5432/dmt3" \
+    && ! on_db exec deploy/dbd-opendmt3 -c server -- test -e /data/openDMT3.sqlite 2>/dev/null
+}
+check "a PostgreSQL starts beside it" database
+check "the chart installs on the database server while that starts" quiet install_on_db kindtest1
+check "its first account signs in, and the server serves from the database server" first_on_db
+check "the release goes with its volume" gone
+check "the chart installs again on the same database, with a new volume" quiet install_on_db kindtest2
+check "the account there is kept, none is made, and the server serves from the database server again" again_on_db
+kubectl --context "$CTX" delete namespace "$DB_NS" --wait=false >/dev/null 2>&1
