@@ -8,7 +8,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 The game's online modes play on your server: CREW RACE against other crews' best sessions, and CREW CHALLENGE with its
 missions. What the result screen shows is kept and shown, CLUB's DJ sets with it. The game shows the player's crew and
-plays with the note skin they chose.
+plays with the note skin they chose. The picture can be drawn finer than the screen, with the game's own pictures
+enlarged, its colors set and its bars filled.
 
 ### Added
 
@@ -33,6 +34,18 @@ plays with the note skin they chose.
   screen, as the game counts them.
 - The note skins: the notes and the light of a hit in one of the game's thirteen looks, chosen with the DJ card (**My
   account**, the admin's page of a player, the API).
+- **SSAA 2x** and **SSAA 4x** in **Anti-aliasing**: the game draws two or four times as many pixels as the screen has,
+  and openDMT3 brings them down to it, so what turns, slants and scales has even edges. Choosing one sets **Drawn at**
+  to **Screen size**. It steps down by itself when the graphics card cannot keep up.
+- **Textures**, with the game drawn at the screen's size: your graphics card redraws the game's own pictures (notes,
+  words, panels) at twice their size as they are first drawn, with Anime4K's network. Words, rings and the edges of
+  panels come out finer, the more so on a 1440p or 4K screen. Nothing is downloaded or written.
+- **Bars**: beside a picture that keeps its shape, the game's own picture, enlarged, blurred and dark, in place of
+  plain dark bars. It follows the game slowly, so nothing flashes at the edge of your eye.
+- **Color**: **Brightness**, **Contrast**, **Saturation** and **Gamma** for the game's picture, each a slider with the
+  game's own picture in the middle. The overlay keeps its own colors.
+- `openDMT3.exe --set` takes them all: `antialiasing=ssaa-2x|ssaa-4x`, `textures`, `bars`, `brightness`, `contrast`,
+  `saturation`, `gamma`.
 
 ### Changed
 
@@ -52,6 +65,8 @@ plays with the note skin they chose.
 ### Fixed
 
 - The MAX points a session earned are kept, as its plays were, while the database server is away for a moment.
+- Drawn at the screen's size, the game no longer shows thin light or dark lines where two parts of a panel meet, or
+  along the edges of its pictures.
 - A result is kept once when the connection to the database server goes between its commit and its answer. Before, its
   stages were there twice.
 - A score no stage can have is refused, as a song the game does not have was.
