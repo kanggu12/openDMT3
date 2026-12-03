@@ -121,6 +121,55 @@ class SwitchTest(unittest.TestCase):
         missed = switch.failed(self.data)
         self.assertEqual((missed["code"], missed["values"]["command"]), ("not_made", "CREATE DATABASE n;"))
 
+    def test_a_file_of_an_older_version_is_moved_at_the_first_start(self):
+        # SWITCH-14: a server of an older openDMT3 updated and given a database server in one go: the file is not at
+        # this version yet, as nothing of this version has served from it. Moved by that first start (before: refused,
+        # "the backup is of version ...", and the server ran on the file), the file itself left as it was.
+        self.age()
+        opened, said = switch.at_start(self.data, self.settings)
+        self.assertEqual(opened.path, self.target.path, said)
+        self.assertEqual(plays(self.target.path), 9)
+        self.assertEqual(self.version(self.file), db.VERSION - 1)
+        self.assertEqual(self.version(self.target.path), db.VERSION)
+        # The backup kept is the file as it was, and nothing of the copy brought up to date is left beside it.
+        [kept] = os.listdir(backups.folder(self.data))
+        self.assertEqual(self.version(os.path.join(backups.folder(self.data), kept)), db.VERSION - 1)
+
+    def test_the_try_takes_a_file_of_an_older_version_too(self):
+        # SWITCH-14: --copy-database before the first start of this version.
+        self.age()
+        tried = switch.try_copy(self.data, self.target)
+        self.assertEqual((tried["dry_run"], dbcopy.holds(self.target)["rows"]), (True, 0))
+
+    def test_starts_that_do_not_switch_keep_the_owners_backups(self):
+        # SWITCH-15: a server started again and again while its new database refuses the data: each start's own backup
+        # goes with its failure (before, the seventh had pushed every backup the owner had made out of the list).
+        mine = [backups.make(self.file, self.data, now=1762560000 + n) for n in range(backups.KEEP)]
+
+        def refused(backup, config, replace=False):
+            raise db_errors.Refused("permission denied (made up)", dialect="postgresql")
+        for _ in range(3):
+            switch.at_start(self.data, self.settings, copy=refused)
+        self.assertEqual(sorted(os.listdir(backups.folder(self.data))), sorted(mine))
+        # The switch made: its backup kept, the list as long as ever.
+        switch.at_start(self.data, self.settings)
+        self.assertEqual(len(backups.all_backups(self.data)), backups.KEEP)
+
+    def version(self, path):
+        connection = sqlite3.connect(path)
+        try:
+            return connection.execute("PRAGMA user_version").fetchone()[0]
+        finally:
+            connection.close()
+
+    def age(self):
+        """The data folder's file as the openDMT3 before the last step of the schema left it: the same rows, in the
+        tables of that version."""
+        os.remove(self.file)
+        with mock.patch.object(db, "STEPS", db.STEPS[:-1]), mock.patch.object(db, "VERSION", db.VERSION - 1):
+            seed(self.file)
+        self.assertEqual(self.version(self.file), db.VERSION - 1)
+
     def test_a_switch_from_a_server_database_is_refused(self):
         # SWITCH-04
         switch.record(self.data, dbconfig.Config("postgresql", host="db", name="n", user="u"))
@@ -215,6 +264,54 @@ class StartWaitTest(unittest.TestCase):
             # A wrong password, a right missing: said at once, never waited for.
             asyncio.run(server.open_waiting(given, wait=90, clock=lambda: now[0], sleep=sleep))
         self.assertEqual(slept, [])
+
+    def test_a_start_that_moves_the_data_waits_for_the_new_server_too(self):
+        # SWITCH-16: the data on the SQLite file, the settings naming a database server started beside this start: it is
+        # waited for as by a new data folder's first start, asked without changing anything there (before, the start
+        # gave the move up at once and served from the file). Never answering, or refusing: the switch says it.
+        import asyncio
+        from opendmt3.server import __main__ as server
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data)
+        now, tries = [0.0], []
+
+        async def sleep(seconds):
+            now[0] += seconds
+
+        def holds(config):
+            tries.append(config.kind)
+            if len(tries) < 4:
+                raise db_errors.Gone("connection refused", dialect="postgresql")
+            return {"version": None, "rows": 0, "tables": {}}
+        named = {"OPENDMT3_DATABASE": "postgresql://dj@db/odt3"}
+
+        def wait(settings):
+            return asyncio.run(server.answers_for_the_move(data, settings, clock=lambda: now[0], sleep=sleep))
+        with mock.patch.object(dbcopy, "holds", holds):
+            # A new data folder has nothing to move: its own start waits (open_waiting), not this.
+            self.assertTrue(wait(st.Settings(data, argv=(), environ=named)))
+            self.assertEqual(tries, [])
+            switch.record(data, dbconfig.Config("sqlite", path=switch.sqlite_file(data)))
+            # SQLite as before: nothing asked.
+            self.assertTrue(wait(st.Settings(data, argv=(), environ={})))
+            self.assertEqual(tries, [])
+            with self.assertLogs("opendmt3.server", "INFO") as logged:
+                self.assertTrue(wait(st.Settings(data, argv=(), environ=named)))
+            self.assertEqual((tries, now[0]), (["postgresql"] * 4, 6.0))
+            self.assertEqual(len([line for line in logged.output if "does not answer yet" in line]), 1)
+
+        def never(config):
+            raise db_errors.Gone("connection refused", dialect="postgresql")
+
+        def refused(config):
+            raise db_errors.Refused("password authentication failed", dialect="postgresql")
+        with mock.patch.object(dbcopy, "holds", never), self.assertLogs("opendmt3.server", "INFO"):
+            self.assertTrue(wait(st.Settings(data, argv=(), environ=named)))
+        self.assertGreaterEqual(now[0], server.DATABASE_START_WAIT)
+        now[0] = 0.0
+        with mock.patch.object(dbcopy, "holds", refused):
+            self.assertTrue(wait(st.Settings(data, argv=(), environ=named)))
+        self.assertEqual(now[0], 0.0)
 
     @unittest.skipIf(os.name == "nt", "Windows sends no SIGTERM: its package stops the server its own way")
     def test_the_systems_stop_ends_the_wait_at_once(self):

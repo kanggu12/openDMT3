@@ -243,18 +243,19 @@ DATABASE_START_WAIT = 90.0
 DATABASE_RETRY = 2.0
 
 
-async def open_waiting(config, wait=DATABASE_START_WAIT, clock=None, sleep=None, stop=None):
+async def open_waiting(config, wait=DATABASE_START_WAIT, clock=None, sleep=None, stop=None, ask=None):
     """db.open_database of `config`, a database server that does not answer yet (errors.Gone: refused, unreachable,
     a name not known yet) asked again until `wait` seconds have passed, the wait said once in the log; then its own
     refusal, said in one line by main(). Anything else at once (a wrong password, a right missing). stop: the event
-    the system's stop sets (serve's, at SIGTERM): it ends the wait at once, said in one line, and None comes back."""
+    the system's stop sets (serve's, at SIGTERM): it ends the wait at once, said in one line, and None comes back.
+    ask: what is asked of it instead, given `config` (open_database: a look that changes nothing)."""
     import time
     clock = clock or time.monotonic
     sleep = sleep or asyncio.sleep
     deadline, said = clock() + wait, False
     while True:
         try:
-            return db.open_database(config, made_by=__version__)
+            return ask(config) if ask else db.open_database(config, made_by=__version__)
         except db_errors.Gone as e:
             if config.kind == "sqlite" or clock() >= deadline:
                 raise
@@ -286,6 +287,21 @@ async def open_waiting(config, wait=DATABASE_START_WAIT, clock=None, sleep=None,
             return None
 
 
+async def answers_for_the_move(data, settings, stop=None, wait=DATABASE_START_WAIT, sleep=None, clock=None):
+    """Wait for the database server this start moves the SQLite file into (switch.moves; nothing to wait for without
+    such a move), asked only whether it answers: the switch itself says any refusal, and why the data stayed when it
+    never answered. False when the system asked the process to end meanwhile."""
+    wanted = switch.moves(data, settings) if settings is not None else None
+    if wanted is None:
+        return True
+    from opendmt3.server.db import copy as dbcopy
+    try:
+        # Only a look at what it holds: no table is made there before the switch's own checks.
+        return await open_waiting(wanted, wait=wait, clock=clock, sleep=sleep, stop=stop, ask=dbcopy.holds) is not None
+    except Exception:  # noqa: BLE001 - any refusal is the switch's to say, in its own words, and to keep for the page
+        return True
+
+
 async def serve(args, data, until=None, notes=(), runner=None, ready=None, settings=None):
     """The game server and the site on args' addresses, until they are cancelled (Ctrl+C), or until `until` (a
     coroutine function, when given) returns: the server's own command line for a PC of its own (standalone.py) stops
@@ -304,6 +320,11 @@ async def serve(args, data, until=None, notes=(), runner=None, ready=None, setti
     # the handler it finds.
     terminated = asyncio.Event()
     handled = on_terminate(terminated.set)
+    # A start that moves the data into a database server started beside it waits for that server as the first start
+    # on one does, so one `docker compose up` with the database's service added moves the data.
+    if not await answers_for_the_move(data, settings, stop=terminated if handled else None):
+        off_terminate()
+        return
     # The database this start opens: a start whose settings change it first makes the final copy of the SQLite file
     # into the new one, before anything is served (switch.py), or stays on the file and says why.
     opened, switched = open_database_for(data, settings)

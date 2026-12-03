@@ -12,6 +12,7 @@ A target that holds openDMT3's data already is replaced only when the owner said
 tab's Copy (a dry run of this same copy: `database-replace.json` names the target it was ticked for).
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -116,6 +117,13 @@ def _replace_allowed(data, config):
     return bool(found) and found.get("to") == _address(config)
 
 
+def moves(data, settings):
+    """The database server the next start moves the data folder's SQLite file into (a db.config.Config), or None: no
+    such move (the same database as the last run's, a new data folder, or settings at_start refuses)."""
+    wanted, last = settings_mod.database_config(settings), in_use(data)
+    return wanted if wanted.kind != "sqlite" and last is not None and last["kind"] == "sqlite" else None
+
+
 def at_start(data, settings, copy=None):
     """The database this start opens (a db.config.Config), after the final copy when its settings change the
     database; the start's words about it (a line for the log and the banner, or None). SwitchError for a switch
@@ -134,13 +142,22 @@ def at_start(data, settings, copy=None):
         copy = dbcopy.copy
     from opendmt3.server.services import backups
     started = time.monotonic()
+    name = None
     try:
         # Through the backup format, as the Server tab's dry run: a backup of the file (kept in the Backups list), then
-        # its rows into the new database, counted on both sides.
-        name = backups.make(old.path, data)
-        result = copy(backups.path_of(data, name), wanted, replace=_replace_allowed(data, wanted))
+        # its rows into the new database, counted on both sides. The old backups stay until the switch is made.
+        name = backups.make(old.path, data, tidy=False)
+        # A file an older openDMT3 wrote (updated and given a database server at one time) is brought up to this
+        # version in a copy first: the rows of another version's tables are never copied.
+        with backups.at_this_version(data, name) as current:
+            result = copy(current, wanted, replace=_replace_allowed(data, wanted))
     except Exception as e:  # noqa: BLE001 - any failure leaves the start on the file it served from
         why = str(e) or type(e).__name__
+        if name is not None:
+            # The file is served from as it was, so this backup of it says nothing new: kept, a server started again
+            # and again while its database refuses it would push the owner's own backups out of the list.
+            with contextlib.suppress(OSError, backups.BackupError):
+                backups.delete(data, name)
         # The log's English, and a refusal's own code and values (the layer's: a target that holds data, a first
         # start's, a dialect's) for the Server tab to say it in the reader's words.
         failure = {"to": _address(wanted), "why": why, "at": int(time.time()),
@@ -158,6 +175,7 @@ def at_start(data, settings, copy=None):
     _remove(data, FAILED)
     _remove(data, REPLACE)
     record(data, wanted)
+    backups.prune(data)
     said = "Switched to %s: %d rows copied in %.1f s (backup %s)." % (_address(wanted), result["rows"],
                                                                      time.monotonic() - started, name)
     log.info("%s", said)
@@ -174,7 +192,10 @@ def try_copy(data, target, replace=False):
     from opendmt3.server.services import progress
     progress.step("backup")
     name = backups.make(sqlite_file(data), data)
-    result = dbcopy.copy(backups.path_of(data, name), target, replace=replace, dry_run=True)
+    # As the start's own copy: an older openDMT3's file brought up to this version first (a command run before the
+    # server's first start of this version).
+    with backups.at_this_version(data, name) as current:
+        result = dbcopy.copy(current, target, replace=replace, dry_run=True)
     if replace:
         allow_replace(data, target)
     return dict(result, backup=name)

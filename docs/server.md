@@ -570,7 +570,8 @@ reached, the encryption, the sign-in, a table made, what it holds, its version),
 when its certificate is signed by one this server does not trust yet; the copy's try: a backup of the database (kept
 in the Backups list), every row put into the server database and counted on both sides, then none of it kept, so you
 see that it works and what it holds; what will happen; **Move at the next start**. Then restart the server. The start that switches makes the copy for good before it serves anything, so a play made after
-the try is copied too; then it runs on the server database, and the SQLite file stays as it was. When that copy
+the try is copied too; then it runs on the server database, and the SQLite file stays as it was. A database started
+beside the server in the same `docker compose up` is waited for, 90 seconds at most. When that copy
 fails (the server database does not answer, or holds openDMT3's data and **Replace what it holds at the switch** was
 not ticked), the server starts on the SQLite file and the **Server** tab says why in the page's language, with the
 one step: tick the replace in the flow, or, where the environment names the database, run the command it shows

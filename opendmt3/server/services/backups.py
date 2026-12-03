@@ -14,6 +14,8 @@ opens. Only then does it get a backup's name; anything else is refused and its f
 """
 
 import asyncio
+import contextlib
+import glob
 import logging
 import os
 import pathlib
@@ -190,21 +192,30 @@ def _restore_server(database, data_dir, name, path, safety):
     database-wide write lock (db/copy.py copy with replace: the server's tables kept, their identities moved past
     the rows copied). Called within restore's folder lock."""
     from opendmt3.server.db import copy as dbcopy
-    work = os.path.join(folder(data_dir), name + ".restoring")
-    try:
-        shutil.copyfile(path, work)
-        os.chmod(work, 0o600)
-        progress.step("upgrade")
-        db.connect(work).close()
+    with at_this_version(data_dir, name) as work:
         dbcopy.copy(work, database.config, replace=True, made_by="restore")
-    finally:
-        for leftover in (work, work + "-wal", work + "-shm"):
-            if os.path.exists(leftover):
-                os.remove(leftover)
     records.changed()
     prune(data_dir)
     log.info("restored the database from %s (it was kept as %s)", name, safety)
     return safety
+
+
+@contextlib.contextmanager
+def at_this_version(data_dir, name):
+    """A backup's file brought up to this openDMT3's version, as an old database is on open, in a copy of its own that
+    goes when the block ends: what db/copy.py puts into a database server. The backup itself stays as it was made."""
+    work = os.path.join(folder(data_dir), name + ".restoring")
+    try:
+        shutil.copyfile(path_of(data_dir, name), work)
+        os.chmod(work, 0o600)
+        progress.step("upgrade")
+        db.connect(work).close()
+        yield work
+    finally:
+        # The copy and all that opening it made beside it: the journal's files, and the copy of an older file every
+        # upgrade keeps (.vN-….bak), which nothing would list or remove here.
+        for leftover in glob.glob(glob.escape(work) + "*"):
+            os.remove(leftover)
 
 
 def path_of(data_dir, name):
