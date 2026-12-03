@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_play.html" import chart, combo, judged, marks, rank, score, stages, trophy with context %}
 {% from "_emblem.html" import emblem_tile %}
 {% block title %}{{ p.login_id }} · {{ w("admin.players") }} · {{ w("admin.title") }} · {% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}">{% endblock %}
@@ -171,8 +172,8 @@
       <ul class="plays compact">
       {% for r in p.recent %}
         <li><a class="song" href="{{ players }}/songs/{{ r.song }}">{{ r.title }}</a>
-          <span class="muted">{{ w("song.chart.level" if r.level else "song.chart", mode=r.mode_name, n=r.pattern, level=r.level) }} · {{ r.at|when }}</span>
-          <span class="score">{{ "{:,}".format(r.score) }}</span></li>
+          <span class="muted">{{ marks(r) }}{{ chart(r) }}{{ combo(r) }} · {{ r.at|when }}</span>
+          {{ score(r) }}</li>
       {% endfor %}
       </ul>
     </div>

@@ -189,7 +189,7 @@ the notes come, and no key of the keyboard brings it:
   touch screen the game hides it as before.
 
 Logged in, the game shows your DJ card (your level, icon, plate, plate pattern and comment), and the song select shows
-your best on each chart and the first place on your server. Choose the card's icon, plate, plate pattern and comment
+your best score, max combo and trophy on each chart and the first place on your server. Choose the card's icon, plate, plate pattern and comment
 on the site, under **My account**: playing on this PC, **Play**, **Open my records** opens it.
 
 ## The pages

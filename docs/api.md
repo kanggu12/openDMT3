@@ -161,10 +161,10 @@ caller's ID, as the same change on the site does.
 | `GET /api/v1/plays` | signed in | `?everyone=1`, `?records=1` | `{"plays", "total"}`: your 50 newest cleared stages, or the server's with `everyone`, and how many there are in all. Each play has `before` (the player's best on its chart before it, null before their first play of the chart), `new` (it beat that best: NEW) and `gain` (by how much). With `records`, `{"plays"}`: the server's 50 newest records, plays that beat their player's best on a chart (a first play never does) | | Home: your recent plays, recent plays on this server, new records |
 | `GET /api/v1/rankings` | signed in | `?mode=` (0 to 255, 0 is STAR; without it, the first mode played), `?by=` (`total`, `best30`, `week` or `month`) | one mode's ranking (below). By `total`, each player's best scores added up; by `best30`, the average of each player's 30 best charts (charts not cleared count as 0; `charts` is how many of the 30); by `week`, this week's totals (from its Monday at midnight on the server's clock), with `start` (the week's first moment); by `month`, this calendar month's totals on the server's clock, with `start` (the month's first moment) and `past` (the first three of each of the 12 months before it that anybody played in, `[{"start", "rows"}]`, newest first) | `400 bad_request` | Rankings; Home, top DJs (the first five rows by total) |
 | `GET /api/v1/rankings/levels` | signed in | | `{"rows"}`: the ranking by level, then the experience in it (the Platinum Crew service's DJ title ranking): every enabled player with experience, highest first, each with `place` (equal experience shares one), `player`, `dj_name`, `icon` (their DJ card's), `exp`, `level`, `level_start` and `next_level` (as a DJ card has them, below); none before the server read its owner's game files | | Rankings, Level |
-| `GET /api/v1/rankings/songs` | signed in | `?mode=` (as the rankings), `?pattern=` (1 to 4, 1 when not given), `?q=` | `{"mode", "name", "modes", "pattern", "songs", "total"}`: each song's podium on that pattern of the mode (the Platinum Crew service's ranking by song), the most played song first as `GET /api/v1/songs` lists them, each song with its `level` on this chart and `places`, its first three players by their best (`[{"place", "player", "dj_name", "icon", "score", "at"}]`; equal scores: the earlier play first); songs nobody cleared on it are left out, `q` narrows them as the songs' Find does, `total` counts them before it | `400 bad_request` (a mode or a pattern that cannot be one) | Rankings, By song |
-| `GET /api/v1/songs` | signed in | `?q=` | `{"songs", "total"}`: every song with its plays, players, best score and whether it has a jacket (`jacket`), the most played first; with `q`, only those whose title or composer has it in any case, or whose number it is. `total` counts every song | | Songs, and its Find |
-| `GET /api/v1/songs/{number}` | signed in | | one song's boards, one per chart (below) | `404 unknown_song` (no song of that number, or no number) | A song |
-| `GET /api/v1/songs/{number}/jacket.png` | signed in | | the song's jacket (PNG), read from its owner's game files | `404 not_found` | Songs and a song (`/jackets/{number}.png`) |
+| `GET /api/v1/rankings/songs` | signed in | `?mode=` (as the rankings), `?pattern=` (1 to 4, 1 when not given; CLUB has none, its answer's `pattern` is 0), `?q=` | `{"mode", "name", "modes", "pattern", "songs", "total"}`: each song's podium on that pattern of the mode (the Platinum Crew service's ranking by song), the most played song first as `GET /api/v1/songs` lists them, each song with its `level` on this chart and `places`, its first three players by their best (`[{"place", "player", "dj_name", "icon", "score", "at"}]`; equal scores: the earlier play first); for CLUB (`mode` 2), each DJ set's; songs nobody cleared on it are left out, `q` narrows them as the songs' Find does, `total` counts them before it | `400 bad_request` (a mode or a pattern that cannot be one) | Rankings, By song |
+| `GET /api/v1/songs` | signed in | `?q=`, `?kind=` (`songs` or `sets`) | `{"songs", "total"}`: every song with its plays, players, best score and whether it has a jacket (`jacket`), the most played first; with `kind=sets`, CLUB's DJ sets in their place, each with its `stages` and the `number` its plays have (100000 and the set's own); with `q`, only those whose title or composer has it in any case, or whose number it is. `total` counts every song (or set) | `400 bad_request` (another `kind`) | Songs, its CLUB sets and its Find |
+| `GET /api/v1/songs/{number}` | signed in | | one song's boards, one per chart (below), or a CLUB set's board | `404 unknown_song` (no song of that number, or no number) | A song, a CLUB set |
+| `GET /api/v1/songs/{number}/jacket.png` | signed in | | the song's jacket or the CLUB set's picture (PNG), read from its owner's game files | `404 not_found` | Songs and a song (`/jackets/{number}.png`) |
 | `GET /api/v1/djs/{player}` | signed in | | a player's records (below): `dj_card`, counts, best scores, recent plays, `activity` (stages per week for 12 weeks, per mode, most played songs, sessions, seconds played) and `places`, their place in each mode's ranking by total (`[{"mode", "mode_name", "place", "of"}]`), `picture`, how many pictures they have had (0 without one), `crew`, the crew they are in (`{"crew", "name", "emblem", "role"}`, null outside one), and `invite_to`, the caller's own crew (`{"crew", "name", "emblem"}`) when the caller leads one that may invite this player now (the player in no crew, not invited by it, not declining it lately, the crew not full), else null | `404 unknown_player` (no player of that number, or no number) | A DJ (`/dj/{player}`), Invite to the crew |
 | `GET /api/v1/djs/{player}/picture.png` | signed in | | a player's picture (PNG, 256 × 256) | `404 not_found` (none, or a disabled account's) | A DJ, My account (`/pictures/{player}.png`) |
 | `GET /api/v1/cabinets` | signed in | `?all=1` (an admin's) | the cabinets connected now: `{"cabinets": [{"player"}]}`, `player` the DJ name on each (null when free); an admin's token also gets each one's `address`, `version` and `login_id`. With `all`, every cabinet seen: `id`, `host`, `name`, `version`, `first_seen`, `last_seen`, `sessions`, `plays`, `connected`, `player` | `403 admin_only` (`all` with a player's token), `403 read_only` (`all` with a read-only token) | Home, cabinets; Admin, cabinets |
@@ -319,10 +319,10 @@ beside the system's, `client` the client certificate's `{"subject", "not_after"}
 | `POST /api/v1/maintenance` | admin | | maintenance on, as `GET` gives it: from now the game server answers every card login as a failed one, while the cabinets online stay connected and a game being played keeps its results; on already, nothing changes | | Admin, status, start maintenance |
 | `DELETE /api/v1/maintenance` | admin | | `{"on": false}`: the cabinets log in again | | Admin, status, end maintenance |
 | `GET /api/v1/log` | admin | | `{"changes": [{"at", "who", "what"}], "messages": [{"at", "cabinet", "header", "name", "size", "handled", "bytes"}], "counts": {"changes", "messages"}}`: the newest 100 changes and 200 messages, and how many there are in all; `bytes` (the start of the message, in hex) is empty for messages with a handler | | Admin, logs |
-| `GET /api/v1/log/plays` | admin | `?player=` (an account number), `?days=` (1, 7 or 30), `?q=` (a word of the song's title, or its number), `?page=` (from 1) | every play the filter leaves, 50 a page, newest first: `{"plays": [{"id", "at", "player", "dj", "login_id", "mode", "mode_name", "song", "title", "pattern", "level", "score"}], "totals": {"plays", "players", "charts"}, "older", "newer", "page", "people"}`. `totals` counts the plays, players and charts of every page the filter leaves, `older` and `newer` say whether there are older and newer pages, `people` are the accounts to filter by (`id`, `login_id`, `dj_name`) | `400 bad_request` (a value that cannot be read) | Admin, logs, plays |
+| `GET /api/v1/log/plays` | admin | `?player=` (an account number), `?days=` (1, 7 or 30), `?q=` (a word of the song's title, or its number), `?page=` (from 1) | every play the filter leaves, 50 a page, newest first: `{"plays": [{"id", "at", "player", "dj", "login_id", "mode", "mode_name", "song", "title", "pattern", "level", "score", "rank", "combo", "trophy"}], "totals": {"plays", "players", "charts"}, "older", "newer", "page", "people"}`. `totals` counts the plays, players and charts of every page the filter leaves, `older` and `newer` say whether there are older and newer pages, `people` are the accounts to filter by (`id`, `login_id`, `dj_name`) | `400 bad_request` (a value that cannot be read) | Admin, logs, plays |
 | `GET /api/v1/log/requests` | admin | `?q=` (a word of the path, the address or the account's ID), `?kind=` (`ok`, `moved`, `refused` or `failed`: 2xx, 3xx, 4xx or 5xx, or a status itself), `?per=` (requests a page, 1 to 200; without it the newest 200), `?page=` (1 the newest) | the requests log: `{"chart": [{"at", "ok", "bad"}], "most", "day": {"ok", "bad"}, "requests": [{"at", "method", "path", "status", "ms", "address", "who"}], "found", "kept", "bytes", "page", "newer", "older", "last_page", "past"}` (`newer` and `older`: whether there are pages either side, with `per`; `last_page` the last there is and `past` whether `page` is beyond it). `chart` is the last day in 48 half hours (`at` each one's start; `ok` answered or sent on, `bad` refused or failed), `requests` the newest 200 the filter leaves of the newest `kept` (5000) the log's files hold, newest first, `found` how many of those it leaves, `bytes` what the log's files take. `who` is the ID signed in on the site (null for the API's tokens and visitors); a one-use sign-in link's path is kept without its token | `400 bad_request` (a kind, a `per` or a `page` that cannot be read) | Admin, logs, requests |
 | `GET /api/v1/log/requests.csv` | admin | `?q=`, `?kind=`, as `GET /api/v1/log/requests` | every request the log's files keep that the filter leaves, oldest first, as CSV (UTF-8 with its mark, times in ISO 8601 with the server's offset): `at`, `method`, `path`, `status`, `ms`, `address`, `who` | `400 bad_request` | Admin, logs, requests, CSV |
-| `GET /api/v1/log/plays.csv` | admin | `?player=`, `?days=`, `?q=`, as `GET /api/v1/log/plays` (every page) | every play the filter leaves, all of its pages, as CSV (UTF-8 with its mark, times in ISO 8601 with the server's offset): `when`, `dj`, `mode`, `song`, `title`, `pattern`, `score` | `400 bad_request` | Admin, logs, plays, CSV |
+| `GET /api/v1/log/plays.csv` | admin | `?player=`, `?days=`, `?q=`, as `GET /api/v1/log/plays` (every page) | every play the filter leaves, all of its pages, as CSV (UTF-8 with its mark, times in ISO 8601 with the server's offset): `when`, `dj`, `mode`, `song`, `title`, `pattern`, `score`, `rank`, `max_combo`, `trophy` | `400 bad_request` | Admin, logs, plays, CSV |
 
 ### The admin's backups
 
@@ -371,27 +371,45 @@ A play, as `GET /api/v1/plays` lists it:
 
 ```json
 {"song": 1, "title": "...", "pattern": 1, "score": 1300, "mode": 0, "mode_name": "STAR", "dj": "RIO", "player": 3,
- "level": 7, "at": 1762560600, "before": 1200, "new": true, "gain": 100}
+ "level": 7, "at": 1762560600, "before": 1200, "new": true, "gain": 100,
+ "rank": "A+", "combo": 214, "trophy": "silver", "accuracy": 96,
+ "judged": {"max": 402, "cool": 31, "good": 4, "miss": 2, "break": 1}, "stages": []}
 ```
+
+The last six are what the game's result screen shows beside the score, here and wherever a play or a best is listed
+(the boards' rows, a player's `bests` and `recent`; the plays log has the first three):
+
+- `rank`: `S++`, `S+`, `S`, `A++`, `A+`, `A`, `B`, `C` or `F`, by the game's own table: STAR's from the notes'
+  judgements, the other modes' from the score. Null for a play whose result does not say it.
+- `combo`: the max combo. `trophy`: `perfect_play`, `all_combo`, `gold`, `silver`, `bronze` or null.
+- `judged`: how many notes were judged what, and `accuracy`, how well in whole per cent. Null for a CLUB set, whose
+  result does not say.
+- `stages`: a CLUB set's stages in the order they were played, `[{"song", "title", "pattern", "score"}]`; empty for any
+  other play.
+
+A CLUB set is one play: its `mode` is 2, its `song` 100000 and the set's number, its `title` the set's, its `pattern` 0
+and its `score` the whole set's.
 
 A song. A chart is one pattern of the song in one mode; each board has every player's best on it, with when it
 was set (seconds since 1970). Songs come from the server's song list (imported on the Song list tab, or with
 `--catalog`);
-a song that was played but is not in the list has `#` and its number as its title (`#2`):
+a song that was played but is not in the list has `#` and its number as its title (`#2`). A CLUB set's answer has the
+same shape with one board, `set` (its number in the game) and `stages` (how many it has); both are null for a song:
 
 ```json
-{"number": 1, "title": "...", "genre": "...", "composer": "...",
+{"number": 1, "title": "...", "genre": "...", "composer": "...", "set": null, "stages": null,
  "charts": [{"mode": 0, "mode_name": "STAR", "pattern": 1,
-             "rows": [{"place": 1, "player": 3, "dj_name": "RIO", "score": 1300, "at": 1762560600}]}]}
+             "rows": [{"place": 1, "player": 3, "dj_name": "RIO", "score": 1300, "at": 1762560600, "rank": "A+", ...}]}]}
 ```
 
 A player's records:
 
 ```json
 {"player": 3, "dj_name": "RIO", "summary": {"plays": 1, "songs": 1, "charts": 1, "last": 1762560600},
- "bests": [{"song": 1, "title": "...", "mode": 0, "mode_name": "STAR", "pattern": 1, "score": 1300, "at": 1762560600}],
+ "bests": [{"song": 1, "title": "...", "mode": 0, "mode_name": "STAR", "pattern": 1, "score": 1300, "at": 1762560600,
+            "rank": "A+", ...}],
  "recent": [{"song": 1, "title": "...", "pattern": 1, "score": 1300, "mode": 0, "mode_name": "STAR", "dj": "RIO",
-             "player": 3, "at": 1762560600}],
+             "player": 3, "at": 1762560600, "rank": "A+", ...}],
  "places": [{"mode": 0, "mode_name": "STAR", "place": 1, "of": 2}]}
 ```
 
@@ -402,8 +420,8 @@ A DJ card, as `dj_card` in the account and a player's records:
  "next_level": 1001, "pictures": true, "max_points": 4200}
 ```
 
-`exp` is the experience the game is sent: that of the stages the player cleared, with an admin's change of the level
-on top. `level` is the level the game shows for it (null before the server read its owner's game files).
+`exp` is the experience the game is sent: that of the stages the player cleared, each by its pattern and rank in the
+game's own table, with an admin's change of the level on top. `level` is the level the game shows for it (null before the server read its owner's game files).
 `level_start` is the experience that level starts at and `next_level` the experience the next one starts at (null at
 the last level; both null without a level): the pages' gauge of the way to the next level is
 `(exp - level_start) / (next_level - level_start)`, full at the last level.
@@ -469,14 +487,15 @@ The song list's state, as `song_list` in `GET /api/v1/server` (here a server who
 time it read the client data):
 
 ```json
-{"songs": {"count": 177, "at": 1762560600}, "jackets": {"count": 176, "at": 1762560600},
+{"songs": {"count": 177, "sets": 39, "at": 1762560600}, "jackets": {"count": 176, "at": 1762560600},
  "cards": {"count": {"icon": 0, "plate": 0, "pattern": 0}, "at": null},
  "missing": [{"part": "cards", "why": "The game's files have no DJ cards.", "key": "error.card.tables"}],
- "read_at": 1762560600, "source": {"from": "folder", "path": "/games/technika", "made": null},
+ "read_at": 1762560600, "older": false, "source": {"from": "folder", "path": "/games/technika", "made": null},
  "read_again": true, "folder": "/games/technika", "command": "./dmt3 catalog"}
 ```
 
-With the crews' emblems read too, `cards.count` also has `crew_plate` and `crew_pattern`.
+With the crews' emblems read too, `cards.count` also has `crew_plate` and `crew_pattern`. `older` is true while the list
+is one an older openDMT3 read, without the CLUB sets or the experience of each rank: importing it again brings them.
 
 A song list saved by the launcher goes to a server through the same call, as its body:
 

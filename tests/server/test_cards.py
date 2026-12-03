@@ -8,6 +8,7 @@ from opendmt3.core import game as g
 from opendmt3.server.services import cards, pictures
 from tests.core.made_up_game import png, unreadable
 from tests.core.test_setup import FolderCase
+from tests.e2e.web import results
 
 
 def picture(number):
@@ -108,8 +109,8 @@ class CardsImportTest(FolderCase):
         self.assertEqual(tables["icon"], [{"number": 0, "grade": ""}, {"number": 1, "grade": ""}])
         self.assertEqual([p["number"] for p in tables["plate"]], [32768, 32769])
         self.assertEqual(tables["pattern"], [{"number": 0, "grade": ""}, {"number": 7, "grade": "A"}])
-        # The later archive's points (the A column), the levels in order.
-        self.assertEqual(tables["points"], {"1": 9, "2": 9})
+        # The later archive's points, every rank's, the levels in order.
+        self.assertEqual(tables["points"], {"1": [10, 10, 10, 9, 9, 9, 8, 8, 1], "2": [11, 10, 10, 10, 9, 9, 9, 8, 1]})
         self.assertEqual(tables["levels"], [12, 42])
         # Kept while the file stays the same, and shared read-only (services/files.py).
         self.assertIs(cards.load(self.data), tables)
@@ -139,7 +140,8 @@ class CardsImportTest(FolderCase):
 
 class CardTest(unittest.TestCase):
     TABLES = {"icon": [{"number": 1}, {"number": 6}], "plate": [{"number": 32769}], "pattern": [{"number": 0}],
-              "points": {"1": 9, "2": 9, "3": 10}, "levels": [12, 42, 92]}
+              "points": {"1": [10, 10, 10, 9, 9, 9, 8, 8, 1], "2": [11, 10, 10, 10, 9, 9, 9, 8, 1]},
+              "levels": [12, 42, 92]}
 
     def test_the_level_is_the_first_that_holds_the_experience(self):
         self.assertEqual([cards.level(self.TABLES, e) for e in (0, 12, 13, 42, 92, 93, 10 ** 9)], [1, 1, 2, 2, 3, 3, 3])
@@ -164,21 +166,23 @@ class CardTest(unittest.TestCase):
         # The card the pages and the API show carries both bounds (an admin's change of 20 on no plays: level 2).
         row = {"icon": 1, "plate": 32769, "pattern": 0, "comment": "", "exp_extra": 20, "max_points": 0,
                "unlimited_points": 0}
-        shown = cards.view(row, self.TABLES, {}, [])
+        shown = cards.view(row, self.TABLES, [])
         self.assertEqual((shown["exp"], shown["level"], shown["level_start"], shown["next_level"]), (20, 2, 13, 43))
         self.assertEqual(cards.share(shown), 23)
         # Before the server read the game's tables: no level, no bounds.
-        bare = cards.view(row, {}, {}, [])
+        bare = cards.view(row, {}, [])
         self.assertEqual((bare["level"], bare["level_start"], bare["next_level"]), (None, None, None))
 
-    def test_experience_adds_each_cleared_stage_by_its_charts_level(self):
-        songs = {56: {"star": [1, 3, 0, 0], "pop": [2, 2, 2, 2]}}
-        # Two clears of a level-3 STAR chart, one of a level-2 POP chart, one of a song not in the list (level 1),
-        # one of a chart above the table's top level (counted as the top).
-        cleared = [(0, 56, 2, 2), (1, 56, 1, 1), (0, 99, 1, 1)]
-        self.assertEqual(cards.experience(self.TABLES, songs, cleared), 10 * 2 + 9 + 9)
-        self.assertEqual(cards.experience(self.TABLES, {57: {"star": [12, 0, 0, 0]}}, [(0, 57, 1, 1)]), 10)
-        self.assertEqual(cards.experience({}, songs, cleared), 0)
+    def test_experience_adds_each_cleared_stage_by_its_pattern_and_its_rank(self):
+        # Two S++ on pattern 2, an F on pattern 1, a pattern the table has no row for.
+        self.assertEqual(cards.experience(self.TABLES, [(2, 0, 2), (1, 8, 1), (4, 0, 3)]), 11 * 2 + 1)
+        # A play whose rank is not known counts as an A (the sixth of the nine).
+        self.assertEqual(cards.experience(self.TABLES, [(2, None, 1)]), 9)
+        self.assertEqual(cards.experience({}, [(1, 0, 1)]), 0)
+        # A table an older openDMT3 read has one number a pattern: every rank counts it.
+        older = dict(self.TABLES, points={"1": 9, "2": 10})
+        self.assertEqual(cards.experience(older, [(1, 0, 1), (2, 8, 2)]), 9 + 20)
+        self.assertEqual([cards.by_rank(t) for t in (self.TABLES, older, {})], [True, False, True])
 
     def test_choices_must_be_in_the_tables_and_the_comment_fit(self):
         cards.check(self.TABLES, icon=6, plate=32769, pattern=0, comment="한글ABCDEFGHIJ")
@@ -207,26 +211,47 @@ class ExperienceByAccountTest(unittest.TestCase):
         self.addCleanup(connection.close)
         store = accounts.Accounts(connection)
         ids = [store.create("P%d" % n, "pass1234", "DJ%d" % n)["id"] for n in range(4)]
-        # A song list with levels for some charts: a level past the table's top, a 0 (no such chart), a song with a
-        # STAR column only; songs 8 and 9 are not in it (level 1).
-        songs = {1: {"star": [1, 3, 13, 0], "pop": [2, 2, 5, 12]}, 2: {"star": [12, 6]}, 3: {"pop": [4]}}
-        tables = {"points": {"1": 9, "2": 9, "3": 10, "4": 10, "5": 11, "6": 11, "12": 15}, "levels": [12, 42, 92]}
+        tables = {"points": {"1": [10, 10, 10, 9, 9, 9, 8, 8, 1], "2": [11, 10, 10, 10, 9, 9, 9, 8, 1],
+                             "4": [12, 12, 12, 11, 11, 10, 10, 9, 1]}, "levels": [12, 42, 92]}
         plays = records.Records(connection)
         rng = random.Random(5)
         for n in range(300):
-            # The three game modes the song list has levels for, a crew mode, songs in the list and out of it.
-            record = {"song": rng.choice([1, 2, 3, 8, 9]), "pattern": rng.randint(1, 4), "score": rng.randint(1, 900),
-                      "counts": [0] * 7, "raw": bytes(47)}
-            plays.add(rng.choice(ids[:3]), "198.51.100.7", rng.choice([0, 1, 2, 3]), record, at=1000 + n)
-        counted = cards.experience_by_account(connection, tables, songs)
-        each = {a: cards.experience(tables, songs, plays.cleared(a)) for a in ids[:3]}
+            # STAR's and POP's stages at every rank, and CLUB's sets of one song and of four.
+            if n % 5 == 4:
+                stages = [(1 + k, rng.randint(1, 4), rng.randint(200000, 300000)) for k in range(rng.choice((1, 4)))]
+                mode, record = 2, results.club_set(rng.randint(1, 9), stages, 100)
+            else:
+                mode = n % 2
+                record = results.stage(mode, rng.randint(1, 5), rng.randint(1, 4), rng.randint(200000, 300000),
+                                       (rng.randint(0, 60), 5, 20, 40, rng.randint(50, 900)), 90)
+            plays.add(rng.choice(ids[:3]), "198.51.100.7", mode, record, at=1000 + n)
+        counted = cards.experience_by_account(connection, tables)
+        each = {a: cards.experience(tables, plays.cleared(a)) for a in ids[:3]}
         self.assertEqual(counted, each)
+        self.assertTrue(all(counted[a] > 300 for a in ids[:3]), counted)
         # The fourth account has no play: no entry. Without the points table: nothing for anyone.
         self.assertNotIn(ids[3], counted)
-        self.assertEqual(cards.experience_by_account(connection, {}, songs), {})
-        # The temporary table is the connection's own: the database file has no such table.
-        names = [r[0] for r in connection.execute("SELECT name FROM sqlite_master")]
-        self.assertNotIn("opendmt3_chart_points", names)
+        self.assertEqual(cards.experience_by_account(connection, {}), {})
+
+    def test_a_club_set_counts_each_stages_pattern_with_the_sets_rank(self):
+        # As the game counts it: the stages' patterns by the whole set's rank, a set of one long song as four stages.
+        import shutil
+        import tempfile
+        from opendmt3.server import db
+        from opendmt3.server.services import accounts, records
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        connection = db.connect(os.path.join(folder, "server.sqlite"))
+        self.addCleanup(connection.close)
+        player = accounts.Accounts(connection).create("NOVA", "pass1234", "NOVA")["id"]
+        tables = {"points": {"1": [10] + [1] * 8, "2": [11] + [1] * 8}, "levels": [42]}
+        plays = records.Records(connection)
+        plays.add(player, "x", 2, results.club_set(8, [(1, 1, 299000), (2, 2, 299000), (3, 1, 299000), (4, 2, 299000)],
+                                                   90))
+        self.assertEqual(cards.experience(tables, plays.cleared(player)), 10 + 11 + 10 + 11)
+        # Such a song's score is four stages' too.
+        plays.add(player, "x", 2, results.club_set(9, [(5, 2, 1196000)], 90))
+        self.assertEqual(cards.experience(tables, plays.cleared(player)), 42 + 4 * 11)
 
 
 if __name__ == "__main__":

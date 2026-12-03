@@ -30,6 +30,7 @@ from opendmt3.server.services import qr
 from opendmt3.server.services import records as rec
 from opendmt3.server.services import tokens as tok
 # The game's four patterns of a mode: By song's tabs.
+from opendmt3.server import messages
 from opendmt3.server.messages import PATTERNS, SONG_SELECT_MODES
 # The worker threads a handler hands its work to, its processor time counted (work.py).
 from opendmt3.server.web.work import long, threaded
@@ -334,12 +335,12 @@ def routes(site):
                             headers={"Cache-Control": "public, max-age=86400"})
 
     def _tab_modes():
-        """The modes cleared on this server (the API's `modes`), and those the Rankings page's tabs offer: the two the
-        game keeps records for (STAR, POP) and any other mode cleared. A new server's page reads as STAR's empty
+        """The modes cleared on this server (the API's `modes`), and those the Rankings page's tabs offer: the three whose
+        results the server keeps (STAR, POP, CLUB) and any other mode cleared. A new server's page reads as STAR's empty
         ranking (not one other tab standing unchosen over a line about the stages), and no tab comes or goes with a
         first clear."""
         played = _modes(site)
-        return played, sorted(set(played) | set(SONG_SELECT_MODES))
+        return played, sorted(set(played) | set(SONG_SELECT_MODES) | {messages.CLUB})
 
     def rankings(request):
         played, modes = _tab_modes()
@@ -413,7 +414,7 @@ def routes(site):
         mode = _mode_asked(request.query_params.get("mode"), played)
         if mode is None:
             mode = _mode_asked(None, played)
-        pattern = _pattern_asked(request.query_params.get("pattern"))
+        pattern = _pattern_asked(request.query_params.get("pattern"), mode)
         if pattern is None:
             pattern = 1
         query = request.query_params.get("q", "").strip()
@@ -426,10 +427,14 @@ def routes(site):
 
     def songs_page(request):
         query = request.query_params.get("q", "").strip()
-        rows = _songs(site)
-        # Every song this server has: the filter box counts the songs it shows out of these. Find narrows them as the
-        # API's twin does (common.py).
-        return site.render(request, "songs.html", rows=_songs_found(rows, query), query=query, total=len(rows))
+        # The songs, or CLUB's DJ sets (?kind=sets). Their tab is there once the server knows a set: from the client
+        # data, or from a play of one.
+        sets = request.query_params.get("kind") == "sets"
+        rows = _songs(site, sets)
+        # Every one this server has: the filter box counts those it shows out of these. Find narrows them as the API's
+        # twin does (common.py).
+        return site.render(request, "songs.html", rows=_songs_found(rows, query), query=query, total=len(rows), sets=sets,
+                           sets_tab=sets or bool(_songs(site, sets=True)))
 
     def song_page(request):
         number = _song_number(request)

@@ -3,26 +3,26 @@
    first three DJs beside it, each with their icon (when the server has the pictures), name and score; the reader's own
    place tinted. Every song is its own podium, so there are no plates over it. On a phone each song is a block, its
    places as lines under it. Needs: rows (common._podiums, narrowed by Find), songs_total, query, mode, pattern,
-   patterns, pictures, user. #}
-<nav class="tabs quiet">{% for p in patterns %}<a href="/rankings/songs?mode={{ mode }}&amp;pattern={{ p }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}" class="{{ 'on' if p == pattern }}">{{ w("rankings.pattern", n=p) }}</a>{% endfor %}</nav>
-{% if not songs_total %}<p class="page-note muted small">{{ w("rankings.songs.none") }}</p>{% else %}
+   patterns, pictures, user. CLUB's are its sets' (a set has no pattern: no tabs of them). #}
+{% if mode != 2 %}<nav class="tabs quiet">{% for p in patterns %}<a href="/rankings/songs?mode={{ mode }}&amp;pattern={{ p }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}" class="{{ 'on' if p == pattern }}">{{ w("rankings.pattern", n=p) }}</a>{% endfor %}</nav>{% endif %}
+{% if not songs_total %}<p class="page-note muted small">{{ w("rankings.sets.none" if mode == 2 else "rankings.songs.none") }}</p>{% else %}
 <form class="search" method="get" action="/rankings/songs" role="search">
   <input type="hidden" name="mode" value="{{ mode }}"><input type="hidden" name="pattern" value="{{ pattern }}">
   {# The search box says what it is with the site's magnifier at its start (the browser's own clear goes: Esc). #}
-  <span class="field-slot marked"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg><input id="song-filter" type="search" name="q" value="{{ query }}" placeholder="{{ w('songs.search') }}" aria-label="{{ w('songs.search') }}" autocomplete="off"></span>
+  <span class="field-slot marked"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg><input id="song-filter" type="search" name="q" value="{{ query }}" placeholder="{{ w('sets.search' if mode == 2 else 'songs.search') }}" aria-label="{{ w('sets.search' if mode == 2 else 'songs.search') }}" autocomplete="off"></span>
   <button class="btn">{{ w("songs.find") }}</button>
 </form>
 <div class="card k-result">
   {# How many songs the filter shows, at the head of the list's card, and a word that finds none. #}
-  <p class="muted small song-count" id="song-count" aria-live="polite" data-words="{{ w('songs.count', n='{n}', of='{of}') }}" data-total="{{ songs_total }}">{{ w("songs.count", n=rows|length, of=songs_total) }}</p>
-  <p class="muted" id="song-none" data-words="{{ w('songs.nomatch', query='{query}') }}"{% if rows %} hidden{% endif %}>{{ w("songs.nomatch", query=query) }}</p>
+  <p class="muted small song-count" id="song-count" aria-live="polite" data-words="{{ w('sets.count' if mode == 2 else 'songs.count', n='{n}', of='{of}') }}" data-total="{{ songs_total }}">{{ w("sets.count" if mode == 2 else "songs.count", n=rows|length, of=songs_total) }}</p>
+  <p class="muted" id="song-none" data-words="{{ w('sets.nomatch' if mode == 2 else 'songs.nomatch', query='{query}') }}"{% if rows %} hidden{% endif %}>{{ w("sets.nomatch" if mode == 2 else "songs.nomatch", query=query) }}</p>
   {% if rows %}
   <table class="table podiums">
-    <thead><tr><th>{{ w("songs.song") }}</th>{% for n in (1, 2, 3) %}<th>{{ w("rankings.place.%d" % n) }}</th>{% endfor %}</tr></thead>
+    <thead><tr><th>{{ w("songs.set" if mode == 2 else "songs.song") }}</th>{% for n in (1, 2, 3) %}<th>{{ w("rankings.place.%d" % n) }}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for s in rows %}
       <tr data-find="{{ (s.title ~ ' ' ~ s.composer)|lower }}" data-number="{{ s.number }}">
-        <td><div class="songcell">{% if s.jacket %}<img class="jacket" src="/jackets/{{ s.number }}.png" alt="" width="40" height="40" loading="lazy">{% else %}<span class="jacket none" aria-hidden="true"></span>{% endif %}<div><a class="song" href="/songs/{{ s.number }}">{{ s.title }}</a>{% if s.level %}<span class="by">{{ w("rankings.chart.level", level=s.level) }}</span>{% endif %}</div></div></td>
+        <td><div class="songcell">{% if s.jacket %}<img class="jacket{{ ' set' if mode == 2 }}" src="/jackets/{{ s.number }}.png" alt="" width="{{ 72 if mode == 2 else 40 }}" height="40" loading="lazy">{% else %}<span class="jacket none{{ ' set' if mode == 2 }}" aria-hidden="true"></span>{% endif %}<div><a class="song" href="/songs/{{ s.number }}">{{ s.title }}</a>{% if s.level %}<span class="by">{{ w("rankings.chart.level", level=s.level) }}</span>{% endif %}</div></div></td>
         {% for n in (1, 2, 3) %}{% set p = s.places[n - 1] if s.places|length >= n else none %}
         <td class="podium-place place-{{ n }}{{ ' me' if p and p.player == user.id }}" data-label="{{ w('rankings.place.%d' % n) }}">{% if p %}<span class="dj-cell">{% if pictures %}<img class="row-icon" src="/cards/icon/{{ p.icon }}.png" alt="" width="52" height="32" loading="lazy">{% endif %}<span class="who"><span class="name"><a href="/dj/{{ p.player }}">{{ p.dj_name }}</a>{% if p.player == user.id %} <span class="tag you">{{ w("rankings.you") }}</span>{% endif %}</span><span class="score">{{ "{:,}".format(p.score) }}</span></span></span>{% else %}<span class="muted">-</span>{% endif %}</td>
         {% endfor %}

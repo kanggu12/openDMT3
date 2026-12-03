@@ -1,16 +1,18 @@
 """The song list a server takes, saved by openDMT3 into one file (opendmt3-song-list.zip): the song list, its jackets
 and the DJ cards, exactly as a server keeps them after reading a game folder, and nothing else of the game.
 
-  manifest.json               what the file is and holds: {"format": "openDMT3 song list", "version": 1 or 2,
+  manifest.json               what the file is and holds: {"format": "openDMT3 song list", "version": 1 to 3,
                               "saved", "by", "songs", "jackets", "cards", "missing", "reasons"}
-  catalog.json                the song list
+  catalog.json                the song list (and, in version 3, CLUB's DJ sets)
   jackets/<number>.png        each song's jacket
+  sets/<number>.png           in version 3, each CLUB set's picture
   cards.json                  the DJ cards' tables (and, in version 2, the crews': their emblems and points)
   cards/<kind>/<number>.png   each DJ card picture (kind: icon, plate or pattern), and in version 2 each crew emblem
                               picture (kind: crew_plate or crew_pattern)
 
-Version 2 is version 1 with the crews' tables and pictures; a song list without them is saved as version 1, so a
-server from before the crews still takes it.
+Version 2 is version 1 with the crews' tables and pictures. Version 3 adds CLUB's sets and keeps the experience points
+of every rank (versions 1 and 2 have an A's alone); every song list is saved as version 3 now, and the older two are
+still taken.
 
 save() makes one from a data folder a reading just filled (sources.save reads any form into one first); take() takes
 one into a server's data folder, with the same result as reading the game folder it was saved from: the same
@@ -36,15 +38,16 @@ import zlib
 
 from opendmt3 import __version__
 from opendmt3.core.errors import Worded
+from opendmt3.server import grades, messages
 # How far the work has come, for the admin page's job (nothing without one).
 from opendmt3.server.services import cards, catalog, files, pictures, progress
 
-# What a song list says it is, and the newest version of its form this openDMT3 writes and reads (2: with the crews'
-# tables and pictures; 1 without them).
+# What a song list says it is, and the newest version of its form this openDMT3 writes and reads.
 FORMAT = "openDMT3 song list"
-VERSION = 2
-# The first version that may hold the crews' parts.
+VERSION = 3
+# The first version that may hold the crews' parts, and the first with CLUB's sets and every rank's experience points.
 CREWS_FROM = 2
+SETS_FROM_VERSION = 3
 # The name the launcher and ./dmt3 save it under: in lowercase, the tool and what it is, as the release's files are
 # named. A song list is known by what it holds, never by its name: one saved as openDMT3-song-list.zip is read the same.
 NAME = "opendmt3-song-list.zip"
@@ -53,9 +56,10 @@ MANIFEST = "manifest.json"
 # the most all its entries may unpack to (about 16 MB from a whole game).
 MOST = 64 * 1024 * 1024
 MOST_UNPACKED = 128 * 1024 * 1024
-# The most entries a song list may hold (a whole game's has about 930: 177 jackets, 749 DJ card pictures, 3 tables),
-# and the most its central directory may take (a whole game's takes about 60 KB; Python's zip reader holds all of it
-# in memory, an object an entry, before anything counts them: 64 MB of it named 1.4 million entries, 565 MB).
+# The most entries a song list may hold (a whole game's has about 1,290: the jackets, the sets' pictures, the DJ cards'
+# and the crew emblems', 3 tables), and the most its central directory may take (a whole game's takes about 90 KB;
+# Python's zip reader holds all of it in memory, an object an entry, before anything counts them: 64 MB of it named 1.4
+# million entries, 565 MB).
 MOST_ENTRIES = 8192
 DIRECTORY_MOST = MOST_ENTRIES * 256
 # A zip's end record, its zip64 end record and the zip64 record's locator, as the format begins them.
@@ -69,14 +73,18 @@ NAMES = (
     (re.compile(r"catalog\.json"), "catalog"),
     (re.compile(r"cards\.json"), "cards"),
     (re.compile(r"jackets/([1-9][0-9]{0,4}|0)\.png"), "jacket"),
+    (re.compile(r"sets/([1-9][0-9]{0,3}|0)\.png"), "set"),
     (re.compile(r"cards/(icon|plate|pattern|crew_plate|crew_pattern)/([1-9][0-9]{0,4}|0)\.png"), "card"),
 )
 # The folders those names are in, which some tools list as entries of their own.
-FOLDERS = ("jackets/", "cards/", "cards/icon/", "cards/plate/", "cards/pattern/", "cards/crew_plate/",
+FOLDERS = ("jackets/", "sets/", "cards/", "cards/icon/", "cards/plate/", "cards/pattern/", "cards/crew_plate/",
            "cards/crew_pattern/")
 # A song's fields, in the order the song list's reader writes them (discstock.parse), and the longest text any of them
 # holds (a whole game's longest title is 36 characters).
 SONG_FIELDS = ("number", "name", "title", "genre", "composer", "star", "pop")
+# A CLUB set's, in the order discsets.parse writes them, and how many there may be (a whole game has 39).
+SET_FIELDS = ("number", "name", "title", "stages")
+SETS_MOST = 1000
 TEXT_MOST = 200
 # The most songs, and the highest song number and DJ card number (the game keeps a plate and a pattern in 16 bits each).
 SONGS_MOST = 4096
@@ -184,9 +192,7 @@ def _too_many(path):
 def save(data_dir, out_path, report, now=None):
     """Save the song list a reading just put in data_dir (a folder of its own, with nothing older in it) into one file
     at out_path, written whole or not at all; returns the manifest. report: the reading's (catalog.read)."""
-    # The crews' parts make it version 2; without them it stays version 1, which a server before them takes.
-    crews = any(k in (report.get("cards") or {}) for k in cards.CREW_KINDS) or _has_crew_points(data_dir)
-    manifest = {"format": FORMAT, "version": CREWS_FROM if crews else 1,
+    manifest = {"format": FORMAT, "version": VERSION,
                 "saved": int(now if now is not None else time.time()),
                 "by": "openDMT3 %s" % __version__, "songs": report["songs"], "jackets": report.get("jackets"),
                 "cards": report.get("cards"), "missing": dict(report.get("missing") or {}),
@@ -202,6 +208,10 @@ def save(data_dir, out_path, report, now=None):
                 for name in _pictures_in(folder):
                     # Already compressed pictures are kept as they are.
                     _add(z, "%s/%s" % (catalog.JACKETS, name), _read(os.path.join(folder, name)), zipfile.ZIP_STORED)
+                # CLUB's sets' pictures with them: one part of the reading, there or missing together.
+                folder = os.path.join(data_dir, catalog.SETS)
+                for name in _pictures_in(folder):
+                    _add(z, "%s/%s" % (catalog.SETS, name), _read(os.path.join(folder, name)), zipfile.ZIP_STORED)
             if "cards" not in manifest["missing"]:
                 _add(z, cards.FILE, _read(os.path.join(data_dir, cards.FILE)), zipfile.ZIP_DEFLATED)
                 for kind in cards.PICTURE_KINDS:
@@ -215,15 +225,6 @@ def save(data_dir, out_path, report, now=None):
         catalog.remove(tmp)
         raise
     return manifest
-
-
-def _has_crew_points(data_dir):
-    """Whether the reading in data_dir kept the crews' points table (a song list holding it is version 2)."""
-    try:
-        with open(os.path.join(data_dir, cards.FILE), encoding="utf-8") as f:
-            return "crew_points" in json.load(f)
-    except (OSError, ValueError):
-        return False
 
 
 def _add(z, name, data, method):
@@ -282,18 +283,21 @@ def take(path, data_dir, now=None, shown_as=None):
             # An entry whose bytes do not unpack to what its header says (a CRC, a cut, an unknown method).
             raise SongListError("This song list is damaged. Save it again in the launcher.",
                                 "error.songlist.damaged") from None
-    manifest, songs, tables, jackets, card_pictures = checked
+    manifest, listed, tables, jackets, set_pictures, card_pictures = checked
     os.makedirs(data_dir, exist_ok=True)
     staging = catalog.new_staging(data_dir)
     try:
         # Written from what was checked, in the form a reading writes it: the same bytes as a game folder's reading.
-        catalog._write_json(os.path.join(staging, catalog.FILE), {"songs": songs}, ensure_ascii=False)
+        catalog._write_json(os.path.join(staging, catalog.FILE), listed, ensure_ascii=False)
         missing = manifest["missing"]
         if "jackets" not in missing:
-            folder = os.path.join(staging, catalog.JACKETS)
-            os.makedirs(folder)
-            for number, data in jackets.items():
-                _write(os.path.join(folder, "%d.png" % number), data)
+            # The sets' folder even when there are none, as a reading leaves it (an older list's empties it: its numbers
+            # are another reading's).
+            for name, kept in ((catalog.JACKETS, jackets), (catalog.SETS, set_pictures)):
+                folder = os.path.join(staging, name)
+                os.makedirs(folder)
+                for number, data in kept.items():
+                    _write(os.path.join(folder, "%d.png" % number), data)
         if "cards" not in missing:
             # Each kind the tables offer: the DJ cards', and the crew emblems' of a version 2 song list.
             for kind in (k for k in cards.PICTURE_KINDS if k in tables):
@@ -304,7 +308,7 @@ def take(path, data_dir, now=None, shown_as=None):
             catalog._write_json(os.path.join(staging, cards.FILE), tables)
         report = {"at": int(now if now is not None else time.time()), "from": "file",
                   "path": shown_as or os.path.basename(path), "folder": None, "made": manifest["saved"],
-                  "songs": len(songs), "jackets": None if "jackets" in missing else len(jackets),
+                  "songs": len(listed["songs"]), "jackets": None if "jackets" in missing else len(jackets),
                   "cards": None if "cards" in missing else cards.counts(tables),
                   "missing": dict(missing), "reasons": dict(manifest["reasons"])}
         # Then everything moves into place at once: the job's last step.
@@ -360,8 +364,9 @@ def look(path):
 
 
 def _check(z):
-    """Every check of an open song list, nothing written: (manifest, songs, the DJ cards' tables, {song number: jacket
-    bytes}, {kind: {number: picture bytes}}), the pictures already in the server's one form."""
+    """Every check of an open song list, nothing written: (manifest, the list as a reading writes it, the DJ cards' tables,
+    {song number: jacket bytes}, {set number: picture bytes}, {kind: {number: picture bytes}}), the pictures already in
+    the server's one form."""
     infos = z.infolist()
     if len(infos) > MOST_ENTRIES:
         # End records that said fewer than the directory held: the same words.
@@ -384,7 +389,7 @@ def _check(z):
         # Neither encrypted nor packed in a way other than the two openDMT3 writes.
         if info.flag_bits & 0x1 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
             raise _entry_error(name)
-        if info.file_size > MOST_ENTRY["picture" if kind in ("jacket", "card") else kind]:
+        if info.file_size > MOST_ENTRY["picture" if kind in ("jacket", "set", "card") else kind]:
             raise _entry_error(name)
         unpacked += info.file_size
         if unpacked > MOST_UNPACKED:
@@ -395,21 +400,24 @@ def _check(z):
         # Without its manifest and its list it is no song list openDMT3 saved.
         raise SongListError("This is not a song list saved by openDMT3.", "error.songlist.not_ours")
     manifest = _manifest(_entry(z, MANIFEST))
-    songs = _songs(_entry(z, catalog.FILE))
-    numbers = {song["number"] for song in songs}
+    listed = _listed(_entry(z, catalog.FILE), manifest["version"])
+    songs = listed["songs"]
+    # The numbers each kind of picture in the list may be of: the songs' jackets and the sets' pictures.
+    numbers = {"jacket": {song["number"] for song in songs}, "set": {entry["number"] for entry in listed.get("sets", [])}}
     missing = manifest["missing"]
-    # The jackets: only of songs on the list, none when the list says they are missing.
-    jackets = {}
+    # The jackets and the sets' pictures: only of what is on the list, none when the list says they are missing.
+    listed_pictures = {"jacket": {}, "set": {}}
 
-    def jacket_entries():
-        # Each jacket's entry checked against the list and read here, one after another (one zip, one position).
-        for name in sorted(n for n, k in kinds.items() if k == "jacket"):
-            number = int(name[len("jackets/"):-4])
-            if "jackets" in missing or number not in numbers:
+    def listed_entries():
+        # Each picture's entry checked against the list and read here, one after another (one zip, one position).
+        for name in sorted(n for n, k in kinds.items() if k in listed_pictures):
+            kind, number = kinds[name], int(name.split("/")[1][:-4])
+            if "jackets" in missing or number not in numbers[kind]:
                 raise _entry_error(name)
-            yield (name, number), (name, "jacket")
-    for (name, number), picture in _pictures(z, jacket_entries()):
-        jackets[number] = picture
+            yield (name, kind, number), (name, kind)
+    for (name, kind, number), picture in _pictures(z, listed_entries()):
+        listed_pictures[kind][number] = picture
+    jackets = listed_pictures["jacket"]
     tables, card_pictures = None, {kind: {} for kind in cards.PICTURE_KINDS}
     if cards.FILE in kinds:
         if "cards" in missing:
@@ -428,7 +436,7 @@ def _check(z):
     for (name, kind, number), picture in _pictures(z, card_entries()):
         card_pictures[kind][number] = picture
     _counts(manifest, songs, jackets, tables, card_pictures)
-    return manifest, songs, tables, jackets, card_pictures
+    return manifest, listed, tables, jackets, listed_pictures["set"], card_pictures
 
 
 def _entry(z, name):
@@ -483,11 +491,36 @@ def _manifest(data):
     return manifest
 
 
-def _songs(data):
-    """The song list's songs, checked field by field and rebuilt in the reader's order."""
+def _listed(data, version):
+    """The song list (and in version 3 CLUB's sets), checked field by field and rebuilt in the reader's order."""
     shaped = _json(data, "song list")
-    if not isinstance(shaped, dict) or set(shaped) != {"songs"} or not isinstance(shaped["songs"], list):
+    fields = {"songs", "sets"} if version >= SETS_FROM_VERSION else {"songs"}
+    if not isinstance(shaped, dict) or set(shaped) != fields or not isinstance(shaped["songs"], list):
         raise _shape("song list", "not a list of songs")
+    listed = {"songs": _songs(shaped)}
+    if "sets" in shaped:
+        listed["sets"] = _sets(shaped["sets"])
+    return listed
+
+
+def _sets(found):
+    """CLUB's sets, checked field by field and rebuilt in the reader's order."""
+    if not isinstance(found, list) or len(found) > SETS_MOST:
+        raise _shape("song list", "its sets")
+    sets, numbers = [], set()
+    for entry in found:
+        if not (isinstance(entry, dict) and set(entry) == set(SET_FIELDS)
+                and _whole(entry["number"], 0, messages.SET_MOST) and entry["number"] not in numbers
+                and _text(entry["name"], TEXT_MOST) and _text(entry["title"], TEXT_MOST)
+                and _whole(entry["stages"], 0, messages.SET_STAGES)):
+            raise _shape("song list", "a set")
+        numbers.add(entry["number"])
+        sets.append({field: entry[field] for field in SET_FIELDS})
+    return sets
+
+
+def _songs(shaped):
+    """The song list's songs, checked field by field and rebuilt in the reader's order."""
     if len(shaped["songs"]) > SONGS_MOST:
         raise _shape("song list", "more than %d songs" % SONGS_MOST)
     songs, numbers = [], set()
@@ -519,10 +552,18 @@ def _tables(data, version=1):
     # Each DJ card kind's choices, in the reading's order.
     tables = {kind: _choices(shaped[kind], kind) for kind in cards.KINDS}
     points = shaped["points"]
+    # From version 3 on each pattern's points are a list, one a rank; before, the A's alone.
+    ranks = version >= SETS_FROM_VERSION
+
+    def right(value):
+        if not ranks:
+            return _whole(value, 0, POINTS_MOST)
+        return (isinstance(value, list) and len(value) == len(grades.NAMES)
+                and all(_whole(each, 0, POINTS_MOST) for each in value))
     if not (isinstance(points, dict) and len(points) <= LEVELS_MOST
-            and all(re.fullmatch(r"[0-9]{1,4}", k) and _whole(v, 0, POINTS_MOST) for k, v in points.items())):
+            and all(re.fullmatch(r"[0-9]{1,4}", k) and right(v) for k, v in points.items())):
         raise _shape("DJ cards", "the experience points")
-    tables["points"] = dict(points)
+    tables["points"] = {k: list(v) if ranks else v for k, v in points.items()}
     levels = shaped["levels"]
     if not (isinstance(levels, list) and len(levels) <= LEVELS_MOST
             and all(_whole(v, 0, POINTS_MOST * 100) for v in levels)):

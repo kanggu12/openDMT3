@@ -925,6 +925,11 @@ TEXT = {
     "status.look.backup.fix": ("Back up on the Backups tab", "백업 탭에서 백업하기"),
     "status.look.songs": ("No song list: songs show as numbers and the DJ cards have nothing to choose from.",
                           "곡 목록이 없습니다. 곡이 번호로 나오고 DJ 카드에서 고를 것이 없습니다."),
+    "status.look.songs.older": ("An older version read the song list: read the client data again for the CLUB sets and "
+                                "each rank's experience.",
+                                "곡 목록을 이전 버전이 읽었습니다. 클라이언트 데이터를 다시 읽으면 CLUB 세트와 랭크별 경험치가 "
+                                "들어옵니다."),
+    "status.look.songs.older.fix": ("Import it on the Song list tab", "곡 목록 탭에서 가져오기"),
     "status.look.songs.fix": ("Import it on the Song list tab", "곡 목록 탭에서 가져오기"),
     "status.look.installer": ("No installer to hand out on the Download page: put {file} in {folder}.",
                               "다운로드 페이지에서 나눠 줄 설치 파일이 없습니다. {file}를 {folder}에 넣으세요."),
@@ -977,13 +982,12 @@ TEXT = {
     "data.jackets": ("Jackets", "자켓"),
     "data.cards": ("DJ cards", "DJ 카드"),
     "data.count.songs": ("{n} songs", "곡 {n}개"),
+    "data.count.sets": (", {n} CLUB sets", ", CLUB 세트 {n}개"),
     "data.count.jackets": ("{n} jackets", "자켓 {n}개"),
     "data.count.cards": ("{icon} icons, {plate} plates, {pattern} plate patterns",
                          "아이콘 {icon}개, 플레이트 {plate}개, 플레이트 패턴 {pattern}개"),
     "data.never": ("Not yet", "아직 없음"),
-    "data.missing.songs": ("No song list: songs show as numbers, and the DJ card's level counts every chart as level "
-                           "1.",
-                           "곡 목록이 없습니다. 곡이 번호로 나오고 DJ 카드 레벨은 모든 차트를 1레벨로 셉니다."),
+    "data.missing.songs": ("No song list: songs show as numbers.", "곡 목록이 없습니다. 곡이 번호로 나옵니다."),
     "data.missing.jackets": ("No jackets: songs show without them.", "자켓이 없습니다. 곡이 자켓 없이 나옵니다."),
     "data.missing.cards": ("No DJ cards: every DJ card keeps the basic icon and plate.",
                            "DJ 카드가 없습니다. 모든 DJ 카드가 기본 아이콘과 플레이트로 나옵니다."),

@@ -16,6 +16,8 @@ import random
 import sys
 import time
 
+import results
+
 from opendmt3.server import db
 from opendmt3.server.services import accounts, activity, records
 
@@ -35,8 +37,12 @@ def main(data):
         (3, "가상의 노래 제목", "작곡가 C", "Ballad"),
         (4, "An Extremely Long Made-up Song Title That Wraps Over Lines (Extended Mix)", "Composer D", "Rock"),
         (5, "Unplayed Example", "Composer E", "House"))]
+    # CLUB's sets: one with a title that wraps, one never played, one of a single long song.
+    sets = [{"number": n, "name": "madeupset%d" % n, "title": t, "stages": s} for n, t, s in (
+        (1, "FIRST MADE-UP set", 4), (2, "AN INVENTED SET WITH A TITLE AS LONG AS ONE CAN BE set", 4),
+        (3, "가상의 긴 노래 : Extended Mix", 1), (4, "NEVER PLAYED set", 4))]
     with open(os.path.join(data, "catalog.json"), "w", encoding="utf-8") as f:
-        json.dump({"songs": songs}, f, ensure_ascii=False)
+        json.dump({"songs": songs, "sets": sets}, f, ensure_ascii=False)
     # Made-up disc pictures for four of the five songs: a coloured disc with the song's number.
     from PIL import Image, ImageDraw
     os.makedirs(os.path.join(data, "jackets"), exist_ok=True)
@@ -47,6 +53,12 @@ def main(data):
         draw.ellipse((62, 62, 98, 98), fill=(16, 19, 23, 255))
         draw.text((74, 30), str(number), fill=(16, 19, 23, 255))
         disc.save(os.path.join(data, "jackets", "%d.png" % number))
+    # Two of the sets' pictures, as wide as the game's screen.
+    os.makedirs(os.path.join(data, "sets"), exist_ok=True)
+    for number, colour in ((1, (200, 60, 120)), (2, (40, 120, 160))):
+        wide = Image.new("RGBA", (320, 180), colour + (255,))
+        ImageDraw.Draw(wide).polygon([(0, 180), (150, 0), (320, 0), (320, 60)], fill=tuple(c // 2 for c in colour) + (255,))
+        wide.save(os.path.join(data, "sets", "%d.png" % number))
     # Made-up DJ card pictures and tables (cards.py's shape): six icons, five plates, four patterns, and the level
     # steps. BOSS (the signed-in admin) and HANA wear a full card. The pictures carry no words or numbers: a pattern
     # is drawn over its plate and the comment over both, so a number in each would stand one over another (a
@@ -80,8 +92,7 @@ def main(data):
     choices.update(emblems)
     with open(os.path.join(data, cards.FILE), "w", encoding="utf-8") as f:
         json.dump(dict({k: [{"number": n, "grade": "S" if n % 2 else ""} for n in v] for k, v in choices.items()},
-                       points={"1": 9, "2": 9, "3": 10, "4": 10, "5": 10, "6": 10, "7": 11, "8": 11, "9": 12,
-                               "10": 12, "11": 13, "12": 13},
+                       points={str(n): [8 + n, 8 + n, 8 + n, 7 + n, 7 + n, 7 + n, 6 + n, 6 + n, 1] for n in range(1, 5)},
                        levels=[12, 42, 92, 162, 252, 362, 492, 642, 812, 1002],
                        crew_points=[[12, 0, 0], [12, 0, 0], [10, 0, 0], [20, 13, 5], [15, 0, 0]]), f)
     for login, card in (("BOSS", (3, 32770, 2, "가나다라마바사아자차카타")), ("HANA", (6, 32772, 3, "WWWWWWWWWWWW"))):
@@ -110,10 +121,23 @@ def main(data):
                     for _ in range(rng.randint(1, 3)):
                         at = now - rng.randint(0, 70 * 86400)
                         session = act.start(host, ids[login], at=at - 240)
-                        plays.add(ids[login], host + ":50000", rng.choice([0, 0, 1]),
-                                  {"song": song, "pattern": pattern, "score": rng.randint(300000, 1000000),
-                                   "counts": [0] * 7, "raw": bytes(47)}, at=at, session_id=session)
+                        mode = rng.choice([0, 0, 1])
+                        plays.add(ids[login], host + ":50000", mode, played(rng, mode, song, pattern), at=at,
+                                  session_id=session)
                         act.end(session, host, at=at + 30)
+        # CLUB: some of the sets, the first by everyone.
+        for number, songs_of in ((1, (1, 2, 3, 4)), (2, (4, 3, 2, 1)), (3, (3,))):
+            if number == 1 or rng.random() < 0.5:
+                at = now - rng.randint(0, 70 * 86400)
+                session = act.start(host, ids[login], at=at - 600)
+                # A set of one long song scores as much as one of four.
+                whole = 4 // len(songs_of)
+                stages = [(song, 1 + i % 3, sum(rng.randint(230000, 300000) for _ in range(whole)))
+                          for i, song in enumerate(songs_of)]
+                done = rng.random() < 0.4
+                plays.add(ids[login], host + ":50000", 2, results.club_set(number, stages, rng.randint(80, 1400), done),
+                          at=at, session_id=session)
+                act.end(session, host, at=at + 30)
     # The crews, before RIO's ban (a banned player joins nothing): RIO stays in one, hidden from the players.
     crews(data, connection, ids, now)
     # What an admin controls of a player and what a player decorates (services/players.py): HANA with a picture of
@@ -167,6 +191,21 @@ def main(data):
     machine_day(data, rng, now)
     requests_day(data, rng, now)
     print("seeded %d accounts, %d songs" % (len(ids), len(songs)))
+
+
+def played(rng, mode, song, pattern):
+    """A cleared stage of made-up judgements and points: any rank, now and then every note hit or every note a MAX."""
+    notes, luck = rng.randint(200, 900), rng.random()
+    counts = [0, 0, 0, 0, notes]
+    if luck > 0.06:
+        counts[3] = rng.randint(1, notes // 4)
+        counts[2] = rng.randint(0, notes // 12)
+        if luck > 0.2:
+            counts[:2] = rng.randint(0, notes // 20), rng.randint(1, notes // 15)
+        counts[4] = notes - sum(counts[:4])
+    combo = notes if not any(counts[:2]) else rng.randint(notes // 5, notes - 1)
+    return results.stage(mode, song, pattern, rng.randint(215000, 290000), counts, combo, rng.randint(0, 3000),
+                         rng.randint(0, 7000))
 
 
 def crew_emblems(data, Image, ImageDraw, cards):
@@ -225,9 +264,12 @@ def crews(data, connection, ids, now):
     for login, _ in more:
         for song in (1, 2, 3):
             at = now - rng.randint(7, 35) * 86400
-            plays.add(ids[login], "198.51.100.8:50000", 0, {"song": song, "pattern": 1 + rng.randrange(3),
-                                                           "score": rng.randint(300000, 950000), "counts": [0] * 7,
-                                                           "raw": bytes(47)}, at=at)
+            if login == "TAE":
+                # One kept before the server read what the result says: its score alone.
+                raw = {"song": song, "pattern": 1, "score": rng.randint(200000, 290000), "counts": [0] * 7, "raw": bytes(47)}
+                plays.add(ids[login], "198.51.100.8:50000", 0, raw, at=at)
+            else:
+                plays.add(ids[login], "198.51.100.8:50000", 0, played(rng, 0, song, 1 + rng.randrange(3)), at=at)
     tables = cards.load(data)
     store = crw.Crews(connection)
     made = {}

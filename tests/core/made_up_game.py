@@ -14,7 +14,7 @@ import os
 import random
 
 from opendmt3.core import game as g
-from opendmt3.core.formats import discstock, pak
+from opendmt3.core.formats import discsets, discstock, pak
 from tests.core.test_setup import FolderCase
 
 HEADER = "no\tname\tFullName\tGenre\tComposer\tStar_1\tStar_2\tStar_3\tStar_4\tPop_1\tPop_2\tPop_3\tPop_4\r\n"
@@ -115,6 +115,18 @@ class GameCase(FolderCase):
             "Resource\\emblem\\plate\\reward\\1.png": png(204, 64, (4, 4, 4, 255)),
             "Resource\\emblem\\pattern\\a01.png": png(204, 64, (5, 5, 5, 255))}
         self._pak(os.path.join(pack, "emblem.pak"), self.emblem_files)
+
+    def add_sets(self):
+        """CLUB's DJ sets (their table in a later script patch, by its Korean header and its places) and their pictures,
+        made up: three sets out of the select screen's order, the last of one song and without a picture. Found again
+        after."""
+        self._pak(os.path.join(self.pack, "Script02.pak"), {discsets.PATH: "".join(line + "\r\n" for line in (
+            "번호,이름,숨김,순서,스테이지,제목,무작위", "7,setseven,0,2,4,SEVENTH set,0", "3,setthree,0,1,4,THIRD set,0",
+            "9,setnine,1,3,1,,0")).encode("cp949")})
+        self._pak(os.path.join(self.pack, "%s.pak" % discsets.PICTURE_FAMILY), {
+            discsets.PICTURE_PATH % "setseven": png(566, 318, (7, 7, 7, 255)),
+            discsets.PICTURE_PATH % "setthree": png(566, 318, (3, 3, 3, 255))})
+        self.game = g.Game.find(self.tmp)
 
     def add_crews(self):
         """The crews' tables (in a later script patch) and pictures (in the emblems' archive, written again with them),

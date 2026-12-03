@@ -12,6 +12,7 @@ import unittest
 from opendmt3.server import db
 from opendmt3.server.db import baseline, errors
 from opendmt3.server.services import spool as sp
+from tests.e2e.web import results
 
 
 class SpoolTest(unittest.TestCase):
@@ -207,7 +208,7 @@ class GameServerSpoolTest(unittest.TestCase):
                               spool=spool)
 
         def stage(song, score):
-            return {"song": song, "pattern": 1, "score": score, "counts": [0] * 7, "raw": bytes(range(47))}
+            return results.stage(0, song, 1, score, (1, 2, 3, 4, 5), 6)
         holder.execute("BEGIN IMMEDIATE")
         with mock.patch.object(srv, "SPOOL_PATIENCE", 0.3):
             first = game.keep_results("NOVA", "198.51.100.7", None, 0, [stage(56, 1000)], 0)
@@ -225,6 +226,6 @@ class GameServerSpoolTest(unittest.TestCase):
         plays = [tuple(r) for r in shared.execute("SELECT song, score, record FROM plays ORDER BY id")]
         self.assertEqual([p[:2] for p in plays], [(56, 1000), (57, 2000)])
         # The stage's bytes as the cabinet sent them, and each play at the moment it was sent, not the replay's.
-        self.assertEqual(plays[0][2], bytes(range(47)))
+        self.assertEqual(plays[0][2], stage(56, 1000)["raw"])
         self.assertTrue(all(sent - 2 <= at <= sent + 1 for (at,) in shared.execute("SELECT played_at FROM plays")))
         self.assertEqual(spool.replay(game._replay_one), {"done": 0, "refused": 0, "left": 0})

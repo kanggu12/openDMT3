@@ -7,7 +7,7 @@ One function for all three, so the launcher on this PC (reading its own database
 import time
 
 from opendmt3.server import db
-from opendmt3.server import messages
+from opendmt3.server import grades, messages
 from opendmt3.server.services import activity as act
 from opendmt3.server.services import cards, catalog, records
 
@@ -18,12 +18,29 @@ def mode_name(mode):
     return messages.MODE_NAMES.get(mode, "MODE %d" % mode)
 
 
+def result(songs, row):
+    """What the game's result screen shows of a play beside its score, from its row: its rank ("S++", None when its bytes
+    do not say), its max combo, its trophy (grades.TROPHIES; None without one), its notes by how they were judged (None
+    for a CLUB set, whose result does not say) with how well in whole per cent, and a CLUB set's stages in the order they
+    were played ([] for any other play)."""
+    counts = [int(n) for n in row["counts"].split(",")] if row["counts"] else []
+    judged = None
+    if len(counts) == 7 and any(counts):
+        judged = {"max": counts[grades.MAX] + counts[grades.FEVER_MAX], "cool": counts[grades.COOL],
+                  "good": counts[grades.GOOD], "miss": counts[grades.MISS], "break": counts[grades.BREAK]}
+    stages = []
+    if row["mode"] == messages.CLUB and row["record"] and len(row["record"]) == messages.SET_RECORD_SIZE:
+        stages = [dict(s, title=catalog.title(songs, s["song"])) for s in messages.set_stages(bytes(row["record"]))]
+    return {"rank": grades.name(row["grade"]), "combo": row["combo"], "trophy": grades.TROPHIES[row["trophy"]],
+            "judged": judged, "accuracy": grades.accuracy(counts) if judged else None, "stages": stages}
+
+
 def play(songs, row):
     """One play (a row of records.recent) as the pages show it."""
-    return {"title": catalog.title(songs, row["song"]), "song": row["song"], "pattern": row["pattern"],
-            "score": row["score"], "mode": row["mode"], "mode_name": mode_name(row["mode"]), "dj": row["dj_name"],
-            "player": row["account_id"], "level": catalog.level(songs, row["song"], row["mode"], row["pattern"]),
-            "at": row["played_at"]}
+    return dict({"title": catalog.title(songs, row["song"]), "song": row["song"], "pattern": row["pattern"],
+                 "score": row["score"], "mode": row["mode"], "mode_name": mode_name(row["mode"]), "dj": row["dj_name"],
+                 "player": row["account_id"], "level": catalog.level(songs, row["song"], row["mode"], row["pattern"]),
+                 "at": row["played_at"]}, **result(songs, row))
 
 
 def weeks(counts, now=None):
@@ -38,17 +55,17 @@ def weeks(counts, now=None):
 
 def card(connection, data_dir, row):
     """An account's DJ card (cards.view) on an open connection, for the API's answers about the signed-in player."""
-    return cards.view(row, cards.load(data_dir), catalog.load(data_dir), records.Records(connection).cleared(row["id"]))
+    return cards.view(row, cards.load(data_dir), records.Records(connection).cleared(row["id"]))
 
 
 def dj_cards(connection, data_dir, rows, cleared=None):
     """The DJ cards of many accounts at once ({account id: card}), for the list of players: one query over the plays
-    for all of them (or `cleared`, what Records.cleared_by_account gave, kept by the caller), and the tables and the
-    song list read once."""
-    tables, songs = cards.load(data_dir), catalog.load(data_dir)
+    for all of them (or `cleared`, what Records.cleared_by_account gave, kept by the caller), and the tables read
+    once."""
+    tables = cards.load(data_dir)
     if cleared is None:
         cleared = records.Records(connection).cleared_by_account()
-    return {row["id"]: cards.view(row, tables, songs, cleared.get(row["id"], [])) for row in rows}
+    return {row["id"]: cards.view(row, tables, cleared.get(row["id"], [])) for row in rows}
 
 
 def dj(db_path, data_dir, player):
@@ -78,11 +95,11 @@ def dj_plays(connection, data_dir, row, now=None):
     # picture: how many pictures the player has had on the site (0: none), the count in its address.
     return {"player": row["id"], "dj_name": row["dj_name"], "summary": summary,
             "picture": row["picture"] if "picture" in row.keys() else 0,
-            "dj_card": cards.view(row, cards.load(data_dir), songs, cleared),
-            "bests": [{"song": b["song"], "title": catalog.title(songs, b["song"]), "mode": b["mode"],
-                       "mode_name": mode_name(b["mode"]), "pattern": b["pattern"], "score": b["score"],
-                       "level": catalog.level(songs, b["song"], b["mode"], b["pattern"]), "at": b["at"]}
-                      for b in bests],
+            "dj_card": cards.view(row, cards.load(data_dir), cleared),
+            "bests": [dict({"song": b["song"], "title": catalog.title(songs, b["song"]), "mode": b["mode"],
+                            "mode_name": mode_name(b["mode"]), "pattern": b["pattern"], "score": b["score"],
+                            "level": catalog.level(songs, b["song"], b["mode"], b["pattern"]), "at": b["at"]},
+                           **result(songs, b)) for b in bests],
             "recent": [play(songs, r) for r in recent],
             "activity": {"weeks": weeks(done["weeks"], now),
                          "modes": [{"mode": m, "mode_name": mode_name(m), "plays": n} for m, n in done["modes"].items()],

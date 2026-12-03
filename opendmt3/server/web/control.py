@@ -28,7 +28,7 @@ ACTIONS = ("points_set", "points_add", "unlimited_on", "unlimited_off", "level_s
 
 def earned(connection, data_dir, row):
     """The experience the account's cleared stages earned, before the admin's change (cards.experience)."""
-    return cards.experience(cards.load(data_dir), cat.load(data_dir), rec.Records(connection).cleared(row["id"]))
+    return cards.experience(cards.load(data_dir), rec.Records(connection).cleared(row["id"]))
 
 
 def state(site, login_id):

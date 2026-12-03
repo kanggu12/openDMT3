@@ -34,8 +34,10 @@ class Webhook:
         """`dj_name` took first place on a chart from `previous_dj` with the record's score."""
         songs = catalog.load(self.data_dir)
         level = catalog.level(songs, record["song"], mode, record["pattern"])
-        chart = "%s · Pattern %d%s" % (messages.MODE_NAMES.get(mode, "MODE %d" % mode), record["pattern"],
-                                      " · Lv %d" % level if level else "")
+        chart = messages.MODE_NAMES.get(mode, "MODE %d" % mode)
+        if mode != messages.CLUB:
+            # A CLUB set has no pattern and no level of its own.
+            chart += " · Pattern %d%s" % (record["pattern"], " · Lv %d" % level if level else "")
         self.post("%s took first place on %s (%s) with %s, ahead of %s." % (
             dj_name, catalog.title(songs, record["song"]), chart, "{:,}".format(record["score"]), previous_dj))
 

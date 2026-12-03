@@ -10,13 +10,23 @@ import threading
 import time
 
 # One transaction for a reset's two deletions (the plays and the crew points they earned).
-from opendmt3.server import db
+from opendmt3.server import db, messages
 
 # The accounts whose plays the lists of everyone's plays show.
 ENABLED = "SELECT id FROM accounts WHERE disabled = 0"
 # A chart's plays in the order its first place is picked by (the higher score, then the earlier play, then the lower
 # id), as the index plays_by_chart (database step 8) holds them: the first of them is the chart's top play.
 BEST_FIRST = "q.score DESC, q.played_at, q.id"
+# What a play's result is shown from beside its score (profile.result).
+RESULT = ("combo", "trophy", "grade", "counts", "record")
+# The CLUB sets cleared, with how many stages each has and their patterns (bytes of the result the game sent:
+# messages.set_patterns reads them; SUBSTR counts from 1).
+SETS_CLEARED = ("SELECT account_id, grade, SUBSTR(record, %d, 1) AS stages, SUBSTR(record, %d, %d) AS patterns, COUNT(*)"
+                " FROM plays WHERE mode = %d AND LENGTH(record) = %d AND account_id IS NOT NULL{where}"
+                " GROUP BY account_id, grade, SUBSTR(record, %d, 1), SUBSTR(record, %d, %d)"
+                % ((messages.SET_STAGES_AT + 1, messages.SET_PATTERNS_AT + 1, messages.SET_STAGES, messages.CLUB,
+                    messages.SET_RECORD_SIZE, messages.SET_STAGES_AT + 1, messages.SET_PATTERNS_AT + 1,
+                    messages.SET_STAGES)))
 # Every chart's top play, by walking the index plays_by_chart from one chart to the next: a chart's top play is its
 # first entry, and the next chart's is the first entry past the chart, found by three seeks (the next pattern of the
 # same song, else the next song of the same mode, else the next mode; COALESCE stops at the first that finds one).
@@ -127,23 +137,24 @@ class Records:
         self.db = db
 
     def add(self, account_id, cabinet, mode, record, at=None, session_id=None):
-        """One cleared stage (a record from messages.stage_results), with the session it came in when known. Returns
-        the play's number and the moment it was kept, which the game server's first places take it by
+        """One result (a cleared stage's or a CLUB set's record from messages.py), with the session it came in when
+        known. Returns the play's number and the moment it was kept, which the game server's first places take it by
         (services/firsts.py)."""
         moment = int(at or time.time())
         # The play's number on every backend (db.insert_id).
         play_id = db.insert_id(
             self.db,
-            "INSERT INTO plays (account_id, cabinet, mode, song, pattern, score, counts, record, played_at, session_id)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (account_id, cabinet, mode, record["song"], record["pattern"], record["score"],
-             ",".join(str(c) for c in record["counts"]), record["raw"], moment, session_id))
+            "INSERT INTO plays (account_id, cabinet, mode, song, pattern, score, combo, trophy, grade, counts, record,"
+            " played_at, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (account_id, cabinet, mode, record["song"], record["pattern"], record["score"], record.get("combo", 0),
+             record.get("trophy", 0), record.get("grade"), ",".join(str(c) for c in record["counts"]), record["raw"],
+             moment, session_id))
         return play_id, moment
 
     def recent(self, account_id=None, limit=10, since=None, before=False):
         """The newest plays, of one player or of everyone (disabled accounts left out), optionally only after a
-        moment. before=True adds `prior_best` to each (`before` is a word MySQL keeps for itself): the player's best on the chart before that play (None before
-        their first play of it), so a page can mark the plays that beat it.
+        moment. before=True adds `prior_best` to each (`before` is a word MySQL keeps for itself): the player's best on
+        the chart before that play (None before their first play of it), so a page can mark the plays that beat it.
 
         The newest ids come first, from the index on (account, time), which holds each play's id: read per account
         from the newest down, it stops once `limit` are in hand, and no table page is read for the plays left out
@@ -270,7 +281,8 @@ class Records:
         where, args = self._log_where(account_id, since, songs)
         return self.db.execute(
             # The page's ids as a table of their own joined (no LIMIT inside an IN on MySQL).
-            "SELECT p.id, p.played_at, p.mode, p.song, p.pattern, p.score, p.account_id, a.dj_name, a.login_id"
+            "SELECT p.id, p.played_at, p.mode, p.song, p.pattern, p.score, p.combo, p.trophy, p.grade, p.account_id,"
+            " a.dj_name, a.login_id"
             " FROM (SELECT n.id FROM plays AS n WHERE %s ORDER BY n.played_at DESC, n.id DESC LIMIT ? OFFSET ?) AS t"
             " JOIN plays AS p ON p.id = t.id JOIN accounts AS a ON a.id = p.account_id"
             " ORDER BY p.played_at DESC, p.id DESC" % where, args + [limit, offset]).fetchall()
@@ -295,7 +307,8 @@ class Records:
         about `batch` plays. A play kept meanwhile is newer than the file's first row and stays out, as from SQLite's.
         """
         where, args = self._log_where(account_id, since, songs)
-        select = ("SELECT n.id, n.played_at, n.mode, n.song, n.pattern, n.score, n.account_id, a.dj_name, a.login_id"
+        select = ("SELECT n.id, n.played_at, n.mode, n.song, n.pattern, n.score, n.combo, n.trophy, n.grade,"
+                  " n.account_id, a.dj_name, a.login_id"
                   " FROM plays AS n JOIN accounts AS a ON a.id = n.account_id WHERE %s" % where)
         order = " ORDER BY n.played_at DESC, n.id DESC"
         if db.dialect_of(self.db).name == "sqlite":
@@ -500,11 +513,12 @@ class Records:
         # The best's own play by a window (the first play of the best score: then the lower id), where SQLite alone
         # would take a bare column beside MAX from the best's row (MySQL refuses it, 1055; PostgreSQL too).
         return self.db.execute(
-            "SELECT mode, pattern, player, dj_name, score, at FROM (SELECT p.mode, p.pattern, a.id AS player,"
-            " a.dj_name, p.score, p.played_at AS at, ROW_NUMBER() OVER (PARTITION BY p.mode, p.pattern, a.id"
+            "SELECT mode, pattern, player, dj_name, score, at, %s FROM (SELECT p.mode, p.pattern, a.id AS player,"
+            " a.dj_name, p.score, p.played_at AS at, %s, ROW_NUMBER() OVER (PARTITION BY p.mode, p.pattern, a.id"
             " ORDER BY p.score DESC, p.played_at, p.id) AS n"
             " FROM plays AS p JOIN accounts AS a ON a.id = p.account_id WHERE p.song = ? AND a.disabled = 0) AS b"
-            " WHERE n = 1 ORDER BY mode, pattern, score DESC, at, player", (song,)).fetchall()
+            " WHERE n = 1 ORDER BY mode, pattern, score DESC, at, player"
+            % (", ".join(RESULT), ", ".join("p." + name for name in RESULT)), (song,)).fetchall()
 
     # How many places a song's podium has (the Platinum Crew service's songs ranking: 1st, 2nd and 3rd).
     PODIUM = 3
@@ -565,21 +579,33 @@ class Records:
         return out
 
     def cleared(self, account_id):
-        """How many times a player cleared each chart: rows of (mode, song, pattern, times), for experience."""
-        return [tuple(row) for row in self.db.execute(
-            # In the charts' order on every backend (a grouping's rows come in its plan's order otherwise).
-            "SELECT mode, song, pattern, COUNT(*) FROM plays WHERE account_id = ? GROUP BY mode, song, pattern"
-            " ORDER BY mode, song, pattern", (account_id,))]
+        """How many stages a player cleared on each pattern with each rank: rows of (pattern, rank, times), for
+        experience (cards.experience). A CLUB set counts as its stages, each on its own pattern with the set's rank, as
+        the game counts them."""
+        return self._cleared(" AND account_id = ?", (account_id,)).get(account_id, [])
 
     def cleared_by_account(self):
-        """cleared() of every player at once, in one query: {account id: rows of (mode, song, pattern, times)}."""
-        out = {}
-        for account_id, mode, song, pattern, times in self.db.execute(
-                # In the charts' order on every backend, as cleared() gives them.
-                "SELECT account_id, mode, song, pattern, COUNT(*) FROM plays GROUP BY account_id, mode, song, pattern"
-                " ORDER BY account_id, mode, song, pattern"):
-            out.setdefault(account_id, []).append((mode, song, pattern, times))
-        return out
+        """cleared() of every player at once: {account id: rows of (pattern, rank, times)}."""
+        return self._cleared()
+
+    def _cleared(self, where="", values=()):
+        counts = {}
+
+        def count(account_id, pattern, rank, times):
+            found = counts.setdefault(account_id, {})
+            found[pattern, rank] = found.get((pattern, rank), 0) + times
+        for row in self.db.execute(
+                "SELECT account_id, pattern, grade, COUNT(*) FROM plays WHERE mode <> ? AND account_id IS NOT NULL"
+                + where + " GROUP BY account_id, pattern, grade", (messages.CLUB,) + values):
+            count(*row)
+        # A set's stages are in the bytes the game sent (one played again has the same ones, counted together here).
+        for account_id, rank, stages, patterns, times in self.db.execute(SETS_CLEARED.format(where=where), values):
+            for pattern, each in messages.set_patterns(stages, patterns):
+                count(account_id, pattern, rank, each * times)
+        # In the patterns' and the ranks' order on every backend (a rank not known first).
+        return {account: [key + (times,) for key, times in
+                          sorted(found.items(), key=lambda item: (item[0][0], -1 if item[0][1] is None else item[0][1]))]
+                for account, found in sorted(counts.items())}
 
     def first_places(self):
         """Each chart's first place among enabled players, as top() picks it (the higher score, then the earlier play,
@@ -622,9 +648,18 @@ class Records:
         """A player's best on each chart they cleared, highest first, with when it was set."""
         # The best's own play by a window, as boards() names it.
         return self.db.execute(
-            "SELECT mode, song, pattern, score, at FROM (SELECT mode, song, pattern, score, played_at AS at,"
+            "SELECT mode, song, pattern, score, at, {0} FROM (SELECT mode, song, pattern, score, played_at AS at, {0},"
             " ROW_NUMBER() OVER (PARTITION BY mode, song, pattern ORDER BY score DESC, played_at, id) AS n"
-            " FROM plays WHERE account_id = ?) AS b WHERE n = 1 ORDER BY score DESC, at", (account_id,)).fetchall()
+            " FROM plays WHERE account_id = ?) AS b WHERE n = 1 ORDER BY score DESC, at".format(", ".join(RESULT)),
+            (account_id,)).fetchall()
+
+    def own_charts(self, account_id):
+        """What the game shows of a player's own plays of each chart: rows of mode, song, pattern, the best score, the
+        best max combo and the best trophy, each the best of all their plays of it (a play may have the longest combo and
+        another the score)."""
+        return self.db.execute(
+            "SELECT mode, song, pattern, MAX(score) AS score, MAX(combo) AS combo, MAX(trophy) AS trophy FROM plays"
+            " WHERE account_id = ? GROUP BY mode, song, pattern ORDER BY mode, song, pattern", (account_id,)).fetchall()
 
     def summary(self, account_id):
         """A player's plays, songs and charts cleared, and their last play (None for no play yet)."""

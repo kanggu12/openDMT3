@@ -84,7 +84,7 @@ LANG = query("lang", "string", "The words meant for people in the answer: Englis
 # The parts of a path that name the same thing in many calls.
 LOGIN_ID = path("login_id", "string", "An account's ID, in any letter case.")
 BACKUP = path("name", "string", "A backup's file name, as GET /api/v1/backups lists it.")
-SONG = path("number", "integer", "A song's number.")
+SONG = path("number", "integer", "A song's number; a CLUB set's is 100000 and its own.")
 # The plays log's filter, read by the log's page of plays and by its file.
 # The requests log's filter, read by the log's list and by its file.
 REQUESTS_FILTER = (query("q", "string", "Only requests whose path, address or account ID has this word."),
@@ -352,20 +352,26 @@ CALLS = [
          "The ranking by level, then the experience in it: every enabled DJ with experience, highest first.",
          answer={"rows": "array"}),
     Call("GET", "/api/v1/rankings/songs", "signed in", RECORDS,
-         "Each song's podium on one pattern of a mode: its first three DJs, the most played song first.",
+         "Each song's podium on one pattern of a mode (each DJ set's in CLUB): its first three DJs, the most played song "
+         "first.",
          params=(query("mode", "integer", "The mode, 0 to 255 (0 is STAR); without it, the first mode played."),
-                 query("pattern", "integer", "The pattern, 1 to 4; without it, 1.", enum=(1, 2, 3, 4)),
+                 query("pattern", "integer", "The pattern, 1 to 4; without it, 1. CLUB has none.",
+                       enum=(1, 2, 3, 4)),
                  query("q", "string", "A word of the title or the composer, or a song's number.")),
          answer={"mode": "integer", "name": "string", "modes": "array", "pattern": "integer", "songs": "array",
                  "total": "integer"},
          errors=((400, "bad_request"),)),
     Call("GET", "/api/v1/songs", "signed in", RECORDS,
-         "Every song with what was played on it, or those whose title, composer or number Find matches.",
-         params=(query("q", "string", "A word of the title or the composer, or a song's number."),),
-         answer={"songs": "array", "total": "integer"}),
-    Call("GET", "/api/v1/songs/{number}", "signed in", RECORDS, "One song's boards, one per chart.", params=(SONG,),
+         "Every song with what was played on it, or those whose title, composer or number Find matches; or CLUB's DJ "
+         "sets.",
+         params=(query("q", "string", "A word of the title or the composer, or a song's number."),
+                 query("kind", "string", "The songs, or CLUB's DJ sets; without it, the songs.",
+                       enum=("songs", "sets"))),
+         answer={"songs": "array", "total": "integer"}, errors=((400, "bad_request"),)),
+    Call("GET", "/api/v1/songs/{number}", "signed in", RECORDS, "One song's boards, one per chart, or a CLUB set's board.",
+         params=(SONG,),
          answer={"number": "integer", "title": "string", "genre": "string", "composer": "string", "charts": "array",
-                 "jacket": "boolean"},
+                 "jacket": "boolean", "set": "integer|null", "stages": "integer|null"},
          errors=((404, "unknown_song"),)),
     Call("GET", "/api/v1/songs/{number}/jacket.png", "signed in", RECORDS, "The song's picture.", params=(SONG,),
          files="image/png", errors=((404, "not_found"),)),

@@ -7,8 +7,8 @@ cards.json and the pictures, small as they are, in cards/<kind>/<number>.png, so
 it ships with openDMT3; without it, every card keeps the defaults below.
 
 The level comes from experience, which the game turns into a level with its own table (expTitle). The server adds
-experience up from the stages a player cleared, by the game's table of points per chart level and rank
-(ResultExpPoint). The rank is not read from the results yet, so every cleared stage counts as an A.
+experience up from the stages a player cleared, as the game does at a session's end: by its table of points per pattern
+and rank (ResultExpPoint).
 """
 
 import contextlib
@@ -19,7 +19,7 @@ import os
 from opendmt3.core import game as g
 from opendmt3.core.errors import Worded
 from opendmt3.core.formats import pak as P
-from opendmt3.server import db
+from opendmt3.server import grades
 from opendmt3.server.services import files, pictures
 
 log = logging.getLogger("opendmt3.cards")
@@ -40,7 +40,7 @@ CREW_PLATE, CREW_PATTERN = 1, 1
 # A new card (each value seen on the game's screen): the basic DJ icon, the Platinum Crew plate, no pattern.
 ICON, PLATE, PATTERN = 1, 0x8001, 0
 COMMENT_MAX = 12            # the game sizes the comment's letters for 1 to 12 characters (UserTitleCommentSize)
-RANK = "A"                  # the rank every cleared stage counts as, until the results give theirs
+RANK = grades.NAMES.index("A")  # the rank a play counts as when its own is not known (a play its bytes do not tell)
 
 # The tables, in the game's script files (the newest of the base and its patches that has each one).
 TABLES = {
@@ -124,10 +124,12 @@ def _crew_points(raw):
 
 
 def _points(raw):
-    """{chart level: experience for a stage cleared at RANK} from ResultExpPoint.csv (Level, S++, ..., F)."""
+    """{pattern number: the experience of a stage cleared on it, rank by rank (grades.NAMES' order)} from
+    ResultExpPoint.csv (Level, S++, ..., F): the game's own column "Level" is looked up with the pattern's number."""
     rows = _rows(raw)
-    column = rows[0].index(RANK)
-    return {int(row[0]): int(row[column]) for row in rows[1:] if row and row[0].isdigit() and len(row) > column}
+    columns = [rows[0].index(name) for name in grades.NAMES]
+    return {int(row[0]): [int(row[at]) for at in columns] for row in rows[1:]
+            if row and row[0].isdigit() and len(row) > max(columns)}
 
 
 def _levels(raw):
@@ -298,6 +300,11 @@ def load(data_dir):
     return files.load(os.path.join(data_dir, FILE), missing=files.FrozenDict())
 
 
+def by_rank(tables):
+    """Whether the tables have each rank's experience (an older reading has one number a pattern)."""
+    return all(not isinstance(row, (int, float)) for row in (tables.get("points") or {}).values())
+
+
 def picture(data_dir, kind, number):
     """A saved picture's path (a DJ card's or a crew emblem's), or None."""
     if kind not in PICTURE_KINDS:
@@ -353,53 +360,29 @@ def share(card):
     return max(0, min(99, (card["exp"] - card["level_start"]) * 100 // span))
 
 
-def experience(tables, catalog, cleared):
-    """The experience of the stages cleared: rows of (mode, song, pattern, how many times) and the song list's
-    levels (catalog.level). A chart whose level is not known counts as level 1."""
-    from opendmt3.server.services.catalog import level as chart_level
+def experience(tables, cleared):
+    """The experience the stages cleared earned, by the game's table: rows of (pattern, rank, how many times), as
+    records.cleared gives them. The game looks a stage up by its pattern's number (1 to 4), never by its level, and by
+    the rank the session showed; a play whose rank is not known (None) counts as an A, and so does every rank with a
+    table read by an older openDMT3, which kept the A's column alone."""
     points = {int(k): v for k, v in (tables.get("points") or {}).items()}
-    if not points:
-        return 0
-    # The table stops at the game's highest level; anything above counts as the top (found once, not per chart).
-    top = max(points)
     total = 0
-    for mode, song, pattern, times in cleared:
-        at = chart_level(catalog, song, mode, pattern) or 1
-        total += points.get(min(at, top), 0) * times
+    for pattern, rank, times in cleared:
+        row = points.get(pattern, 0)
+        if isinstance(row, list):
+            place = RANK if rank is None else rank
+            row = row[place] if place < len(row) else 0
+        total += row * times
     return total
 
 
-def experience_by_account(connection, tables, catalog):
-    """experience() of every account's cleared stages at once, counted in the database: {account id: experience}, an
-    account without a play left out. The points of each chart whose level the song list knows go into a temporary
-    table of the connection (any other chart counts as level 1, and a level past the table's top as the top, as
-    experience() counts them), and one query adds each account's plays up by them. On a made-up history of 300,000
-    plays it took 75 to 90 ms, where reading every account's charts out (records.cleared_by_account) and adding them
-    up here took 160."""
-    points = {int(k): v for k, v in (tables.get("points") or {}).items()}
-    if not points:
+def experience_by_account(connection, tables):
+    """experience() of every account's plays at once: {account id: experience}, an account without a play left out."""
+    from opendmt3.server.services import records
+    if not tables.get("points"):
         return {}
-    top = max(points)
-    # Each chart the song list has a level for, with the points a clear of it earns: STAR's column for mode 0, POP's
-    # for POP and CLUB (catalog.level), the level past the table's top counted as the top.
-    charts = [(mode, number, pattern, points.get(min(lv, top), 0))
-              for number, song in catalog.items()
-              for mode, column in ((0, "star"), (1, "pop"), (2, "pop"))
-              for pattern, lv in enumerate(song.get(column) or [], start=1) if lv]
-    # The connection's own temporary table (nothing of the database file itself changes), made again each time.
-    # Each backend's words for it (db.dialect_of), named without a schema (SQLite finds its temp table first).
-    connection.execute(db.dialect_of(connection).temp_table(
-        "opendmt3_chart_points", "mode INTEGER, song INTEGER, pattern INTEGER, points INTEGER,"
-        " PRIMARY KEY (mode, song, pattern)"))
-    connection.execute("DELETE FROM opendmt3_chart_points")
-    connection.executemany("INSERT INTO opendmt3_chart_points VALUES (?, ?, ?, ?)", charts)
-    # Each account's clears per chart (the index plays_best holds all of it), times the chart's points, added up; a
-    # chart the table has no row for counts as level 1.
-    return dict(connection.execute(
-        "SELECT g.account_id, SUM(g.times * COALESCE(c.points, ?)) FROM (SELECT account_id, mode, song, pattern,"
-        " COUNT(*) AS times FROM plays GROUP BY account_id, mode, song, pattern) AS g"
-        " LEFT JOIN opendmt3_chart_points AS c ON c.mode = g.mode AND c.song = g.song AND c.pattern = g.pattern"
-        " WHERE g.account_id IS NOT NULL GROUP BY g.account_id", (points.get(min(1, top), 0),)).fetchall())
+    return {account: experience(tables, rows)
+            for account, rows in records.Records(connection).cleared_by_account().items()}
 
 
 def numbers(tables, kind):
@@ -465,23 +448,23 @@ def shown(row, tables):
             _kept(tables, "pattern", row["pattern"], PATTERN))
 
 
-def of(row, tables, catalog, records):
+def of(row, tables, records):
     """What the game's 0x65 needs for an account row: experience (the stages cleared's, with an admin's change:
     players.py), icon, title, comment and the MAX points the song select shows."""
     from opendmt3.server.services import players
     cleared = records.cleared(row["id"]) if records is not None else []
     icon, plate, pattern = shown(row, tables)
-    return {"exp": players.experience(row, experience(tables, catalog, cleared)), "icon": icon,
+    return {"exp": players.experience(row, experience(tables, cleared)), "icon": icon,
             "title": title(plate, pattern), "comment": row["comment"], "points": players.points_shown(row)}
 
 
-def view(row, tables, catalog, cleared):
+def view(row, tables, cleared):
     """An account's card as the site, the API and the launcher show it: the choices shown, the comment, the
     experience and the level the game gives it, and whether the server has the pictures."""
     from opendmt3.server.services import players
     icon, plate, pattern = shown(row, tables)
     # What the game is sent: the stages cleared's experience with the admin's change on top (players.py).
-    exp = players.experience(row, experience(tables, catalog, cleared))
+    exp = players.experience(row, experience(tables, cleared))
     shown_level = level(tables, exp)
     # Where that level starts and where the next one does: the gauge of the way to the next level (share()).
     start, next_level = bounds(tables, shown_level)

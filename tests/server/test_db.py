@@ -2,13 +2,15 @@
 and every account and play still there; a database from a newer openDMT3 is refused, untouched."""
 
 import os
+import random
 import shutil
 import sqlite3
 import tempfile
 import unittest
 from unittest import mock
 
-from opendmt3.server import db
+from opendmt3.server import db, messages
+from tests.e2e.web import results
 
 
 def older(path, version):
@@ -30,6 +32,33 @@ def older(path, version):
         connection.execute("INSERT INTO plays (account_id, cabinet, mode, song, pattern, score, counts, record,"
                            " played_at) VALUES (1, '198.51.100.7:5000', 0, 56, 1, 4530, '0,0,0,0,0,0,0', x'00', 2)")
     connection.close()
+
+
+def plays_before_results(rng, count=400):
+    """Plays as openDMT3 up to 0.7.1 kept them (version 17: the score without its bonuses, nothing of the rest but the
+    bytes), each with what this version reads from those bytes: [((mode, song, pattern, score, counts, record),
+    (score, combo, trophy, grade))]. With them the odd ones: a play without a whole record, one whose score is not its
+    record's (changed by hand), and bytes the game does not write."""
+    out = []
+    for n in range(count):
+        mode = n % 2
+        counts = tuple(rng.randint(0, most) for most in ((0, 0, 30, 60, 900) if n % 3 else (40, 40, 60, 90, 700)))
+        points = rng.randint(150000, 300000) if n % 7 else rng.choice((0, 219999, 220000, 259999, 295000))
+        if n % 50 == 0:
+            # A perfect play.
+            counts = (0, 0, 0, 0, 800)
+        stage = results.stage(mode, rng.randint(1, 180), rng.randint(1, 4), points, counts, rng.randint(0, 1500),
+                              rng.randint(0, 3000), rng.randint(0, 9000))
+        if n % 40 == 5:
+            raw = bytearray(stage["raw"])
+            raw[5] = 200
+            stage = messages.stage_record(mode, bytes(raw))
+        out.append(((mode, stage["song"], stage["pattern"], points, ",".join(map(str, stage["counts"])), stage["raw"]),
+                    (stage["score"], stage["combo"], stage["trophy"], stage["grade"])))
+    stage = results.stage(0, 9, 1, 200000, (0, 0, 0, 0, 300), 300, 100, 200)
+    for score, record in ((4530, b"\x00"), (777, stage["raw"]), (5, bytes(47))):
+        out.append(((0, 9, 1, score, "0,0,0,0,0,0,0", record), (score, 0, 0, None)))
+    return out
 
 
 class MigrationTest(unittest.TestCase):
@@ -207,6 +236,26 @@ class MigrationTest(unittest.TestCase):
             self.assertEqual(connection.execute("SELECT session_generation FROM accounts").fetchone()[0], 0)
         finally:
             connection.close()
+
+    def test_older_plays_come_up_with_the_whole_result_their_bytes_have(self):
+        # RESULT-05: the score the screen showed, the max combo, the trophy and the rank, as this version reads a new one.
+        older(self.path, 17)
+        known = plays_before_results(random.Random(18))
+        connection = sqlite3.connect(self.path)
+        connection.executemany("INSERT INTO plays (account_id, cabinet, mode, song, pattern, score, counts, record,"
+                               " played_at) VALUES (1, 'x', ?, ?, ?, ?, ?, ?, 9)", [play for play, _ in known])
+        connection.commit()
+        connection.close()
+        connection = db.connect(self.path)
+        try:
+            found = [tuple(r) for r in connection.execute(
+                "SELECT score, combo, trophy, grade FROM plays WHERE played_at = 9 ORDER BY id")]
+        finally:
+            connection.close()
+        self.assertEqual(found, [result for _, result in known])
+        # Every rank and trophy there is was among them.
+        self.assertEqual({r[3] for r in found}, {0, 1, 2, 3, 4, 5, 6, 7, None})
+        self.assertEqual({r[2] for r in found}, {0, 1, 2, 3, 4, 5})
 
     def test_a_newer_database_is_refused_and_left_alone(self):
         older(self.path, 1)

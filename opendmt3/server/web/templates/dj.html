@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_emblem.html" import emblem_tile %}
+{% from "_play.html" import chart, combo, judged, marks, rank, score, stages, trophy with context %}
 {% block title %}{{ dj.dj_name }} · {% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}">{% endblock %}
 {% block top %}
@@ -80,8 +81,8 @@
       <ul class="plays">
       {% for p in dj.recent %}
         <li><a class="song" href="/songs/{{ p.song }}">{{ p.title }}</a>
-          <span class="muted">{{ w("song.chart.level" if p.level else "song.chart", mode=p.mode_name, n=p.pattern, level=p.level) }} · {{ p.at|when }}</span>
-          <span class="score">{{ "{:,}".format(p.score) }}</span></li>
+          <span class="muted">{{ marks(p) }}{{ chart(p) }}{{ combo(p) }} · {{ p.at|when }}</span>{{ judged(p) }}{{ stages(p) }}
+          {{ score(p) }}</li>
       {% endfor %}
       </ul>
       {% if dj.summary.plays > dj.recent|length %}<p class="muted small cut">{{ w("list.latest", n=dj.recent|length, of="{:,}".format(dj.summary.plays)) }}</p>{% endif %}
@@ -94,8 +95,8 @@
       <ul class="plays">
       {% for b in dj.bests[:bests_shown] %}
         <li><a class="song" href="/songs/{{ b.song }}">{{ b.title }}</a>
-          <span class="muted">{{ w("song.chart.level" if b.level else "song.chart", mode=b.mode_name, n=b.pattern, level=b.level) }} · {{ b.at|when }}</span>
-          <span class="score">{{ "{:,}".format(b.score) }}</span></li>
+          <span class="muted">{{ marks(b) }}{{ chart(b) }}{{ combo(b) }} · <span title="{{ b.at|when }}">{{ b.at|date }}</span></span>{{ judged(b) }}{{ stages(b) }}
+          {{ score(b) }}</li>
       {% endfor %}
       </ul>
       {% if dj.bests|length > bests_shown %}<p class="muted small cut">{{ w("list.top", n=bests_shown, of="{:,}".format(dj.bests|length)) }}</p>{% endif %}

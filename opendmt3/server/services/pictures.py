@@ -30,7 +30,9 @@ MAX_PIXELS = 1 << 20
 # The largest each kind may be, in pixels across and down. Jackets are made this size when a game folder is read (the
 # game's are 256 px); the DJ cards' pictures are kept as the game has them (icons 104 x 64, plates and patterns
 # 204 x 64), with room above for another build of the game.
-MOST = {"jacket": (160, 160), "icon": (512, 256), "plate": (512, 256), "pattern": (512, 256),
+MOST = {"jacket": (160, 160),
+        # A CLUB set's picture is as wide as the game's screen (16 by 9).
+        "set": (320, 180), "icon": (512, 256), "plate": (512, 256), "pattern": (512, 256),
         # A crew emblem's plate and pattern are squares (96 pixels in the game's files).
         "crew_plate": (256, 256), "crew_pattern": (256, 256)}
 

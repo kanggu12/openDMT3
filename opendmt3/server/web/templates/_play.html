@@ -1,0 +1,28 @@
+{# One play as every page shows it, from profile.play or profile.result's fields: which chart it is of, the rank the game
+   gave it, its max combo, its trophy, how its notes were judged, and a CLUB set's stages. A play kept before its bytes
+   said so has none of them, and shows its chart and score alone. Imported with context (w). #}
+
+{# The chart: its mode, pattern and level; a CLUB set's mode alone (a set has neither). #}
+{% macro chart(p) %}{% if p.mode == 2 %}{{ p.mode_name }}{% else %}{{ w("song.chart.level" if p.level else "song.chart", mode=p.mode_name, n=p.pattern, level=p.level) }}{% endif %}{% endmacro %}
+
+{# The rank in the colour the game draws it in (S gold, A pink, B blue, C quiet), its pluses small beside it. #}
+{% macro rank(p) %}{% if p.rank %}<span class="rank rank-{{ p.rank[0]|lower }}" lang="en">{{ p.rank[0] }}{% if p.rank|length > 1 %}<sup>{{ p.rank[1:] }}</sup>{% endif %}</span>{% endif %}{% endmacro %}
+
+{# The trophy: the game's cup in its metal. An ALL COMBO or a PERFECT PLAY, which stand over them, is said in the result
+   screen's own words beside the max combo (marks). #}
+{% macro trophy(p) %}{% if p.trophy %}{% set name = w("play." + p.trophy) if p.trophy in ("all_combo", "perfect_play") else w("play.trophy." + p.trophy) %}<svg class="cup {{ p.trophy }}" viewBox="0 0 16 16" role="img" aria-label="{{ name }}"><title>{{ name }}</title><path fill-rule="evenodd" d="M4 2h8v1h2.2v1.4c0 1.9-1 3.2-2.6 3.5A3.9 3.9 0 0 1 9 9.7V12h2.2v2H4.8v-2H7V9.7a3.9 3.9 0 0 1-2.6-1.8C2.8 7.6 1.8 6.3 1.8 4.4V3H4zm0 2.2H3c0 1 .4 1.7 1.1 2A8 8 0 0 1 4 4.8zm8 0v.6c0 .5 0 1-.1 1.4.7-.3 1.1-1 1.1-2z"/></svg>{% endif %}{% endmacro %}
+{% macro marks(p) %}{% if p.trophy in ("all_combo", "perfect_play") %}<span class="tag mark-{{ p.trophy }}" lang="en">{{ w("play." + p.trophy) }}</span>{% endif %}{% endmacro %}
+
+{# The max combo, on the small line under a song's title. #}
+{% macro combo(p) %}{% if p.combo %} · <span class="combo">{{ w("play.combo", n="{:,}".format(p.combo)) }}</span>{% endif %}{% endmacro %}
+
+{# How the notes were judged: one thin bar, the judgements in their colours, its numbers in its tip and for a screen
+   reader (drawn only where the game said them). #}
+{% macro judged(p) %}{% if p.judged %}{% set said = w("play.judged", accuracy=p.accuracy, **p.judged) %}<span class="judged" role="img" aria-label="{{ said }}" title="{{ said }}">{% for key in ("max", "cool", "good", "miss", "break") %}{% if p.judged[key] %}<i class="{{ key }}" style="flex-grow: {{ p.judged[key] }}"></i>{% endif %}{% endfor %}</span>{% endif %}{% endmacro %}
+
+{# A CLUB set's stages in the order they were played: each one's disc, a way to its song, its score in its tip. #}
+{% macro stages(p) %}{% if p.stages %}<span class="stages">{% for s in p.stages %}<a href="/songs/{{ s.song }}" title="{{ s.title }} · {{ '{:,}'.format(s.score) }}"><img src="/jackets/{{ s.song }}.png" alt="{{ s.title }}" width="32" height="32" loading="lazy"></a>{% endfor %}</span>{% endif %}{% endmacro %}
+
+{# The right end of a play's row: its trophy and rank before its score (after: what stands under the score, a record's
+   gain). #}
+{% macro score(p, after="") %}<span class="won">{{ trophy(p) }}{{ rank(p) }}</span><span class="score">{{ "{:,}".format(p.score) }}{{ after }}</span>{% endmacro %}

@@ -111,9 +111,8 @@ class SongListTest(GameCase):
         # What it says it holds: the newest song list's three songs, every song's jacket (one only in a patch).
         self.assertEqual((self.manifest["songs"], self.manifest["jackets"], self.manifest["cards"]),
                          (3, 3, {"icon": 2, "plate": 2, "pattern": 2}))
-        # Without the crews' parts it is version 1, which a server from before them takes.
         self.assertEqual((self.manifest["format"], self.manifest["version"], self.manifest["missing"]),
-                         (songlist.FORMAT, 1, {}))
+                         (songlist.FORMAT, songlist.VERSION, {}))
 
     def test_taking_it_gives_what_reading_the_folder_gives_byte_for_byte(self):
         data = os.path.join(self.tmp, "taken")
@@ -341,9 +340,112 @@ if __name__ == "__main__":
 
 
 @unittest.skipUnless(pictures.available(), "needs Pillow")
+class SetsSongListTest(GameCase):
+    """CLUB's DJ sets read from the game's files with the songs (their table and their pictures), a song list that carries
+    them, and the lists of the versions before them."""
+
+    def setUp(self):
+        super().setUp()
+        self.add_sets()
+        self.file = os.path.join(self.tmp, songlist.NAME)
+        self.manifest, self.report = sources.save(self.tmp, self.file, now=1000)
+        self.direct = os.path.join(self.tmp, "direct")
+        catalog.read(self.tmp, self.direct, now=1000)
+
+    def rewritten(self, version):
+        """The saved song list as an openDMT3 that wrote `version` (1 or 2) saved it: no sets, an A's points alone."""
+        out = os.path.join(self.tmp, "version-%d.zip" % version)
+        with zipfile.ZipFile(self.file) as src, zipfile.ZipFile(out, "w") as dst:
+            for info in src.infolist():
+                data = src.read(info)
+                if info.filename.startswith("sets/"):
+                    continue
+                if info.filename == "manifest.json":
+                    data = json.dumps(dict(self.manifest, version=version)).encode("utf-8")
+                elif info.filename == catalog.FILE:
+                    data = json.dumps({"songs": json.loads(data)["songs"]}).encode("utf-8")
+                elif info.filename == cards.FILE:
+                    tables = json.loads(data)
+                    tables["points"] = {pattern: row[5] for pattern, row in tables["points"].items()}
+                    data = json.dumps(tables).encode("utf-8")
+                dst.writestr(info, data)
+        return out
+
+    def test_the_sets_are_read_in_the_select_screens_order_with_their_pictures(self):
+        # SETS-01
+        songs = catalog.load(self.direct)
+        self.assertEqual([dict(entry) for entry in songs.sets.values()], [
+            {"number": 3, "name": "setthree", "title": "THIRD set", "stages": 4},
+            {"number": 7, "name": "setseven", "title": "SEVENTH set", "stages": 4},
+            # A set without a title has its internal name.
+            {"number": 9, "name": "setnine", "title": "setnine", "stages": 1}])
+        self.assertEqual((catalog.title(songs, 100007), catalog.title(songs, 100008)), ("SEVENTH set", "SET 8"))
+        self.assertIsNotNone(catalog.jacket_path(self.direct, 100007))
+        # The one without a picture, and a set's picture is never a song's.
+        self.assertIsNone(catalog.jacket_path(self.direct, 100009))
+        # Made small, in the server's one form.
+        with open(catalog.jacket_path(self.direct, 100003), "rb") as f:
+            kept = f.read()
+        from PIL import Image
+        self.assertEqual(Image.open(io.BytesIO(kept)).size, (320, 180))
+        self.assertEqual(pictures.canonical(kept, "set"), kept)
+        self.assertEqual(catalog.state(self.direct)["songs"]["sets"], 3)
+        self.assertFalse(catalog.older(self.direct))
+
+    def test_a_song_list_carries_them_and_takes_in_byte_for_byte(self):
+        # SETS-02
+        with zipfile.ZipFile(self.file) as z:
+            self.assertEqual([n for n in z.namelist() if n.startswith("sets/")], ["sets/3.png", "sets/7.png"])
+        data = os.path.join(self.tmp, "taken")
+        songlist.take(self.file, data, now=2000)
+        taken, direct = tree(data), tree(self.direct)
+        for name in (catalog.READ_FILE,):
+            taken.pop(name)
+            direct.pop(name)
+        self.assertEqual(taken, direct)
+
+    def test_the_lists_of_the_versions_before_are_taken_and_known_as_older(self):
+        # SETS-03
+        for version in (1, 2):
+            with self.subTest(version=version):
+                data = os.path.join(self.tmp, "server-%d" % version)
+                # A server that had the sets: the older list's songs take the list's place, the sets go with it.
+                catalog.read(self.tmp, data, now=1)
+                songlist.take(self.rewritten(version), data)
+                songs, tables = catalog.load(data), cards.load(data)
+                self.assertEqual((len(songs), len(songs.sets)), (3, 0))
+                self.assertIsNone(catalog.jacket_path(data, 100007))
+                self.assertTrue(catalog.older(data))
+                self.assertTrue(catalog.state(data)["older"])
+                # A play's rank is then counted as that version counted it, by the A's points.
+                self.assertEqual(cards.experience(tables, [(2, 0, 1), (2, 8, 1)]), 2 * tables["points"]["2"])
+                # The client data read again brings all of it.
+                catalog.read(self.tmp, data, now=2)
+                self.assertFalse(catalog.older(data))
+
+    def test_a_set_not_as_openDMT3_saves_it_is_refused(self):
+        # SETS-04
+        with zipfile.ZipFile(self.file) as z:
+            listed = json.loads(z.read(catalog.FILE))
+        good = listed["sets"][0]
+        for wrong in (dict(good, number=10000), dict(good, stages=5), dict(good, title=7), dict(good, more=1),
+                      dict(listed["sets"][1])):
+            out = os.path.join(self.tmp, "wrong.zip")
+            with zipfile.ZipFile(self.file) as src, zipfile.ZipFile(out, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info)
+                    if info.filename == catalog.FILE:
+                        data = json.dumps(dict(listed, sets=[wrong] + listed["sets"][1:])).encode("utf-8")
+                    dst.writestr(info, data)
+            with self.subTest(wrong=wrong), self.assertRaises(songlist.SongListError):
+                songlist.take(out, os.path.join(self.tmp, "refused"))
+            self.assertFalse(os.path.exists(os.path.join(self.tmp, "refused", catalog.FILE)))
+
+
+@unittest.skipUnless(pictures.available(), "needs Pillow")
 class CrewSongListTest(GameCase):
     """The crews' tables and pictures (their emblems, their points) read from the game's files with the DJ cards, and
-    a song list of version 2 that carries them."""
+    a song list that carries them."""
 
     def setUp(self):
         super().setUp()
@@ -371,9 +473,9 @@ class CrewSongListTest(GameCase):
                                                 "crew_pattern": 2})
         self.assertIn("crew emblems: 3 plates, 2 patterns", catalog.line("cards", self.report))
 
-    def test_the_song_list_is_version_two_and_takes_in_byte_for_byte(self):
+    def test_the_song_list_carries_them_and_takes_in_byte_for_byte(self):
         self.assertEqual((self.manifest["version"], self.manifest["cards"]),
-                         (2, {"icon": 2, "plate": 2, "pattern": 2, "crew_plate": 3, "crew_pattern": 2}))
+                         (songlist.VERSION, {"icon": 2, "plate": 2, "pattern": 2, "crew_plate": 3, "crew_pattern": 2}))
         with zipfile.ZipFile(self.file) as z:
             names = sorted(n for n in z.namelist() if n.startswith("cards/crew"))
         # The pattern "none" keeps its empty picture where the game has one; the "no crew" plate is no choice.
@@ -386,8 +488,8 @@ class CrewSongListTest(GameCase):
                      os.path.join(cards.FOLDER, "crew_pattern", "1.png")):
             self.assertEqual(taken[name], direct[name], name)
 
-    def test_a_server_before_the_crews_refuses_version_two_in_its_words(self):
-        with mock.patch.object(songlist, "VERSION", 1):
+    def test_a_server_of_an_older_version_refuses_it_in_its_words(self):
+        with mock.patch.object(songlist, "VERSION", songlist.VERSION - 1):
             with self.assertRaises(songlist.SongListError) as caught:
                 songlist.take(self.file, os.path.join(self.tmp, "old"))
         self.assertEqual(caught.exception.key, "error.songlist.newer")

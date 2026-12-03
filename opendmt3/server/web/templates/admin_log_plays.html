@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_play.html" import chart, combo, judged, marks, rank, score, stages, trophy with context %}
 {% block title %}{{ w("log.view.plays") }} · {{ w("admin.log") }} · {% endblock %}
 {% block main %}
 {% set tab = "log" %}{% include "_admin_open.html" %}
@@ -27,12 +28,14 @@
     </form>
     {% if not log.plays %}<p class="muted">{{ w("log.plays.none") }}</p>{% else %}
     <table class="table">
-      <thead><tr><th>{{ w("log.when") }}</th><th>{{ w("rankings.dj") }}</th><th>{{ w("songs.song") }}</th><th class="num">{{ w("song.score") }}</th></tr></thead>
+      <thead><tr><th>{{ w("log.when") }}</th><th>{{ w("rankings.dj") }}</th><th>{{ w("songs.song") }}</th><th>{{ w("play.rank") }}</th><th class="num wide-only">{{ w("play.max_combo") }}</th><th class="num">{{ w("song.score") }}</th></tr></thead>
       <tbody>
       {% for p in log.plays %}
         {# On a phone the row is a block and the headers are gone: each cell says what it is. #}
         <tr><td class="muted when">{{ p.at|when }}</td><td data-label="{{ w('rankings.dj') }}">{{ p.dj }} <code>{{ p.login_id }}</code></td>
-          <td data-label="{{ w('songs.song') }}"><a href="{{ players }}/songs/{{ p.song }}">{{ p.title }}</a> <span class="muted small">{{ w("song.chart.level" if p.level else "song.chart", mode=p.mode_name, n=p.pattern, level=p.level) }}</span></td>
+          <td data-label="{{ w('songs.song') }}"><a href="{{ players }}/songs/{{ p.song }}">{{ p.title }}</a> <span class="muted small">{{ chart(p) }}</span></td>
+          <td data-label="{{ w('play.rank') }}"><span class="won">{{ trophy(p) }}{{ rank(p) or "-" }}</span></td>
+          <td class="num wide-only combo-cell">{{ marks(p) }}{{ "{:,}".format(p.combo) if p.combo else "-" }}</td>
           <td class="num" data-label="{{ w('song.score') }}">{{ "{:,}".format(p.score) }}</td></tr>
       {% endfor %}
       </tbody>

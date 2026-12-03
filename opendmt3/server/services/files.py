@@ -58,7 +58,10 @@ class FrozenList(list):
 
 
 def frozen(value):
-    """JSON data (dicts, lists and plain values) as the read-only types above, all the way down."""
+    """JSON data (dicts, lists and plain values) as the read-only types above, all the way down; one of those types
+    already is itself (catalog.Songs, with what it carries beside the songs)."""
+    if isinstance(value, (FrozenDict, FrozenList)):
+        return value
     if isinstance(value, dict):
         return FrozenDict((key, frozen(item)) for key, item in value.items())
     if isinstance(value, list):

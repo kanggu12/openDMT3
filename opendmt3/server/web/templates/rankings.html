@@ -15,7 +15,7 @@
   {# A mode's views: its rankings, then each song's podium on one of its patterns (By song). The crews': all their
      points, or this week's. #}
   {% if kind in ("mode", "songs") and modes %}
-  <nav class="tabs quiet">{% for key in ("total", "best30", "week", "month") %}<a href="/rankings?mode={{ mode }}&amp;by={{ key }}" class="{{ 'on' if by == key }}">{{ w("rankings.by." + key, n=best_of) }}</a>{% endfor %}<a href="/rankings/songs?mode={{ mode }}&amp;pattern=1" class="{{ 'on' if kind == 'songs' }}">{{ w("rankings.by.songs") }}</a></nav>
+  <nav class="tabs quiet">{% for key in ("total", "best30", "week", "month") %}<a href="/rankings?mode={{ mode }}&amp;by={{ key }}" class="{{ 'on' if by == key }}">{{ w("rankings.by." + key, n=best_of) }}</a>{% endfor %}<a href="/rankings/songs?mode={{ mode }}&amp;pattern=1" class="{{ 'on' if kind == 'songs' }}">{{ w("rankings.by.sets" if mode == 2 else "rankings.by.songs") }}</a></nav>
   {% elif kind == "crews" %}
   <nav class="tabs quiet"><a href="/rankings/crews" class="{{ 'on' if by == 'total' }}">{{ w("rankings.crews.total") }}</a><a href="/rankings/crews?by=week" class="{{ 'on' if by == 'week' }}">{{ w("rankings.by.week") }}</a></nav>
   {% endif %}

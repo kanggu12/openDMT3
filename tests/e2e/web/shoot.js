@@ -39,6 +39,8 @@ const lan = process.env.LANIP || '';
 const words = JSON.parse(process.env.WORDS || '{}');
 const pages = ['/', '/rankings', '/rankings?by=best30', '/rankings?by=week', '/rankings?by=month', '/rankings/levels',
                '/rankings/songs', '/rankings/crews', '/rankings/crews?by=week', '/songs', '/songs/4', '/dj/4',
+               // CLUB's sets: their podiums, their list and one's board.
+               '/rankings/songs?mode=2', '/songs?kind=sets', '/songs/100001',
                // NOVA's page, where BOSS, the first crew's leader, may ask NOVA in; the crew BOSS leads (its leader's
                // page, then with the DJs a name finds: one to invite, others already in a crew or invited) and another
                // (a visitor's).

@@ -102,12 +102,14 @@ After a login the client asks the server nothing until it plays: songs and patte
 
 ## Results
 
-When a session ends the client sends 0x78 (120), 0x79 (16), 0x7A (16), 0x7B (20) and 0x6E (155) together and
-expects no answer. 0x79 carries the player's number (u32 at 8) and the MAX points the session earned (u32 at 12, the
-client's own count from its table of points per chart level and rank): openDMT3 adds them to the balance of the player
-logged in on that link, when the number is theirs and a card login's points stay within 4,000 (eight stages of the
-table's most, doubled). 0x7A carries the experience the session earned; its value in the captures is not understood
-yet, so openDMT3 counts experience from the stages kept. 0x7B carries the crew points the session earned:
+When a session ends the client sends 0x78 (120), 0x79 (16), 0x7A (16), 0x7B (20) and its result together and expects
+no answer: 0x6E (155) after STAR and POP, 0x71 (116) after CLUB. 0x79 carries the player's number (u32 at 8) and the MAX
+points the session earned (u32 at 12, the client's own count from its table of points per pattern and rank): openDMT3
+adds them to the balance of the player logged in on that link, when the number is theirs and a card login's points stay
+within 4,000 (eight stages of the table's most, doubled). 0x7A carries the player's experience after the session (u32 at
+12): what 0x65 gave and what the session earned, up to the table's last level. openDMT3 counts experience itself, from
+the stages it kept by the same table: a row a pattern (1 to 4), a column a rank. CLUB adds each stage's pattern with the
+whole set's rank, and counts a set of one long song as four stages. 0x7B carries the crew points the session earned:
 
 | Offset | Size | What |
 |---|---|---|
@@ -117,27 +119,68 @@ yet, so openDMT3 counts experience from the stages kept. 0x7B carries the crew p
 
 The client counts them only for a player its login named a crew member (0x65 at 86 not 0). openDMT3's 0x65 names no
 crew yet, so the client sends the player and two zeros, and openDMT3 counts a session's crew points itself: when the
-player is in a crew and the session kept a stage, its 0x6E adds the bonus the client data's table gives the session's
+player is in a crew and the session kept a stage, its result adds the bonus the client data's table gives the session's
 mode, once a card login, in the same write as the stages. When a 0x7B brings a count of the client's own, openDMT3
 keeps that one instead (when the number is the logged-in player's and a card login's stays within 100 crew points and
-400 crew MAX points, the tables' most with the client's bonuses, doubled), and that login's 0x6E adds none. Crew points
-are credited to the crew the player is in. It keeps 0x6E:
+400 crew MAX points, the tables' most with the client's bonuses, doubled), and that login's results add none. Crew points
+are credited to the crew the player is in.
+
+STAR's and POP's result, 0x6E:
 
 | Offset | Size | What |
 |---|---|---|
 | 8 | 4 | The player's number (from 0x65) |
-| 12 | 1 | Mode (0 is STAR; others not confirmed yet) |
+| 12 | 1 | Mode (0 is STAR, 1 POP) |
 | 13 | 1 | Whether the last stage was cleared |
 | 14 | 47 x 3 | One record per cleared stage; an unused slot has song number 0 |
 
-In a record: song number (u32 at 0), pattern (u8 at 4), score (u32 at 7), seven 16-bit counts at 15 (judgements;
-which count is which is not confirmed yet). openDMT3 keeps the 47 bytes as sent beside the fields it reads.
+A stage's record:
 
-openDMT3 keeps a record only when the client can have sent it: one of the client's modes (0 to 4: STAR, POP, CLUB,
-CREW RACE, CREW CHALLENGE), a pattern from 1 to 4 (the song list's four per mode), and, when the server has a song
-list, one of its songs. It keeps at most 8 stages for one card login: a credit's results come once, in one 0x6E of
-three slots, and how many stages a credit holds is not known, so the cap is a structural one with room to spare.
-The score is kept as sent; no maximum is known. With a song list, only its songs go out in 0x5A and 0x5F.
+| Offset | Size | What |
+|---|---|---|
+| 0 | 4 | Song number |
+| 4 | 1 | Pattern, 1 to 4 |
+| 5 | 1 | The trophy: 0 none, 1 bronze, 2 silver, 3 gold, 4 all combo |
+| 7 | 4 | The points of the play itself |
+| 11 | 4 | The max combo |
+| 15 | 2 x 7 | The notes by judgement: none, BREAK, MISS, GOOD, COOL, MAX, MAX during a fever |
+| 29 | 1 | Whether it was a PERFECT PLAY |
+| 30 | 1 | Whether it was an ALL COMBO |
+| 39 | 4 | The FEVER BONUS |
+| 43 | 4 | The MAX COMBO BONUS |
+
+The score the result screen shows is the play's points and the two bonuses. The rank is not sent: the client takes it
+from its own table, in STAR by the judgements' whole per cent (a MAX 100, a COOL 90, a GOOD 85: 99, 98, 95, 90, 85, 80 and
+70 for S++, S+, S, A++, A+, A and B, C below), in POP by the score (295,000, 290,000, 285,000, 280,000, 270,000, 260,000 and
+220,000).
+
+CLUB's, 0x71, is one result for the whole DJ set:
+
+| Offset | Size | What |
+|---|---|---|
+| 8 | 4 | The player's number |
+| 12 | 4 | The set's number |
+| 16 | 2 x 7 | The judgements, always 0 |
+| 38 | 4 | How many stages the set had |
+| 42 | 1 | Whether it was an ALL COMBO |
+| 43 | 1 | Whether it was a PERFECT PLAY |
+| 44 | 4 x 4 | The stages' songs |
+| 60 | 1 x 4 | The stages' patterns |
+| 64 | 4 x 4 | The stages' points |
+| 80 | 4 x 4 | The stages' FEVER BONUS |
+| 96 | 4 x 4 | The stages' MAX COMBO BONUS |
+| 112 | 4 | The max combo |
+
+The set's score is all its stages' points and bonuses, its rank POP's by a quarter of that. A set that was not cleared
+comes with its scores 0.
+
+openDMT3 keeps the bytes as sent beside the fields it reads, a CLUB set as one play. It keeps a result only when the
+client can have sent it: its mode (STAR or POP in 0x6E), patterns from 1 to 4, a set's number the client's table can
+have, and, when the server has a song list, songs of it. It keeps at most 8 stages for one card login: a credit's results
+come once, and how many stages a credit holds is not known, so the cap is a structural one with room to spare. The score
+is kept as sent; no maximum is known. With a song list, only its songs go out in 0x5A and 0x5F.
+
+CREW RACE and CREW CHALLENGE end with messages of their own (0x72, 0x73, 0x82), which openDMT3 does not keep yet.
 
 ## Everything the client registers
 

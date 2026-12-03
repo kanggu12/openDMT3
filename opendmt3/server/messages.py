@@ -8,6 +8,8 @@ handlers do where that is known; the rest are left as plain numbers until they a
 
 import struct
 
+from opendmt3.server import grades
+
 HEADER_SIZE = 8
 
 # Server to client: the size the client registered for each header (CPacketAnalyzer::RegisterPacketInfo).
@@ -252,31 +254,84 @@ RECORDS_AT = 14             # the first stage record's offset; three fit in the 
 # The mode-select scene stores the pressed button's number as the mode (CModeSelectState::NextState); only 0 and
 # 1 ever come in 0x6e (CLUB, CREW RACE and CREW CHALLENGE end with messages of their own).
 MODE_NAMES = {0: "STAR", 1: "POP", 2: "CLUB", 3: "CREW RACE", 4: "CREW CHALLENGE"}
+CLUB = 2
+# A CLUB session plays a DJ set and has one result, the set's: kept as a play of mode 2 whose song is the set's number
+# past every song's (the game has fewer than 200; songlist.py takes none above 99,999), on pattern 0 (a set has none).
+SETS_FROM = 100_000
+SET_MOST = 9999
+SET_PATTERN = 0
+SET_STAGES = 4              # the most stages a set has
+SET_RECORD_AT = 12          # 0x71's own part: everything past the player's number, kept as it came
+SET_RECORD_SIZE = 104
+SET_STAGES_AT, SET_PATTERNS_AT = 26, 48     # in it, how many stages the set has and each one's pattern
 
 
 def stage_results(msg):
-    """0x6e at the end of a session: (user number, mode, last stage cleared, [stage records]).
+    """0x6e at the end of a session: (user number, mode, last stage cleared, [stage records (stage_record)]).
 
-    Only cleared stages are in it (a failed last stage is left out); an empty slot has song number 0. In each
-    record the score (u32 at 7) and the seven counts at 15 are read from one capture: the score is what the
-    result screen showed, the counts' order (which judgement is which) is not proven yet.
-    """
+    Only cleared stages are in it (a failed last stage is left out); an empty slot has song number 0."""
     user, mode, cleared = struct.unpack_from("<IBB", msg, 8)
-    records = []
-    for i in range(3):
-        at = RECORDS_AT + RECORD_SIZE * i
-        raw = bytes(msg[at:at + RECORD_SIZE])
-        song = struct.unpack_from("<I", raw, 0)[0]
-        if song == 0:
-            continue
-        records.append({
-            "song": song,
-            "pattern": raw[4],
-            "score": struct.unpack_from("<I", raw, 7)[0],
-            "counts": list(struct.unpack_from("<7H", raw, 15)),
-            "raw": raw,
-        })
-    return user, mode, bool(cleared), records
+    raws = (bytes(msg[at:at + RECORD_SIZE]) for at in range(RECORDS_AT, RECORDS_AT + 3 * RECORD_SIZE, RECORD_SIZE))
+    return user, mode, bool(cleared), [stage_record(mode, raw) for raw in raws if raw[:4] != bytes(4)]
+
+
+def stage_record(mode, raw):
+    """One stage of 0x6e as the server keeps it: its song and pattern, its score as the result screen shows it (the
+    play's points with the FEVER BONUS and the MAX COMBO BONUS), its max combo, its trophy (the game's own: 0 none,
+    1 bronze, 2 silver, 3 gold, 4 all combo; 5 for its PERFECT PLAY), its rank (grades.NAMES' place), its seven judgement
+    counts (grades.py says which is which) and the bytes as they came."""
+    song, pattern, trophy = struct.unpack_from("<IBB", raw, 0)
+    played, combo = struct.unpack_from("<II", raw, 7)
+    counts = list(struct.unpack_from("<7H", raw, 15))
+    fever_bonus, combo_bonus = struct.unpack_from("<II", raw, 39)
+    score = played + fever_bonus + combo_bonus
+    return {"song": song, "pattern": pattern, "score": score, "combo": combo,
+            "trophy": grades.PERFECT if raw[29] else min(trophy, grades.ALL_COMBO),
+            "grade": grades.grade(mode, score, counts), "counts": counts, "raw": raw}
+
+
+def record(mode, raw):
+    """A result as the server keeps it, from the bytes it was kept with (a CLUB set's, or a stage's)."""
+    return set_record(raw) if mode == CLUB else stage_record(mode, raw)
+
+
+def set_result(msg):
+    """0x71 at the end of a CLUB session: (user number, the set as a play (set_record), or None for a set that was not
+    cleared: the game sends its scores as 0 then)."""
+    user = struct.unpack_from("<I", msg, 8)[0]
+    record = set_record(bytes(msg[SET_RECORD_AT:]))
+    return user, record if record["score"] else None
+
+
+def set_record(raw):
+    """A CLUB set's result as the server keeps it, in a stage's shape (stage_record): the set's number past SETS_FROM as
+    its song, the stages' scores and bonuses added up, the best max combo of its stages, the rank and the marks of the
+    whole set, the judgements of all of it (the game sends none: zeros), and the stages themselves."""
+    number = struct.unpack_from("<I", raw, 0)[0]
+    counts = list(struct.unpack_from("<7H", raw, 4))
+    stages = set_stages(raw)
+    score, combo = sum(s["score"] for s in stages), struct.unpack_from("<I", raw, 100)[0]
+    grade, (all_combo, perfect) = grades.set_grade(score), struct.unpack_from("<BB", raw, 30)
+    trophy = grades.PERFECT if perfect else grades.ALL_COMBO if all_combo else grades.trophy(grade)
+    return {"song": SETS_FROM + number, "pattern": SET_PATTERN, "score": score, "combo": combo, "trophy": trophy,
+            "grade": grade, "counts": counts, "stages": stages, "raw": raw}
+
+
+def set_stages(raw):
+    """The stages of a CLUB set's result (set_record's bytes), in the order they were played: each its song, its pattern
+    and its score with its bonuses."""
+    songs = struct.unpack_from("<4I", raw, 32)
+    scores, fever, combo = (struct.unpack_from("<4I", raw, at) for at in (52, 68, 84))
+    played = min(struct.unpack_from("<I", raw, SET_STAGES_AT)[0], SET_STAGES)
+    return [{"song": songs[i], "pattern": raw[SET_PATTERNS_AT + i], "score": scores[i] + fever[i] + combo[i]}
+            for i in range(played) if songs[i]]
+
+
+def set_patterns(stages, patterns):
+    """What a cleared set's experience is counted by: [(pattern, times)], a stage each, from its result's bytes (how many
+    stages, then their patterns). The game counts a set of one long song as the four stages it stands for."""
+    played = min(stages[0], SET_STAGES)
+    return [(patterns[0], SET_STAGES)] if played == 1 else [(pattern, 1) for pattern in patterns[:played]]
 
 
 def session_points(msg):

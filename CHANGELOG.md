@@ -6,6 +6,29 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+What the result screen shows is kept and shown: each play's rank, trophy, max combo and judgements, and CLUB's DJ sets,
+which were not kept before.
+
+### Added
+
+- CLUB's results: a cleared DJ set is kept as one play, with its stages in the order they were played. The sets have their
+  list, with their pictures and titles, beside the songs (**Songs**, **CLUB sets**), boards of their own, and CLUB its tab in
+  the rankings. A set's experience, MAX points and crew points count as the game counts them.
+- Each play's rank (S++ to C), trophy (gold, silver, bronze, ALL COMBO, PERFECT PLAY), max combo and judgements: on Home,
+  a DJ's page, a song's boards, the plays log with its CSV file, the API, and the launcher's **Play** and **Records** pages.
+- In the game, the song select shows your max combo and the trophy of each chart beside MY RECORD.
+
+### Changed
+
+- A play's score is the one the result screen shows, with the FEVER BONUS and the MAX COMBO BONUS, which were left out.
+  The plays kept so far are brought up to it at the first start, with their rank, trophy and combo, from the bytes kept
+  beside them. Every best and every ranking is then of the same scores.
+- A DJ's level counts each stage by its pattern and rank, as the game's own table has it. Before, every stage counted as an
+  A and by its chart's level, so levels may change at the first start.
+- The song list holds the CLUB sets and every rank's experience. The launcher reads it again by itself at the next start;
+  on a server, read the client data once more (**Song list**, or `./dmt3 catalog`): until then sets show by their numbers and
+  levels count by an A. A song list saved by this version needs a server of this version.
+
 ## [0.7.1] - 2026-12-03
 
 The server's Docker image, which 0.7.0 did not have: a server on Docker or Kubernetes goes from 0.6.0 to this one.

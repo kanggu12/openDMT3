@@ -412,10 +412,11 @@ listed with when it was made and last used, and revoked there ([api.md](api.md#n
 | :--- | :--- |
 | **Home** | Your DJ and card (its level with the way to the next one), your crew or the crews' invites waiting for you, the cabinets and who plays on them, the newest records (plays that beat their player's best on a chart, with the gain), the first five DJs of the first mode, the latest plays (NEW marks a new best) |
 | **Rankings** | Per mode, the total of each DJ's best scores on every chart, the average of their best 30, this week's total (from Monday, the server's clock), or this month's total with the first three of each of the 12 months before it; each song's first three on a pattern; every DJ by level, then the experience in it; the crews by their crew points, in all or this week |
-| **Songs**, a song | The song list, filtered as you type, with each chart's level; a board per chart |
+| **Songs**, a song | The song list, filtered as you type, with each chart's level; a board per chart, with each play's rank, trophy and max combo |
+| **Songs**, CLUB sets | CLUB's DJ sets with their pictures; a board per set, with the stages each DJ played |
 | **CREW** | Your crew's page; in none, the invites waiting for you (accept or decline), making a crew, and the first crews |
 | A crew | Its emblem, crew points in all and this week, its places, members and leader; its leader invites DJs (found by name), takes an invite back, makes another member the leader, removes a member, renames the crew, picks its emblem and disbands it; a member leaves it |
-| A DJ | Numbers, their place in each mode's ranking by total, the last 12 weeks, the modes, most played songs, best scores, recent plays, their crew; a crew's leader asks a DJ in no crew to join theirs |
+| A DJ | Numbers, their place in each mode's ranking by total, the last 12 weeks, the modes, most played songs, best scores and recent plays with their rank, trophy, max combo and judgements, their crew; a crew's leader asks a DJ in no crew to join theirs |
 | **Download** | The installer (its size, when it was put there, its version), named after the server's address, with the address and the steps |
 | **Licenses** | openDMT3's license, the parts the server and the launcher it hands out are made with, and the fonts the site serves, with their licenses |
 
@@ -493,9 +494,9 @@ When a player logs in at the cabinet, the server sends what the game shows of th
 - **The DJ card**: a level, an icon, a plate with a plate pattern over it, and a comment. Players choose the icon,
   the plate, the plate pattern and the comment under **My account**, **DJ card**, from the pictures in your game
   files (the song list holds them; without them, every DJ card keeps the basic icon and plate). The level comes from
-  the stages the player cleared, by the game's own tables.
-- **The song select's records**: for the chart under the cursor, the player's own best (MY RECORD) and the
-  server's first place with its DJ (BEST RECORD).
+  the stages the player cleared, each by its pattern and rank, by the game's own tables.
+- **The song select's records**: for the chart under the cursor, the player's own best score (MY RECORD), max combo
+  and trophy, and the server's first place with its DJ (BEST RECORD).
 
 Guests (NO ID CARD) see neither. The game shows a new choice from the player's next login.
 

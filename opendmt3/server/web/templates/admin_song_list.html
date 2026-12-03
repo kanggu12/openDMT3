@@ -14,13 +14,14 @@
         {% for part in ("songs", "jackets", "cards") %}{% set item = data[part] %}
         <div class="hf state-item">
           <span class="value words state {{ 'ok' if item.at else 'wait' }}"><i class="dot{{ ' on' if item.at }}" aria-hidden="true"></i>{{ w("songlist.state.ready") if item.at else w("songlist.state.not_yet") }}</span>
-          <span class="label">{{ w("data." + part) }}{% if item.at %} · {% if part == "cards" %}{{ w("data.count.cards", **item.count) }}{% if "crew_plate" in item.count %}{{ w("data.count.crews", plates=item.count.crew_plate, patterns=item.count.crew_pattern) }}{% endif %}{% else %}{{ w("data.count." + part, n=item.count) }}{% endif %}{% endif %}</span>
+          <span class="label">{{ w("data." + part) }}{% if item.at %} · {% if part == "cards" %}{{ w("data.count.cards", **item.count) }}{% if "crew_plate" in item.count %}{{ w("data.count.crews", plates=item.count.crew_plate, patterns=item.count.crew_pattern) }}{% endif %}{% else %}{{ w("data.count." + part, n=item.count) }}{% if item.sets %}{{ w("data.count.sets", n=item.sets) }}{% endif %}{% endif %}{% endif %}</span>
         </div>
         {% endfor %}
       </div>
       {% for item in data.missing %}{% if item.part != "songs" and item.text %}
       <p class="alert look data-missing">{{ w("data.missing." + item.part) }} {{ item.text }}</p>
       {% endif %}{% endfor %}
+      {% if data.older %}<p class="alert look data-missing">{{ w("status.look.songs.older") }}</p>{% endif %}
       {% if data.source and data.source.from and data.read_at %}
       <p class="muted small head-note">{{ w("data.source." + data.source.from, path=data.source.path, when=(data.read_at|when), made=(data.source.made|when)) }}</p>
       {% endif %}

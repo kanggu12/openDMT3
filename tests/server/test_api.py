@@ -297,7 +297,8 @@ class StatusAndLogsTwinTest(ApiBase):
                          (50, {"plays": 58, "players": 2, "charts": 4}, True, False, 1))
         self.assertEqual(sorted(p["login_id"] for p in first["people"]), ["BOSS", "NOVA", "RIO"])
         self.assertEqual(set(first["plays"][0]), {"id", "at", "player", "dj", "login_id", "mode", "mode_name", "song",
-                                                  "title", "pattern", "level", "score"})
+                                                  "title", "pattern", "level", "score", "rank", "combo",
+                                                  "trophy"})
         second = self.call("GET", "/api/v1/log/plays?page=2", self.boss).json()
         self.assertEqual((len(second["plays"]), second["older"], second["newer"]), (8, False, True))
         # The filters: a player, the days, a word of the title in any case, a song missing from the list by number.

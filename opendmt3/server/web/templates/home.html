@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_emblem.html" import emblem_tile %}
+{% from "_play.html" import chart, combo, judged, marks, rank, score, stages, trophy with context %}
 {% block title %}{{ w("title.home") }} · {% endblock %}
 {% block top %}
 <section class="hero"><div class="shards" aria-hidden="true">{{ stage() }}</div>
@@ -52,8 +53,8 @@
     <ul class="plays">
     {% for p in records %}
       <li><a class="song" href="/songs/{{ p.song }}">{{ p.title }}</a>
-        <span class="muted">{{ w("song.chart.level" if p.level else "song.chart", mode=p.mode_name, n=p.pattern, level=p.level) }}{% if p.dj %} · <a href="/dj/{{ p.player }}">{{ p.dj }}</a>{% endif %} · {{ p.at|when }}</span>
-        <span class="score">{{ "{:,}".format(p.score) }}<span class="gain" title="{{ w('home.records.before', score='{:,}'.format(p.before)) }}">+{{ "{:,}".format(p.gain) }}</span></span></li>
+        <span class="muted">{{ marks(p) }}{{ chart(p) }}{{ combo(p) }}{% if p.dj %} · <a href="/dj/{{ p.player }}">{{ p.dj }}</a>{% endif %} · {{ p.at|when }}</span>
+        {% set gain %}<span class="gain" title="{{ w('home.records.before', score='{:,}'.format(p.before)) }}">+{{ "{:,}".format(p.gain) }}</span>{% endset %}{{ score(p, gain) }}</li>
     {% endfor %}
     </ul>
   </div>
@@ -68,8 +69,8 @@
     {% for p in plays %}
       {# NEW: the play beat its player's best on the chart when it was played. #}
       <li><a class="song" href="/songs/{{ p.song }}">{{ p.title }}</a>
-        <span class="muted">{% if p.new %}<span class="tag" title="{{ w('home.new.title') }}">NEW</span>{% endif %}{{ w("song.chart.level" if p.level else "song.chart", mode=p.mode_name, n=p.pattern, level=p.level) }}{% if show_dj and p.dj %} · <a href="/dj/{{ p.player }}">{{ p.dj }}</a>{% endif %} · {{ p.at|when }}</span>
-        <span class="score">{{ "{:,}".format(p.score) }}</span></li>
+        <span class="muted">{% if p.new %}<span class="tag" title="{{ w('home.new.title') }}">NEW</span>{% endif %}{{ marks(p) }}{{ chart(p) }}{{ combo(p) }}{% if show_dj and p.dj %} · <a href="/dj/{{ p.player }}">{{ p.dj }}</a>{% endif %} · {{ p.at|when }}</span>{% if not show_dj %}{{ judged(p) }}{{ stages(p) }}{% endif %}
+        {{ score(p) }}</li>
     {% endfor %}
     </ul>
     {% if total > plays|length %}<p class="muted small cut">{{ w("list.latest", n=plays|length, of="{:,}".format(total)) }}</p>{% endif %}

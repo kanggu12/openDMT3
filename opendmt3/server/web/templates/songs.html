@@ -7,26 +7,29 @@
 {% endblock %}
 {% block main %}
 <section class="page">
+  {# The songs, or CLUB's DJ sets: a set is its own list (its plays are the whole set's, never one song's). #}
+  {% if sets_tab %}<nav class="tabs quiet"><a href="/songs" class="{{ 'on' if not sets }}">{{ w("songs.kind.songs") }}</a><a href="/songs?kind=sets" class="{{ 'on' if sets }}">{{ w("songs.kind.sets") }}</a></nav>{% endif %}
   {# No song at all yet: the line says so on a strip of its own (no search, no box around one line). #}
   {% if not total %}
-  <p class="page-note muted">{{ w("songs.none") }}</p>
+  <p class="page-note muted">{{ w("sets.none" if sets else "songs.none") }}</p>
   {% else %}
   {# Typing hides the rows that do not match at once (site.js, no request); Find asks the server, without script too. #}
   <form class="search" method="get" action="/songs" role="search">
+    {% if sets %}<input type="hidden" name="kind" value="sets">{% endif %}
     {# The search box says what it is with the site's magnifier at its start (the browser's own clear goes: Esc). #}
-    <span class="field-slot marked"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg><input id="song-filter" type="search" name="q" value="{{ query }}" placeholder="{{ w('songs.search') }}" aria-label="{{ w('songs.search') }}" autocomplete="off"></span>
+    <span class="field-slot marked"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg><input id="song-filter" type="search" name="q" value="{{ query }}" placeholder="{{ w('sets.search' if sets else 'songs.search') }}" aria-label="{{ w('sets.search' if sets else 'songs.search') }}" autocomplete="off"></span>
     <button class="btn">{{ w("songs.find") }}</button>
   </form>
   <div class="card k-list">
     {# How many songs the filter shows, at the head of the list's card. #}
-    {% if total %}<p class="muted small song-count" id="song-count" aria-live="polite" data-words="{{ w('songs.count', n='{n}', of='{of}') }}" data-total="{{ total }}">{{ w("songs.count", n=rows|length, of=total) }}</p>{% endif %}
-    <p class="muted" id="song-none" data-words="{{ w('songs.nomatch', query='{query}') }}"{% if rows or not total %} hidden{% endif %}>{{ w("songs.nomatch", query=query) }}</p>
+    {% if total %}<p class="muted small song-count" id="song-count" aria-live="polite" data-words="{{ w('sets.count' if sets else 'songs.count', n='{n}', of='{of}') }}" data-total="{{ total }}">{{ w("sets.count" if sets else "songs.count", n=rows|length, of=total) }}</p>{% endif %}
+    <p class="muted" id="song-none" data-words="{{ w('sets.nomatch' if sets else 'songs.nomatch', query='{query}') }}"{% if rows or not total %} hidden{% endif %}>{{ w("sets.nomatch" if sets else "songs.nomatch", query=query) }}</p>
     {% if rows %}
     <table class="table songs">
-      <thead><tr><th>{{ w("songs.song") }}</th><th class="num">{{ w("songs.plays") }}</th><th class="num wide-only">{{ w("songs.players") }}</th><th class="num">{{ w("songs.best") }}</th></tr></thead>
+      <thead><tr><th>{{ w("songs.set" if sets else "songs.song") }}</th><th class="num">{{ w("songs.plays") }}</th><th class="num wide-only">{{ w("songs.players") }}</th><th class="num">{{ w("songs.best") }}</th></tr></thead>
       <tbody>
       {% for s in rows %}
-        <tr class="{{ 'quiet' if not s.plays }}" data-find="{{ (s.title ~ ' ' ~ s.composer)|lower }}" data-number="{{ s.number }}"><td><div class="songcell">{% if s.jacket %}<img class="jacket" src="/jackets/{{ s.number }}.png" alt="" width="40" height="40" loading="lazy">{% elif rows|selectattr("jacket")|first %}<span class="jacket none" aria-hidden="true"></span>{% endif %}<div><a class="song" href="/songs/{{ s.number }}">{{ s.title }}</a>{% if s.composer %}<span class="by">{{ s.composer }}</span>{% endif %}</div></div></td><td class="num">{{ s.plays or "-" }}</td><td class="num wide-only">{{ s.players or "-" }}</td><td class="num score">{{ "{:,}".format(s.best) if s.best is not none else "-" }}</td></tr>
+        <tr class="{{ 'quiet' if not s.plays }}" data-find="{{ (s.title ~ ' ' ~ s.composer)|lower }}" data-number="{{ s.number }}"><td><div class="songcell">{% if s.jacket %}<img class="jacket{{ ' set' if sets }}" src="/jackets/{{ s.number }}.png" alt="" width="{{ 72 if sets else 40 }}" height="40" loading="lazy">{% elif rows|selectattr("jacket")|first %}<span class="jacket none{{ ' set' if sets }}" aria-hidden="true"></span>{% endif %}<div><a class="song" href="/songs/{{ s.number }}">{{ s.title }}</a>{% if s.composer %}<span class="by">{{ s.composer }}</span>{% elif s.stages %}<span class="by">{{ w("set.stages.one") if s.stages == 1 else w("set.stages", n=s.stages) }}</span>{% endif %}</div></div></td><td class="num">{{ s.plays or "-" }}</td><td class="num wide-only">{{ s.players or "-" }}</td><td class="num score">{{ "{:,}".format(s.best) if s.best is not none else "-" }}</td></tr>
       {% endfor %}
       </tbody>
     </table>

@@ -667,10 +667,10 @@ class CardLoginTest(LoopTest):
         self.assertEqual(count, 8)
         # One line says results were not kept, not one a message.
         self.assertEqual(sum("results not kept" in line for line in logs.output), 1)
-        # A new card login (the next credit) keeps its own stages. Its answer: the six of the eight in STAR and POP
-        # (the modes the game keeps a player's records for), and all eight as first places.
+        # A new card login (the next credit) keeps its own stages. Its answer: the eight, all in STAR and POP (the other
+        # modes' results do not come so), as the player's records and as first places.
         await self.card(self.row["card"])
-        await self.login_answer(mine=6, firsts=8)
+        await self.login_answer(mine=8, firsts=8)
         self.client.write(self.results([(56, 1, 4530)]))
         await self.settle()
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM plays").fetchone()[0], 9)

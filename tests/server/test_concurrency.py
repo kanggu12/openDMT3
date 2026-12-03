@@ -455,9 +455,9 @@ class ReadersTest(Together):
     async def test_a_long_read_never_holds_up_another_cabinets_write_or_login(self):
         from opendmt3.server.services import records as records_service
         slow, other, third = self.players[0], self.players[1], self.players[2]
-        real = records_service.Records.bests
+        real = records_service.Records.own_charts
 
-        def bests(records_self, account_id):
+        def own_charts(records_self, account_id):
             # The slow player's records take a second to read (a history of tens of thousands of plays).
             if account_id == slow["id"]:
                 time.sleep(1.0)
@@ -466,7 +466,7 @@ class ReadersTest(Together):
         c = await self.cabinet(third, "127.0.0.3")
         self.assertTrue(await b.card())
         a = await self.cabinet(slow, "127.0.0.4")
-        with mock.patch.object(records_service.Records, "bests", bests):
+        with mock.patch.object(records_service.Records, "own_charts", own_charts):
             # Timed by perf_counter: Windows' monotonic clock moves in steps of 15.6 ms (before Python 3.13), which
             # could make the slow login's second measure shorter than the second it slept.
             started = time.perf_counter()
@@ -771,12 +771,12 @@ class IsolationTest(Together):
         failing = [True]
         real_songs = api._songs
 
-        def songs_once(s):
+        def songs_once(*args):
             # The first request for the songs fails half way (a bug, a broken file); the rest go through.
             if failing[0]:
                 failing[0] = False
                 raise RuntimeError("made-up failure")
-            return real_songs(s)
+            return real_songs(*args)
         cab = await self.cabinet(self.players[0])
         await cab.card()
         transport = httpx.ASGITransport(app=app, client=("203.0.113.5", 50000))

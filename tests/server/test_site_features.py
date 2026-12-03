@@ -36,7 +36,7 @@ class SiteBase(WebBase):
         """A song list as --catalog leaves it (made-up titles)."""
         import json
         with open(os.path.join(self.tmp, "catalog.json"), "w", encoding="utf-8") as f:
-            json.dump({"songs": songs}, f)
+            json.dump({"songs": songs, "sets": []}, f)
 
     def disable(self, login_id):
         store = self.site.accounts()
@@ -227,7 +227,7 @@ def small_song_list(path, songs=1, title="Made-up Song"):
                 "reasons": {"jackets": "error.game.no_jackets", "cards": "error.card.tables"}}
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("manifest.json", json.dumps(manifest))
-        z.writestr("catalog.json", json.dumps({"songs": rows}))
+        z.writestr("catalog.json", json.dumps({"songs": rows, "sets": []}))
     return path
 
 
@@ -586,16 +586,17 @@ class PlaysLogTest(SiteBase):
         # The mark that tells a spreadsheet the file is UTF-8, then the columns.
         self.assertTrue(r.content.startswith("\ufeff".encode()))
         rows = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
-        self.assertEqual(rows[0], ["when", "dj", "mode", "song", "title", "pattern", "score"])
+        self.assertEqual(rows[0], ["when", "dj", "mode", "song", "title", "pattern", "score", "rank", "max_combo",
+                                   "trophy"])
         # All of them, not a page; newest first.
         self.assertEqual(len(rows), 1 + 58)
         # ISO 8601 with the server's offset from UTC; the newest is NOVA's play of now.
         self.assertRegex(rows[1][0], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
         self.assertEqual(time.mktime(time.strptime(rows[1][0][:19], "%Y-%m-%dT%H:%M:%S")), self.now)
-        self.assertEqual(rows[1][1:], ["DJ NOVA", "STAR", "1", "Made-up Opening", "1", "1000"])
+        self.assertEqual(rows[1][1:], ["DJ NOVA", "STAR", "1", "Made-up Opening", "1", "1000", "", "", ""])
         # The player's own text never reads as a formula.
         rio = [r for r in rows if r[3] == "2"][0]
-        self.assertEqual(rio[1:], ["'=SUM(1)", "POP", "2", "Another Song", "2", "500"])
+        self.assertEqual(rio[1:], ["'=SUM(1)", "POP", "2", "Another Song", "2", "500", "", "", ""])
         # A filtered file: one player's plays of one song.
         rows = list(csv.reader(io.StringIO(self.client.get(
             "/admin/log/plays.csv?player=%d&q=another" % self.rio["id"]).content.decode("utf-8-sig"))))

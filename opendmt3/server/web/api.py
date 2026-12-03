@@ -797,7 +797,7 @@ def routes(site):
         mode = _mode_asked(request.query_params.get("mode"), modes)
         if mode is None:
             return _error(400, "bad_request", "mode is a number from 0 to 255 (0 is STAR)")
-        pattern = _pattern_asked(request.query_params.get("pattern"))
+        pattern = _pattern_asked(request.query_params.get("pattern"), mode)
         if pattern is None:
             return _error(400, "bad_request", "pattern is 1, 2, 3 or 4")
         songs = _podiums(site, mode, pattern) if modes else []
@@ -806,11 +806,15 @@ def routes(site):
                              "total": len(songs)})
 
     def api_songs(request):
-        """Every song with what was played, or those Find leaves (?q=), and how many songs there are in all."""
+        """Every song with what was played (or every CLUB set: ?kind=sets), or those Find leaves (?q=), and how many there
+        are in all."""
         _, refused = _caller(request)
         if refused:
             return refused
-        rows = _songs(site)
+        kind = request.query_params.get("kind") or "songs"
+        if kind not in ("songs", "sets"):
+            return _error(400, "bad_request", "kind is songs or sets")
+        rows = _songs(site, kind == "sets")
         return JSONResponse({"songs": _songs_found(rows, request.query_params.get("q", "").strip()),
                              "total": len(rows)})
 

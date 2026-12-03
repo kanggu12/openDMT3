@@ -27,6 +27,7 @@ from opendmt3 import __version__
 from opendmt3.server import db
 from opendmt3.server.db import errors as db_errors
 # The game's four patterns of a mode (a song's podiums: By song).
+from opendmt3.server import grades, messages
 from opendmt3.server.messages import PATTERNS
 from opendmt3.core import errors, preset
 from opendmt3.core.errors import Worded
@@ -524,12 +525,12 @@ def _level_rows(connection, data_dir):
     as its DJ card counts it (cards.view: the stages cleared by the game's table, with an admin's change), with its
     icon, level and the level's bounds. Equal experience shares a place; the lower account number first among them.
     Nothing without the game's table of levels (no card has a level then)."""
-    tables, songs = cards.load(data_dir), cat.load(data_dir)
+    tables = cards.load(data_dir)
     if not tables.get("levels"):
         return []
     # Every player's experience of their cleared stages in one query (cards.experience_by_account: the same count as
     # each card's), with the admin's change on top as each card has it.
-    earned = cards.experience_by_account(connection, tables, songs)
+    earned = cards.experience_by_account(connection, tables)
     rows = []
     for row in connection.execute("SELECT * FROM accounts WHERE disabled = 0").fetchall():
         exp = players.experience(row, earned.get(row["id"], 0))
@@ -581,7 +582,7 @@ def _podiums(site, mode, pattern):
     """Each song's podium on one pattern of a mode, as the Rankings page's By song shows it: the most played song
     first (as Songs: _songs), each with its title, composer, jacket and this chart's level, and its places. The
     podiums are kept until the plays change, for the song list and the card tables they were made with."""
-    songs = _songs(site)
+    songs = _songs(site, sets=mode == messages.CLUB)
     store = _records(site)
     try:
         stamps = (files.stamp(os.path.join(site.data_dir, cards.FILE)),
@@ -645,8 +646,9 @@ def _modes(site):
         store.db.close()
 
 
-def _songs(site):
-    """Every song in the server's list, and any song cleared that is not in it, with what was played."""
+def _songs(site, sets=False):
+    """Every song in the server's list, and any song cleared that is not in it, with what was played; or (sets) CLUB's DJ
+    sets, each with the number its plays are kept under (messages.SETS_FROM) and how many stages it has."""
     store = _records(site)
     try:
         # What was played of each song (a read of every play: 0.4 s on 1,000,000), kept until the plays change.
@@ -655,15 +657,23 @@ def _songs(site):
         store.db.close()
     songs = cat.load(site.data_dir)
     out = []
-    for number in set(songs) | set(played):
+    listed = {messages.SETS_FROM + n for n in songs.sets} if sets else set(songs)
+    for number in listed | {n for n in played if (n >= messages.SETS_FROM) == sets}:
         song, stats = songs.get(number, {}), played.get(number)
         out.append({"number": number, "title": cat.title(songs, number), "genre": song.get("genre", ""),
                     "composer": song.get("composer", ""), "plays": stats["plays"] if stats else 0,
                     "players": stats["players"] if stats else 0, "best": stats["best"] if stats else None,
+                    "stages": _set_stages(songs, number),
                     "jacket": cat.jacket_path(site.data_dir, number) is not None})
     # Played songs first, the most played on top; the rest by title.
     out.sort(key=lambda s: (-s["plays"], s["title"].lower(), s["number"]))
     return out
+
+
+def _set_stages(songs, number):
+    """How many stages a CLUB set has (None for a song, or a set the list does not have)."""
+    found = songs.sets.get(number - messages.SETS_FROM) if number >= messages.SETS_FROM else None
+    return found["stages"] if found else None
 
 
 def _songs_found(rows, query):
@@ -691,11 +701,14 @@ def _song(site, number):
     finally:
         store.db.close()
     songs = cat.load(site.data_dir)
-    if number not in songs and not charts:
+    stages = _set_stages(songs, number)
+    if number not in songs and stages is None and not charts:
         return None
     song = songs.get(number, {})
     return {"number": number, "title": cat.title(songs, number), "genre": song.get("genre", ""),
-            "composer": song.get("composer", ""), "charts": charts,
+            "composer": song.get("composer", ""), "charts": charts, "stages": stages,
+            # A CLUB set's page: its number in the game, and the jackets its DJs' stages may show.
+            "set": number - messages.SETS_FROM if number >= messages.SETS_FROM else None,
             "jacket": cat.jacket_path(site.data_dir, number) is not None}
 
 
@@ -710,8 +723,8 @@ def _boards(songs, number, rows):
                                                                                   r["pattern"])})
         board = chart["rows"]
         place = board[-1]["place"] if board and board[-1]["score"] == r["score"] else len(board) + 1
-        board.append({"place": place, "player": r["player"], "dj_name": r["dj_name"], "score": r["score"],
-                      "at": r["at"]})
+        board.append(dict({"place": place, "player": r["player"], "dj_name": r["dj_name"], "score": r["score"],
+                           "at": r["at"]}, **profile.result(songs, r)))
     return list(charts.values())
 
 
@@ -774,8 +787,11 @@ def _mode_asked(text, modes):
     return mode if 0 <= mode <= 255 else None
 
 
-def _pattern_asked(text):
-    """The pattern a request asks for (By song): one of the game's four, 1 when none is asked, else None."""
+def _pattern_asked(text, mode=None):
+    """The pattern a request asks for (By song): one of the game's four, 1 when none is asked, else None. A CLUB set has
+    no patterns: always the one its plays are kept on."""
+    if mode == messages.CLUB:
+        return messages.SET_PATTERN
     if text is None or text == "":
         return 1
     # ASCII digits alone (_digits: "\u0663" is no 3 here), one of the four.
@@ -892,6 +908,9 @@ def _to_look_at(site, user, now=None):
     if not cat.load(site.data_dir):
         # Without it songs show by number and the DJ cards have nothing to choose from; the Song list tab imports it.
         out.append({"key": "songs", "values": {}, "href": "/admin/song_list"})
+    elif cat.older(site.data_dir):
+        # An older version read it: the sets by their numbers, the DJ cards' levels by one rank.
+        out.append({"key": "songs.older", "values": {}, "href": "/admin/song_list"})
     if downloads.installer_path(site.downloads) is None:
         # The folder named, so the admin knows where the file goes; in Docker that folder is inside the server's
         # volume, out of the admin's reach, so the command that puts the file there is named instead (_look_text).
@@ -1024,7 +1043,7 @@ def _log(site, limit=100):
 LOG_DAYS = (1, 7, 30)
 LOG_PAGE = 50
 # The CSV's columns, the file's first line.
-LOG_COLUMNS = ("when", "dj", "mode", "song", "title", "pattern", "score")
+LOG_COLUMNS = ("when", "dj", "mode", "song", "title", "pattern", "score", "rank", "max_combo", "trophy")
 
 
 def _digits(text):
@@ -1059,6 +1078,8 @@ def _songs_with(songs, word):
     one ("77" or "#77", as a song missing from the list is shown)."""
     word = word.casefold()
     found = [number for number, song in songs.items() if word in (song.get("title") or "").casefold()]
+    # CLUB's sets by their titles too, under the numbers their plays are kept with.
+    found += [messages.SETS_FROM + number for number, entry in songs.sets.items() if word in entry["title"].casefold()]
     digits = word[1:] if word.startswith("#") else word
     if _digits(digits) and len(digits) < 11 and int(digits) not in found:
         found.append(int(digits))
@@ -1078,7 +1099,8 @@ def _log_play(songs, row):
     return {"id": row["id"], "at": row["played_at"], "player": row["account_id"], "dj": row["dj_name"],
             "login_id": row["login_id"], "mode": row["mode"], "mode_name": _mode_name(row["mode"]),
             "song": row["song"], "title": cat.title(songs, row["song"]), "pattern": row["pattern"],
-            "level": cat.level(songs, row["song"], row["mode"], row["pattern"]), "score": row["score"]}
+            "level": cat.level(songs, row["song"], row["mode"], row["pattern"]), "score": row["score"],
+            "rank": grades.name(row["grade"]), "combo": row["combo"], "trophy": grades.TROPHIES[row["trophy"]]}
 
 
 def _plays_log(site, wanted, now=None):
@@ -1139,7 +1161,8 @@ def _plays_csv(site, wanted, now=None):
                 moment = datetime.datetime.fromtimestamp(play["at"], datetime.timezone.utc).astimezone().isoformat(
                     timespec="seconds")
                 writer.writerow((moment, _csv_cell(play["dj"]), play["mode_name"], play["song"],
-                                 _csv_cell(play["title"]), play["pattern"], play["score"]))
+                                 _csv_cell(play["title"]), play["pattern"], play["score"], play["rank"] or "",
+                                 play["combo"] if play["rank"] else "", play["trophy"] or ""))
             yield out.getvalue()
     finally:
         # Closed when the file is done, or when the download stops half way (the generator is closed then).
@@ -1575,13 +1598,11 @@ def _own_licence():
 
 def _dj_cards(site, rows):
     """Every account's DJ card at once ({account id: card}, profile.dj_cards), for the API's list of players (`rows`,
-    every account): how many times each player cleared each chart is one read of every play (0.6 s on 1,000,000), so
-    the cards made of it are kept until the plays, an account or a card change, for the song list and the card tables
-    they were made with (2,000 small cards, where the counts themselves were hundreds of thousands of rows)."""
+    every account): how many stages each player cleared is one count of every play, so the cards made of it are kept
+    until the plays, an account or a card change, for the card tables they were made with."""
     store = _records(site)
     try:
-        tables = (files.stamp(os.path.join(site.data_dir, cat.FILE)),
-                  files.stamp(os.path.join(site.data_dir, cards.FILE)))
+        tables = files.stamp(os.path.join(site.data_dir, cards.FILE))
         # The accounts read again inside, after the state the cards are kept under (Lists.get reads that first): a
         # card changed between the caller's look and that state never goes in under the newer state.
         made = site.lists.get(store.db, ("dj_cards", tables), lambda: profile.dj_cards(

@@ -31,7 +31,7 @@ from opendmt3.server.web.common import _accounts_call, _counted, _csv_cell, _dig
 # names in the data folder). The rest of the disk (not the server's) and what is free come after them.
 DISK_PARTS = (("database", ("openDMT3.sqlite", "openDMT3.sqlite-wal", "openDMT3.sqlite-shm")),
               ("backups", ("backups",)),
-              ("song_list", (cat.FILE, cat.JACKETS, cat.READ_FILE, cards.FILE, cards.FOLDER)),
+              ("song_list", (cat.FILE, cat.JACKETS, cat.SETS, cat.READ_FILE, cards.FILE, cards.FOLDER)),
               ("downloads", ("downloads", "updates")),
               ("logs", (requestlog.FOLDER, machine.FILE, cat.LOG_FILE)))
 # Seconds the disk's parts are kept counted: walking the folders is the slow part, and they change slowly.

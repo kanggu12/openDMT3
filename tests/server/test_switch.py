@@ -166,9 +166,23 @@ class SwitchTest(unittest.TestCase):
     def age(self):
         """The data folder's file as the openDMT3 before the last step of the schema left it: the same rows, in the
         tables of that version."""
-        os.remove(self.file)
+        new = self.file + ".new"
+        os.rename(self.file, new)
         with mock.patch.object(db, "STEPS", db.STEPS[:-1]), mock.patch.object(db, "VERSION", db.VERSION - 1):
-            seed(self.file)
+            db.connect(self.file).close()
+        connection = sqlite3.connect(self.file)
+        try:
+            connection.execute("ATTACH ? AS new", (new,))
+            for (table,) in connection.execute("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE"
+                                               " 'sqlite_%'").fetchall():
+                # The columns that version has, of the same rows.
+                columns = ", ".join(r[1] for r in connection.execute("PRAGMA main.table_info(%s)" % table))
+                connection.execute("DELETE FROM main.%s" % table)
+                connection.execute("INSERT INTO main.%s (%s) SELECT %s FROM new.%s" % (table, columns, columns, table))
+            connection.commit()
+        finally:
+            connection.close()
+        os.remove(new)
         self.assertEqual(self.version(self.file), db.VERSION - 1)
 
     def test_a_server_database_reached_another_way_is_the_same_one(self):

@@ -31,7 +31,7 @@ import sqlite3
 import threading
 import time
 
-from opendmt3.server import connection, crypto, db, messages, metrics
+from opendmt3.server import connection, crypto, db, grades, messages, metrics
 # A failed write's end (the local name `db` is a connection inside GameServer.write).
 from opendmt3.server.db import errors as db_errors
 from opendmt3.server.services import accounts as accounts_service
@@ -334,25 +334,27 @@ class GameServer:
         cleared (read through `records`: the game server's own, or a reading thread's), and its icon, title and
         comment, as far as the game's tables (read into the data folder) have them."""
         tables = cards.load(self.data) if self.data else {}
-        songs = catalog.load(self.data) if self.data else {}
-        return cards.of(row, tables, songs, records if records is not None else self.records)
+        return cards.of(row, tables, records if records is not None else self.records)
 
     def songs(self):
         """The server's song list ({} without one: then every song number is taken as it comes)."""
         return catalog.load(self.data) if self.data else {}
 
     def my_records(self, row, songs, records=None):
-        """The messages of the player's own best on each chart they cleared, for the song select's MY RECORD (before
-        0x65), read through `records` (the game server's own, or a reading thread's): emptied first, the last player's
-        records with it (the game would otherwise show them to this one)."""
+        """The messages of the player's own best on each chart they cleared (its score, max combo and trophy), for the
+        song select's MY RECORD, MAX COMBO and the trophy on its tile (before 0x65), read through `records` (the game
+        server's own, or a reading thread's): emptied first, the last player's records with it (the game would otherwise
+        show them to this one)."""
         out = [messages.clear_my_records()]
         records = records if records is not None else self.records
         if records is None:
             return out
-        for best in records.bests(row["id"]):
+        for best in records.own_charts(row["id"]):
             # Only what the game keeps lists for: STAR and POP, its four patterns, songs it has.
             if best["mode"] in messages.SONG_SELECT_MODES and _charted(songs, best):
-                out.append(messages.my_record(best["mode"], best["song"], best["pattern"], best["score"]))
+                # The game has no trophy above its all combo (a perfect play's tile shows that one).
+                out.append(messages.my_record(best["mode"], best["song"], best["pattern"], best["score"], best["combo"],
+                                              min(best["trophy"], grades.ALL_COMBO)))
         return out
 
     def first_places(self, songs):
@@ -519,7 +521,8 @@ class GameServer:
         write's mark: a try after a crash between the commit and the entry's removal does nothing (spool.replay)."""
         if kind != "results":
             raise ValueError("the spool holds an entry of a kind the game server does not write: %s" % kind)
-        records = [dict(r, raw=base64.b64decode(r["raw"])) for r in body["records"]]
+        # Read from their bytes again: a result spooled by the version before comes as this one reads it.
+        records = [messages.record(body["mode"], base64.b64decode(r["raw"])) for r in body["records"]]
         # At the moment the cabinet sent it: the plays and the session's end keep their own time.
         result = self.write(self._keep_work(body["player"], body["address"], body["session"], body["mode"], records,
                                             body["kept_before"], body["count_crew"], at=at),
@@ -928,14 +931,22 @@ def counted(mode, row, outcome, stages):
 
 
 def _why_not_kept(mode, record, songs):
-    """Why a stage of a 0x6E is not one the game can have sent, or None: a mode it does not have, a pattern outside
-    its four, or (with a song list) a song it does not have."""
-    if mode not in messages.MODE_NAMES:
+    """Why a result is not one the game can have sent, or None: a mode whose results do not come (STAR's and POP's
+    stages in 0x6E, CLUB's set in 0x71), a pattern outside its four, a set past its numbers or (with a song list) a song
+    it does not have."""
+    if mode == messages.CLUB:
+        if record["song"] > messages.SETS_FROM + messages.SET_MOST:
+            return "song of a set %d" % (record["song"] - messages.SETS_FROM)
+        stages = record.get("stages") or ()
+    elif mode in messages.SONG_SELECT_MODES:
+        stages = (record,)
+    else:
         return "mode %d" % mode
-    if record["pattern"] not in messages.PATTERNS:
-        return "pattern %d" % record["pattern"]
-    if songs and record["song"] not in songs:
-        return "song %d, not in the song list" % record["song"]
+    for stage in stages:
+        if stage["pattern"] not in messages.PATTERNS:
+            return "pattern %d" % stage["pattern"]
+        if songs and stage["song"] not in songs:
+            return "song %d, not in the song list" % stage["song"]
     return None
 
 
@@ -995,11 +1006,23 @@ async def session_crew_points(server, conn, msg):
 
 @handles(0x6E)
 async def stage_results(server, conn, msg):
-    """The session's cleared stages: kept for the player logged in on this cabinet (guests' are not kept, and
-    neither are those of an account disabled since it logged in), when the game can have sent them: its modes,
-    patterns and songs, and no more than STAGES_PER_LOGIN stages a card login. Kept on the database's thread, all
-    of a message's stages in one transaction with the session's end (GameServer.keep_results)."""
-    user, mode, cleared, records = messages.stage_results(msg)
+    """The session's cleared stages (STAR and POP): kept for the player logged in on this cabinet (keep_session)."""
+    _user, mode, _cleared, records = messages.stage_results(msg)
+    await keep_session(server, conn, mode, records)
+
+
+@handles(0x71)
+async def set_result(server, conn, msg):
+    """A CLUB session's DJ set, its result kept as one play when it was cleared (keep_session)."""
+    _user, record = messages.set_result(msg)
+    await keep_session(server, conn, messages.CLUB, [record] if record is not None else [])
+
+
+async def keep_session(server, conn, mode, records):
+    """A session's results: kept for the player logged in on this cabinet (guests' are not kept, and neither are those
+    of an account disabled since it logged in), when the game can have sent them: its modes, patterns and songs, and no
+    more than STAGES_PER_LOGIN stages a card login. Kept on the database's thread, all of a message's stages in one
+    transaction with the session's end (GameServer.keep_results)."""
     row, outcome = (None, None)
     if server.accounts is not None and conn.player:
         row, outcome = await server.database(server.keep_results, conn.player, conn.address, conn.session, mode,
@@ -1029,9 +1052,12 @@ async def stage_results(server, conn, msg):
         if taken is not None:
             # First place taken from someone else: a line to the players' chat (on a thread of its own).
             server.webhook.new_top(row["dj_name"], taken[1], mode, record)
-        # Each stage kept, in the log: what the player cleared, as the server read it.
-        log.info("%s %s: %s song %d pattern %d score %d", conn.address, row["login_id"],
-                 messages.MODE_NAMES.get(mode, "mode %d" % mode), record["song"], record["pattern"], record["score"])
+        # Each stage kept, in the log: what the player cleared, as the server read it (a CLUB set by its number).
+        what = ("set %d" % (record["song"] - messages.SETS_FROM) if mode == messages.CLUB
+                else "song %d pattern %d" % (record["song"], record["pattern"]))
+        log.info("%s %s: %s %s score %d (%s, max combo %d)", conn.address, row["login_id"],
+                 messages.MODE_NAMES.get(mode, "mode %d" % mode), what, record["score"],
+                 grades.name(record.get("grade")) or "no rank", record.get("combo", 0))
     if server.activity is not None and conn.session is not None:
         # keep_results ended the session with the results; the next card starts the next one.
         conn.session = None

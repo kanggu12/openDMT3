@@ -182,7 +182,7 @@ class EmptyStatesTest(WebBase):
         self.sign_in(self.client)
         page = self.client.get("/rankings").text
         # STAR chosen, POP beside it, then the crews': no lone tab standing unchosen over the board's line.
-        self.assertEqual(self.tabs(page, "modes"), [("mode-0 on", "STAR"), ("mode-1", "POP"), ("", "Crews")])
+        self.assertEqual(self.tabs(page, "modes"), [("mode-0 on", "STAR"), ("mode-1", "POP"), ("mode-2", "CLUB"), ("", "Crews")])
         # STAR's views, Total chosen, and its empty board said on the ranking's own line.
         self.assertEqual(self.tabs(page, "quiet"), [("on", "Total"), ("", "Best 30 average"), ("", "This week"),
                                                     ("", "This month"), ("", "By song")])
@@ -196,25 +196,27 @@ class EmptyStatesTest(WebBase):
                             '<span class="note-more">No cleared stage in this mode this month yet.</span>'),
                            ("/rankings/songs?mode=0&pattern=1",
                             '<p class="page-note muted small">No song cleared on this pattern yet.</p>'),
+                           ("/rankings/songs?mode=2",
+                            '<p class="page-note muted small">No set cleared yet.</p>'),
                            ("/rankings/crews", '<p class="page-note muted small">No crew yet.</p>')):
             answer = self.client.get(path)
             self.assertEqual(answer.status_code, 200, path)
             self.assertIn(line, answer.text, path)
             # The modes' tabs on every one of them, Crews' page included.
-            self.assertEqual([label for _, label in self.tabs(answer.text, "modes")], ["STAR", "POP", "Crews"], path)
+            self.assertEqual([label for _, label in self.tabs(answer.text, "modes")], ["STAR", "POP", "CLUB", "Crews"], path)
         self.client.cookies.set("opendmt3_lang", "ko")
         page = self.client.get("/rankings").text
-        self.assertEqual(self.tabs(page, "modes"), [("mode-0 on", "STAR"), ("mode-1", "POP"), ("", "크루")])
+        self.assertEqual(self.tabs(page, "modes"), [("mode-0 on", "STAR"), ("mode-1", "POP"), ("mode-2", "CLUB"), ("", "크루")])
         self.assertIn('<p class="page-note muted small">아직 클리어한 스테이지가 없습니다.</p>', page)
         self.client.cookies.set("opendmt3_lang", "en")
         # A server whose first clear is POP's opens on POP (the first mode played, as the API's ranking), STAR beside.
         self.clear(nova, 1)
         self.assertEqual(self.tabs(self.client.get("/rankings").text, "modes"),
-                         [("mode-0", "STAR"), ("mode-1 on", "POP"), ("", "Crews")])
+                         [("mode-0", "STAR"), ("mode-1 on", "POP"), ("mode-2", "CLUB"), ("", "Crews")])
         # With STAR's first clear it opens on STAR again; no tab comes or goes with a clear.
         self.clear(nova, 0)
         page = self.client.get("/rankings").text
-        self.assertEqual(self.tabs(page, "modes"), [("mode-0 on", "STAR"), ("mode-1", "POP"), ("", "Crews")])
+        self.assertEqual(self.tabs(page, "modes"), [("mode-0 on", "STAR"), ("mode-1", "POP"), ("mode-2", "CLUB"), ("", "Crews")])
         self.assertIn('<span class="numeral">1</span>', page)
 
 

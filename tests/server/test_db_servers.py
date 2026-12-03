@@ -10,6 +10,7 @@ in containers and gives them). A server not named is skipped, with why: each tes
 """
 
 import os
+import random
 import threading
 import time
 import unittest
@@ -18,6 +19,7 @@ from unittest import mock
 
 from opendmt3.server import db
 from opendmt3.server.db import baseline, config, errors, servers, upgrade
+from tests.server.test_db import plays_before_results
 
 ENV = {"postgresql": "OPENDMT3_TEST_POSTGRESQL", "mysql": "OPENDMT3_TEST_MYSQL", "mariadb": "OPENDMT3_TEST_MARIADB"}
 SQLITE_STEPS = [db.statements(s) for s in db.STEPS]
@@ -202,6 +204,30 @@ class Cases:
                 self.assertEqual(upgrade.version_of(connection, self.kind), db.VERSION + 1)
         finally:
             database.close()
+
+    def test_older_plays_come_up_with_the_whole_result_their_bytes_have(self):
+        # RESULT-05, in each server's own words (bytes read as numbers, whole division).
+        known = plays_before_results(random.Random(18))
+        fresh = self.scratch.new()
+        database = servers.Database(fresh, db.dialect_for(self.kind))
+        try:
+            upgrade.prepare(database, db.STEPS[:17], 17, db.statements, "test")
+            with database.connect() as connection:
+                player = self.account("NOVA", connection)
+                for play, _ in known:
+                    connection.execute("INSERT INTO plays (account_id, cabinet, mode, song, pattern, score, counts, record,"
+                                       " played_at) VALUES (?, 'x', ?, ?, ?, ?, ?, ?, 9)", (player,) + play)
+        finally:
+            database.close()
+        database = db.open_database(fresh, made_by="test")
+        try:
+            with database.connect() as connection:
+                self.assertEqual(upgrade.version_of(connection, self.kind), db.VERSION)
+                found = [tuple(r) for r in connection.execute(
+                    "SELECT score, combo, trophy, grade FROM plays ORDER BY id")]
+        finally:
+            database.close()
+        self.assertEqual(found, [result for _, result in known])
 
     # ------------------------------------------------------------------------------------- values and answers
 

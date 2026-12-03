@@ -20,6 +20,57 @@ import time
 # The kinds of a database's errors, every backend's (SQLite's own exceptions are read by errors.kind_of).
 from opendmt3.server.db import errors
 
+
+def _of_record(dialect, at, size):
+    """A little-endian whole number of `size` bytes at `at` of plays.record, the bytes the game sent, as an expression
+    of `dialect` (SQLite has no function from a byte to a number: its two hex digits, each by its place)."""
+    def byte(place):
+        if dialect == "sqlite":
+            digits = "instr('0123456789ABCDEF', substr(hex(record), %d, 1)) - 1"
+            return "((%s) * 16 + %s)" % (digits % (2 * place + 1), digits % (2 * place + 2))
+        if dialect == "postgresql":
+            return "get_byte(record, %d)" % place
+        return "ORD(SUBSTRING(record, %d, 1))" % (place + 1)
+    # PostgreSQL's get_byte is an INTEGER (32 bits): the number is made as a BIGINT.
+    first = "CAST(%s AS BIGINT)" % byte(at) if dialect == "postgresql" else byte(at)
+    return "(%s)" % " + ".join([first] + ["%d * %s" % (256 ** i, byte(at + i)) for i in range(1, size)])
+
+
+def _results_step(dialect):
+    """Step 18's statements in `dialect`'s words (its note is beside it in STEPS)."""
+    number = "INTEGER" if dialect == "sqlite" else "BIGINT"
+    played, fever, combo = (_of_record(dialect, at, 4) for at in (7, 39, 43))
+    # The game's own trophy, with its PERFECT PLAY one above its all combo (grades.PERFECT); no more than that all combo
+    # from bytes the game does not write.
+    own = _of_record(dialect, 5, 1)
+    trophy = "CASE WHEN %s <> 0 THEN 5 WHEN %s > 4 THEN 4 ELSE %s END" % (_of_record(dialect, 29, 1), own, own)
+    total = "(%s + %s + %s)" % (played, fever, combo)
+    counts = [_of_record(dialect, 15 + 2 * i, 2) for i in range(7)]
+    notes = "(%s)" % " + ".join(counts)
+    # How well the notes were judged, in whole per cent (grades.accuracy: a MAX is 20, a COOL 18, a GOOD 17).
+    judged = "CASE WHEN %s = 0 THEN 0 ELSE (20 * (%s + %s) + 18 * %s + 17 * %s) * 100 %s (20 * %s) END" % (
+        notes, counts[5], counts[6], counts[4], counts[3], "DIV" if dialect == "mysql" else "/", notes)
+
+    def places(least):
+        # The first rank whose least the value reaches (the last takes anything).
+        return "CASE %s END" % " ".join("WHEN -1 - grade >= %d THEN %d" % (n, i) for i, n in enumerate(least))
+    return [
+        "ALTER TABLE plays ADD COLUMN combo %s NOT NULL DEFAULT 0" % number,
+        "ALTER TABLE plays ADD COLUMN trophy %s NOT NULL DEFAULT 0" % number,
+        "ALTER TABLE plays ADD COLUMN grade %s" % number,
+        # What the rank is taken from goes into `grade` first, below 0 (so neither statement does its work twice when a
+        # MySQL upgrade cut short runs it again: the first finds the scores as they were, the second only these).
+        "UPDATE plays SET combo = %s, trophy = %s, score = %s, grade = -1 - (CASE WHEN mode = 0 THEN %s ELSE %s END)"
+        " WHERE LENGTH(record) = 47 AND score = %s"
+        % (_of_record(dialect, 11, 4), trophy, total, judged, total, played),
+        "UPDATE plays SET grade = CASE WHEN mode = 0 THEN %s ELSE %s END WHERE grade < 0"
+        % (places((99, 98, 95, 90, 85, 80, 70, 0)), places((295000, 290000, 285000, 280000, 270000, 260000, 220000, 0))),
+        # Every player's experience counts their plays by pattern and rank (records.cleared_by_account): on 1,000,000
+        # plays 46 ms from this index alone, 1.5 s without it.
+        "CREATE INDEX plays_by_rank ON plays (account_id, pattern, grade, mode)",
+    ]
+
+
 # Each entry upgrades the database by one version. Never edit a step once released; add a new one.
 STEPS = [
     # 1: accounts (the ID typed at the cabinet is also the site's sign-in), cabinets seen, the change log.
@@ -671,6 +722,12 @@ STEPS = [
             "CREATE INDEX service_presence_by_time ON service_presence (at)",
         ],
     },
+    # 18: a play's result as the game's result screen shows it, read from the bytes it sent (kept in `record` from step 2
+    # on): its max combo, its trophy (0 none, 1 bronze, 2 silver, 3 gold, 4 all combo, 5 perfect play) and its rank
+    # (grades.NAMES' place; NULL when the bytes do not say). And its score with the FEVER BONUS and the MAX COMBO BONUS,
+    # the total the game shows and compares with the player's record; the points before the bonuses were kept until this
+    # step. From here a CLUB session's set is kept as a play too (messages.set_record).
+    {dialect: _results_step(dialect) for dialect in ("sqlite", "postgresql", "mysql")},
 ]
 VERSION = len(STEPS)
 # How long a statement waits for another connection's write to end before it gives up with "database is locked", in

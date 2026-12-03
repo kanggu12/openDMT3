@@ -266,6 +266,8 @@ class Site:
                                      autoescape=select_autoescape(["html"]))
         # Times are stored as seconds; pages show them as a date and a time on the server's clock (_when).
         self.templates.filters["when"] = _when
+        # The date of it alone, where a column has no room for the time (which its tip has).
+        self.templates.filters["date"] = lambda t: _when(t).split(TOGETHER)[0]
         # A day without the year, for the activity chart's weeks.
         self.templates.filters["day"] = lambda t: time.strftime("%m/%d", time.localtime(t))
         # An hour and its minutes, for the charts of the last day.

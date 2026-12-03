@@ -1,5 +1,6 @@
 """The song list, read from a game folder's own files and kept beside the server's database as catalog.json, with each
-song's jacket in jackets/ and the DJ cards' tables and pictures (cards.py) beside them. The three together are what a
+song's jacket in jackets/, CLUB's DJ sets in the list with their pictures in sets/, and the DJ cards' tables and pictures
+(cards.py) beside them. The three together are what a
 server takes from the game: the song list (it holds the jackets and the DJ cards too); nothing else of the game.
 
 The server never ships them: whoever runs it reads them from their own game files (the launcher does so for the
@@ -39,13 +40,16 @@ log = logging.getLogger("opendmt3.catalog")
 
 from opendmt3.core import errors
 from opendmt3.core import game as g
-from opendmt3.core.formats import discstock
+from opendmt3.core.formats import discsets, discstock
 from opendmt3.core.formats import pak as P
+# Where a CLUB set's number starts among the songs' (a play of CLUB is one of a set).
+from opendmt3.server.messages import SETS_FROM
 # How far a reading has come, for the admin page's job (nothing without one).
 from opendmt3.server.services import cards, files, pictures, progress
 
 FILE = "catalog.json"
 JACKETS = "jackets"
+SETS = "sets"
 # Jackets are kept at this size (the game's are 256 px and about 230 KB each; a list of 177 would be 40 MB).
 JACKET_SIZE = pictures.MOST["jacket"][0]
 # Where each song's jacket is in the game's files, by its internal name (its first pattern's picture).
@@ -68,7 +72,7 @@ NAMES = {"songs": "song list", "jackets": "jackets", "cards": "DJ cards"}
 MISSING_KO = {"jackets": "자켓: 아직 없음. 곡이 자켓 없이 나옵니다. %s",
               "cards": "DJ 카드: 아직 없음. DJ 카드는 기본 아이콘과 플레이트를 씁니다. %s"}
 # What each part is in the data folder: its files and folders, moved into place together.
-PLACES = {"songs": (FILE,), "jackets": (JACKETS,), "cards": (cards.FILE, cards.FOLDER)}
+PLACES = {"songs": (FILE,), "jackets": (JACKETS, SETS), "cards": (cards.FILE, cards.FOLDER)}
 # A reading's own folder inside the data folder while it is made (moved from there at once), and how old one left by a
 # reading that never finished (the server stopped) is before the next reading removes it.
 STAGING = ".song-list-"
@@ -103,7 +107,8 @@ def read_game(game, data_dir, now=None, traces=False, source=None):
     os.makedirs(data_dir, exist_ok=True)
     staging = new_staging(data_dir)
     try:
-        _write_json(os.path.join(staging, FILE), {"songs": songs}, ensure_ascii=False)
+        sets = _sets(game)
+        _write_json(os.path.join(staging, FILE), {"songs": songs, "sets": sets}, ensure_ascii=False)
         report = {"at": int(now if now is not None else time.time()), "from": "folder", "path": game.root,
                   "folder": game.root, "songs": len(songs), "jackets": None, "cards": None, "missing": {},
                   "reasons": {}}
@@ -111,7 +116,7 @@ def read_game(game, data_dir, now=None, traces=False, source=None):
         if report["from"] != "folder":
             # The game folder of an archive is a folder of the reading's own, gone once it is done.
             report["folder"] = None
-        for part, reader in (("jackets", lambda: import_jackets(game, songs, staging)),
+        for part, reader in (("jackets", lambda: _import_jackets(game, songs, sets, staging)),
                              ("cards", lambda: _import_cards(game, staging))):
             # Each part a step of its own; the jackets count their way through the songs (import_jackets).
             progress.step(part, 0 if part == "jackets" else None, len(songs) if part == "jackets" else None)
@@ -174,6 +179,56 @@ def _songs(game):
         # cannot be read, as every caller already says it, never a traceback out of the server's wizard or the
         # launcher's guide. What the decoder said stays chained to it for the log.
         raise _damaged_songs() from e
+
+
+def _sets(game):
+    """CLUB's DJ sets from the newest of the script files that has their table (discsets.parse), or [] when it cannot be
+    read (a client without it, another build's, a damaged file): a set then shows by its number, and the DJ cards, in the
+    same files, say what is wrong with them."""
+    try:
+        with game.layers(discsets.FAMILY) as layers:
+            raw = layers.read(discsets.PATH)
+        return discsets.parse(raw) if raw is not None else []
+    except (OSError, P.PakError, ValueError) as e:
+        log.debug("CLUB's sets were not read: %s", e)
+        return []
+
+
+def _import_jackets(game, songs, sets, data_dir):
+    """The songs' jackets and the sets' pictures: how many jackets (a set without a picture shows without it)."""
+    saved = import_jackets(game, songs, data_dir)
+    import_set_pictures(game, sets, data_dir)
+    return saved
+
+
+def import_set_pictures(game, sets, data_dir):
+    """Each CLUB set's picture as sets/<number>.png, as import_jackets keeps a jacket; returns how many. None of them is
+    needed: what cannot be read is left out."""
+    folder = os.path.join(data_dir, SETS)
+    os.makedirs(folder, exist_ok=True)
+    keep = pictures.available()
+    saved = 0
+    try:
+        with game.layers(discsets.PICTURE_FAMILY) as layers:
+            read = ((entry, layers.read(discsets.PICTURE_PATH % entry["name"])) for entry in sets)
+            there = ((entry, data) for entry, data in read if data is not None)
+
+            def shrunk(data):
+                return pictures.canonical(data, "set", shrink=True) if keep else data
+            with contextlib.closing(pictures.in_order(there, shrunk, None if keep else 1)) as converted:
+                for entry, data in converted:
+                    if isinstance(data, pictures.PictureError):
+                        log.info("left out the picture of set %d: it cannot be kept", entry["number"])
+                        continue
+                    path = os.path.join(folder, "%d.png" % entry["number"])
+                    # Never through a link left at the name (files.open_new).
+                    with files.open_new(path + ".new") as f:
+                        f.write(data)
+                    files.swap(path + ".new", path)
+                    saved += 1
+    except (OSError, P.PakError) as e:
+        log.info("the pictures of CLUB's sets were not all read: %s", e)
+    return saved
 
 
 def _import_cards(game, data_dir):
@@ -535,7 +590,8 @@ def give_to_owner(data_dir):
         # Not root (or not a system with owners), or root's own folder: what was written is the writer's already.
         return
     # Each file and folder this module and cards.py write, and everything in the folders.
-    for name in (FILE, READ_FILE, LOG_FILE, LOG_FILE + ".1", LOCK_FILE, cards.FILE, JACKETS, cards.FOLDER):
+    for name in (FILE, READ_FILE, LOG_FILE, LOG_FILE + ".1", LOCK_FILE, cards.FILE, JACKETS, SETS,
+                 cards.FOLDER):
         top = os.path.join(data_dir, name)
         try:
             kind = os.lstat(top).st_mode
@@ -695,13 +751,14 @@ def _write_parts(data_dir, parts, report, trace):
 # ------------------------------------------------------------------------------------------- what pages use
 
 def jacket_path(data_dir, number):
-    """A song's saved jacket, or None."""
-    path = os.path.join(data_dir, JACKETS, "%d.png" % number)
+    """A song's jacket (a CLUB set's picture for its number), or None."""
+    folder, name = (JACKETS, number) if number < SETS_FROM else (SETS, number - SETS_FROM)
+    path = os.path.join(data_dir, folder, "%d.png" % name)
     return path if os.path.isfile(path) else None
 
 
 def level(catalog, number, mode, pattern):
-    """A chart's level from the list (STAR's column for mode 0, POP's for POP and CLUB), or None."""
+    """A chart's level from the list (STAR's column for mode 0, POP's for POP), or None (a CLUB set has none)."""
     song = catalog.get(number)
     column = "star" if mode == 0 else "pop" if mode in (1, 2) else None
     if not song or column is None or not 1 <= pattern <= len(song.get(column, [])):
@@ -709,15 +766,40 @@ def level(catalog, number, mode, pattern):
     return song[column][pattern - 1] or None
 
 
+class Songs(files.FrozenDict):
+    """The song list as load() gives it: {song number: song}, with CLUB's DJ sets beside the songs in `sets`
+    ({set number: set}, in the order the game's select screen has them). `whole`: read by a version that reads the sets
+    (older())."""
+
+    sets, whole = files.FrozenDict(), True
+
+
+def _made(data):
+    songs = Songs((s["number"], files.frozen(s)) for s in data.get("songs", []))
+    # An older reading has no sets: they show by their numbers until the client data is read again.
+    songs.sets = files.FrozenDict((s["number"], files.frozen(s)) for s in data.get("sets", []))
+    songs.whole = "sets" in data
+    return songs
+
+
 def load(data_dir):
-    """{song number: song} from the saved list, or {} when there is none. Read once and kept while the file stays
+    """{song number: song} from the saved list (Songs), or {} when there is none. Read once and kept while the file stays
     the same (files.py): the answer is shared, so it cannot be changed (dict() of it can)."""
-    return files.load(os.path.join(data_dir, FILE), lambda data: {s["number"]: s for s in data.get("songs", [])},
-                      missing=files.FrozenDict())
+    return files.load(os.path.join(data_dir, FILE), _made, missing=Songs())
+
+
+def older(data_dir):
+    """Whether the saved list was read by an older openDMT3, which did not read all this one shows: CLUB's sets, or the
+    experience of each rank in the DJ cards' tables. The client data read once more brings them."""
+    songs, tables = load(data_dir), cards.load(data_dir)
+    return bool(songs) and (not songs.whole or bool(tables) and not cards.by_rank(tables))
 
 
 def title(catalog, number):
-    """A song's title for pages: its name from the list, else its number."""
+    """A song's title for pages (a CLUB set's for its number): its name from the list, else its number."""
+    if number >= SETS_FROM:
+        found = getattr(catalog, "sets", {}).get(number - SETS_FROM)
+        return found["title"] if found else "SET %d" % (number - SETS_FROM)
     song = catalog.get(number)
     return song["title"] if song and song.get("title") else "#%d" % number
 
@@ -728,7 +810,8 @@ def state(data_dir):
     time (from read_report, when there is one, by its words and its key), and where the last reading came from."""
     report = read_report(data_dir) or {}
     songs = load(data_dir)
-    out = {"songs": {"count": len(songs), "at": _mtime(os.path.join(data_dir, FILE)) if songs else None}}
+    out = {"songs": {"count": len(songs), "sets": len(songs.sets),
+                     "at": _mtime(os.path.join(data_dir, FILE)) if songs else None}}
     folder = os.path.join(data_dir, JACKETS)
     try:
         jackets = [n for n in os.listdir(folder) if n.endswith(".png")]
@@ -746,6 +829,8 @@ def state(data_dir):
     out["missing"] = [{"part": part, "why": kept.get(part), "key": keys.get(part)} for part in PARTS
                       if not out[part]["at"] or part in kept]
     out["read_at"] = report.get("at")
+    # Whether an older version read it: read once more, it has what this one shows.
+    out["older"] = older(data_dir)
     # Where the last reading came from: a game folder, an archive holding one, or a song list the launcher saved.
     out["source"] = {"from": report.get("from", "folder" if report else None), "path": report.get("path"),
                      "made": report.get("made")} if report else None
