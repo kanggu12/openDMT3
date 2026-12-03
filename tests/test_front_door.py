@@ -1532,9 +1532,6 @@ class OperationsEdgesTest(RecordedDocker):
             self.assertIn("http://192.168.0.5:4731/", dmt3.admin_line())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class KoreanChecksTest(unittest.TestCase):
     """./dmt3's checks, which the setup wizard's first page shows, in Korean on a system shown in Korean (the setup's
@@ -1838,3 +1835,7 @@ class CacheCommandTest(RecordedDocker):
                                      "On: ./dmt3 cache on (a Valkey beside the server, its password kept in .env)"])
         # Within a terminal's 80 columns, as every ./dmt3 command's words.
         self.assertTrue(all(len(line) <= 80 for line in self.said))
+
+
+if __name__ == "__main__":
+    unittest.main()

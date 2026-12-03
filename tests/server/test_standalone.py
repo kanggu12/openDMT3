@@ -960,7 +960,9 @@ class KoreanFirstWordsTest(unittest.TestCase):
                  # The sign-in command's: a provider's refusal by its own words, its fields, the people a name finds,
                  # its variables, the invitations and a player's ways in.
                  "%s: %s (%s)", "  %-34s %-40s %s", "%s  %s  %s", "%s=%s", "%s  %-10s %-8s %s",
-                 "  %d  %-12s %-24s %s"}
+                 "  %d  %-12s %-24s %s",
+                 # The cache's checks: their marks and columns, the sheet's own words in them.
+                 "  --    %s: %s", "  ok    %s%s", "  FAIL  %s", "        %s: %s"}
 
         def written(node):
             """The texts written in place in what a line says: a literal, a format's, either side of a choice;

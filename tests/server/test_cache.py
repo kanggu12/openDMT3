@@ -9,6 +9,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from opendmt3.server import db, settings as settings_mod
 from opendmt3.server.services import cache, state
@@ -341,6 +342,7 @@ class CheckTest(unittest.TestCase):
         import contextlib
         import io
         from opendmt3.server import __main__ as server_cli
+        from opendmt3.server.web import strings
         data = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, data, True)
         settings = settings_mod.Settings(data, argv=(), environ={"OPENDMT3_CACHE_PASSWORD": "made-up-pw"})
@@ -381,6 +383,18 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(out.splitlines()[-3:], ["  --    Its release: not tried yet",
                                                  "  --    Writes, reads and deletes its keys: not tried yet",
                                                  "  --    Passes events on: not tried yet"])
+        # On a system shown in Korean, the sheet's Korean words; the marks, the release and the ACL command as they are.
+        with mock.patch("opendmt3.core.language.terminal", return_value="ko"):
+            code, out, _ = run("redis://cache:6379/0", FakeClient())
+            self.assertEqual(code, 0)
+            lines = out.splitlines()
+            self.assertEqual(lines[0], "캐시 확인: redis://cache:6379/0 (비밀번호 설정됨)")
+            self.assertEqual(lines[3], "  ok    " + strings.words("ko")("cache.check.version") + ": Redis 7.4.2")
+            self.assertEqual(lines[-1], "캐시가 모든 확인을 통과했습니다.")
+            code, out, err = run("redis://dj@cache:6379/0", limited)
+            self.assertEqual(code, 1)
+            self.assertIn("ACL SETUSER dj on >PASSWORD resetchannels", out.splitlines()[-1])
+            self.assertTrue(err.startswith("할 수 없습니다. "), err)
         # No cache named (no address, none in the settings), and an address that names none: 2, nothing asked.
         before = len(asked)
         code, _, err = run("", FakeClient(), settings_mod.Settings(data, argv=(), environ={}))

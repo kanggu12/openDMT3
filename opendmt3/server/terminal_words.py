@@ -218,7 +218,22 @@ KO = {
     "yes, copying the data first": "예, 데이터를 먼저 복사합니다",
     "no": "아니요",
     "replace allowed for: %s": "덮어써도 되는 대상: %s",
+    # ---- the move into a database server (--switch-only), and the first account made only once.
+    "the data is in %s already: nothing to move": "데이터가 이미 %s에 있습니다. 옮길 것이 없습니다",
+    "no data here yet: nothing to move into %s": "아직 데이터가 없습니다. %s에 옮길 것이 없습니다",
+    "refused: the settings name no database server to move the data into (--database URL or OPENDMT3_DATABASE)":
+        "할 수 없습니다. 데이터를 옮길 데이터베이스 서버가 설정에 없습니다(--database URL 또는 OPENDMT3_DATABASE)",
+    "refused: the database server at %s did not answer within %d s: check that it runs and that this server reaches "
+    "its address":
+        "할 수 없습니다. %s의 데이터베이스 서버가 %d초 안에 응답하지 않았습니다. 그 서버가 실행 중인지, 이 서버에서 그 "
+        "주소에 닿는지 확인하세요",
+    "refused: not moved to %s: %s": "할 수 없습니다. %s에 옮기지 못했습니다: %s",
     "%d accounts already; none made": "계정이 이미 %d개 있어 만들지 않았습니다",
+    # ---- the cache's checks (--cache-check): the sheet's words beside them.
+    "Checking the cache at %s": "캐시 확인: %s",
+    "The cache passed every check.": "캐시가 모든 확인을 통과했습니다.",
+    "refused: no cache is set (OPENDMT3_CACHE, or the admin's Server tab names one)":
+        "할 수 없습니다. 설정된 캐시가 없습니다(OPENDMT3_CACHE나 관리 페이지의 서버 탭에서 정합니다)",
     "there is no database in %s to copy": "%s에 복사할 데이터베이스가 없습니다",
     "  %-24s %10s rows there": "  %-24s %10s행 있음",
     "the switch may replace what %s holds": "전환할 때 %s에 있는 데이터를 덮어쓸 수 있습니다",

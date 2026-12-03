@@ -558,7 +558,7 @@ def count_command(data, settings):
             database_now(data, settings)
         path = wanted.path if wanted.kind == "sqlite" else switch.sqlite_file(data)
     except (DatabaseConfigError, db_errors.Error) as e:
-        print("refused: %s" % e, file=sys.stderr)
+        print(tr("refused: %s") % e, file=sys.stderr)
         return 2
     count = 0
     if os.path.isfile(path):
@@ -581,13 +581,14 @@ CHECK_PREFIX = "opendmt3:check:"
 def cache_check_command(settings, url, check=None):
     """--cache-check [URL]: the cache at URL (its password the settings' secret, OPENDMT3_CACHE_PASSWORD), or the one
     the settings name, checked as the Server tab's sheet checks one (services/cache.check), a line a check in the
-    sheet's English words: each passed, the first refused with its words and its one next step (an ACL user's command
-    to give it the rights under it), the rest not tried. 0 when every check passed, 1 at a refusal (said again in one
-    line on stderr, after "refused:"), 2 when no cache is named or its address names none. check: the tests'."""
+    sheet's words in the terminal's language (English in a container, as ./dmt3 cache reads them): each passed, the
+    first refused with its words and its one next step (an ACL user's command to give it the rights under it), the rest
+    not tried. 0 when every check passed, 1 at a refusal (said again in one line on stderr, after "refused:"), 2 when no
+    cache is named or its address names none. check: the tests'."""
     from opendmt3.server import trust
     from opendmt3.server.services import cache
     from opendmt3.server.web import strings
-    w = strings.words("en")
+    w = strings.words(language.terminal())
     check = check or cache.check
     try:
         if url:
@@ -597,12 +598,13 @@ def cache_check_command(settings, url, check=None):
         else:
             config = cache.config_of(settings)
     except (cache.CacheError, trust.TrustError) as e:
-        print("refused: %s" % e, file=sys.stderr)
+        print(tr("refused: %s") % e, file=sys.stderr)
         return 2
     if config is None:
-        print("refused: no cache is set (OPENDMT3_CACHE, or the admin's Server tab names one)", file=sys.stderr)
+        print(tr("refused: no cache is set (OPENDMT3_CACHE, or the admin's Server tab names one)"), file=sys.stderr)
         return 2
-    print("Checking the cache at %s" % config.shown())
+    print(tr("Checking the cache at %s") % (config.shown(note=False) +
+                                            (w("settings.cache.password_set") if config.password else "")))
     found = check(config, CHECK_PREFIX)
     done = {row["key"]: row for row in found["rows"]}
     refused = None
@@ -624,9 +626,9 @@ def cache_check_command(settings, url, check=None):
                 # The ACL command whole on its own line, to be copied as it is.
                 print("        %s: %s" % (w("cache.command"), row["command"]))
     if refused is not None:
-        print("refused: %s" % refused, file=sys.stderr)
+        print(tr("refused: %s") % refused, file=sys.stderr)
         return 1
-    print("The cache passed every check.")
+    print(tr("The cache passed every check."))
     return 0
 
 
@@ -642,26 +644,26 @@ def switch_command(data, settings, wait=None, clock=None, sleep=None):
     try:
         wanted = settings_mod.database_config(settings)
     except DatabaseConfigError as e:
-        print("refused: %s" % e, file=sys.stderr)
+        print(tr("refused: %s") % e, file=sys.stderr)
         return 2
     if wanted.kind == "sqlite":
-        print("refused: the settings name no database server to move the data into (--database URL or "
-              "OPENDMT3_DATABASE)", file=sys.stderr)
+        print(tr("refused: the settings name no database server to move the data into (--database URL or "
+                 "OPENDMT3_DATABASE)"), file=sys.stderr)
         return 2
     last = switch.in_use(data)
     if last is not None and last["kind"] == wanted.kind and last["address"] == switch._address(wanted):
-        print("the data is in %s already: nothing to move" % switch._url(wanted))
+        print(tr("the data is in %s already: nothing to move") % switch._url(wanted))
         return 0
     if last is None:
         # A data folder no start has served from: its first start makes the tables there.
-        print("no data here yet: nothing to move into %s" % switch._url(wanted))
+        print(tr("no data here yet: nothing to move into %s") % switch._url(wanted))
         return 0
     deadline, said = clock() + wait, False
     while True:
         try:
             opened, words = switch.at_start(data, settings)
         except switch.SwitchError as e:
-            print("refused: %s" % e, file=sys.stderr)
+            print(tr("refused: %s") % e, file=sys.stderr)
             return 2
         if opened.kind == wanted.kind:
             # The address as a command takes it (shown()'s note on the password is the page's).
@@ -678,10 +680,11 @@ def switch_command(data, settings, wait=None, clock=None, sleep=None):
             continue
         if missed.get("code") == "gone":
             # Never answered within the wait: the one next step in plain words, not the driver's.
-            print("refused: the database server at %s did not answer within %d s: check that it runs and that this "
-                  "server reaches its address" % (switch._url(wanted), wait), file=sys.stderr)
+            print(tr("refused: the database server at %s did not answer within %d s: check that it runs and that this "
+                     "server reaches its address") % (switch._url(wanted), wait), file=sys.stderr)
         else:
-            print("refused: not moved to %s: %s" % (switch._url(wanted), missed.get("why") or words), file=sys.stderr)
+            print(tr("refused: not moved to %s: %s") % (switch._url(wanted), missed.get("why") or words),
+                  file=sys.stderr)
         return 2
 
 
@@ -1284,7 +1287,7 @@ def main(argv=None):
     # One of a split's services (--role): a database server, and no data left behind in the SQLite file.
     problem = split_refusal(getattr(args, "role", None) or "all", data, run_settings)
     if problem:
-        print("refused: %s" % problem, file=sys.stderr)
+        print(tr("refused: %s") % problem, file=sys.stderr)
         return 2
     run_by = runner()
     while True:
