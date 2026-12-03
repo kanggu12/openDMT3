@@ -77,6 +77,19 @@ class RowsBase:
         clock.now += presence.READ_SECONDS
         self.assertFalse(seen.present)
 
+    def test_a_row_is_judged_by_the_databases_clock_and_says_the_newest_start(self):
+        # SPLIT-30: the services' hosts with clocks an hour apart: each row's time and its age are the database's, so
+        # the game is here. And a container started again has its name and number back: its row says the new start.
+        from unittest import mock
+        real = presence.time.time
+        with mock.patch.object(presence.time, "time", lambda: real() - 3600):
+            self.write("game", "pod-a:1", {"links": LINKS}, None, started=1799999000)
+        with mock.patch.object(presence.time, "time", lambda: real() + 3600):
+            self.assertEqual(presence.Rows(self.connect).online(), 1)
+        self.write("game", "pod-a:1", {"links": []}, None, started=1800000500)
+        self.assertEqual(presence.Rows(self.connect).started(), 1800000500)
+        self.assertEqual(self.count(), 1)
+
     def test_rows_past_forgotten_are_taken_away_at_the_next_write(self):
         self.write("game", "gone:1", {}, 1800000000)
         self.write("site", "here:1", {}, 1800000000 + presence.FORGOTTEN + 1)

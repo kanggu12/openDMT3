@@ -80,6 +80,27 @@ class RowsBase:
             connection.close()
         self.assertEqual((seen.view(), self.count()), ([], 0))
 
+    def test_a_row_is_written_once_the_answer_is_sent_and_a_failed_one_with_the_next(self):
+        # SPLIT-29: a launcher's call noted while its request is answered: nothing asked of the database until the
+        # answer is out (later's job), and a write that fails leaves its calls for the launcher's next row.
+        from opendmt3.server.db import errors
+        clock, jobs, asked = Clock(), [], []
+
+        def connect():
+            asked.append(1)
+            if len(asked) == 1:
+                raise errors.Gone("the server went away")
+            return self.connect()
+        seen = launchers.Rows(connect, clock=clock, later=lambda job: jobs.append(job) or True)
+        seen.heard("198.51.100.7", "0.8.0", self.player)
+        self.assertEqual((len(jobs), asked), (1, []))
+        jobs.pop()()
+        self.assertEqual((asked, self.count()), ([1], 0))
+        clock.now += launchers.WRITE
+        seen.heard("198.51.100.7", "0.8.0", self.player)
+        jobs.pop()()
+        self.assertEqual([row["calls"] for row in seen.view()], [2])
+
     def test_calls_without_a_sign_in_are_counted_here_and_never_a_row(self):
         clock = Clock()
         seen = self.rows(clock)

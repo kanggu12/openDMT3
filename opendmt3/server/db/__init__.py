@@ -897,6 +897,7 @@ class SQLiteDialect:
     """SQLite's own words for what the servers say otherwise (servers.Dialect's SQL methods)."""
 
     name = "sqlite"
+    NOW = "CAST(strftime('%s', 'now') AS INTEGER)"
 
     def greatest(self, *terms):
         # SQLite's MAX of two or more values is the largest (it has no GREATEST).

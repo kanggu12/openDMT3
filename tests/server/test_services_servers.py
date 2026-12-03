@@ -275,6 +275,18 @@ class Cases:
                 read.close()
         return site, play, scores
 
+    def services_rows(self, site):
+        """The game service's row of presence written, and a launcher's call noted, as their services do."""
+        from opendmt3.server.services import presence
+        connection = site.database.connect("site")
+        try:
+            presence.write(connection, "game", "pod-a:1", 1, True, {"links": []})
+            player = accounts.Accounts(connection).by_login("P1")
+        finally:
+            connection.close()
+        site.launchers.heard("198.51.100.%d" % (len(site.launchers.view()) + 1), "0.8.0", player)
+        site.presence._read = (None, [])
+
     def test_a_play_saved_while_a_reset_or_a_restore_runs_is_kept(self):
         # SERVICES-07: the game service keeps a play right after the backup a reset or a restore makes first. It waits
         # for the change to end and comes after it; before, the play went with it and was in no backup either.
@@ -291,6 +303,13 @@ class Cases:
             # Long enough for a play nothing holds to be in the database by now.
             thread.join(1.0)
             self.assertTrue(thread.is_alive())
+            # The services' own rows go on meanwhile, whoever holds the writes off: before, each waited for the whole
+            # change and every service looked gone, and a launcher's call had no answer until it ended.
+            noted = threading.Thread(target=self.services_rows, args=(site,))
+            noted.start()
+            noted.join(10)
+            self.assertFalse(noted.is_alive())
+            self.assertTrue(site.presence.present)
             # And no limit on an idle transaction ends the hold while a long backup is made.
             held = servers._held.connections[0]
             limits = held.execute("SHOW idle_in_transaction_session_timeout" if self.kind == "postgresql"

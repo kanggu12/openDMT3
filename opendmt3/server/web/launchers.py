@@ -12,11 +12,13 @@ In a split the site hears the launchers and the admin service shows them: there 
 """
 
 import collections
+import logging
 import re
 import threading
 import time
 
 from opendmt3.server import db
+from opendmt3.server.db import errors as db_errors
 # Senders as the limits count them: an IPv6 /64 is one (a home's or a server's whole network).
 from opendmt3.server.services import limits
 
@@ -29,6 +31,8 @@ NOW = 600
 # A launcher's row in the database (Rows) is written at most once in this many seconds; its calls in between are
 # counted and written with the next (a launcher asks a few times a minute while a player uses it).
 WRITE = 60
+log = logging.getLogger("opendmt3.server")
+
 # The launcher's own name in a request's User-Agent, and its version after it.
 AGENT = re.compile(r"^openDMT3-launcher/([0-9A-Za-z.+-]{1,32})")
 
@@ -110,11 +114,14 @@ class Rows(Launchers):
     reads them: the site writes what it hears, a launcher's row at its first call and then at most once a WRITE
     seconds (its calls counted in between, so a row's count may be a minute behind), the admin service's pages read
     them. The calls without a sign-in are counted in this process, as Launchers counts them. connect(): a connection
-    to the database, closed after each use (the request's own on the site: db.Lent)."""
+    to the database, closed after each use (the request's own on the site: db.Lent). A row is written once the call's
+    answer is sent (later: app.Site gives work.later), in statements of their own: noting a launcher never holds its answer, whatever
+    holds the database (a restore holds every write transaction off for as long as it runs)."""
 
-    def __init__(self, connect, clock=time.time, unsigned=None):
+    def __init__(self, connect, clock=time.time, unsigned=None, later=None):
         super().__init__(clock)
         self._connect = connect
+        self._later = later
         # The admin service's count of unsigned calls: the site services', from their rows of presence (it hears
         # none itself); None: this process's own.
         self._unsigned = unsigned
@@ -139,11 +146,23 @@ class Rows(Launchers):
             # Launchers not written for a day are forgotten here too (their rows go by their time, below).
             for old in [k for k, at in self._written.items() if now - at > KEPT]:
                 del self._written[old]
-        connection = self._connect()
-        try:
-            db.write(connection, lambda: self._keep(connection, key, str(address), str(version), int(now), calls))
-        finally:
-            connection.close()
+                self._pending.pop(old, None)
+
+        def write():
+            try:
+                connection = self._connect()
+                try:
+                    self._keep(connection, key, str(address), str(version), int(now), calls)
+                finally:
+                    connection.close()
+            except db_errors.DATABASE as e:
+                # The database away or held: its calls go with the launcher's next row, WRITE seconds on.
+                log.debug("a launcher's row was not written: %s", e)
+                with self._lock:
+                    self._pending[key] = self._pending.get(key, 0) + calls
+        if self._later is None or not self._later(write):
+            # No request is being answered (a call from elsewhere, a test's): written now.
+            write()
 
     @staticmethod
     def _keep(connection, key, address, version, now, calls):

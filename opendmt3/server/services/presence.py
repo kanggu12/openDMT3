@@ -111,37 +111,42 @@ def facts_of(role, game=None, launchers=None):
     return facts
 
 
+def database_now(connection):
+    """The database's own clock, whole seconds since the epoch."""
+    return int(connection.execute("SELECT %s" % db.dialect_of(connection).NOW).fetchone()[0])
+
+
 def write(connection, service, instance, started, listening, facts, now=None):
     """This service's row of presence as it is now (made at its first write), and the rows of any service not written
-    for FORGOTTEN gone, in one short write."""
-    at = int(now if now is not None else time.time())
+    for FORGOTTEN gone. Each a statement of its own, outside the database-wide write lock: only this process writes its
+    row, and a restore, which holds every write transaction off for as long as it runs, would make every service look
+    gone meanwhile. Its time is the database's (NOW): the hosts of a split's services may have clocks apart, and a row
+    judged by another host's would look old, or never."""
+    at = int(now if now is not None else database_now(connection))
     text = json.dumps(facts, ensure_ascii=False, sort_keys=True)
-
-    def work():
-        updated = connection.execute(
-            "UPDATE service_presence SET at = ?, listening = ?, facts = ? WHERE service = ? AND instance = ?",
-            (at, int(bool(listening)), text, service, instance))
-        if updated.rowcount == 0:
-            connection.execute(db.dialect_of(connection).insert_new(
-                "INSERT INTO service_presence (service, instance, started, at, listening, facts)"
-                " VALUES (?, ?, ?, ?, ?, ?)", "service"),
-                (service, instance, int(started), at, int(bool(listening)), text))
-        connection.execute("DELETE FROM service_presence WHERE at < ?", (at - FORGOTTEN,))
-    db.write(connection, work)
+    # Its start too: a container started again has its name and number back, and its old row may still be there.
+    updated = connection.execute(
+        "UPDATE service_presence SET started = ?, at = ?, listening = ?, facts = ? WHERE service = ? AND instance = ?",
+        (int(started), at, int(bool(listening)), text, service, instance))
+    if updated.rowcount == 0:
+        connection.execute(db.dialect_of(connection).insert_new(
+            "INSERT INTO service_presence (service, instance, started, at, listening, facts)"
+            " VALUES (?, ?, ?, ?, ?, ?)", "service"),
+            (service, instance, int(started), at, int(bool(listening)), text))
+    connection.execute("DELETE FROM service_presence WHERE at < ?", (at - FORGOTTEN,))
 
 
 def leave(connection, service, instance):
     """This service's row taken away (it stops)."""
-    db.write(connection, lambda: connection.execute(
-        "DELETE FROM service_presence WHERE service = ? AND instance = ?", (service, instance)))
+    connection.execute("DELETE FROM service_presence WHERE service = ? AND instance = ?", (service, instance))
 
 
-async def keep(database, role, collect, listening, stop, clock=time.time, wait=None):
+async def keep(database, role, collect, listening, stop, wait=None):
     """A split service's presence while it runs: its row written now and every EVERY seconds (collect(): its facts,
     listening(): whether its listener listens), every STARTING seconds while it does not listen yet, on a worker thread
     with a connection of its own, until `stop` (an asyncio.Event) is set; then its row taken away. A write that fails
     is said once and tried at the next. wait(seconds): the tests' (True once `stop` is set within them)."""
-    instance, started, said = instance_name(), clock(), False
+    instance, started, said = instance_name(), time.time(), False
     loop = asyncio.get_running_loop()
 
     async def waited(seconds):
@@ -157,7 +162,7 @@ async def keep(database, role, collect, listening, stop, clock=time.time, wait=N
         try:
             # Whether it listens, written and given back: the next write comes sooner while it does not yet.
             heard = listening()
-            write(connection, role, instance, started, heard, collect(), now=clock())
+            write(connection, role, instance, started, heard, collect())
             return heard
         finally:
             connection.close()
@@ -191,9 +196,9 @@ class Rows:
     """The game server as the site and admin services of a split read it: the game service's rows of presence (fresh
     within FRESH seconds), read at most once a READ_SECONDS. A restore or a reset holds the game service off by the
     database's write lock (Database.writes_held), so there is nothing of this process to hold. connect(): a connection,
-    closed after."""
+    closed after. A row's age is told by the database's clock, as it was written; clock: the tests'."""
 
-    def __init__(self, connect, clock=time.time):
+    def __init__(self, connect, clock=None):
         self._connect = connect
         self._clock = clock
         self._lock = threading.Lock()
@@ -201,16 +206,17 @@ class Rows:
 
     def rows(self):
         """Every service's fresh row: {"service", "instance", "started", "at", "listening", "facts"}, newest first."""
-        now = self._clock()
+        now = time.monotonic() if self._clock is None else self._clock()
         with self._lock:
             at, kept = self._read
             if at is not None and now - at < READ_SECONDS:
                 return kept
         connection = self._connect()
         try:
+            here = database_now(connection) if self._clock is None else int(now)
             found = connection.execute(
                 "SELECT service, instance, started, at, listening, facts FROM service_presence WHERE at >= ?"
-                " ORDER BY at DESC", (int(now - FRESH),)).fetchall()
+                " ORDER BY at DESC", (here - FRESH,)).fetchall()
         finally:
             connection.close()
         kept = [{"service": r[0], "instance": r[1], "started": int(r[2]), "at": int(r[3]), "listening": bool(r[4]),

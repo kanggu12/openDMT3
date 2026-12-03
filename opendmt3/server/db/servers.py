@@ -116,6 +116,9 @@ class Dialect:
     # The statements that open a read-only transaction reading one moment (Connection.begin_snapshot), in their order:
     # PostgreSQL's.
     SNAPSHOT = ("BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY",)
+    # The database's own clock, whole seconds since the epoch, as a term of a statement: what the services of a split,
+    # on hosts whose clocks may be apart, tell one another's times by. PostgreSQL's.
+    NOW = "CAST(EXTRACT(EPOCH FROM clock_timestamp()) AS BIGINT)"
     # The bytes the database takes on its server (the Status tab's size, where SQLite's is its file's): PostgreSQL's.
     SIZE = "SELECT pg_database_size(current_database())"
 

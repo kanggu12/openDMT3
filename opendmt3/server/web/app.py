@@ -333,7 +333,8 @@ class Site:
             # A connection of its own, closed (given back to its pool) after each read or write.
             return self.database.connect("site")
         self._presence = presence_mod.Rows(connect)
-        self.launchers = launchers_mod.Rows(connect, unsigned=self._presence.anonymous if role == "admin" else None)
+        self.launchers = launchers_mod.Rows(connect, unsigned=self._presence.anonymous if role == "admin" else None,
+                                            later=later)
         rec.share()
         # Its own requests log in the shared data folder (logs/requests.site.log, requests.admin.log): two processes
         # never write and turn over one file.

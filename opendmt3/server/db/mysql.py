@@ -286,6 +286,7 @@ class Dialect(servers.Dialect):
         # MySQL's / gives a decimal (0.0083 for 0, measured); DIV is the whole number toward zero.
         return "(%s) DIV (%s)" % (a, b)
 
+    NOW = "UNIX_TIMESTAMP()"
     # InnoDB's own snapshot of one moment, read only (MySQL 5.6 and MariaDB 10.0 or later). Only REPEATABLE READ
     # reads one moment: under the session's READ COMMITTED (connect) WITH CONSISTENT SNAPSHOT is ignored and each
     # statement reads the moment it runs (a backup's count of a table then took a row its read did not, measured

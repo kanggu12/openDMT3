@@ -59,6 +59,10 @@ class Unsupported(Error):
     """The server is one this program cannot use as it is (too old, the wrong encoding, a missing feature)."""
 
 
+# Every database's error, a server's and SQLite's own: what `except` takes where one kind is as good as another.
+DATABASE = (Error, sqlite3.Error)
+
+
 class _Done:
     """db.write's answer for work found done before (its mark kept by an earlier try whose commit's answer was lost)."""
 
