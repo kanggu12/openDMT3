@@ -151,6 +151,14 @@ class Dialect:
         account): the other way round the two waited for each other, and the server ended the restore as a deadlock."""
         return ["TRUNCATE TABLE %s" % ", ".join(reversed(tables))]
 
+    def keep_for_reading(self, tables):
+        """The statements a snapshot (Connection.begin_snapshot) holds `tables` with before it reads any: PostgreSQL's
+        weakest lock, which nothing but an emptying (empty) or a step of the tables waits for, in the order empty()
+        names them. Taken as each table was read, the two waited for each other (a backup by another process, and a
+        restore: the server ended the restore as a deadlock), and a table emptied before its turn was read as empty,
+        whatever the snapshot's moment. None where the rows are deleted: a snapshot still reads those."""
+        return ["LOCK TABLE %s IN ACCESS SHARE MODE" % ", ".join(reversed(tables))]
+
     def analyze(self, tables):
         """The statements that count the rows and values of `tables` again for the server's planner: after a copy
         fills new tables, whose statistics still say empty until the server's own counting comes round (minutes; a
@@ -359,12 +367,18 @@ class Connection:
         self.execute("BEGIN")
         self._transaction = True
 
-    def begin_snapshot(self):
-        """Open a read-only transaction in which every statement reads the database as of its start (a backup's
-        tables all of one moment while the server goes on writing); rollback() ends it."""
+    def begin_snapshot(self, tables):
+        """Open a read-only transaction in which every statement reads `tables` (in the order of their references) as of
+        its start (a backup's, all of one moment while the server goes on writing); rollback() ends it."""
         for statement in self.dialect.SNAPSHOT:
             self.execute(statement)
         self._transaction = True
+        try:
+            for statement in self.dialect.keep_for_reading(tables):
+                self.execute(statement)
+        except BaseException:
+            self.rollback()
+            raise
 
     def begin_write(self):
         """Open a write transaction holding the database-wide write lock (db.immediate): one at a time across every

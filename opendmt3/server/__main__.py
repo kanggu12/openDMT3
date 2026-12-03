@@ -645,8 +645,9 @@ def switch_command(data, settings, wait=None, clock=None, sleep=None):
     (open_waiting), so the switch is tried once: one backup, whatever the wait. A server that still serves from the
     SQLite file is refused: what it kept after the copy would be in neither place. 0 when the data is in that database
     server now (moved, or there already, or no data to move), 2 with the reason in one line when it is not: the data
-    folder then serves from its SQLite file as before."""
-    from opendmt3.server.db import copy as dbcopy
+    folder then serves from its SQLite file as before. The database is signed in to where nothing is to move too: an
+    account or a password it refuses is said here, before services start on it in vain."""
+    from opendmt3.server.db import copy as dbcopy, servers
     wait = DATABASE_START_WAIT if wait is None else wait
     try:
         wanted = settings_mod.database_config(settings)
@@ -658,13 +659,7 @@ def switch_command(data, settings, wait=None, clock=None, sleep=None):
                  "OPENDMT3_DATABASE)"), file=sys.stderr)
         return 2
     last = switch.in_use(data)
-    if last is not None and switch.same(last, wanted):
-        print(tr("the data is in %s already: nothing to move") % switch._url(wanted))
-        return 0
-    if last is None:
-        # A data folder no start has served from: its first start makes the tables there.
-        print(tr("no data here yet: nothing to move into %s") % switch._url(wanted))
-        return 0
+    there = last is not None and switch.same(last, wanted)
     try:
         # Only a look at what it holds: nothing is made there before the switch's own checks.
         asyncio.run(open_waiting(wanted, wait=wait, clock=clock, sleep=sleep, ask=dbcopy.holds))
@@ -673,8 +668,19 @@ def switch_command(data, settings, wait=None, clock=None, sleep=None):
         print(tr("refused: the database server at %s did not answer within %d s: check that it runs and that this "
                  "server reaches its address") % (switch._url(wanted), wait), file=sys.stderr)
         return 2
-    except Exception:  # noqa: BLE001 - any other refusal is the switch's to say, in its own words
-        pass
+    except Exception as e:  # noqa: BLE001 - any other refusal is the switch's to say, in its own words
+        # Not there yet, for a new server: its first start makes it (db.open_database).
+        first = last is None and str(getattr(e, "code", None)) in servers.MISSING
+        if (last is None or there) and isinstance(e, db_errors.Error) and not first:
+            print(tr("refused: %s") % refusal(e), file=sys.stderr)
+            return 2
+    if there:
+        print(tr("the data is in %s already: nothing to move") % switch._url(wanted))
+        return 0
+    if last is None:
+        # A data folder no start has served from: its first start makes the tables there.
+        print(tr("no data here yet: nothing to move into %s") % switch._url(wanted))
+        return 0
     if last["kind"] == "sqlite" and switch.file_in_use(last["address"]):
         print(tr("refused: a server still serves from %s: stop it, then move the data") % last["address"],
               file=sys.stderr)
@@ -690,6 +696,10 @@ def switch_command(data, settings, wait=None, clock=None, sleep=None):
         return 2
     # Where it serves from now, also where the owner moved the data there themselves (switch.moved_elsewhere).
     switch.record(data, wanted)
+    if words is None:
+        # Neither holds any: a first start on a database named by mistake, the right one named now.
+        print(tr("no data here yet: nothing to move into %s") % switch._url(wanted))
+        return 0
     # The address as a command takes it (shown()'s note on the password is the page's).
     print(words.replace(switch._address(wanted), switch._url(wanted)))
     return 0

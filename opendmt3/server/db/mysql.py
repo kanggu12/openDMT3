@@ -313,6 +313,9 @@ class Dialect(servers.Dialect):
         # table another one refers to.
         return ["DELETE FROM %s" % table for table in reversed(tables)]
 
+    def keep_for_reading(self, tables):
+        return []
+
     def analyze(self, tables):
         # MySQL's and MariaDB's words: one statement for every table, which answers a row of each table's outcome.
         return ["ANALYZE TABLE %s" % ", ".join(tables)]

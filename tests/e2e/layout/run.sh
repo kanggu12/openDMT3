@@ -1,6 +1,7 @@
 #!/bin/bash
 # ./dmt3 layout for real (REPO-131): a server made by ./dmt3 setup, its services taken apart on a database beside it and
-# back, stopped on the way, its data read after ./dmt3 down, and removed with it, on Docker.
+# back, stopped on the way, its data read after ./dmt3 down, removed with it, and gone on with in volumes made by hand
+# (a server moved to another PC), on Docker.
 #   tests/e2e/layout/run.sh [IMAGE]
 # IMAGE: this tree's server image (built here as odt3-e2e-layout:local when not named). Every container, volume and
 # network is of the projects odt3-e2e-layout-*, on ports from 24725 up, and gone at the end; the tree is copied, so a
@@ -11,9 +12,9 @@ HERE=$(cd "$(dirname "$0")/../../.." && pwd)
 IMAGE=${1:-odt3-e2e-layout:local}
 TMP=$(mktemp -d)
 passed=0; failed=0
-trap 'for p in a b; do COMPOSE_PROJECT_NAME=odt3-e2e-layout-$p; export COMPOSE_PROJECT_NAME
+trap 'for p in a b c; do COMPOSE_PROJECT_NAME=odt3-e2e-layout-$p; export COMPOSE_PROJECT_NAME
   docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" | xargs -r docker rm -f >/dev/null
-  docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" | xargs -r docker volume rm >/dev/null
+  docker volume ls -q --filter "name=^${COMPOSE_PROJECT_NAME}_" | xargs -r docker volume rm >/dev/null
   docker network rm "${COMPOSE_PROJECT_NAME}_default" >/dev/null 2>&1
   docker image rm "$COMPOSE_PROJECT_NAME:local" >/dev/null 2>&1; done; rm -rf "$TMP"' EXIT
 
@@ -48,7 +49,8 @@ project() {
 }
 
 # stopped SIGNAL WHEN ARGS...: ./dmt3 ARGS in a session of its own, the signal sent to its whole group (as a terminal
-# sends Ctrl-C, or goes away) once its output says WHEN ("the move": once the container that moves the data runs).
+# sends Ctrl-C, or goes away) once its output says WHEN ("the move": once the container that moves the data runs; "the
+# database": once the one beside the stopped server does).
 stopped() {
   python3 - "$DIR" "$TMP/out" "$@" <<'PY'
 import os, signal, subprocess, sys, time
@@ -56,14 +58,15 @@ folder, out, name, when, args = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[
 with open(out, "w") as f:
     child = subprocess.Popen(["./dmt3"] + args, cwd=folder, stdin=subprocess.DEVNULL, stdout=f, stderr=f,
                              start_new_session=True)
-moves = ["docker", "ps", "--no-trunc", "--format", "{{.Command}}", "--filter",
+moves = ["docker", "ps", "--no-trunc", "--format", "{{.Command}} {{.Names}}", "--filter",
          "label=com.docker.compose.project=" + os.environ["COMPOSE_PROJECT_NAME"]]
+runs = {"the move": "--switch-only", "the database": "-db-1"}
 for _ in range(3000):
     if child.poll() is not None:
         break
-    if when == "the move":
-        if "--switch-only" in subprocess.run(moves, capture_output=True, text=True).stdout:
-            print("in the move")
+    if when in runs:
+        if runs[when] in subprocess.run(moves, capture_output=True, text=True).stdout:
+            print("in " + when)
             break
         time.sleep(0.02)
     elif when in open(out).read():
@@ -97,6 +100,10 @@ ok "down" down
 check "the database's container is gone with it" not_there db
 ok "a backup while it is down" backup
 check "the database's container is gone again" not_there db
+for signal in SIGTERM SIGHUP SIGINT; do
+  check "$signal comes while the database starts for a backup" test "$(stopped $signal "the database" backup)" = "in the database"
+  check "and the database's container goes" not_there db
+done
 ok "a player added while it is down" add-player RIO --password Test1234
 ok "up" up
 check "the three accounts are there" count_is admin 3
@@ -112,8 +119,16 @@ check "before the services go apart" said "step 2 did not finish"
 check ".env has the right one still" cmp "$DIR/.env" "$TMP/env"
 check "the three accounts are there" count_is server 3
 ok "apart again, without naming the database" layout split
+check "which says the data is there already" said "already: nothing to move"
 check "the three accounts are there still" count_is admin 3
 ok "down again" down
+for volume in data postgresql; do
+  # Its data for another server of its own, below: in volumes made by hand.
+  docker volume create "odt3-e2e-layout-c_$volume" >/dev/null
+  docker run --rm --network none --user 0 --entrypoint sh -v "${COMPOSE_PROJECT_NAME}_$volume:/from:ro" \
+    -v "odt3-e2e-layout-c_$volume:/to" "$IMAGE" -c "cp -a /from/. /to/"
+done
+grep -h "^DB_PASSWORD=" "$DIR/.env" >"$TMP/password"
 ok "setup on it again, from nothing running" setup --no-start
 ok "removed with its data" remove --delete-data --yes
 check "after a backup kept beside it" compgen -G "$DIR/opendmt3-backup-*.sqlite"
@@ -144,6 +159,21 @@ ok "one process again" layout one
 check "the two accounts are there" count_is server 2
 ok "removed with its data" remove --delete-data --yes
 check "no volume of it is left" test -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
+
+echo "== the first one's data on another PC, in volumes made by hand"
+project c 24765
+refused "apart without the database's password is refused" layout split
+check "which says to put it back" said "put DB_PASSWORD back in .env"
+echo "DB_PASSWORD=another" >>"$DIR/.env"; cp "$DIR/.env" "$TMP/env"
+refused "a wrong one is refused" layout split
+check "before the services go apart" said "step 2 did not finish"
+check ".env is as it was" cmp "$DIR/.env" "$TMP/env"
+check "the players' volume is there" has_volume postgresql
+sed -i "/^DB_PASSWORD=/d" "$DIR/.env"; cat "$TMP/password" >>"$DIR/.env"
+ok "apart with the right one" layout split
+check "the three accounts are there" count_is admin 3
+ok "removed with its data" remove --delete-data --yes
+check "no volume of it is left" test -z "$(docker volume ls -q --filter "name=^${COMPOSE_PROJECT_NAME}_")"
 
 echo "$passed passed, $failed failed"
 [ $failed = 0 ]

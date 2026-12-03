@@ -9,6 +9,7 @@ import io
 import os
 import re
 import shutil
+import signal
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -545,10 +546,10 @@ class PortsTest(unittest.TestCase):
             with mock.patch.object(dmt3, "last_backup_out", return_value="/clone/opendmt3-backup.sqlite") as backup:
                 self.assertEqual(dmt3.cmd_remove(args_of("remove", "--delete-data", "--yes")), 0)
             backup.assert_called_once()
-            # Then what Docker still has of the project is looked at.
+            # Then what Docker still has of the project is looked at: by its label, and by the volumes' names.
             self.assertEqual(self.ran, [COMPOSE + ["down", "--remove-orphans", "-v"]] +
                              2 * [["docker", "volume", "ls", "-q", "--filter",
-                                   "label=com.docker.compose.project=opendmt3"]])
+                                   "label=com.docker.compose.project=opendmt3"], ["docker", "volume", "ls", "-q"]])
 
 
 class SetupTest(unittest.TestCase):
@@ -1193,7 +1194,9 @@ class OperationsTest(RecordedDocker):
                 for name in cmd[3:]:
                     here[name.split("_")[0]].remove(name)
             if cmd[:3] == ["docker", "volume", "ls"]:
-                return 0, "\n".join(here[cmd[-1].rsplit("=", 1)[1]]) + "\n"
+                # A project's by its label, or every one.
+                return 0, "\n".join(here[cmd[-1].rsplit("=", 1)[1]] if "--filter" in cmd else sum(here.values(), [])) \
+                    + "\n"
             return self.fake_run(cmd, capture)
         for said in ("COMPOSE_PROJECT_NAME=second\n", "export COMPOSE_PROJECT_NAME=\"second\" # this one\n"):
             with open(dmt3.ENV_FILE, "w", encoding="utf-8") as f:
@@ -1208,6 +1211,8 @@ class OperationsTest(RecordedDocker):
         dmt3.write_env({"COMPOSE_PROJECT_NAME": "second"})
         with mock.patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": "third"}):
             self.assertEqual(dmt3.project(), "third")
+        with mock.patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": ""}):
+            self.assertEqual(dmt3.project(), dmt3.PROJECT)
         # Every volume the Compose files make is one the removal knows.
         made = set()
         for path in glob.glob(os.path.join(ROOT, "compose*.yaml")) + glob.glob(
@@ -1225,19 +1230,26 @@ class OperationsTest(RecordedDocker):
         self.answers["docker volume ls"] = (0, "opendmt3_data\n")
         dmt3.cmd_remove(args_of("remove"))
         self.assertIn("its data stays in the volume opendmt3_data (", self.said[-1])
+        # Docker's own words when it cannot say are no volumes.
+        self.answers["docker volume ls"] = (1, "Cannot connect to the Docker daemon\n")
+        self.assertEqual(dmt3.volumes(), [])
 
     def test_env_is_read_as_compose_reads_it_and_a_line_its_owner_wrote_stays(self):
         # REPO-135: what Docker Compose 2 makes of each (its `config`); then a command that keeps the same password.
         # Before, a comment and the quotes became part of the value, and the line was written again with them in it.
         wrote = ("# the database's\n"
                  "DB_PASSWORD=\"by\\$hand\\\"pw\"  # mine\n"
-                 "A='it\\'s'\nB=plain # note\nC=plain#note\nD='a # b' # c\nE=\"a\\tb\\\\c\\xd\"\nF=#x\n"
-                 "G=\"it's\"\nH=C:\\games\\new\nI='C:\\games\\new'\nexport J=q\nK='a\\\\'\n")
+                 "A='it\\'s'\nB=plain # note\nC=plain#note\nP=tab\t#kept\nD='a # b' # c\nE=\"a\\tb\\\\c\\xd\"\nF=#x\n"
+                 "G=\"it's\"\nH=C:\\games\\new\nI='C:\\games\\new'\nexport J=q\nK='a\\\\'\n"
+                 # A variable's value in the place of its name, but in single quotes: before, the name was read as it is,
+                 # so a password with a $ in it was another one to ./dmt3 than to the server.
+                 "L=pa$J.$$x$\nM=\"${J}-\\$J\"\nN='$J'\nO=${J:-r}${NONE:-s}${NONE}${J:+t}${NONE+u}\n")
         with open(dmt3.ENV_FILE, "w", encoding="utf-8") as f:
             f.write(wrote)
         self.assertEqual(self.env(), {
             "DB_PASSWORD": "by$hand\"pw", "A": "it's", "B": "plain", "C": "plain#note", "D": "a # b", "E": "a\tb\\c\\xd",
-            "F": "#x", "G": "it's", "H": "C:\\games\\new", "I": "C:\\games\\new", "J": "q", "K": "a\\\\"})
+            "F": "#x", "G": "it's", "H": "C:\\games\\new", "I": "C:\\games\\new", "J": "q", "K": "a\\\\",
+            "P": "tab\t#kept", "L": "paq.$x$", "M": "q-$J", "N": "$J", "O": "qst"})
         dmt3.write_env(dict(self.env(), LAYOUT="split"))
         with open(dmt3.ENV_FILE, encoding="utf-8") as f:
             self.assertTrue(f.read().startswith(wrote))
@@ -1869,7 +1881,7 @@ class LayoutTest(RecordedDocker):
         self.assertFalse([cmd for cmd in self.ran if "up" in cmd or "stop" in cmd])
 
     def test_a_wrong_password_for_the_database_in_use_leaves_the_right_one(self):
-        # REPO-137: the server serves from the owner's database already: nothing to move, so the switch never signs in.
+        # REPO-137: the server serves from the owner's database already: the switch has nothing to move, and signs in.
         # Before, the three services failed on the password, and it was kept for the one process too, which never
         # started again.
         wrote = "DATABASE_URL=postgresql://dj@db.lan/odt3\nDB_PASSWORD=\"right\\$one\"  # the server's\n"
@@ -1878,7 +1890,7 @@ class LayoutTest(RecordedDocker):
         self.healthy("server")
         self.answers["/data/database.json"] = (0, '{"kind": "postgresql", "address": "postgresql://dj@db.lan:5432/odt3 '
                                                   '(password set)"}\n')
-        self.answers["--count-accounts"] = (2, "refused: the database refused the account or its password\n")
+        self.answers["--switch-only"] = (2, "refused: the database refused the account or its password\n")
         with mock.patch.dict(os.environ, {"OPENDMT3_DB_PASSWORD": "wrong"}):
             said, code = self.split("--database", "postgresql://dj@db.lan/odt3")
         self.assertEqual(code, 1)
@@ -1887,6 +1899,47 @@ class LayoutTest(RecordedDocker):
         with open(dmt3.ENV_FILE, encoding="utf-8") as f:
             self.assertEqual(f.read(), wrote)
         self.assertFalse([cmd for cmd in self.ran if cmd[-4:] == ["--force"] + list(dmt3.SPLIT_SERVICES)])
+
+    def test_a_volume_made_by_hand_is_the_servers_too(self):
+        # REPO-143: a server moved to another PC, its volumes made with docker volume create and filled, so without
+        # Compose's label, and .env without the database's lines. Before, a split that did not finish took the players'
+        # volume for one it had made and deleted it.
+        here = ["opendmt3_data", "opendmt3_mariadb", "opendmt3_postgresql", "other_data"]
+
+        def docker(cmd, capture=False, stdin=None):
+            if cmd[:3] == ["docker", "volume", "rm"]:
+                for name in cmd[3:]:
+                    here.remove(name)
+            if cmd[:3] == ["docker", "volume", "ls"]:
+                return 0, "" if "--filter" in cmd else "\n".join(here) + "\n"
+            return self.fake_run(cmd, capture)
+        with mock.patch.object(dmt3, "run", docker):
+            said, code = self.split()
+            self.assertIn("a PostgreSQL from before is still on Docker (the volume opendmt3_postgresql)", said)
+            # With its password, refused at the move: it stays.
+            self.healthy("db", "server")
+            dmt3.write_env({"DB_PASSWORD": "another"})
+            self.answers["--switch-only"] = (2, "refused: the database refused the account or its password\n")
+            said, code = self.split("--database", "postgresql")
+            self.assertEqual((code, "The server runs as before" in said, len(here)), (1, True, 4))
+            # And removed with the data, as the ones Compose made: no other server's.
+            with mock.patch.object(dmt3, "last_backup_out", return_value=None):
+                self.assertEqual(dmt3.cmd_remove(args_of("remove", "--delete-data", "--yes")), 0)
+        self.assertEqual(here, ["other_data"])
+
+    def test_a_split_of_a_server_without_data_says_none_has_moved(self):
+        # REPO-144: no start has served from the data folder, so the switch has nothing to move; the three do not come
+        # up. Before, the data was said to be in the database server by now, and .env kept the address that failed.
+        with open(dmt3.ENV_FILE, "w", encoding="utf-8") as f:
+            f.write("GAME_PORT=4725\n")
+        self.healthy("server")
+        self.answers["--switch-only"] = (0, "no data here yet: nothing to move into postgresql://dj@db.lan:5432/odt3\n")
+        with mock.patch.object(dmt3, "wait_healthy", lambda names, seconds: list(names) == ["server"]):
+            said, code = self.split("--database", "postgresql://dj@db.lan/odt3")
+        self.assertEqual(code, 1)
+        self.assertIn("did not come up apart. The server runs as before, one process.", said)
+        with open(dmt3.ENV_FILE, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "GAME_PORT=4725\n")
 
     def test_a_split_that_fails_gives_env_back_to_the_byte(self):
         # REPO-135: whatever its owner wrote in it and however. Before, a password with a quote ended the putting back in
@@ -2019,6 +2072,7 @@ class LayoutTest(RecordedDocker):
         # REPO-126: their own last lines, read before their containers are taken away. Before, "./dmt3 logs says why"
         # pointed to containers that were gone.
         self.healthy("db", "server", "game", "admin")
+        self.answers["/data/database.json"] = (0, '{"kind": "sqlite", "address": "/data/openDMT3.sqlite"}\n')
         self.answers["logs --no-log-prefix --tail 12 site"] = (0, "refused: the site's port 4730 is taken\n")
         real = dmt3.wait_healthy
         # The waits' own clock, a minute and a half a look.
@@ -2106,6 +2160,16 @@ class LayoutTest(RecordedDocker):
                 KeyboardInterrupt), dmt3.database_beside(False):
             self.fail("not waited for")
         self.assertEqual(last(), gone)
+        # Asked to end while the command runs: the same. Before, this process ended there and the container stayed.
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, lambda number, frame: self.fail(
+            "ended at once")))
+        for command in (lambda: dmt3.main(["backup"]), lambda: dmt3.main(["setup", "--no-start", "--address", "192.0.2.5"])):
+            del self.ran[:]
+            self.healthy()
+            with mock.patch.object(dmt3, "wait_healthy", lambda names, seconds: signal.raise_signal(signal.SIGTERM)), \
+                    self.assertRaises(KeyboardInterrupt):
+                command()
+            self.assertEqual(last(), gone)
         # A setup whose step fails, and one whose accounts cannot be counted.
         for step in ("mkdir", "--count-accounts"):
             del self.ran[:]

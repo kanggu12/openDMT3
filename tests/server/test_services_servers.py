@@ -463,6 +463,38 @@ class Cases:
         page.release()
         self.assertEqual(scores(), [1])
 
+    def test_a_backup_of_another_process_and_a_restore_wait_for_each_other_in_one_order(self):
+        # SERVICES-14: a backup (a terminal's --backup, say) that has read the accounts and not yet the plays when a
+        # restore empties both. Before, PostgreSQL ended one of the two as a deadlock; one that came to the plays after
+        # the restore had emptied them would have kept a backup without a play.
+        import sqlite3
+        from opendmt3.server.db import copy as dbcopy
+        from opendmt3.server.web import common
+        site, play, scores = self.two_services()
+        play(1)
+        name = backups.make(site.database, site.data_dir, "manual")
+        play(2)
+        other = db.open_database(site.database.config, made_by="test")
+        self.addCleanup(other.close)
+        restored, here, real = [], threading.current_thread(), dbcopy._batches
+        restore = threading.Thread(target=lambda: restored.append(common._restore(site, name)))
+
+        def batches(source, table, names, batch):
+            yield from real(source, table, names, batch)
+            if threading.current_thread() is here and table.name == "accounts":
+                # The restore comes to its emptying, and waits past the second after which PostgreSQL looks for a
+                # deadlock.
+                restore.start()
+                restore.join(3)
+        path = os.path.join(site.data_dir, "beside.sqlite")
+        with mock.patch.object(dbcopy, "_batches", batches):
+            dbcopy.export(other, path)
+            restore.join(60)
+        self.assertEqual((len(restored), scores()), (1, [1]))
+        file = sqlite3.connect(path)
+        self.addCleanup(file.close)
+        self.assertEqual(sorted(row[0] for row in file.execute("SELECT score FROM plays")), [1, 2])
+
     def test_no_idle_limit_of_the_server_ends_the_hold(self):
         # SERVICES-12: every limit on an idle transaction this server has, set low for the connection as the server's
         # admin may set it for all: the hold turns each off. Before, MariaDB's for a transaction that only reads was

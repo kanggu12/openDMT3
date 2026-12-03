@@ -468,7 +468,7 @@ class Cases:
         self.account("SNAP1")
         reader = self.database.connect()
         try:
-            reader.begin_snapshot()
+            reader.begin_snapshot(["accounts", "plays"])
             before = reader.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
             self.account("SNAP2")
             self.assertEqual(reader.execute("SELECT COUNT(*) FROM accounts").fetchone()[0], before)

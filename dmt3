@@ -627,18 +627,36 @@ def server_can_read(folder):
 ENV_ESCAPES = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "$": "$", '"': '"',
                "\\": "\\"}
 
+# A variable named in a value: $$, $NAME, ${NAME}, or ${NAME:-other} and ${NAME:+other}, each without its colon too.
+ENV_NAMED = (r"\$(?:(?P<bare>\$)|\{(?P<braced>[A-Za-z_]\w*)(?:(?P<empty>:)?(?P<how>[-+])(?P<other>[^}]*))?\}|"
+             r"(?P<plain>[A-Za-z_]\w*))")
 
-def env_read(value):
+
+def env_read(value, known=()):
     """A value of .env as Compose reads it: in single quotes as it is (but for a quote of its own, \\'), in double quotes
-    with its escapes, a plain one up to a # after a space; what follows the closing quote is a comment."""
+    with its escapes, a plain one up to a space and a #; what follows the closing quote is a comment. Outside single
+    quotes a $NAME or ${NAME} is that variable's value ($$ a $ of its own). known: the variables before it."""
+    def named(found):
+        if found.group("bare"):
+            return "$"
+        given = os.environ.get(found.group("braced") or found.group("plain"))
+        if given is None:
+            given = dict(known).get(found.group("braced") or found.group("plain"))
+        # With a colon an empty one counts as not set. -other: in the place of one not set; +other: of one that is.
+        there = bool(given) if found.group("empty") else given is not None
+        if found.group("how") and there == (found.group("how") == "+"):
+            return found.group("other")
+        return "" if found.group("how") == "+" else given or ""
     value = value.strip()
     found = re.match(r"'((?:[^'\\]|\\.)*)'", value) or re.match(r"'([^']*)'", value)
     if found:
         return found.group(1).replace("\\'", "'")
     found = re.match(r'"((?:[^"\\]|\\.)*)"', value)
     if found:
-        return re.sub(r"\\(.)", lambda m: ENV_ESCAPES.get(m.group(1), m.group(0)), found.group(1))
-    return re.split(r"\s+#", value, maxsplit=1)[0]
+        # In one pass: a $ an escape gives is never a variable's.
+        return re.sub(r"\\(?P<sign>.)|" + ENV_NAMED, lambda m: named(m) if m.group("sign") is None else
+                      ENV_ESCAPES.get(m.group("sign"), m.group(0)), found.group(1))
+    return re.sub(ENV_NAMED, named, value.partition(" #")[0].rstrip())
 
 
 def env_name(line):
@@ -655,7 +673,7 @@ def read_env():
         with open(ENV_FILE, encoding="utf-8-sig") as f:
             for line in f:
                 if env_name(line):
-                    out[env_name(line)] = env_read(line.partition("=")[2])
+                    out[env_name(line)] = env_read(line.partition("=")[2], out)
     except OSError:
         pass
     return out
@@ -731,7 +749,7 @@ def env_value(value):
 def write_env(values):
     """Set these variables in .env (others in it stay as they are, and so does the line of one that has its value
     already, however its owner wrote it); a value of None takes the variable out."""
-    lines, done = [], set()
+    lines, done, known = [], set(), {}
     try:
         # Read as read_env reads it; written back plain (no mark, a line feed a line), as Compose reads it too.
         with open(ENV_FILE, encoding="utf-8-sig") as f:
@@ -740,9 +758,12 @@ def write_env(values):
         old = []
     for line in old:
         name = env_name(line)
+        if name:
+            # As it reads here, with the ones before it.
+            known[name] = env_read(line.partition("=")[2], known)
         if name in values:
             done.add(name)
-            if values[name] is not None and env_read(line.partition("=")[2]) == values[name]:
+            if values[name] is not None and known[name] == values[name]:
                 lines.append(line)
             elif values[name] is not None:
                 lines.append("%s=%s" % (name, env_value(values[name])))
@@ -964,9 +985,10 @@ PUTTING_BACK = False
 
 @contextlib.contextmanager
 def stops_heard():
-    """While a move's steps run: the terminal closed (a lost SSH session) or this process asked to end stops them as
-    Ctrl-C does (KeyboardInterrupt), so what was begun is put back, never left half way. The putting back belongs inside
-    the block: a closed terminal says so twice (the shell, then the system), and only the first is for the steps."""
+    """While a move's steps run, or a command on a database started for it: the terminal closed (a lost SSH session) or
+    this process asked to end stops them as Ctrl-C does (KeyboardInterrupt), so what was begun is put back, never left
+    half way. The putting back belongs inside the block: a closed terminal says so twice (the shell, then the system),
+    and only the first is for the steps."""
     def asked(number, frame):
         for heard in before:
             signal.signal(heard, signal.SIG_IGN)
@@ -1133,15 +1155,16 @@ def cmd_setup(args):
     say("== the server image")
     if cmd_image(argparse.Namespace(build=getattr(args, "build", False), published=False)):
         die("could not get the server image (see above): ./dmt3 image says why again, ./dmt3 doctor checks Docker")
-    # The accounts are in the database beside the server, when it has one there: up for the steps (and the server).
-    began = start_beside()
-    try:
-        return set_up(args, began)
-    except BaseException:
-        # A step that failed, or Ctrl-C: the database started for them goes again (not once the server runs on it).
-        if began:
-            stop_beside()
-        raise
+    with stops_heard():
+        # The accounts are in the database beside the server, when it has one there: up for the steps (and the server).
+        began = start_beside()
+        try:
+            return set_up(args, began)
+        except BaseException:
+            # A step that failed, or Ctrl-C: the database started for them goes again (not once the server runs on it).
+            if began:
+                stop_beside()
+            raise
 
 
 def set_up(args, began):
@@ -1281,13 +1304,18 @@ def stop_beside():
 
 @contextlib.contextmanager
 def database_beside(running):
-    """The database beside the server there for a command, the server running or not (start_beside)."""
-    began = not running and start_beside()
-    try:
+    """The database beside the server there for a command, the server running or not (start_beside), and gone again
+    however the command ends."""
+    if running:
         yield
-    finally:
-        if began:
-            stop_beside()
+        return
+    with stops_heard():
+        began = start_beside()
+        try:
+            yield
+        finally:
+            if began:
+                stop_beside()
 
 
 def build_image():
@@ -1605,15 +1633,28 @@ VOLUMES = DATA_VOLUMES + ("edge-data", "edge-config")
 
 def project():
     """The Compose project's name, as Compose itself takes it: this shell's COMPOSE_PROJECT_NAME, then .env's, then the
-    files' own. Another name is another server, whose volumes are never this one's."""
-    return os.environ.get("COMPOSE_PROJECT_NAME") or read_env().get("COMPOSE_PROJECT_NAME") or PROJECT
+    files' own (one set but empty in the shell is no name, and .env's is not looked at then). Another name is another
+    server, whose volumes are never this one's."""
+    return os.environ.get("COMPOSE_PROJECT_NAME", read_env().get("COMPOSE_PROJECT_NAME")) or PROJECT
 
 
 def volumes(name=None):
-    """The volumes Docker has of this server's project (name: the project's, when .env no longer says it)."""
-    code, out = run(["docker", "volume", "ls", "-q", "--filter",
-                     "label=com.docker.compose.project=%s" % (name or project())], capture=True)
-    return out.split() if code == 0 else []
+    """The volumes Docker has of this server's project (name: the project's, when .env no longer says it): the ones with
+    Compose's label, and the ones of the server's names without it (made by hand, their data brought from another PC:
+    Compose uses them as its own)."""
+    name, found = name or project(), set()
+    for which in (["--filter", "label=com.docker.compose.project=%s" % name], []):
+        code, out = run(["docker", "volume", "ls", "-q"] + which, capture=True)
+        if code == 0:
+            found |= {volume for volume in out.split() if which or volume in ["%s_%s" % (name, own) for own in VOLUMES]}
+    return sorted(found)
+
+
+def has_volume(own):
+    """Whether Docker has this server's volume of that name (VOLUMES), whoever made it. True when Docker cannot say:
+    nothing is taken for new then."""
+    code, out = run(["docker", "volume", "ls", "-q"], capture=True)
+    return code != 0 or "%s_%s" % (project(), own) in out.split()
 
 
 def cmd_remove(args):
@@ -1858,8 +1899,7 @@ def layout_split(database=None):
         # One beside the server that .env no longer names: that one (its password is asked for below).
         theirs = next((kind for kind in BESIDE if in_database(BESIDE[kind][1], last)), theirs)
         database = kept or before.get(DATABASE_URL_ENV) or theirs
-    if database in BESIDE and database != kept and not before.get(DB_PASSWORD_ENV) and \
-            "%s_%s" % (project(), database) in volumes():
+    if database in BESIDE and database != kept and not before.get(DB_PASSWORD_ENV) and has_volume(database):
         # Its data is there with a password nothing here knows: the new one would be refused at every try.
         if in_database(BESIDE[database][1], last):
             die_wrapped("the server's players and plays are in the %s beside it (the volume %s_%s), and .env no longer "
@@ -1872,12 +1912,14 @@ def layout_split(database=None):
     say("openDMT3 server: game, site and admin apart, in 4 steps")
     # For the words and the putting back of one that does not finish: the step it is at; .env as it was; whether a
     # database ran beside the server before (by hand, too: .env does not say it then), and whether the volume is this
-    # command's; whether the data was in that database before, and whether this command's switch has moved it there.
+    # command's; whether the data was in that database before, whether a start had served from anywhere, and whether
+    # this command's switch has moved the data.
     at = {"step": 1, "env": env_kept(), "was_running": was_running, "ran": bool(run(
         ["docker", "ps", "-q", "--filter", "label=com.docker.compose.project=%s" % project(), "--filter",
          "label=com.docker.compose.service=db"], capture=True)[1].strip()),
-          "fresh": database in BESIDE and "%s_%s" % (project(), database) not in volumes(),
-          "there": in_database(BESIDE[database][1] if database in BESIDE else database, last), "switched": False}
+          "fresh": database in BESIDE and not has_volume(database),
+          "there": in_database(BESIDE[database][1] if database in BESIDE else database, last),
+          "served": last is not None, "switched": False}
     with stops_heard():
         try:
             return split_steps(database, before, was_running, at)
@@ -1994,13 +2036,9 @@ def split_steps(database, before, was_running, at):
         code, out = run(compose("run", "--rm", "-T", "--no-deps", SERVICE, "--switch-only"), capture=True)
         if code != 0:
             undo(*refused_line(out, "the switch failed"))
-        at["switched"] = not at["there"]
-        if at["there"]:
-            # Nothing to move, so nothing has signed in to it yet: the account and its password tried now, not by three
-            # services that start in vain.
-            code, out = run(count_accounts(), capture=True)
-            if code != 0:
-                undo(*refused_line(out, "the database did not take the account or its password"))
+        # Moved by this command. Without a record before it (no start yet, or an older version's) there may have been
+        # nothing to move: a later step that does not finish reads what the record says then (split_undone).
+        at["switched"] = at["served"] and not at["there"]
         # The switch's own words (its stdout), not its log's lines (each led by the moment it was written).
         moved = [line for line in out.strip().splitlines()
                  if line.strip() and not re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", line)]
@@ -2979,10 +3017,11 @@ def main(argv=None):
     if args.command == "setup" and asked_nothing(argv) and sys.stdin.isatty() and sys.stdout.isatty():
         # ./dmt3 setup alone, at a terminal: the wizard. With options, or from a script, it runs as before.
         door = FrontDoor()
-        try:
-            return wizard().run(door)
-        finally:
-            door.close()
+        with stops_heard():
+            try:
+                return wizard().run(door)
+            finally:
+                door.close()
     # A folder of the server's files alone (as releases up to 0.4.1 packed them for Linux and macOS, or a copy made
     # by hand): the tests and the launcher's build are a clone's, and saying so beats Python's word for a missing
     # folder.

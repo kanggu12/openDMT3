@@ -196,9 +196,15 @@ class SwitchOnlyTest(unittest.TestCase):
         code, _, err = self.said(settings_mod.Settings(self.data, argv=(), environ={}))
         self.assertEqual(code, 2)
         self.assertIn("the settings name no database server", err)
-        # A data folder no start has served from: nothing to move.
-        self.assertEqual(self.said(self.server)[:2], (0, "no data here yet: nothing to move into postgresql://dj@db"
-                                                         ":5432/odt3"))
+        # A data folder no start has served from: nothing to move, once the database took the account; before, one it
+        # refused was said to be fine, and what started on it next failed.
+        with mock.patch.object(dbcopy, "holds", lambda config: {"rows": 0}):
+            self.assertEqual(self.said(self.server)[:2], (0, "no data here yet: nothing to move into postgresql://dj@db"
+                                                             ":5432/odt3"))
+        wrong = mock.Mock(side_effect=db_errors.Error("the database refused the account or its password"))
+        with mock.patch.object(dbcopy, "holds", wrong):
+            self.assertEqual(self.said(self.server), (2, "", "refused: the database refused the account or its "
+                                                             "password"))
         # Its SQLite file served from: moved, once the server answers (the start's wait, said once), in one try.
         path = switch.sqlite_file(self.data)
         serving = db.connect(path)
@@ -241,10 +247,19 @@ class SwitchOnlyTest(unittest.TestCase):
             code, out, err = self.said(self.server)
         self.assertEqual((code, out, err), (2, "", "refused: not moved to postgresql://dj@db:5432/odt3: that "
                                                     "database holds data"))
-        # The data there already: nothing to move.
-        switch.record(self.data, wanted)
-        self.assertEqual(self.said(self.server)[:2], (0, "the data is in postgresql://dj@db:5432/odt3 already: "
-                                                         "nothing to move"))
+        # The last run on another database server, neither with any data: a first start on one named by mistake. Before,
+        # a traceback.
+        switch.record(self.data, dbconfig.parse("postgresql://dj@other/odt3"))
+        with mock.patch.object(dbcopy, "holds", lambda config: {"rows": 0}):
+            self.assertEqual(self.said(self.server), (0, "no data here yet: nothing to move into postgresql://dj@db:5432"
+                                                         "/odt3", ""))
+        self.assertEqual(switch.in_use(self.data)["address"], "postgresql://dj@db:5432/odt3 (no password)")
+        # The data there already: nothing to move, the account tried all the same.
+        with mock.patch.object(dbcopy, "holds", lambda config: {"rows": 12}):
+            self.assertEqual(self.said(self.server)[:2], (0, "the data is in postgresql://dj@db:5432/odt3 already: "
+                                                             "nothing to move"))
+        with mock.patch.object(dbcopy, "holds", wrong):
+            self.assertEqual(self.said(self.server)[0], 2)
 
     def test_a_server_that_never_answers_costs_no_backup(self):
         # SPLIT-28: the address reaches nothing for the whole wait: plain words with the next step, not the driver's,
@@ -324,6 +339,19 @@ def _server_case(kind):
             self.assertEqual(self.logins(), ["BOSS", "NOVA"])
             # Again: there already.
             self.assertIn("already: nothing to move", self.run_command("--switch-only")[1])
+            # With a wrong password: refused, the same on a data folder no start has served from.
+            wrong = dict(self.environ(), OPENDMT3_DB_PASSWORD="wrong-one")
+            for data in (self.data, tempfile.mkdtemp()):
+                self.addCleanup(shutil.rmtree, data, True)
+                with mock.patch.object(self, "environ", lambda: wrong), mock.patch.object(self, "data", data):
+                    code, said, err = self.run_command("--switch-only")
+                self.assertEqual((code, said), (2, ""), err)
+                self.assertIn("refused: ", err)
+            # One the server does not have yet, for a new data folder: the first start makes it.
+            self.data = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, self.data, True)
+            self.address = self.address.replace("/" + self.config.name, "/%s_none" % self.config.name)
+            self.assertEqual(self.run_command("--switch-only")[::2], (0, ""))
 
     ServerFirstAccountTest.__name__ = ServerFirstAccountTest.__qualname__ = "%sFirstAccountTest" % {
         "postgresql": "PostgreSQL", "mysql": "MySQL", "mariadb": "MariaDB"}[kind]

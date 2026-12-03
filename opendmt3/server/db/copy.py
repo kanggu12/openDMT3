@@ -42,7 +42,7 @@ def export(database, path, batch=BATCH):
         if version != db.VERSION:
             raise CopyError("the database is of version %s; this server backs up version %d" % (version, db.VERSION))
         out, total = [], 0
-        source.begin_snapshot()
+        source.begin_snapshot([table.name for table in _tables(version)])
         try:
             target.execute("BEGIN")
             for table in _tables(version):

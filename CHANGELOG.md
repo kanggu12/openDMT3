@@ -41,8 +41,7 @@ Valkey. One process stays the default, and the simple way.
   in `.env`, the server's own checks passed before it is kept; a step that does not pass leaves the server as it was),
   `./dmt3 cache` says how it answers, `./dmt3 cache off` takes it away, and the Server tab gives the command. On
   Kubernetes the chart runs a Valkey of its own beside the server (`cache.valkey.enabled`, its password the chart's or a
-  Secret of yours) or names yours. The image and
-  the packages carry the cache's driver (redis-py 8.1.0).
+  Secret of yours) or names yours. The image and the packages carry the cache's driver (redis-py 8.1.0).
 - On the server's command line, in the terminal's language: `--count-accounts`, `--switch-only` and `--cache-check`.
 
 ### Fixed
@@ -53,8 +52,9 @@ Valkey. One process stays the default, and the simple way.
 - A server started first on an empty database named by mistake starts on the right one, empty too, once the settings
   name it; it was refused as if the players were in the first.
 - A ban, a new password and a change of MAX points are each kept whole with their line in the change log, or not at all.
-- `./dmt3` reads `.env` as Docker Compose does (double quotes with their escapes, a comment after a value, `export`), and
-  a line whose value a command does not change stays as you wrote it.
+- `./dmt3` reads `.env` as Docker Compose does (double quotes with their escapes, a variable's name, a comment after a
+  value, `export`), and a line whose value a command does not change stays as you wrote it.
+- On PostgreSQL, a backup made by a command while a restore runs holds every play of its moment.
 - `./dmt3 remove` with `COMPOSE_PROJECT_NAME` in `.env` names this server's volumes; it named those of a server of the
   usual name. `./dmt3 expose --off` takes Caddy away and no other container of the project.
 
