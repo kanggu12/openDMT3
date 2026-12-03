@@ -236,11 +236,12 @@ class Accounts:
                 raise AccountError("the ID %s is taken" % login_id, "error.account.taken", login_id=login_id)
             now = int(time.time())
             # The card is dealt as the account is made: it dates from then.
-            # Each name with its key beside it (fold): the keys are what every backend compares and orders by.
-            self.db.execute(
-                "INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card, is_admin, created_at,"
-                " card_since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (login_id, fold(login_id), secret, name, fold(name), self._new_card(), int(bool(is_admin)), now, now))
+            # Each name with its key beside it (fold): the keys are what every backend compares and orders by. Its number
+            # is one no account had (the change log and others' races go on naming a deleted one's).
+            db.insert_new(self.db, "accounts", "account_id", {
+                "login_id": login_id, "login_key": fold(login_id), "password": secret, "dj_name": name,
+                "dj_key": fold(name), "card": self._new_card(), "is_admin": int(bool(is_admin)), "created_at": now,
+                "card_since": now})
             self._log(who, "made the account %s" % login_id, login_id)
             # A new player in the lists of every player (the API's players with their cards).
             changed(self.db)
@@ -260,11 +261,11 @@ class Accounts:
                 raise AccountError("the ID %s is taken" % login_id, "error.account.taken", login_id=login_id)
             now = int(time.time())
             # Each name with its key beside it (fold), and the card dated from now, as create() makes an account.
-            self.db.execute(
-                "INSERT INTO accounts (login_id, login_key, password, dj_name, dj_key, card, is_admin, disabled, held,"
-                " created_at, card_since, home_provider, admin_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (login_id, fold(login_id), NO_PASSWORD, dj_name, fold(dj_name), self._new_card(), int(bool(is_admin)),
-                 int(bool(held)), int(bool(held)), now, now, provider_key, admin_from))
+            db.insert_new(self.db, "accounts", "account_id", {
+                "login_id": login_id, "login_key": fold(login_id), "password": NO_PASSWORD, "dj_name": dj_name,
+                "dj_key": fold(dj_name), "card": self._new_card(), "is_admin": int(bool(is_admin)),
+                "disabled": int(bool(held)), "held": int(bool(held)), "created_at": now, "card_since": now,
+                "home_provider": provider_key, "admin_from": admin_from})
             self._log(who, ("made the account %s for a person of %s, held for an admin" if held else
                             "made the account %s for a person of %s") % (login_id, provider_key), login_id)
             changed(self.db)

@@ -294,8 +294,10 @@ class MembersTest(CrewBase):
         for table in ("crew_members", "crew_invites", "crew_points"):
             self.assertEqual(self.db.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0], 0, table)
         self.assertEqual(self.lines(crew)[-1], "disbanded the crew MADE UP")
-        # Its members are free to make or join another.
-        self.made("RIO", "AGAIN")
+        # Its members are free to make or join another, which has none of its lines or its races: a number of its own.
+        again = self.made("RIO", "AGAIN")
+        self.assertGreater(again, crew)
+        self.assertEqual(self.lines(again)[0], "made the crew AGAIN")
 
     def test_a_banned_member_keeps_their_place_out_of_sight(self):
         crew = self.made(members=("RIO",))

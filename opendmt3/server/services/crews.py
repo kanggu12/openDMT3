@@ -128,7 +128,7 @@ class Crews:
         row = self.db.execute("SELECT login_id FROM accounts WHERE id = ?", (account_id,)).fetchone()
         return row[0] if row else str(account_id)
 
-    def _members(self, crew_id):
+    def held(self, crew_id):
         """How many members a crew has in all: a banned one keeps their place (an admin may enable them again)."""
         return self.db.execute("SELECT COUNT(*) FROM crew_members WHERE crew_id = ?", (crew_id,)).fetchone()[0]
 
@@ -170,10 +170,10 @@ class Crews:
             if self._name_taken(name):
                 raise CrewError("the name %s is taken" % name, "error.crew.taken", name=name)
             # The basic plate and pattern (the game's first after "no crew") until the leader picks.
-            # The crew's number on every backend (db.insert_id).
-            crew_id = db.insert_id(self.db, "INSERT INTO crews (name, name_key, plate, pattern, members_most,"
-                                            " created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                                   (name, name_key(name), cards.CREW_PLATE, cards.CREW_PATTERN, MEMBERS_MOST, now))
+            # A number no crew had: the races against a crew and its lines in the change log outlive it.
+            crew_id = db.insert_new(self.db, "crews", "crew_id", {
+                "name": name, "name_key": name_key(name), "plate": cards.CREW_PLATE, "pattern": cards.CREW_PATTERN,
+                "members_most": MEMBERS_MOST, "created_at": now})
             self.db.execute("INSERT INTO crew_members (account_id, crew_id, role, joined_at) VALUES (?, ?, ?, ?)",
                             (account_id, crew_id, LEADER, now))
             # Invites to other crews are moot now: a player in a crew is invited by none.
@@ -223,7 +223,7 @@ class Crews:
         with db.immediate(self.db):
             row = self._crew(crew_id)
             # Counted inside the transaction: a member joining at the same moment is counted too.
-            if value is None or value < self._members(crew_id):
+            if value is None or value < self.held(crew_id):
                 raise CrewError("a crew holds 1 to %d members, and not fewer than it has" % MEMBERS_MOST_MAX,
                                 "error.crew.most", most=MEMBERS_MOST_MAX)
             self.db.execute("UPDATE crews SET members_most = ? WHERE id = ?", (value, crew_id))
@@ -248,7 +248,7 @@ class Crews:
                 raise CrewError("%s is in a crew already" % target["dj_name"], "error.crew.in_crew",
                                 dj=target["dj_name"])
             # A full crew cannot take the player in, so it does not ask them.
-            if self._members(crew_id) >= crew["members_most"]:
+            if self.held(crew_id) >= crew["members_most"]:
                 raise CrewError("the crew is full (%d members)" % crew["members_most"], "error.crew.full",
                                 most=crew["members_most"])
             kept = self.db.execute("SELECT at, declined_at FROM crew_invites WHERE crew_id = ? AND account_id = ?",
@@ -336,7 +336,7 @@ class Crews:
             if self.of(account_id) is not None:
                 raise CrewError("you are in a crew already", "error.crew.you_in_crew")
             # Counted inside the transaction: of two players taking the last place at once, one gets it.
-            if self._members(crew_id) >= crew["members_most"]:
+            if self.held(crew_id) >= crew["members_most"]:
                 raise CrewError("the crew is full (%d members)" % crew["members_most"], "error.crew.full",
                                 most=crew["members_most"])
             self.db.execute("INSERT INTO crew_members (account_id, crew_id, role, joined_at) VALUES (?, ?, ?, ?)",
@@ -605,10 +605,11 @@ class Crews:
         """A crew's members with their points for it, by those points (the leader first among equals, then the longest
         member), each with their account's columns for their card; a banned one only for an admin (`everyone`)."""
         return self.db.execute(
-            "SELECT a.*, m.role, m.joined_at, COALESCE(p.points, 0) AS crew_points FROM crew_members AS m"
+            # Each member's points from the index that holds them (crew_points_by_member): a member's thousand rows are read
+            # in a fraction of a millisecond, where the crew's rows grouped were each looked up in the table.
+            "SELECT a.*, m.role, m.joined_at, (SELECT COALESCE(SUM(p.points), 0) FROM crew_points AS p"
+            " WHERE p.account_id = a.id AND p.crew_id = ?) AS crew_points FROM crew_members AS m"
             " JOIN accounts AS a ON a.id = m.account_id"
-            " LEFT JOIN (SELECT account_id, SUM(points) AS points FROM crew_points WHERE crew_id = ?"
-            " GROUP BY account_id) AS p ON p.account_id = a.id"
             " WHERE m.crew_id = ? AND (? OR a.disabled = 0)"
             " ORDER BY crew_points DESC, m.role = 'leader' DESC, m.joined_at, a.id",
             (crew_id, crew_id, int(bool(everyone)))).fetchall()
