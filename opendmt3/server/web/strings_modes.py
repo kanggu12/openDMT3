@@ -158,6 +158,8 @@ TEXT = {
                               "미션도 함께 지워집니다. 플레이어의 클리어 기록은 남습니다."),
     # What was done.
     "admin.missions.done.shown": ("{set} is in the game.", "{set} 세트를 게임에 표시했습니다."),
+    "admin.missions.done.ready": ("{set} is switched on, but not in the game yet ({why}).",
+                                  "{set} 세트의 표시를 켰습니다. 아직 게임에는 없습니다({why})."),
     "admin.missions.done.hidden": ("{set} is hidden.", "{set} 세트를 숨겼습니다."),
     "admin.missions.done.made": ("Made {set}.", "{set} 세트를 만들었습니다."),
     "admin.missions.done.copied": ("Copied as a set of your own: {set}.", "내 세트로 복사했습니다: {set}"),
@@ -165,7 +167,11 @@ TEXT = {
     "admin.missions.done.removed": ("Removed {set}.", "{set} 세트를 지웠습니다."),
     "admin.missions.done.mission": ("Saved the mission {mission}.", "{mission} 미션을 저장했습니다."),
     "admin.missions.done.mission_removed": ("Removed the mission.", "미션을 지웠습니다."),
+    "admin.missions.gone": ("That mission was changed or removed meanwhile. Nothing was removed now.",
+                            "그 미션은 그사이 바뀌었거나 지워졌습니다. 지금 지운 것은 없습니다."),
     # A mission's form.
+    "admin.mission.gone": ("This mission was changed or removed meanwhile. Save to add what you typed as a new one.",
+                           "이 미션은 그사이 바뀌었거나 지워졌습니다. 저장하면 입력한 내용이 새 미션으로 추가됩니다."),
     "admin.mission.new": ("New mission", "새 미션"),
     "admin.mission.back": ("← {set}", "← {set}"),
     "admin.mission.stages": ("Stages", "스테이지"),

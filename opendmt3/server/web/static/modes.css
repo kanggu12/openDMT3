@@ -15,7 +15,9 @@
 .card.k-list.mission-set > .band-head:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 52px; }
 .card.k-list.mission-set > .band-head.covered:first-child { grid-template-columns: 128px minmax(0, 1fr) auto; padding: 0 var(--pad-x) 0 0; }
 .card.k-list.mission-set > .band-head.badged:first-child { grid-template-columns: 48px minmax(0, 1fr) auto; min-height: 72px; }
+/* (The band of a picture has no padding of its own above and below: a title of two lines keeps its own.) */
 .mission-set .set-title { display: grid; gap: 4px; min-width: 0; }
+.mission-set .covered > .set-title { padding: 10px 0; }
 .mission-set .band-note { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; font-variant-numeric: tabular-nums; }
 .mission-set .band-note .tag { margin: 0; }
 .set-count { font: 800 17px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--chalk); }
@@ -51,8 +53,6 @@
 .effect { display: inline-block; padding: 1px 6px; font: 700 11px/1.45 var(--text-face); letter-spacing: 0.03em; white-space: nowrap;
           color: var(--cyan); background: rgba(95, 211, 255, 0.1); }
 .mission-discs { display: inline-flex; gap: 4px; }
-.disc { display: block; flex: none; }
-.disc.none { box-sizing: border-box; border: 1px solid var(--slot-edge); border-radius: 50%; background: radial-gradient(circle, var(--slot-edge) 0 16%, transparent 17%); }
 /* The right end: the reader's best, or what the first clear earns. */
 .mission-end { display: grid; justify-items: end; gap: 4px; text-align: right; }
 .mission-end .won { display: inline-flex; gap: 6px; }
@@ -121,6 +121,8 @@
 .sets-list td { vertical-align: middle; }
 .set-name { font-weight: 600; }
 .set-cell { display: flex; align-items: center; gap: 14px; }
+/* A title of one long word breaks rather than pushes the row past the page. */
+.set-cell > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .sets-list .set-cover { flex: none; width: 80px; height: 45px; }
 .set-cover.none { display: grid; place-items: center; color: var(--ash); background: var(--slot); box-shadow: inset 0 0 0 1px var(--slot-edge); }
 .sets-list tr.off .set-cover { filter: grayscale(1) brightness(0.6); }

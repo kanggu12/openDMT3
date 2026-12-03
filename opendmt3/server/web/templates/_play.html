@@ -20,8 +20,9 @@
    reader (drawn only where the game said them). #}
 {% macro judged(p) %}{% if p.judged %}{% set said = w("play.judged", accuracy=p.accuracy, **p.judged) %}<span class="judged" role="img" aria-label="{{ said }}" title="{{ said }}">{% for key in ("max", "cool", "good", "miss", "break") %}{% if p.judged[key] %}<i class="{{ key }}" style="flex-grow: {{ p.judged[key] }}"></i>{% endif %}{% endfor %}</span>{% endif %}{% endmacro %}
 
-{# A CLUB set's stages in the order they were played: each one's disc, a way to its song, its score in its tip. #}
-{% macro stages(p) %}{% if p.stages %}<span class="stages">{% for s in p.stages %}<a href="/songs/{{ s.song }}" title="{{ s.title }} · {{ '{:,}'.format(s.score) }}"><img src="/jackets/{{ s.song }}.png" alt="{{ s.title }}" width="32" height="32" loading="lazy"></a>{% endfor %}</span>{% endif %}{% endmacro %}
+{# A CLUB set's stages in the order they were played: each one's disc (its ring without its picture), a way to its song, its
+   score in its tip. #}
+{% macro stages(p) %}{% if p.stages %}<span class="stages">{% for s in p.stages %}<a href="/songs/{{ s.song }}" title="{{ s.title }} · {{ '{:,}'.format(s.score) }}">{% if has_jacket(s.song) %}<img src="/jackets/{{ s.song }}.png" alt="{{ s.title }}" width="32" height="32" loading="lazy">{% else %}<span class="disc none" role="img" aria-label="{{ s.title }}"></span>{% endif %}</a>{% endfor %}</span>{% endif %}{% endmacro %}
 
 {# The right end of a play's row: its trophy and rank before its score (after: what stands under the score, a record's
    gain). #}

@@ -233,7 +233,7 @@ def _records_drawn(app, box, dj):
             if i:
                 # One play each, parted by the card's faint lines, as PLAY's last game has them.
                 widgets.divider(card.body, ui, pady=8)
-            def chart(line, combo, item=item):
+            def facts(line, combo, item=item):
                 words = " · ".join(part for part in (chart_words(w, item), combo) if part)
                 tk.Label(line, text=words, font=ui.fonts.small, fg=theme.MUTED, bg=line.cget("bg")).pack(side="left")
-            play_line(card.body, ui, w, item, chart)
+            play_line(card.body, ui, w, item, facts)

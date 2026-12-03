@@ -535,7 +535,10 @@ body.lang-en .dj-name { font: 400 28px/1.15 var(--wide); }
 .plays li { display: grid; grid-template-columns: 1fr auto auto; column-gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--seam); }
 .plays li:last-child { border-bottom: 0; }
 .plays .song { font-weight: 600; overflow-wrap: anywhere; }
-.plays .muted { grid-column: 1; font-size: 13px; }
+/* A name of Hangul whole on its line, on the English pages too. */
+.plays .muted { grid-column: 1; font-size: 13px; word-break: keep-all; }
+/* A DJ's name in one piece. */
+.plays .muted a { white-space: nowrap; }
 .plays .score { grid-column: 2; grid-row: 1 / span 2; align-self: center; font: 800 17px/1 var(--text-face);
                 font-variant-numeric: tabular-nums; color: var(--score); }
 /* A new record's gain over the best it beat, small under its score. */
@@ -583,7 +586,10 @@ body.lang-en .dj-name { font: 400 28px/1.15 var(--wide); }
 .stages { display: inline-flex; gap: 4px; }
 .table td .stages a:not(.btn)::after { content: none; }
 .plays .stages { grid-column: 1; margin-top: 6px; }
-.stages img { display: block; width: 32px; height: 32px; }
+.stages img, .stages .disc { display: block; width: 32px; height: 32px; }
+/* A song's disc, and the ring in its place without its picture. */
+.disc { display: block; flex: none; }
+.disc.none { box-sizing: border-box; border: 1px solid var(--slot-edge); border-radius: 50%; background: radial-gradient(circle, var(--slot-edge) 0 16%, transparent 17%); }
 /* Two boards side by side: the widest DJ name, its figures and the day on one line within the card. */
 @media (min-width: 761px) {
   .charts:not(.set) .board td, .charts:not(.set) .board th { padding-left: 7px; padding-right: 7px; }

@@ -46,7 +46,7 @@
         {% elif crew %}<b class="set-count">{{ w("missions.of", n=s.missions|selectattr("done")|list|length, of=s.missions|length) }}</b>{% endif %}
       </div>
       {% if s.words %}<p class="set-words">{{ s.words if s.source == "admin" else w("missions.words." ~ s.key) }}</p>{% endif %}
-      {% for m in s.missions %}{{ row(m, loop.index, jackets, s.kind) }}{% endfor %}
+      {% for m in s.missions %}{{ row(m, loop.index, s.kind) }}{% endfor %}
       {% if s.kind == "crew" and s.source == "week" %}
       <p class="set-foot">{% if crew %}{{ w("missions.bonus.each", n=found.crew_bonus) }}{% else %}{{ w("missions.crew.none") }} <a href="/crews">{{ w("missions.crew.go") }}</a>{% endif %}</p>
       {% endif %}

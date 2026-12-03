@@ -67,9 +67,10 @@ def _sets(site, connection, now):
         own = store.sets(songs, now)
         cleared = store.cleared_by([m["number"] for each in own for m in each["missions"]])
         return {"shown": [_set(songs, each, cleared) for each in own], "own": own}
-    # The day: a special set of an admin's starts and ends on one.
-    day = activity._day_start(now)
-    return site.lists.get(connection, ("missions", activity.week_start(now), day, stamp), make, newest=NEWEST_CLEAR)
+    # How many of the moments a special set starts or ends at have gone by: the lists are others from each on.
+    gone = sum(moment <= now for row in connection.execute(
+        "SELECT starts, ends FROM mission_sets WHERE starts IS NOT NULL AND ends IS NOT NULL") for moment in row)
+    return site.lists.get(connection, ("missions", activity.week_start(now), gone, stamp), make, newest=NEWEST_CLEAR)
 
 
 def _cleared(row):
@@ -85,9 +86,8 @@ def level_of(site, player):
 
 
 def songs_there(site):
-    """What the server has read for the missions: the songs' pictures, the sets' (their numbers), and POP's charts at all."""
-    return {"jackets": os.path.isdir(os.path.join(site.data_dir, cat.JACKETS)),
-            "set_pictures": sorted(cards.numbers(cards.load(site.data_dir), cards.MISSION)),
+    """What the server has read for the missions: the sets' pictures (their numbers), and POP's charts at all."""
+    return {"set_pictures": sorted(cards.numbers(cards.load(site.data_dir), cards.MISSION)),
             "charts": any(any(song.get("speed") or ()) for song in cat.load(site.data_dir).values())}
 
 
@@ -161,13 +161,18 @@ def admin_sets(site, now=None):
 
 
 def figures(site, now=None):
-    """What the players did with the missions, in all: how many cleared one at least, and the clears of this week."""
+    """What the players (a banned one aside, as everywhere) did with the missions: how many cleared one at least, and this
+    week's clears, a DJ's of a mission counted once as a set's own are."""
     connection = site.connect()
     try:
-        row = connection.execute(
-            "SELECT COUNT(DISTINCT account_id) AS players, COALESCE(SUM(CASE WHEN at >= ? THEN 1 ELSE 0 END), 0) AS week"
-            " FROM mission_clears", (activity.week_start(time.time() if now is None else now),)).fetchone()
-        return {"players": row["players"], "clears_week": int(row["week"])}
+        players = connection.execute(
+            "SELECT COUNT(DISTINCT c.account_id) FROM mission_clears AS c JOIN accounts AS a ON a.id = c.account_id"
+            " WHERE a.disabled = 0").fetchone()[0]
+        week = connection.execute(
+            "SELECT COUNT(*) FROM (SELECT DISTINCT c.account_id, c.mission FROM mission_clears AS c JOIN accounts AS a"
+            " ON a.id = c.account_id WHERE a.disabled = 0 AND c.at >= ?) AS cleared",
+            (activity.week_start(time.time() if now is None else now),)).fetchone()[0]
+        return {"players": players, "clears_week": week}
     finally:
         connection.close()
 
@@ -195,10 +200,11 @@ def charts(site):
 
 
 def _race(row, crews):
-    """One race: whose, against whom (a crew of this server by its number while it is here), and how it ended."""
+    """One race: whose ("listed": a DJ with a page, as a banned one is not), against whom (a crew of this server by its number
+    while it is here), and how it ended."""
     crew = row["opponent"] - races.CREWS_FROM if row["kind"] == cm.CREW_RACE and row["opponent"] >= races.CREWS_FROM else None
     return {"at": row["at"], "player": row["account_id"], "dj_name": row["dj_name"],
-            "kind": "crew" if row["kind"] == cm.CREW_RACE else "member",
+            "listed": not row["disabled"], "kind": "crew" if row["kind"] == cm.CREW_RACE else "member",
             "opponent": {"name": row["opponent_name"], "crew": crew if crew in crews else None,
                          "player": row["opponent"] if row["kind"] == cm.MEMBER_RACE else None},
             "won": bool(row["won"]), "score": row["score"], "opponent_score": row["opponent_score"]}
@@ -254,10 +260,10 @@ def dj_modes(site, player):
         won, lost = races.Races(connection).totals(account_id=player)
         store = missions.Missions(connection)
         rows = store.recent(player, CLEARS_SHOWN)
-        count = connection.execute("SELECT COUNT(DISTINCT mission) FROM mission_clears WHERE account_id = ?",
-                                   (player,)).fetchone()[0]
+        count, every = connection.execute("SELECT COUNT(DISTINCT mission), COUNT(*) FROM mission_clears WHERE account_id = ?",
+                                          (player,)).fetchone()
     finally:
         connection.close()
-    return {"races": {"won": won, "lost": lost}, "missions": count,
+    return {"races": {"won": won, "lost": lost}, "missions": count, "clears_all": every,
             "clears": [dict(_cleared(row), mission=row["mission"], title=row["title"],
                             kind=KIND_NAMES.get(row["kind"], "challenge")) for row in rows]}

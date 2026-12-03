@@ -8,7 +8,8 @@
   {% if not songs %}
   <p class="page-note muted">{{ w("admin.missions.no_songs") }} <a href="/admin/server#song-list">{{ w("admin.missions.no_songs.go") }}</a></p>
   {% else %}
-  <form method="post" class="mission-form" novalidate data-mission>
+  {# A mission that is gone meanwhile is added as a new one. #}
+  <form method="post" action="/admin/crews/missions/{{ set.key }}/{{ mission.id if mission else 'new' }}" class="mission-form" novalidate data-mission>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {# What it is called (and for how many of a crew) beside what a clear earns, the first one and each after it. #}
     <div class="mission-top">
@@ -82,7 +83,7 @@
       {% set on = name in typed.needs %}{% set side = w("admin.mission.at_most" if name.endswith("_most") else "admin.mission.at_least") %}
       <div class="need-plate field">
         <label class="choice need-choice"><input type="checkbox" name="need_{{ name }}" value="1"{% if on %} checked{% endif %}><span class="need-face"><span class="need-name">{{ w("admin.mission.need." ~ name) }}{% if name not in flags %} <small>{{ side }}</small>{% endif %}</span><span class="choice-tick">{{ icon("tick") }}</span></span></label>
-        {% if name not in flags %}<input class="need-value" type="number" name="least_{{ name }}" step="1" min="{{ 0 if name.endswith('_most') else 1 }}" max="{{ most }}" value="{{ typed.needs[name] if on else need_starts[name] }}" inputmode="numeric" aria-label="{{ w('admin.mission.need.' ~ name) }} {{ side }}" data-missing="{{ w('admin.mission.number.missing') }}" data-invalid="{{ w('admin.mission.number.invalid', least=0 if name.endswith('_most') else 1, most='{:,}'.format(most)) }}">{% endif %}
+        {% if name not in flags %}<input class="need-value" type="number" name="least_{{ name }}" step="1" min="1" max="{{ most }}" value="{{ typed.needs[name] if on else need_starts[name] }}" inputmode="numeric" aria-label="{{ w('admin.mission.need.' ~ name) }} {{ side }}" data-missing="{{ w('admin.mission.number.missing') }}" data-invalid="{{ w('admin.mission.number.invalid', least=1, most='{:,}'.format(most)) }}">{% endif %}
       </div>
       {% endfor %}
     </div>
@@ -92,7 +93,7 @@
   </form>
 
   {# The sheet of songs: found by title or composer, each with its disc and POP's levels; one press picks it for the stage. #}
-  <dialog class="song-sheet" id="song-sheet" aria-labelledby="song-sheet-title" data-jackets="{{ '1' if jackets }}" data-change="{{ w('admin.mission.change') }}" data-level="{{ w('missions.level', n='0') }}">
+  <dialog class="song-sheet" id="song-sheet" aria-labelledby="song-sheet-title" data-change="{{ w('admin.mission.change') }}" data-level="{{ w('missions.level', n='0') }}">
     <div class="song-sheet-head"><h2 id="song-sheet-title"></h2>
       <span class="field-slot marked"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg><input type="search" placeholder="{{ w('admin.mission.find') }}" aria-label="{{ w('admin.mission.find') }}" autocomplete="off"></span>
       <button class="btn small" type="button" data-close>{{ w("common.cancel") }}</button></div>

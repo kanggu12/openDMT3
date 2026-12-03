@@ -26,7 +26,7 @@
     <div id="missions" class="card wide k-list">
       <h3>{{ w("admin.set.missions") }}</h3>
       {% if not own and set.words %}<p class="set-words">{{ set.words }}</p>{% endif %}
-      {% if set.missions %}<ol class="mission-lines{{ ' own' if own }}">{% for m in set.missions %}{{ line(m, loop.index, jackets, set) }}{% endfor %}</ol>
+      {% if set.missions %}<ol class="mission-lines{{ ' own' if own }}">{% for m in set.missions %}{{ line(m, loop.index, set) }}{% endfor %}</ol>
       {% else %}<p class="muted">{{ w("admin.set.missions.none") }}</p>{% endif %}
     </div>
     {% if own %}

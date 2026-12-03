@@ -12,7 +12,7 @@
   </div>
   <ol class="mission-stages">
     {% for s in course.stages %}
-    <li>{{ disc(s, 48, jackets) }}<div class="stage-words"><a href="{{ players }}/songs/{{ s.song }}">{{ s.title }}</a><span class="stage-chart">{{ chart(s) }}{% if s.effects %} {{ effects(s.effects) }}{% endif %}</span></div><span class="score">{{ "{:,}".format(s.score) }}</span></li>
+    <li>{{ disc(s, 48) }}<div class="stage-words"><a href="{{ players }}/songs/{{ s.song }}">{{ s.title }}</a><span class="stage-chart">{{ chart(s) }}{% if s.effects %} {{ effects(s.effects) }}{% endif %}</span></div><span class="score">{{ "{:,}".format(s.score) }}</span></li>
     {% endfor %}
   </ol>
   {% else %}<p class="muted">{{ w("race.course.none") }}</p>{% endif %}
@@ -23,7 +23,7 @@
   <ul class="races">
     {% for r in crew.race.recent %}
     <li><span class="race-end{{ ' win' if r.won }}" lang="en">{{ w("race.win" if r.won else "race.lose") }}</span>
-      <span class="race-who"><span class="race-names"><a href="{{ players }}/dj/{{ r.player }}">{{ r.dj_name }}</a><i>{{ w("race.against") }}</i>{% if r.opponent.crew %}<a href="/{{ 'admin/' if admin_page }}crews/{{ r.opponent.crew }}">{{ r.opponent.name }}</a>{% else %}{{ r.opponent.name }}{% endif %}</span><span class="race-when">{{ r.at|when }}</span></span>
+      <span class="race-who"><span class="race-names">{% if r.listed %}<a href="{{ players }}/dj/{{ r.player }}">{{ r.dj_name }}</a>{% else %}{{ r.dj_name }}{% endif %}<i>{{ w("race.against") }}</i>{% if r.opponent.crew %}<a href="/{{ 'admin/' if admin_page }}crews/{{ r.opponent.crew }}">{{ r.opponent.name }}</a>{% else %}{{ r.opponent.name }}{% endif %}</span><span class="race-when">{{ r.at|when }}</span></span>
       <span class="race-scores"><b>{{ "{:,}".format(r.score) }}</b><span>{{ "{:,}".format(r.opponent_score) }}</span></span></li>
     {% endfor %}
   </ul>

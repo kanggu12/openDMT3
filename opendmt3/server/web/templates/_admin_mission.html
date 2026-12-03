@@ -14,11 +14,11 @@
 
 {# A mission's line on its set's page: what it is, what each clear earns, how many players cleared it, and for an admin's
    set the ways to change it and to take it away. #}
-{% macro line(m, place, jackets, s) %}
+{% macro line(m, place, s) %}
 <li class="mission-line" id="mission-{{ m.number }}">
   <span class="mission-mark" aria-hidden="true">{{ place }}</span>
   {{ words(m) }}
-  {{ discs(m, jackets) }}
+  {{ discs(m) }}
   <dl class="line-earns">
     <div><dt>{{ w("missions.first") }}</dt><dd>{{ earns(m.first) }}</dd></div>
     <div><dt>{{ w("missions.again") }}</dt><dd>{{ earns(m.again) }}</dd></div>

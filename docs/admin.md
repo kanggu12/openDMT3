@@ -132,8 +132,7 @@ missions (five) is full before it.
 - **Add a mission**: its title; three stages, each a song found by title or composer in the sheet of songs, its pattern with
   POP's level and any effects; what it needs, one thing or more (a crew mission three at most, as the game lists them); what
   the first clear earns and each after it (up to 2,500 MAX points and 100 for the crew); and for a crew mission how many
-  members clear it. A mission changed in what it asks is a new one to the game and to the players' clears; a new title or
-  another reward leaves it the same.
+  members clear it. A mission changed in anything but its title is a new one to the game and to the players' clears.
 - **Copy** makes a set of your own from any set, one of the server's too, which cannot be changed themselves.
 - **Remove** takes a mission or a whole set out, asked first. The clears players have stay in their records.
 

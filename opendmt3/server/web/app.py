@@ -51,6 +51,7 @@ from opendmt3.server.services import accounts as acc
 from opendmt3.server.services import activity as act
 # A DJ card's way through its level, for the gauge the pages draw (the template filter share).
 from opendmt3.server.services import cards
+from opendmt3.server.services import catalog
 from opendmt3.server.services import limits
 # The machine's last day (Status tab) and the site's requests log (Logs tab), one each per data folder.
 from opendmt3.server.services import machine
@@ -284,6 +285,8 @@ class Site:
         self.templates.filters["nobreak"] = lambda text: str(text).replace(" ", "\u00a0") if text else text
         # The stage behind the players' pages' heads (stage.py: core/stage.py's one composition, as SVG).
         self.templates.globals["stage"] = stage.svg
+        # Whether the server has a song's picture: a page with one that is not there would show a broken one.
+        self.templates.globals["has_jacket"] = lambda number: catalog.jacket_path(self.data_dir, number) is not None
         # What admins typed into the changes they make a step at a time (web/wizard.py), between the steps.
         self.drafts = wizard.Drafts()
         # The lists made from everyone's plays, kept until the plays change (cache.py); on a server database handed

@@ -250,7 +250,7 @@ CALLS = [
          errors=((403, "not_leader"), (404, "unknown_crew"))),
     Call("GET", "/api/v1/crews/{crew}/races", "signed in", CREWS,
          "A page of the crew's races in CREW RACE, newest first: whose, against whom, the two scores, won or lost.",
-         params=(CREW, query("per", "integer", "Rows a page, 1 to 200 (without it, 8, as the crew's page shows them)."),
+         params=(CREW, query("per", "integer", "Rows a page, 1 to 200 (without it, 6, as the crew's page shows them)."),
                  query("page", "integer", "The page, 1 the newest.")),
          answer={"crew": "integer", "won": "integer", "lost": "integer", "races": "array", "page": "integer",
                  "newer": "boolean", "older": "boolean", "last_page": "integer", "past": "boolean"},

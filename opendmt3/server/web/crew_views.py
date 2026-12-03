@@ -152,7 +152,7 @@ def dj_crew(site, player, viewer_id, now=None):
         can = False
         if row is None and led is not None and led["role"] == crw.LEADER:
             # Each rule of an invite as the service checks it, so the key is only there when the invite would pass.
-            full = len(store.members(led["id"], everyone=True)) >= led["members_most"]
+            full = store.held(led["id"]) >= led["members_most"]
             can = not full and store.invite_of(led["id"], player, now) is None \
                 and not store.declined_lately(led["id"], player, now)
     finally:
@@ -180,7 +180,7 @@ def state(site, crew_id, viewer=None, everyone=False, now=None):
         members = store.members(crew_id, everyone=everyone)
         # Every member, for the count an invite and a join check against (a banned one keeps their place): whether the
         # crew is full is the leader's to know; the members' count players see is of the members they see.
-        held = len(members) if everyone else len(store.members(crew_id, everyone=True))
+        held = len(members) if everyone else store.held(crew_id)
         role = store._role(crew_id, viewer["id"]) if viewer is not None else None
         invite = store.invite_of(crew_id, viewer["id"], now) if viewer is not None and role is None else None
         sent = store.invites_to(crew_id, now) if everyone or role == crw.LEADER else None

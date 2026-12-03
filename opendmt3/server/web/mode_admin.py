@@ -17,8 +17,10 @@ import hmac
 import time
 from urllib.parse import quote
 
+from starlette.datastructures import FormData
 from starlette.routing import Route
 
+from opendmt3.server import crew_messages as cm
 from opendmt3.server.services import cards, mission_sets, missions, players
 from opendmt3.server.services import catalog as cat
 from opendmt3.server.web import mode_views as views
@@ -57,15 +59,22 @@ def _moment(text, days=0):
         return None
 
 
+def _day(moment):
+    """The day of a moment on the server's clock, as a date field and the pages have it."""
+    return datetime.date.fromtimestamp(moment).isoformat()
+
+
 def _set_typed(form):
     """A set's form as it was sent: what the page shows again when it is refused."""
     return {name: form.get(name, "") for name in NEW_SET}
 
 
-def _set_values(typed, kind):
-    """The set's values of its form, as the service takes them."""
-    return {"kind": kind, "title": typed["title"], "words": typed["words"], "level": typed["level"],
-            "picture": typed["picture"] or 1, "starts": _moment(typed["first_day"]), "ends": _moment(typed["last_day"], 1)}
+def _set_values(typed, kind, known=NEW_SET):
+    """The set's values of its form, as the service takes them. The form of crew missions has no level and no picture: theirs
+    are as they were (`known`: the set before it, or a new one's)."""
+    own = known if kind == cm.CREW_MISSION else typed
+    return {"kind": kind, "title": typed["title"], "words": typed["words"], "level": own["level"],
+            "picture": own["picture"] or 1, "starts": _moment(typed["first_day"]), "ends": _moment(typed["last_day"], 1)}
 
 
 def _mission_typed(form):
@@ -93,6 +102,11 @@ def _state(each, now):
     return ("room", None) if each["shown"] and any(m["playable"] and not m["playing"] for m in each["missions"]) else None
 
 
+def _why(w, state):
+    """A state (_state) in the words of its mark."""
+    return w("admin.missions.state." + state[0], when=_day(state[1]) if state[1] else "")
+
+
 def routes(site):
     """The admin's mission pages, for one Site."""
 
@@ -100,6 +114,9 @@ def routes(site):
         """What every page here does first: its form (None on a GET), and the signed-in admin (None: the page that is not
         there)."""
         form = await request.form() if request.method == "POST" else None
+        if form is not None:
+            # Every field of these forms is text: a file sent in its place is not there.
+            form = FormData([(name, value) for name, value in form.multi_items() if isinstance(value, str)])
         user = await threaded(site.account, request)
         return form, user if user["is_admin"] else None
 
@@ -120,6 +137,16 @@ def routes(site):
         name = request.query_params.get("name", "")[:missions.TITLE_MOST]
         return w("admin.missions.done." + done, set=name, mission=name)
 
+    def _switched(w, key, shown, title):
+        """What a set's switch did, in words: shown, it is in the game, or why it is not yet."""
+        if not shown:
+            return w("admin.missions.done.hidden", set=title)
+        state = _state(views.admin_set(site, key), time.time())
+        if state is None or state[0] == "room":
+            # A list of crew missions that is full has no room for all of a set's, but it may have some.
+            return w("admin.missions.done.shown", set=title)
+        return w("admin.missions.done.ready", set=title, why=_why(w, state))
+
     def _to(address, done, name):
         return _redirect("%s?done=%s&name=%s" % (address, done, quote(name)))
 
@@ -139,8 +166,7 @@ def routes(site):
             store = _store()
             try:
                 shown = form.get("action") == "show"
-                title = store.show(form.get("key", ""), shown, user["login_id"])
-                notice = w("admin.missions.done.shown" if shown else "admin.missions.done.hidden", set=title)
+                notice = _switched(w, form.get("key", ""), shown, store.show(form.get("key", ""), shown, user["login_id"]))
             except missions.MissionError as e:
                 error = w.error(e)
             finally:
@@ -207,15 +233,14 @@ def routes(site):
                 if error:
                     pass
                 elif action in ("show", "hide"):
-                    store.show(key, action == "show", who)
-                    notice = w("admin.missions.done.shown" if action == "show" else "admin.missions.done.hidden",
-                               set=found["title"])
+                    notice = _switched(w, key, action == "show", store.show(key, action == "show", who))
                 elif action == "copy":
                     copied = store.copy_set(key, cat.load(site.data_dir), who, tables=cards.load(site.data_dir))
                     return _to("%s/admin_%d" % (LIST, copied), "copied", found["title"])
                 elif number is not None and action == "save":
                     typed = _set_typed(form)
-                    store.change_set(number, _set_values(typed, None), who, cards.load(site.data_dir))
+                    store.change_set(number, _set_values(typed, views.KINDS[found["kind"]], found), who,
+                                     cards.load(site.data_dir))
                     notice, typed = w("admin.missions.done.saved", set=typed["title"].strip()), None
                 elif number is not None and action == "remove":
                     store.remove_set(number, who)
@@ -224,7 +249,10 @@ def routes(site):
                     mission = _whole(form.get("mission"))
                     if mission in [m["id"] for m in found["missions"]]:
                         store.remove_mission(mission, who)
-                    notice = w("admin.missions.done.mission_removed")
+                        notice = w("admin.missions.done.mission_removed")
+                    else:
+                        # Changed (a mission under a number of its own since) or removed by another page meanwhile.
+                        error = w("admin.missions.gone")
             except missions.MissionError as e:
                 fields, error = _said(w, e)
             finally:
@@ -235,7 +263,7 @@ def routes(site):
                 return _not_found(site, request)
         if typed is None:
             typed = dict({name: found[name] for name in ("title", "words", "level", "picture")}, **{
-                name: datetime.date.fromtimestamp(at).isoformat() if at is not None else ""
+                name: _day(at) if at is not None else ""
                 for name, at in (("first_day", found["starts"]), ("last_day", found["ends"] and found["ends"] - 1))})
         return site.render(request, "admin_mission_set.html", user=user, set=dict(found, state=_state(found, time.time())),
                            typed=typed, fields=fields, notice=notice, error=error,
@@ -257,11 +285,15 @@ def routes(site):
         known = None
         if found is not None and mission is not None:
             known = next((m for m in found["missions"] if m["id"] == mission), None)
-        if found is None or found["source"] != "admin" or (mission is not None and known is None):
+        if found is None or found["source"] != "admin" or (mission is not None and known is None and form is None):
             return _not_found(site, request)
         typed, fields, error = known or NEW_MISSION, {}, None
         if form is not None:
             typed, error = _mission_typed(form), _expired(request, form)
+            if not error and mission is not None and known is None:
+                # Changed or removed by another page since this form was opened: what was typed stays, to be added as a new
+                # one (the form goes to the set's new mission from here).
+                error = w("admin.mission.gone")
             if not error:
                 store, songs = _store(), cat.load(site.data_dir)
                 try:

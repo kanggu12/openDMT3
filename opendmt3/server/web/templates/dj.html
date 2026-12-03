@@ -66,7 +66,7 @@
       {% for m in dj.activity.modes %}<div class="stat"><span class="value">{{ m.plays }}</span><span class="label">{{ m.mode_name }}</span></div>{% endfor %}
     </div>
   </div>
-  {# Two columns that grow apart: the short lists stacked on the left, the long best scores on the right. #}
+  {# Two columns that grow apart: what was played on the left, the best scores and the missions cleared on the right. #}
   <div class="column">
     {% if dj.activity.songs %}
     <div class="card k-list">
@@ -91,18 +91,6 @@
       </ul>
       {% if dj.summary.plays > dj.recent|length %}<p class="muted small cut">{{ w("list.latest", n=dj.recent|length, of="{:,}".format(dj.summary.plays)) }}</p>{% endif %}
     </div>
-    {% if modes.clears %}
-    <div class="card k-list">
-      <h3 lang="en">{{ w("dj.missions") }}</h3>
-      <ul class="plays">
-      {% for c in modes.clears %}
-        <li><span class="song">{{ c.title }}</span>
-          <span class="muted">{{ marks(c) }}{{ w("admin.missions.kind." + c.kind) }}{{ combo(c) }} · {{ c.at|when }}</span>
-          {{ score(c) }}</li>
-      {% endfor %}
-      </ul>
-    </div>
-    {% endif %}
   </div>
   <div class="column">
     <div class="card k-result">
@@ -117,6 +105,19 @@
       </ul>
       {% if dj.bests|length > bests_shown %}<p class="muted small cut">{{ w("list.top", n=bests_shown, of="{:,}".format(dj.bests|length)) }}</p>{% endif %}
     </div>
+    {% if modes.clears %}
+    <div class="card k-list">
+      <h3 lang="en">{{ w("dj.missions") }}</h3>
+      <ul class="plays">
+      {% for c in modes.clears %}
+        <li><span class="song">{{ c.title }}</span>
+          <span class="muted">{{ marks(c) }}{{ w("admin.missions.kind." + c.kind) }}{{ combo(c) }} · {{ c.at|when }}</span>
+          {{ score(c) }}</li>
+      {% endfor %}
+      </ul>
+      {% if modes.clears_all > modes.clears|length %}<p class="muted small cut">{{ w("list.latest", n=modes.clears|length, of="{:,}".format(modes.clears_all)) }}</p>{% endif %}
+    </div>
+    {% endif %}
   </div>
 </section>
 {% endblock %}

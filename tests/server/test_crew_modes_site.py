@@ -15,7 +15,7 @@ import time
 import unittest
 
 from opendmt3.server import crew_messages as cm
-from opendmt3.server.services import activity, cards, catalog, mission_sets, missions, races, records
+from opendmt3.server.services import accounts, activity, cards, catalog, mission_sets, missions, races, records
 from tests.e2e.web import results
 from tests.server.test_crew_modes import write_songs
 from tests.server.test_crews_admin import CrewAdminBase
@@ -213,6 +213,36 @@ class RacesPageTest(ModesBase):
                          ({"won": 1, "lost": 1}, 1, ["First touch"]))
         # Before any of them, the page is without those cards.
         self.assertNotIn("First touch", self.client.get("/dj/%d" % self.mia["id"]).text)
+        # More clears than the page lists: how many there are.
+        self.assertNotIn("The latest 8 of", page)
+        for _ in range(9):
+            self.clear(self.kai, self.mission_of("warm_up"))
+        self.assertIn("The latest 8 of 10", self.client.get("/dj/%d" % self.kai["id"]).text)
+
+    def test_a_song_without_its_picture_has_its_ring(self):
+        # CREWSITE-20
+        os.makedirs(os.path.join(self.tmp, catalog.JACKETS))
+        used = {s["song"] for each in self.on(missions.Missions, "sets", self.songs) for m in each["missions"] for s in m["stages"]}
+        there = min(used)
+        with open(os.path.join(self.tmp, catalog.JACKETS, "%d.png" % there), "wb") as f:
+            f.write(b"made up")
+        self.as_player("KAI")
+        page = self.client.get("/crews/missions").text
+        self.assertEqual(set(re.findall(r'src="/jackets/(\d+)\.png"', page)), {str(there)})
+        self.assertIn('class="disc none"', page)
+
+    def test_a_special_set_is_gone_from_the_page_the_moment_it_ends(self):
+        # CREWSITE-21: the lists a page is made of are kept, whatever the day's hour it ends at.
+        from opendmt3.server.web import mode_views
+        now = int(time.time())
+        store = lambda call, *args: self.on(missions.Missions, call, *args)  # noqa: E731
+        number = store("make_set", {"kind": cm.SPECIAL, "title": "NOW", "starts": now + 100, "ends": now + 200}, "BOSS")
+        store("add_mission", number, {"title": "ONE", "stages": [{"song": 1, "pattern": 1}] * 3, "needs": {"score": 1},
+                                      "first": [0, 0], "again": [0, 0]}, self.songs, "BOSS")
+        store("show", "admin_%d" % number, True, "BOSS")
+        there = ["NOW" in [s["title"] for s in mode_views.players_sets(self.site, self.kai, at)["sets"]]
+                 for at in (now, now + 100, now + 199, now + 200)]
+        self.assertEqual(there, [False, True, True, False])
 
     def token(self, login_id):
         return self.client.post("/api/v1/session", json={"login_id": login_id, "password": "pass1234"}).json()["token"]
@@ -246,6 +276,17 @@ class MissionsAdminTest(ModesBase):
         """The set at an address, as the service has it."""
         key = address.rsplit("/", 1)[1]
         return next(s for s in self.on(missions.Missions, "sets", self.songs, everything=True) if s["key"] == key)
+
+    def test_the_figures_are_of_the_players_everyone_sees(self):
+        # CREWSITE-22: a DJ's clears of one mission count once, a banned one's not.
+        def head():
+            return words(self.client.get(LIST).text.split('class="headline"', 1)[1].split("</div>\n    </div>", 1)[0])
+        for row, count in ((self.kai, 2), (self.mia, 1)):
+            for _ in range(count):
+                self.clear(row, self.mission_of("warm_up"))
+        self.assertEqual(head()[4:8:2], ["2", "2"])
+        self.on(accounts.Accounts, "set_disabled", "MIA", True)
+        self.assertEqual(head()[4:8:2], ["1", "1"])
 
     def test_the_list_shows_and_hides_each_set(self):
         # CREWSITE-08
@@ -294,6 +335,17 @@ class MissionsAdminTest(ModesBase):
         self.assertEqual(len(re.findall(r'<option value="\d+" selected', page)), 3)
         self.assertEqual(self.form(path, **self.mission(title="TWO", need_combo="1", effect_2="blind")).status_code, 303)
         self.assertEqual([(m["id"], m["title"]) for m in self.own(address)["missions"]], [(one["id"], "TWO")])
+        # Another page of it open since before a change: a mission changed in what it asks is one of another number, the one
+        # that is gone is neither changed nor removed, and what was typed goes on to a new one.
+        self.assertEqual(self.form(path, **self.mission(title="TWO", need_combo="1", least_combo="90")).status_code, 303)
+        now = self.own(address)["missions"][0]["id"]
+        r = self.form(path, **self.mission(title="LATE"))
+        self.assertEqual((r.status_code, 'value="LATE"' in r.text, 'action="%s/new"' % address in r.text), (200, True, True))
+        self.assertIn("changed or removed meanwhile", self.toast(r.text))
+        self.assertIn("Nothing was removed", self.toast(self.form(address, action="remove_mission", mission=str(one["id"])).text))
+        self.assertEqual([(m["id"], m["title"]) for m in self.own(address)["missions"]], [(now, "TWO")])
+        self.assertEqual(self.client.get(path).status_code, 404)
+        one = self.own(address)["missions"][0]
         # The set saved, shown, copied.
         page = self.form(address, action="save", title="NEW", words="", level="4", picture="1").text
         self.assertEqual(self.toast(page), "Saved NEW.")
@@ -323,6 +375,10 @@ class MissionsAdminTest(ModesBase):
                           datetime.datetime.combine(last + datetime.timedelta(days=1), datetime.time())])
         page = self.client.get(address).text
         self.assertEqual(re.findall(r'name="(?:first|last)_day" value="([^"]+)"', page), [first.isoformat(), last.isoformat()])
+        # Crew missions have neither days nor a level nor a picture on their form: saved, they are as they were.
+        crew = self.made(kind="crew", level="")
+        self.assertEqual(self.toast(self.form(crew, action="save", title="OTHER", words="W").text), "Saved OTHER.")
+        self.assertEqual([self.own(crew)[name] for name in ("title", "words", "level", "picture")], ["OTHER", "W", 1, 1])
         # Saved as it is, nothing of it moves.
         self.form(address, action="save", title="OURS", words="", level="1", picture="1", first_day=first.isoformat(),
                   last_day=last.isoformat())
@@ -348,6 +404,11 @@ class MissionsAdminTest(ModesBase):
                 if field != "dates":
                     part = r.text.split('id="set-%s"' % field, 1)[1][:400]
                     self.assertIn('aria-invalid="true"', part)
+        # A file in a field's place is no text of it.
+        r = self.client.post(LIST + "/new", data={"kind": "special", "title": "OURS", "level": "1", "last_day": "2026-12-01",
+                                                  "csrf": self.form_token(self.client, LIST)},
+                             files={"first_day": ("a", b"b")})
+        self.assertEqual((r.status_code, r.text.count('class="field-error"')), (200, 1))
         # A kind there is none of, and a form sent too late.
         self.assertEqual(self.form(LIST + "/new", kind="party", title="T", words="", level="1", picture="1").status_code, 200)
         r = self.client.post(LIST + "/new", data={"kind": "challenge", "title": "OURS", "level": "1", "csrf": "another"})
@@ -382,6 +443,10 @@ class MissionsAdminTest(ModesBase):
         self.assertEqual(self.own(crew)["missions"], [])
         self.assertEqual(self.form(crew + "/new", **self.mission(people="2")).status_code, 303)
         self.assertEqual(self.own(crew)["missions"][0]["people"], 2)
+        # At most none of a judgement is a thing the game cannot ask for.
+        r = self.form(address + "/new", **self.mission(need_miss_most="1", least_miss_most="0"))
+        self.assertIn("each from 1", html.unescape(r.text))
+        self.assertEqual(self.own(address)["missions"], [])
 
     def test_the_servers_own_sets_are_looked_at_and_copied_alone(self):
         # CREWSITE-13
@@ -411,9 +476,13 @@ class MissionsAdminTest(ModesBase):
         self.assertEqual(tag(empty), "No mission yet")
         coming = self.made(kind="special", first_day=(today + 2 * day).isoformat(), last_day=(today + 3 * day).isoformat())
         over = self.made(kind="special", first_day=(today - 3 * day).isoformat(), last_day=(today - 2 * day).isoformat())
+        # Switched on before it can be in the game, it says why it is not.
+        self.assertEqual(self.toast(self.form(empty, action="show").text),
+                         "OURS is switched on, but not in the game yet (No mission yet).")
         for address in (empty, coming, over):
             self.form(address + "/new", **self.mission())
-            self.form(address, action="show")
+            said = self.toast(self.form(address, action="show").text)
+            self.assertEqual(said == "OURS is in the game.", address == empty, said)
         said = [tag(address) for address in (empty, coming, over)]
         self.assertIsNone(said[0])
         self.assertTrue(said[1] and said[2] and said[1] != said[2], said)
@@ -508,10 +577,13 @@ class MissionsApiTest(ModesBase):
         def code(*args, **kwargs):
             r = self.call(*args, **kwargs)
             return r.status_code, r.json()["error"]["code"]
-        for body in ({"kind": "party", "title": "T"}, {"kind": "challenge"}, {"kind": "challenge", "title": 5},
+        for body in ({"kind": "party", "title": "T"}, {"kind": [], "title": "T"}, {"kind": {}, "title": "T"}, {"kind": "challenge"}, {"kind": "challenge", "title": 5},
                      {"kind": "special", "title": "T"}, {"kind": "challenge", "title": "T", "picture": 99}):
             self.assertEqual(code("POST", "/mission_sets", json=body), (400, "refused"), body)
         for change in ({"stages": []}, {"stages": "x"}, {"stages": [1, 2, 3]}, {"needs": {}}, {"needs": [1]},
+                       {"needs": {"miss_most": 0}}, {"needs": {"score": 1.0}},
+                       # A fraction is no effect's number, though 1.0 equals 1: the game's message takes whole ones.
+                       {"stages": [{"song": 5, "pattern": 1, "effects": [1.0]}] * 3},
                        {"first": 5}, {"first": {"max_points": -1}}, {"title": None}):
             self.assertEqual(code("POST", path + "/missions", json=dict(self.BODY, **change)), (400, "refused"), change)
         for method, at, kwargs in (("GET", "/mission_sets/no_such", {}), ("DELETE", "/mission_sets/admin_999", {}),

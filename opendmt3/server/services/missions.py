@@ -138,19 +138,21 @@ def _stage(values, songs):
         if number == cm.NO_EFFECT:
             continue
         kind = next((i for i, numbers in enumerate(made.EFFECT_KINDS) if number in numbers), None)
-        if kind is None or isinstance(number, bool) or effects[kind] != cm.NO_EFFECT:
+        # A whole number alone: 1.0 equals 1, and the message to the game takes no fraction.
+        if kind is None or type(number) is not int or effects[kind] != cm.NO_EFFECT:
             raise MissionError("a stage takes one effect of each kind", "error.mission.effect")
         effects[kind] = number
     return {"song": song, "pattern": pattern, "speed": speeds[pattern - 1], "effects": effects}
 
 
 def _needs(values, kind):
-    """What a mission needs, at least one thing of made.NEEDS; those of 0 ask nothing and are left out."""
+    """What a mission needs, at least one thing of made.NEEDS: counted from 1 (the game reads a 0 as nothing asked), or asked
+    for or not (ALL COMBO, PERFECT PLAY: False asks nothing)."""
     out = {}
     for name, value in (values.items() if isinstance(values, dict) else ()):
-        number = int(value) if isinstance(value, bool) else players._whole(value, 0, made.NEEDS.get(name, 0))
+        number = int(value) if isinstance(value, bool) else players._whole(value, 1, made.NEEDS.get(name, 0))
         if name not in made.NEEDS or number is None:
-            raise MissionError("what a mission needs is a score, a combo or judgements the game counts",
+            raise MissionError("what a mission needs is a score, a combo or judgements the game counts, each from 1",
                                "error.mission.needs")
         if number:
             out[name] = number
@@ -328,9 +330,9 @@ class Missions:
 
     def change_set(self, number, values, who, tables=None):
         """A set's values changed, all of them; its kind stays (its missions were made for it)."""
-        row = self._set(number)
-        values = check_set(dict(values, kind=row["kind"]), tables)
         with db.immediate(self.db):
+            row = self._set(number)
+            values = check_set(dict(values, kind=row["kind"]), tables)
             self.db.execute("UPDATE mission_sets SET %s WHERE id = ?" % ", ".join("%s = ?" % name for name in values),
                             tuple(values.values()) + (row["id"],))
             self._log(who, "changed the mission set %s" % values["title"])
@@ -355,9 +357,9 @@ class Missions:
 
     def add_mission(self, set_number, values, songs, who):
         """A new mission at the end of an admin's set; its number."""
-        of = self._set(set_number)
-        values = check_mission(values, of["kind"], songs)
         with db.immediate(self.db):
+            of = self._set(set_number)
+            values = check_mission(values, of["kind"], songs)
             count, last = self.db.execute("SELECT COUNT(*), COALESCE(MAX(place), 0) FROM missions WHERE set_id = ?",
                                           (of["id"],)).fetchone()
             most = missions_most(of["kind"])
@@ -465,7 +467,7 @@ class Missions:
 
     def recent(self, account_id, limit=10):
         """A player's newest clears."""
-        return self.db.execute("SELECT * FROM mission_clears WHERE account_id = ? ORDER BY id DESC LIMIT ?",
+        return self.db.execute("SELECT * FROM mission_clears WHERE account_id = ? ORDER BY at DESC, id DESC LIMIT ?",
                                (account_id, int(limit))).fetchall()
 
 

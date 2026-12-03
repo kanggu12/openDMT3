@@ -42,7 +42,9 @@ def mission_values(body):
 def set_values(body, known=None):
     """A set's values of a call's body, those it left out as they are (`known`: the set as an admin sees it)."""
     values = {name: body[name] for name in SET_FIELDS if name in body}
-    values["kind"] = views.KINDS.get(body.get("kind")) if known is None else views.KINDS[known["kind"]]
+    kind = body.get("kind") if known is None else known["kind"]
+    # Anything but a name is no kind (a list has no place in a table of names).
+    values["kind"] = views.KINDS.get(kind) if isinstance(kind, str) else None
     return dict({name: known[name] for name in SET_FIELDS} if known is not None else {}, **values)
 
 
