@@ -4,8 +4,9 @@ are numbers with made-up titles and levels, and the DJ cards' tables (the experi
 the crew points a mode earns) are made up too, so the cards have levels and the crews earn points.
 
 As a server's history grows: players' activity and the songs' popularity fall off like a power law (a few play most),
-the modes as players choose them (STAR 45 %, POP 40 %, CLUB 10 %, the crew modes 5 %), patterns 1 to 4, scores that
-rise with a player's skill, three stages a session, spread over half a year. CREWS crews hold CREW_SHARE of the
+the modes as players choose them (STAR 45 %, POP 40 %, CLUB 15 %), patterns 1 to 4, scores that rise with a player's
+skill, each with the rank, the trophy and the max combo that go with it, three stages a session (a CLUB session's one set),
+spread over half a year. CREWS crews hold CREW_SHARE of the
 players, five each, made in the history's first month; each session of a member earns their crew the mode's bonus by
 the made-up table, as the server counts it, so the ledger holds a row a member's session. The same seed makes the same
 history.
@@ -23,19 +24,21 @@ import time
 # Run from the repository root (python tests/e2e/load/history.py).
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))
 
-from opendmt3.server import db  # noqa: E402
+from opendmt3.server import db, grades, messages  # noqa: E402
 
 SONGS = 180                 # about as many as the game's song list
 CABINETS = 60               # cabinets the history was played on
 DAYS = 180                  # how far back the history goes
-MODES, MODE_WEIGHTS = (0, 1, 2, 3, 4), (45, 40, 10, 3, 2)
+MODES, MODE_WEIGHTS = (0, 1, messages.CLUB), (45, 40, 15)
+SETS = 39                   # about as many as the game's CLUB sets
 CREWS = 120                 # crews, made in the history's first month
 CREW_SHARE = 0.6            # the players in a crew
 CREW_SIZE = 5               # a crew's members from the history (a crew holds 30)
-# The made-up DJ card tables (cards.py's form, no pictures): the experience a clear earns by the chart's level, 98
+# The made-up DJ card tables (cards.py's form, no pictures): the experience a clear earns by its pattern and rank, 98
 # levels' bounds (as the game's 99), and the crew points a session earns by mode, its first five rows' win, loss and
 # challenge bonuses (the server counts the win's).
-POINTS = {str(level): 9 + level // 2 for level in range(1, 16)}
+POINTS = {str(pattern): [max(1, 9 + pattern - rank // 3) for rank in range(len(grades.NAMES))]
+          for pattern in messages.PATTERNS}
 CREW_POINTS = [[12, 0, 0], [12, 0, 0], [10, 0, 0], [20, 13, 5], [15, 0, 0]]
 
 
@@ -66,8 +69,9 @@ def song_list(data):
     with open(os.path.join(data, "catalog.json"), "w") as f:
         json.dump({"songs": [{"number": n, "title": "Song %d" % n, "composer": "Nobody",
                               "star": [1 + n % 5, 4 + n % 5, 7 + n % 6, 10 + n % 6],
-                              "pop": [2 + n % 5, 5 + n % 5, 8 + n % 6, 11 + n % 5]} for n in range(1, SONGS + 1)]},
-                  f)
+                              "pop": [2 + n % 5, 5 + n % 5, 8 + n % 6, 11 + n % 5]} for n in range(1, SONGS + 1)],
+                   "sets": [{"number": n, "name": "set%d" % n, "title": "Set %d" % n, "stages": 4}
+                            for n in range(1, SETS + 1)]}, f)
 
 
 def make(data, plays=300000, players=1000, secret=None, seed=42, crews=CREWS, members=()):
@@ -108,16 +112,22 @@ def make(data, plays=300000, players=1000, secret=None, seed=42, crews=CREWS, me
             session += 1
             sessions.append((session, rng.choice(hosts), player, at, at + 600))
             mode = rng.choices(MODES, MODE_WEIGHTS)[0]
-            for k in range(min(3, plays - n)):
-                song = rng.choices(range(1, SONGS + 1), popularity)[0]
-                pattern = rng.randint(1, 4)
+            for k in range(min(1 if mode == messages.CLUB else 3, plays - n)):
                 score = int(min(300000, max(1000, rng.gauss(skill[player] * 260000, 25000))))
+                if mode == messages.CLUB:
+                    # A set's four stages added up.
+                    song, pattern, score = messages.SETS_FROM + rng.randint(1, SETS), messages.SET_PATTERN, score * 4
+                    grade = grades.set_grade(score)
+                else:
+                    song, pattern = rng.choices(range(1, SONGS + 1), popularity)[0], rng.randint(1, 4)
+                    grade = grades.grade(1, score, (0,) * 7)
                 rows.append((player, hosts[0], mode, song, pattern, score, "0,0,0,0,0,0,0", bytes(47),
-                             at + 120 * k, session))
+                             at + 120 * k, session, score // 1000, grades.trophy(grade), grade))
         connection.executemany("INSERT INTO sessions (id, cabinet, account_id, started_at, ended_at)"
                                " VALUES (?, ?, ?, ?, ?)", sessions)
         connection.executemany("INSERT INTO plays (account_id, cabinet, mode, song, pattern, score, counts, record,"
-                               " played_at, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+                               " played_at, session_id, combo, trophy, grade)"
+                               " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
         if crews:
             crew_rows(connection, rng, ids, sessions, start, crews, list(members))
         connection.execute("COMMIT")
