@@ -839,6 +839,7 @@ class LauncherTest(FolderCase):
 
         with mock.patch.object(hosting.catalog, "import_from", slow_import), \
                 mock.patch.object(hosting.catalog, "load", lambda folder: dict(read)), \
+                mock.patch.object(hosting.catalog, "older", lambda folder: False), \
                 mock.patch.object(hosting.cards, "load", lambda folder: True):
             reading = host.import_catalog_soon(self.tmp)
             self.assertIsNotNone(reading)
@@ -854,6 +855,37 @@ class LauncherTest(FolderCase):
             self.assertEqual(calls, [self.tmp])
             # Read: nothing more ahead of the next PLAY.
             self.assertIsNone(host.import_catalog_soon(self.tmp))
+
+    def test_a_song_list_an_older_launcher_read_is_read_again_once(self):
+        # SETS-03: a list without the CLUB sets is read again ahead of PLAY, and serves meanwhile and when that fails.
+        import json
+        from opendmt3.client import hosting
+        data = os.path.join(self.config, "data")
+        os.makedirs(data)
+        host = hosting.BuiltinServer(path=os.path.join(data, "openDMT3.sqlite"))
+        song = {"number": 1, "name": "a", "title": "Made-up Alpha", "genre": "", "composer": "", "star": [1] * 4,
+                "pop": [1] * 4}
+
+        def write(listed):
+            with open(os.path.join(data, hosting.catalog.FILE), "w", encoding="utf-8") as f:
+                json.dump(listed, f)
+        write({"songs": [song]})
+        calls = []
+
+        def failing(folder, into):
+            calls.append(folder)
+            raise OSError("made up")
+        with mock.patch.object(hosting.cards, "load", lambda folder: {"levels": [12]}):
+            with mock.patch.object(hosting.catalog, "import_from", failing), self.assertLogs(level="ERROR"):
+                host.import_catalog(self.tmp)
+            self.assertEqual((calls, host.catalog()[1]["title"]), ([self.tmp], "Made-up Alpha"))
+            with mock.patch.object(hosting.catalog, "import_from",
+                                   lambda folder, into: calls.append(folder) or write({"songs": [song], "sets": []})):
+                host.import_catalog_soon(self.tmp).join(10)
+                # Read by this version: never again.
+                self.assertIsNone(host.import_catalog_soon(self.tmp))
+                host.import_catalog(self.tmp)
+        self.assertEqual(calls, [self.tmp] * 2)
 
     @unittest.skipUnless(TK, "needs Tk, the launcher's window toolkit")
     def test_plays_progress_names_every_part_in_both_languages(self):

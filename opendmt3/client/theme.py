@@ -70,6 +70,10 @@ FOOT = "#111317"
 NET = "#32a923"
 # TECHNIKA 3's score colour (its result screen's SCORE, #e25906 on white, lifted for a dark card: 6.6:1 on PANEL).
 SCORE = "#ff7f3a"
+# The result screen's ranks by their letter (C, D and F in the muted grey), and its trophies: the cups' metals, an all
+# combo and a perfect play over them. The site's own (site.css: .rank, .cup).
+RANKS = {"S": "#ffd23a", "A": "#ff5aa8", "B": "#4fa8ff"}
+CUPS = {"gold": "#f6c01f", "silver": "#d9dee3", "bronze": "#cf8a52", "all_combo": "#ffe27a", "perfect_play": "#7fd4ff"}
 # The cabinet's lamps with their words (ID CARD, NET and PATCH at the game's foot), lit: the body's top and foot, white
 # words over it at 5.2:1 and more. Off: black glass, a grey rim, grey words (5.2:1).
 CHIPS = {"net": ("#0f4a1a", "#25841b"), "card": ("#014a72", "#0682a6"), "patch": ("#4c0858", "#a018a2")}

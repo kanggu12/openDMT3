@@ -357,14 +357,15 @@ class BuiltinServer:
             store.db.close()
 
     def import_catalog_soon(self, game_folder):
-        """Start reading the song list from the game folder now, apart from the window, when none has been read: the
+        """Start reading the song list from the game folder now, apart from the window, when none has been read (or an
+        older launcher read it, without what this one shows): the
         first PLAY then finds it read (measured under Wine: 13.6 s of a first PLAY's 25 s). Returns the thread, or
         None when there is nothing to read or a reading is under way."""
         with self._catalog_lock:
             if self._catalog_thread is not None and self._catalog_thread.is_alive():
                 return None
-            # An empty list is no list: catalog.load answers {} when none was read.
-            if self.catalog():
+            # An empty list is no list: catalog.load answers {} when none was read. An older launcher's is read again.
+            if self.catalog() and not catalog.older(os.path.dirname(self.path)):
                 return None
 
             def read():
@@ -390,6 +391,13 @@ class BuiltinServer:
         folder = os.path.dirname(self.path)
         if not catalog.load(folder):
             catalog.import_from(game_folder, folder)
+        elif catalog.older(folder):
+            # A list an older launcher read: once more, for what it did not read. What it has is shown meanwhile, and
+            # stays when the reading fails.
+            try:
+                catalog.import_from(game_folder, folder)
+            except Exception:  # noqa: BLE001  (the older list still serves)
+                log.exception("the song list could not be read again")
         elif not cards.load(folder):
             # A list an older launcher read: the DJ card's tables and pictures come now.
             try:

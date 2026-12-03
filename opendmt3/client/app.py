@@ -76,6 +76,8 @@ def break_long_words(font, text, width):
 # The last session's cleared stages kept for PLAY's LAST GAME card: it lists three, and more where the window is tall
 # (pages/play.py's plays_shown: at 1600 x 1000 three lines used the page's top half alone).
 PLAYS_KEPT = 6
+# What is kept of each: what PLAY's last game shows (pages/common.play_line).
+PLAY_SHOWN = ("title", "pattern", "mode_name", "score", "combo", "rank", "trophy")
 
 # The status line's most lines at the column's foot: the menu above keeps the room for them whatever the line says, so it
 # never moves when a message comes or goes; a longer line ends in "…" (the log has it).
@@ -515,7 +517,7 @@ class LauncherApp:
             plays = []
             try:
                 if state.mode == "this_pc" and state.player:
-                    from opendmt3.server.services import catalog
+                    from opendmt3.server.services import profile
                     accounts, records = self.host.accounts(), self.host.records()
                     try:
                         row = accounts.by_login(state.player)
@@ -524,12 +526,13 @@ class LauncherApp:
                         accounts.db.close()
                         records.db.close()
                     songs = self.host.catalog()
-                    plays = [{"title": catalog.title(songs, r["song"]), "pattern": r["pattern"], "score": r["score"]}
-                             for r in rows]
+                    plays = [profile.play(songs, r) for r in rows]
                 elif state.mode == "server" and state.remote and state.remote.get("token"):
                     from opendmt3.client import remote
                     plays = [p for p in remote.plays(state.server_url, state.remote["token"])
                              if p["at"] >= since][:PLAYS_KEPT]
+                # What the page shows of them, and no more: they are kept in the launcher's settings.
+                plays = [{key: p.get(key) for key in PLAY_SHOWN} for p in plays]
             except Exception as e:  # noqa: BLE001  (the session's line still shows without its plays)
                 log.exception("could not read the session's plays")
                 if getattr(e, "code", None) == "sign_in":

@@ -1065,6 +1065,71 @@ def level_gem(tier, scale=1.0, size=12):
     return img.resize((s, s), Image.LANCZOS)
 
 
+# What a play's line has beside its score: the cup's place and the rank's, in logical pixels, whatever the play has of
+# the two, so the lines of a list stand in columns.
+CUP_PLACE, RANK_PLACE, RANK_HEIGHT = 22, 36, 18
+
+
+@functools.lru_cache(maxsize=64)
+def play_rank(rank, trophy, scale=1.0):
+    """A play's trophy and rank as the game's result screen has them: the cup in its metal, then the rank's letter in
+    its colour with its pluses small at the top. rank: "S++" to "F", or None; trophy: one of theme.CUPS, or None.
+    Returns an RGBA picture as wide with them as without."""
+    s = scale * SS
+    img = Image.new("RGBA", (int(round((CUP_PLACE + RANK_PLACE) * scale)) * SS, int(round(RANK_HEIGHT * scale)) * SS),
+                    (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    if trophy:
+        colour = _rgb(theme.CUPS[trophy]) + (255,)
+        # The cup in a 16-pixel square, its middle the line's.
+        top = (RANK_HEIGHT - 16) / 2.0
+
+        def at(*points):
+            return [(x * s, (top + y) * s) for x, y in points]
+        # The two handles as one band behind the bowl, their openings cut out of it.
+        draw.polygon(at((1.8, 3), (14.2, 3), (14.2, 4.4), (13.4, 6.6), (11.6, 7.9), (4.4, 7.9), (2.6, 6.6), (1.8, 4.4)),
+                     fill=colour)
+        for points in (((3, 4.2), (4, 4.2), (4.2, 6.4), (3.3, 5.5)), ((13, 4.2), (12, 4.2), (11.8, 6.4), (12.7, 5.5))):
+            draw.polygon(at(*points), fill=(0, 0, 0, 0))
+        # The bowl, its stem and its foot.
+        draw.rectangle(at((4, 2), (12, 6)), fill=colour)
+        draw.ellipse(at((4, 2), (12, 10)), fill=colour)
+        draw.rectangle(at((7, 9.5), (9, 12)), fill=colour)
+        draw.rectangle(at((4.8, 12), (11.2, 14)), fill=colour)
+    if rank:
+        letter, pluses = rank[0], rank[1:]
+        colour = _rgb(theme.RANKS.get(letter, theme.MUTED)) + (255,)
+        font = ImageFont.truetype(theme.WIDE_FILE, 17 * s)
+        left, height = CUP_PLACE * s, img.height
+        # The letter's capitals in the line's middle, and the pluses from its top.
+        top, bottom = ink_band(theme.WIDE_FILE, 17 * s, letter)
+        base = height / 2.0 - (top + bottom) / 2.0
+        draw.text((left, base), letter, font=font, fill=colour, anchor="ls")
+        if pluses:
+            small = ImageFont.truetype(theme.TEXT_BOLD_FILE, 12 * s)
+            x = left + font.getlength(letter) + s
+            box = small.getbbox(pluses, anchor="ls")
+            draw.text((x - box[0], base + top - box[1]), pluses, font=small, fill=colour, anchor="ls")
+    return img.resize((img.width // SS, img.height // SS), Image.LANCZOS)
+
+
+@functools.lru_cache(maxsize=16)
+def play_mark(text, colour, scale=1.0):
+    """The result screen's word over a stage (ALL COMBO, PERFECT PLAY) as a small plate of its colour with dark words, its
+    right end on the game's slant: as high as a title's line, so a list keeps its lines. Returns an RGBA picture."""
+    s = scale * SS
+    font = ImageFont.truetype(theme.WIDE_FILE, 12 * s)
+    height = int(round(18 * scale)) * SS
+    lean = height * LEAN
+    width = int(round((font.getlength(text) / s + 15) * scale)) * SS
+    img = Image.new("RGBA", (int(width + lean) // SS * SS, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.polygon([(0, 0), (img.width, 0), (img.width - lean, height), (0, height)], fill=_rgb(colour) + (255,))
+    top, bottom = ink_band(theme.WIDE_FILE, 12 * s, text)
+    draw.text((7 * s, height / 2.0 - (top + bottom) / 2.0), text, font=font, fill=_rgb(theme.INK) + (255,), anchor="ls")
+    return img.resize((img.width // SS, img.height // SS), Image.LANCZOS)
+
+
 # A row of choices in each look it shows (its choice, the pointer, the keyboard) and in the room it has (`room` is part
 # of what it is kept by): each visit drew them again.
 @_kept(48)

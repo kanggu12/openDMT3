@@ -186,6 +186,46 @@ class Sections:
                 after[index].focus_set()
 
 
+def play_line(parent, ui, w, play, left, top=0):
+    """A play on a result panel, as PLAY's last game and RECORDS list them: its song (titles run long: they wrap there,
+    never cut), an all combo or a perfect play at that line's end in the result screen's own words; under it what
+    `left(line, combo)` puts there (its chart, and its max combo in words, empty without one), and at the right end its
+    cup and its rank and then the score, each in a column of its own down the list. A play without them (an older server's, a CLUB set that failed) has its
+    score alone. `top`: logical pixels between the two lines."""
+    from PIL import ImageTk
+    from opendmt3.client import art, theme, widgets
+    bg = parent.cget("bg")
+    head = tk.Frame(parent, bg=bg)
+    head.pack(fill="x")
+    trophy, rank = play.get("trophy"), play.get("rank")
+    if trophy in ("all_combo", "perfect_play"):
+        words = w("play." + trophy)
+        plate = art.play_mark(words, theme.CUPS[trophy], ui.scale)
+        image = ImageTk.PhotoImage(plate, master=head)
+        mark = tk.Label(head, image=image, bg=bg, bd=0)
+        mark.image, mark.opendmt3_picture, mark.words = image, plate, words
+        mark.pack(side="right", anchor="n", padx=(ui.px(10), 0), pady=(ui.px(1), 0))
+    widgets.label(head, ui, play["title"], font=ui.fonts.body_bold, wrap_margin=0).pack(side="left", fill="x",
+                                                                                        expand=True)
+    line = tk.Frame(parent, bg=bg)
+    line.pack(fill="x", pady=(ui.px(top), 0))
+    left(line, w("play.combo", n="{:,}".format(play["combo"])) if play.get("combo") else "")
+    # The score in TECHNIKA 3's score colour, in the game's heavy figures, in a place as wide as a CLUB set's (a digit
+    # more than a stage's) whatever it is.
+    place = tk.Frame(line, bg=bg, width=ui.fonts.figures.measure("8,888,888") + ui.px(4))
+    place.pack(side="right", fill="y")
+    score = tk.Label(place, text="{:,}".format(play["score"]), font=ui.fonts.figures, fg=theme.SCORE, bg=bg, bd=0, padx=0)
+    score.pack(side="right")
+    place.configure(height=score.winfo_reqheight())
+    place.pack_propagate(False)
+    if rank or trophy:
+        picture = art.play_rank(rank, trophy if trophy in theme.CUPS else None, ui.scale)
+        image = ImageTk.PhotoImage(picture, master=line)
+        shown = tk.Label(line, image=image, bg=bg, bd=0)
+        shown.image, shown.opendmt3_picture, shown.words = image, picture, rank or ""
+        shown.pack(side="right")
+
+
 def _ancestors(widget):
     """The widgets round `widget`, nearest first."""
     found, parent = [], widget.master

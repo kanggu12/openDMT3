@@ -9,7 +9,7 @@ from PIL import ImageTk
 
 from opendmt3.client import actions, art, theme, widgets
 
-from opendmt3.client.pages.common import CARD_GAP, TITLES, card
+from opendmt3.client.pages.common import CARD_GAP, TITLES, Pair, card, pair_card, play_line
 
 
 def build_records(app, parent):
@@ -80,6 +80,16 @@ def _records_open_site(app, player):
         app.open_records()
     else:
         actions.open_link("%s/dj/%d" % (app.state.server_url.rstrip("/"), player))
+
+
+def chart_words(w, item):
+    """A play's chart in the page's words: its mode, pattern and level; a CLUB set's mode alone, its stages being of a
+    chart each."""
+    if not item["pattern"]:
+        return item["mode_name"]
+    if item.get("level"):
+        return w("records.chart.level", mode=item["mode_name"], n=item["pattern"], level=item["level"])
+    return w("records.chart", mode=item["mode_name"], n=item["pattern"])
 
 
 def _records_drawn(app, box, dj):
@@ -209,15 +219,13 @@ def _records_drawn(app, box, dj):
         chart.bind(key, lambda e, by=by: move(by))
     chart.bind("<Home>", lambda e: (choose(0), "break")[1])
     chart.bind("<End>", lambda e: (choose(len(weeks) - 1), "break")[1])
-    # ---- recent plays and best scores, side by side
-    row = tk.Frame(box, bg=theme.BG)
-    row.pack(fill="x")
-    row.columnconfigure(0, weight=1, uniform="lists")
-    row.columnconfigure(1, weight=1, uniform="lists")
-    for column, (title_key, items) in enumerate((("records.recent", dj["recent"]), ("records.bests", dj["bests"][:10]))):
+    # ---- recent plays and best scores, side by side (one over the other in a small window, where half of it is too
+    # narrow for a play's line)
+    row = Pair(app, box, last=True)
+    for side, title_key, items in ((row.left, "records.recent", dj["recent"]),
+                                   (row.right, "records.bests", dj["bests"][:10])):
         # The scoreboard: the game's result panel, scores in the game's figures and colour.
-        card = widgets.Card(row, ui, title=w(title_key), kind="result")
-        card.grid(row=0, column=column, sticky="nsew", padx=(0, ui.px(CARD_GAP)) if column == 0 else 0)
+        card = pair_card(side, ui, w(title_key), kind="result")
         if not items:
             widgets.label(card.body, ui, w("records.none"), fg=theme.MUTED, bg=card.body.cget("bg"),
                           wrap_margin=0).pack(fill="x")
@@ -225,12 +233,7 @@ def _records_drawn(app, box, dj):
             if i:
                 # One play each, parted by the card's faint lines, as PLAY's last game has them.
                 widgets.divider(card.body, ui, pady=8)
-            widgets.label(card.body, ui, item["title"], font=ui.fonts.body_bold, wrap_margin=0).pack(fill="x")
-            line = tk.Frame(card.body, bg=card.body.cget("bg"))
-            line.pack(fill="x")
-            chart_words = (w("records.chart.level", mode=item["mode_name"], n=item["pattern"], level=item["level"])
-                           if item.get("level") else w("records.chart", mode=item["mode_name"], n=item["pattern"]))
-            tk.Label(line, text=chart_words, font=ui.fonts.small, fg=theme.MUTED, bg=line.cget("bg")).pack(side="left")
-            # The score in TECHNIKA 3's score colour, in the game's heavy figures.
-            tk.Label(line, text="{:,}".format(item["score"]), font=ui.fonts.figures, fg=theme.SCORE,
-                     bg=line.cget("bg")).pack(side="right")
+            def chart(line, combo, item=item):
+                words = " · ".join(part for part in (chart_words(w, item), combo) if part)
+                tk.Label(line, text=words, font=ui.fonts.small, fg=theme.MUTED, bg=line.cget("bg")).pack(side="left")
+            play_line(card.body, ui, w, item, chart)

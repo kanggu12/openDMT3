@@ -8,7 +8,8 @@ from PIL import ImageTk
 
 from opendmt3.client import actions, art, hosting, theme, widgets
 
-from opendmt3.client.pages.common import TITLES, Pair, Sections, card, database_trouble, main_button, pair_card
+from opendmt3.client.pages.common import (TITLES, Pair, Sections, card, database_trouble, main_button, pair_card,
+                                          play_line)
 
 
 def where_play_plays(app):
@@ -144,20 +145,20 @@ def build_play(app, parent):
     result = card(parent, ui, w("play.last"), last=True, kind="result")
     widgets.label(result.body, ui, _last_session(app), fg=theme.MUTED, wrap_margin=0).pack(fill="x")
     for play in (app.state.last_session or {}).get("plays", [])[:plays_shown(app)]:
-        # Per cleared stage: the song on its own line (titles run long: they wrap there, never cut), then its pattern
-        # on the game's chip and the score at the right end, in the game's heavy figures and its score colour.
+        # Per cleared stage (a CLUB set is one): its song, and under it its pattern on the game's chip.
         widgets.divider(result.body, ui, pady=8)
-        widgets.label(result.body, ui, play["title"], font=ui.fonts.body_bold, wrap_margin=0).pack(fill="x")
-        line = tk.Frame(result.body, bg=result.body.cget("bg"))
-        line.pack(fill="x", pady=(ui.px(4), 0))
-        words = w("play.pattern", n=play["pattern"])
-        chip = art.name_plate(words.upper(), ui.scale, fill=theme.WELL_LIGHT)
-        chip_image = ImageTk.PhotoImage(chip, master=line)
-        badge = tk.Label(line, image=chip_image, bg=line.cget("bg"), bd=0)
-        badge.image, badge.opendmt3_picture, badge.words = chip_image, chip, words
-        badge.pack(side="left")
-        tk.Label(line, text="{:,}".format(play["score"]), font=ui.fonts.figures, fg=theme.SCORE,
-                 bg=line.cget("bg")).pack(side="right")
+
+        def chip(line, combo, play=play):
+            # A CLUB set's stages are of a chart each: the mode's name in the pattern's place.
+            words = w("play.pattern", n=play["pattern"]) if play["pattern"] else play.get("mode_name") or "CLUB"
+            plate = art.name_plate(words.upper(), ui.scale, fill=theme.WELL_LIGHT)
+            image = ImageTk.PhotoImage(plate, master=line)
+            badge = tk.Label(line, image=image, bg=line.cget("bg"), bd=0)
+            badge.image, badge.opendmt3_picture, badge.words = image, plate, words
+            badge.pack(side="left", padx=(0, ui.px(8)))
+            if combo:
+                tk.Label(line, text=combo, font=ui.fonts.small, fg=theme.MUTED, bg=line.cget("bg")).pack(side="left")
+        play_line(result.body, ui, w, play, chip, top=4)
     refresh_checks(app)
 
 

@@ -36,6 +36,9 @@ from opendmt3.client import widgets  # noqa: E402
 # The boxes and the room round them (OpenDMTQ's spacing check, on openDMT3's widgets).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import spacing  # noqa: E402
+# Made-up results as the game sends them, the site's check's.
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web"))
+import results  # noqa: E402
 # The composition and the words: keys of one role alike, words centred by their ink, the type's steps (compose.py).
 import compose  # noqa: E402
 from opendmt3.core.formats import pak  # noqa: E402
@@ -3011,8 +3014,11 @@ def play_fits_check(app, out, tag, problems):
     settle(app)
     size = (app.root.winfo_width(), app.root.winfo_height())
     whole = size[0] >= app.ui.px(1180) and size[1] >= app.ui.px(760)
-    plays = [{"title": LONG_TITLE, "pattern": 3, "score": 987654},
-             {"title": "가나다라마바사아자차카타파하", "pattern": 1, "score": 4530},
+    # A long title beside the result screen's widest words; a CLUB set; and one an older launcher kept, its score alone.
+    plays = [{"title": LONG_TITLE, "pattern": 3, "score": 299654, "mode_name": "STAR", "rank": "S++", "combo": 1204,
+              "trophy": "perfect_play"},
+             {"title": "가나다라마바사아자차카타파하", "pattern": 0, "score": 1164530, "mode_name": "CLUB", "rank": "A+",
+              "combo": 820, "trophy": "all_combo"},
              {"title": "Made-up Song 7", "pattern": 2, "score": 301220}]
     sessions = (("no-session", None),
                 ("three-plays", {"seconds": 754, "exit_code": 0, "dumps": 0, "crashed": False, "plays": plays}),
@@ -3477,9 +3483,19 @@ def main():
         for n in range(14):
             at = _time.time() - n * 5 * 86400
             session = sessions.start("127.0.0.1", nova["id"], at=at - 240)
-            plays.add(nova["id"], "127.0.0.1:1", n % 2, {"song": 1 + n % 4, "pattern": 1 + n % 3,
-                                                        "score": 500000 + n * 31337, "counts": [0] * 7,
-                                                        "raw": bytes(47)}, at=at, session_id=session)
+            # Every rank and trophy a list may have to show: STAR and POP stages from a perfect play down, a CLUB set
+            # (its score a digit longer) with an all combo and one without, and a play an old server kept with its
+            # score alone.
+            if n == 12:
+                mode, play = 0, {"song": 1, "pattern": 1, "score": 212345, "counts": [0] * 7, "raw": bytes(47)}
+            elif n in (2, 9):
+                mode, play = 2, results.club_set(2, [(1, 1, 281000 + n), (2, 2, 290100), (3, 1, 266000), (4, 2, 299000)],
+                                                 410 + n, all_combo=n == 2)
+            else:
+                mode, bad = n % 2, (0, 0, 4, 1, 9, 30, 55)[n % 7]
+                play = results.stage(mode, 1 + n % 4, 1 + n % 3, 291000 - n * 6337, (bad // 2, bad - bad // 2, bad,
+                                                                                  bad * 2, 420), 480 - 30 * n, 1200, 4800)
+            plays.add(nova["id"], "127.0.0.1:1", mode, play, at=at, session_id=session)
             sessions.end(session, "127.0.0.1", at=at + 30)
     finally:
         plays.db.close()
@@ -3489,7 +3505,8 @@ def main():
     from opendmt3.server.services import cards as _cards
     data_dir = os.path.dirname(app.host.path)
     with open(os.path.join(data_dir, _cards.FILE), "w") as f:
-        _json.dump({"icon": [], "plate": [], "pattern": [], "points": {"1": 9},
+        _json.dump({"icon": [], "plate": [], "pattern": [],
+                    "points": {str(n): [n + 9 - rank for rank in range(9)] for n in range(1, 5)},
                     "levels": [12, 42, 92, 162, 252, 362, 492, 642, 812, 1002]}, f)
     store = app.players()
     store.db.execute("UPDATE accounts SET comment = ? WHERE login_id = 'NOVA'", ("가나다라마바사아자차카타",))
@@ -3540,9 +3557,10 @@ def main():
     #      listed, six where the window is tall
     app.state.last_session = {"seconds": 754, "exit_code": 0, "dumps": 0, "crashed": False, "plays": [
         {"title": "An Extremely Long Made-up Song Title That Wraps Over Lines (Extended Mix)", "pattern": 3,
-         "score": 987654},
+         "score": 287654, "rank": "A++", "combo": 1204, "trophy": "silver"},
         {"title": "가나다라마바사아자차카타파하", "pattern": 1, "score": 4530}] + [
-        {"title": "Made-up Song %d" % n, "pattern": n % 4 + 1, "score": 100000 * n} for n in range(3, 7)]}
+        {"title": "Made-up Song %d" % n, "pattern": n % 4 + 1, "score": 50000 * n, "rank": "S A++ B C".split()[n - 3],
+         "combo": 100 * n, "trophy": ("all_combo", "silver", "bronze", None)[n - 3]} for n in range(3, 7)]}
     app.go("play")
     settle(app)
     shot(app, args.out, tag + "_play-session")

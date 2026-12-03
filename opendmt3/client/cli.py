@@ -189,8 +189,13 @@ def _records_text(state):
         say(title + ":")
         for item in items:
             level = " Lv %d" % item["level"] if item.get("level") else ""
-            say("  %9s  %s · pattern %d%s  %s" % ("{:,}".format(item["score"]), item["mode_name"], item["pattern"],
-                                                   level, item["title"]))
+            chart = item["mode_name"] + (" · pattern %d" % item["pattern"] if item["pattern"] else "")
+            # The result beside the score: the rank, the max combo, an all combo or a perfect play (none from an older
+            # server).
+            mark = {"all_combo": " · all combo", "perfect_play": " · perfect play"}.get(item.get("trophy"), "")
+            combo = " · {:,} combo".format(item["combo"]) if item.get("combo") else ""
+            say("  %9s  %-3s  %s%s%s%s  %s" % ("{:,}".format(item["score"]), item.get("rank") or "", chart, level, combo,
+                                               mark, item["title"]))
     return 0
 
 

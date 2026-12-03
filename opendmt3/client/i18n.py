@@ -86,6 +86,10 @@ TEXT = {
     "play.last": ("Last game", "지난 플레이"),
     "play.last.none": ("No game yet.", "아직 플레이 기록이 없습니다."),
     "play.pattern": ("pattern {n}", "패턴 {n}"),
+    # A play's result beside its score (pages/common.py): its max combo; the result screen's own words.
+    "play.combo": ("{n} combo", "{n} 콤보"),
+    "play.all_combo": ("ALL COMBO", "ALL COMBO"),
+    "play.perfect_play": ("PERFECT PLAY", "PERFECT PLAY"),
     "play.last.ok": ("{time} of play, closed normally.", "{time} 플레이한 뒤 게임을 닫았습니다."),
     "play.last.crash": ("{time} of play, then the game closed by itself.", "{time} 플레이한 뒤 게임이 저절로 닫혔습니다."),
 

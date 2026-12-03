@@ -366,7 +366,8 @@ def _launchers_files(folder):
     server = os.path.join(folder, "server")
     yield from _named_in(os.path.join(server, "backups"), BACKUP_NAME.match)
     yield from _named_in(os.path.join(server, "logs"), REQUESTS_NAME.match)
-    yield from _named_in(os.path.join(server, catalog.JACKETS), PICTURE_NAME.match)
+    for name in (catalog.JACKETS, catalog.SETS):
+        yield from _named_in(os.path.join(server, name), PICTURE_NAME.match)
     # The players' own pictures from the account page (server/services/players.py), one per account by its number.
     yield from _named_in(os.path.join(server, players.PICTURES), PICTURE_NAME.match)
     pictures = os.path.join(server, cards.FOLDER)
@@ -427,7 +428,7 @@ def delete_data(folder):
     for top in list(_staging(server)):
         for inside, _, _ in os.walk(top, topdown=False):
             _remove_if_empty(inside)
-    for name in (cards.FOLDER, catalog.JACKETS, players.PICTURES, "backups", "logs") + SERVER_EMPTY:
+    for name in (cards.FOLDER, catalog.JACKETS, catalog.SETS, players.PICTURES, "backups", "logs") + SERVER_EMPTY:
         _remove_if_empty(os.path.join(server, name))
     # openDMT3's own folder for playing: each of its folders once it is empty, the deepest first, itself last.
     for path in _own_walk(os.path.join(folder, OWN))[0]:
