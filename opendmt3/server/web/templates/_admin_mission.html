@@ -1,0 +1,76 @@
+{# What the admin's mission pages share. Imported with context (w, csrf, fields). #}
+{% from "_mission.html" import discs, earns, words with context %}
+
+{# Whether a set is in the game, switched at once; `named`: its words beside it, else said to a screen reader alone (a
+   table's column names it). #}
+{% macro in_game(s, named=False) %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ s.key }}"><input type="hidden" name="action" value="{{ 'hide' if s.shown else 'show' }}">
+  <button class="switch" role="switch" aria-checked="{{ 'true' if s.shown else 'false' }}"{% if not named %} aria-label="{{ s.title }}: {{ w('admin.missions.shown') }}"{% endif %}><span class="track" aria-hidden="true"></span>{% if named %}{{ w("admin.missions.shown") }}{% endif %}</button>
+</form>
+{% endmacro %}
+
+{# Why a set is not in the game whatever its switch says. #}
+{% macro state(s) %}{% if s.state %}<span class="tag{{ ' bad' if s.state[0] in ('empty', 'songs', 'room') }}">{{ w("admin.missions.state." ~ s.state[0], when=s.state[1]|date if s.state[1] else "") }}</span>{% endif %}{% endmacro %}
+
+{# A mission's line on its set's page: what it is, what each clear earns, how many players cleared it, and for an admin's
+   set the ways to change it and to take it away. #}
+{% macro line(m, place, jackets, s) %}
+<li class="mission-line" id="mission-{{ m.number }}">
+  <span class="mission-mark" aria-hidden="true">{{ place }}</span>
+  {{ words(m) }}
+  {{ discs(m, jackets) }}
+  <dl class="line-earns">
+    <div><dt>{{ w("missions.first") }}</dt><dd>{{ earns(m.first) }}</dd></div>
+    <div><dt>{{ w("missions.again") }}</dt><dd>{{ earns(m.again) }}</dd></div>
+  </dl>
+  <span class="line-clears"><b>{{ "{:,}".format(m.cleared) }}</b><span>{{ w("admin.missions.cleared") }}</span></span>
+  {% if s.source == "admin" %}
+  <span class="line-keys"><a class="btn small" href="/admin/crews/missions/{{ s.key }}/{{ m.id }}">{{ w("admin.set.edit") }}</a><form method="post" action="/admin/crews/missions/{{ s.key }}#missions" data-ask="{{ w('admin.set.remove.ask', mission=m.title) }}" data-ask-title="{{ w('admin.set.remove') }}" data-ask-detail="{{ w('admin.set.remove.detail') }}" data-ask-yes="{{ w('admin.set.remove') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remove_mission"><input type="hidden" name="mission" value="{{ m.id }}"><button class="btn small danger">{{ w("admin.set.remove") }}</button></form></span>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{# A set's own fields (its title, its words, the level it asks for, its picture, a special one's days): a new set's form and a
+   set's page. `kind`: the set's, or none while the form's own choice says it (the days then stand for a special one). #}
+{% macro set_fields(kind=None) %}
+<div class="set-said">
+<div class="field w-name">
+  <label class="label" for="set-title">{{ w("admin.set.title") }}<span class="count" data-count-for="set-title">0 / {{ title_most }}</span></label>
+  <input id="set-title" name="title" value="{{ typed.title }}" maxlength="{{ title_most }}" required autocomplete="off" data-missing="{{ w('admin.set.title.missing') }}"{% if fields.title %} aria-invalid="true" aria-describedby="set-title-error" autofocus{% endif %}>
+  {% if fields.title %}<span class="field-error" id="set-title-error" role="alert">{{ fields.title }}</span>{% endif %}
+</div>
+<div class="field">
+  <label class="label" for="set-words">{{ w("admin.set.words") }}<span class="count" data-count-for="set-words">0 / {{ words_most }}</span></label>
+  <textarea id="set-words" name="words" rows="2" maxlength="{{ words_most }}" aria-describedby="{{ 'set-words-error' if fields.words else 'set-words-hint' }}"{% if fields.words %} aria-invalid="true" autofocus{% endif %}>{{ typed.words }}</textarea>
+  {% if fields.words %}<span class="field-error" id="set-words-error" role="alert">{{ fields.words }}</span>{% else %}<p class="field-hint" id="set-words-hint">{{ w("admin.set.words.hint") }}</p>{% endif %}
+</div>
+{% if kind != "crew" %}<div class="set-rules">
+{% if kind is none or kind == "special" %}
+<fieldset class="field set-days{{ ' only-special' if kind is none }}">
+  <legend class="label">{{ w("admin.set.dates") }}</legend>
+  <div class="days">
+    <input type="date" name="first_day" value="{{ typed.first_day }}" aria-label="{{ w('admin.set.from') }}"{% if fields.dates %} aria-invalid="true"{% endif %}>
+    <span aria-hidden="true">–</span>
+    <input type="date" name="last_day" value="{{ typed.last_day }}" aria-label="{{ w('admin.set.to') }}"{% if fields.dates %} aria-invalid="true"{% endif %}>
+  </div>
+  {% if fields.dates %}<span class="field-error" role="alert">{{ fields.dates }}</span>{% endif %}
+</fieldset>
+{% endif %}
+{% if kind is none or kind != "crew" %}
+  <div class="field w-short{{ ' not-crew' if kind is none }}">
+    <label class="label" for="set-level">{{ w("admin.set.level") }}</label>
+    <input id="set-level" name="level" type="number" step="1" min="1" max="{{ level_most }}" value="{{ typed.level }}" required inputmode="numeric" data-missing="{{ w('admin.set.level.missing') }}" data-invalid="{{ w('admin.set.level.invalid', most=level_most) }}"{% if fields.level %} aria-invalid="true" aria-describedby="set-level-error"{% endif %}>
+    {% if fields.level %}<span class="field-error" id="set-level-error" role="alert">{{ fields.level }}</span>{% endif %}
+  </div>
+{% endif %}
+</div>{% endif %}
+</div>
+{% if kind is none or kind != "crew" %}
+  <fieldset class="field set-look{{ ' not-crew' if kind is none }}">
+    <legend class="label">{{ w("admin.set.picture") }}</legend>
+    {# The game's own pictures where the server has them, else by their numbers. #}
+    {% if set_pictures %}<span class="covers">{% for n in set_pictures %}<label class="choice"><input type="radio" name="picture" value="{{ n }}"{% if (typed.picture or 1)|string == n|string %} checked{% endif %}><img class="set-cover" src="/cards/mission/{{ n }}.png" alt="{{ w('admin.set.picture.n', n=n) }}" width="320" height="180"></label>{% endfor %}</span>
+    {% else %}<span class="segments numbers">{% for n in pictures %}<label class="choice"><input type="radio" name="picture" value="{{ n }}"{% if (typed.picture or 1)|string == n|string %} checked{% endif %}><span>{{ n }}</span></label>{% endfor %}</span>{% endif %}
+  </fieldset>
+{% endif %}
+{% endmacro %}

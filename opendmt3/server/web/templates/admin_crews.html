@@ -3,6 +3,7 @@
 {% block title %}{{ w("admin.crews") }} · {{ w("admin.title") }} · {% endblock %}
 {% block main %}
 {% set tab = "crews" %}{% include "_admin_open.html" %}
+{% set view = "crews" %}{% include "_admin_crew_views.html" %}
   {# The head: how many crews there are, how many players are in them (a banned member too: they keep their place), and
      the crew points every crew earned this week. #}
   <div class="card head k-status">

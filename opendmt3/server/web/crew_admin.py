@@ -28,6 +28,7 @@ from opendmt3.server.web import strings
 from opendmt3.server.web.common import _not_found, _redirect, not_found
 # A form's number as the players' crew pages read one, and the largest a path may name.
 from opendmt3.server.web.crew_pages import NUMBER_END, _whole
+from opendmt3.server.web.mode_views import songs_there
 from opendmt3.server.web.pages import _number
 # The worker threads a handler hands its work to, its processor time counted (work.py).
 from opendmt3.server.web.work import threaded
@@ -169,7 +170,8 @@ def routes(site):
         return site.render(request, "admin_crew.html", user=user, crew=crew, ledger=ledger, links=links,
                            notice=notice, error=error, fields=fields or {}, choices=tables,
                            pictures=bool(tables.get("icon")), name_max=crw.NAME_MOST, most_max=crw.MEMBERS_MOST_MAX,
-                           adjust_most=crw.ADJUST_MOST, reason_max=crw.REASON_MAX)
+                           adjust_most=crw.ADJUST_MOST, reason_max=crw.REASON_MAX,
+                           jackets=songs_there(site)["jackets"])
 
     return [
         Route("/admin/crews", admin_crews),

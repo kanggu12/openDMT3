@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_admin_mission.html" import in_game, state with context %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ w("admin.missions") }} · {{ w("admin.title") }} · {% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}"><link rel="stylesheet" href="/static/modes.css?v={{ version }}">{% endblock %}
+{% block main %}
+{% set tab = "crews" %}{% if charts %}{% set main_key = ("/admin/crews/missions/new", w("admin.missions.new")) %}{% endif %}{% include "_admin_open.html" %}
+{% set view = "missions" %}{% include "_admin_crew_views.html" %}
+  {# The head: how many sets and missions the game has now, how many players cleared one, the week's clears. #}
+  {% set on = sets|selectattr("playing")|list %}
+  {% set ns = namespace(missions=0) %}{% for s in on %}{% set ns.missions = ns.missions + s.missions|selectattr("playing")|list|length %}{% endfor %}
+  <div class="card head k-status">
+    <div class="k-screen">
+      <div class="headline">
+        <div class="hf"><span class="value">{{ on|length }}</span><span class="label">{{ w("admin.missions.head.playing") }}</span></div>
+        <div class="hf"><span class="value">{{ ns.missions }}</span><span class="label">{{ w("admin.missions.head.missions") }}</span></div>
+        <div class="hf"><span class="value">{{ "{:,}".format(figures.players) }}</span><span class="label">{{ w("admin.missions.head.players") }}</span></div>
+        <div class="hf"><span class="value">{{ "{:,}".format(figures.clears_week) }}</span><span class="label">{{ w("admin.missions.head.week") }}</span></div>
+      </div>
+      {% if not charts %}<p class="muted small head-note">{{ w("admin.missions.no_songs") }} <a href="/admin/server#song-list">{{ w("admin.missions.no_songs.go") }}</a></p>{% endif %}
+    </div>
+  </div>
+  {# Every set in the game's order, each a way to its page: its kind and who made it under its title, and the switch that has
+     it in the game at the row's end. #}
+  {% if sets %}
+  <div class="card k-list" id="sets">
+    <h3>{{ w("admin.missions.list") }}</h3>
+    <table class="table sets-list">
+      <thead><tr><th>{{ w("admin.missions.set") }}</th><th class="num">{{ w("admin.missions.level") }}</th><th class="num">{{ w("admin.missions.count") }}</th><th class="num">{{ w("admin.missions.cleared") }}</th><th class="switch-cell">{{ w("admin.missions.shown") }}</th></tr></thead>
+      <tbody>
+      {% for s in sets %}
+        <tr class="{{ 'off' if not s.shown }}"><td><span class="set-cell">{% if set_pictures %}{% if s.picture in set_pictures %}<img class="set-cover" src="/cards/mission/{{ s.picture }}.png" alt="" width="80" height="45" loading="lazy">{% else %}<span class="set-cover none">{{ icon("crew") }}</span>{% endif %}{% endif %}<span><a class="set-name" href="/admin/crews/missions/{{ s.key }}">{{ s.title }}</a> {{ state(s) }}<span class="set-more">{{ w("admin.missions.kind." + s.kind) }} · {{ w("admin.missions.source." + s.source, who=s.made_by) }}{% if s.kind == "special" and s.source == "admin" %} · {{ s.starts|date }} – {{ (s.ends - 1)|date }}{% endif %}</span></span></span></td>
+          <td class="num" data-label="{{ w('admin.missions.level') }}">{{ s.level if s.kind != "crew" else "-" }}</td>
+          <td class="num" data-label="{{ w('admin.missions.count') }}">{{ s.missions|length }}</td>
+          <td class="num" data-label="{{ w('admin.missions.cleared') }}">{{ "{:,}".format(s.missions|sum(attribute="cleared")) }}</td>
+          <td class="switch-cell" data-label="{{ w('admin.missions.shown') }}">{{ in_game(s) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+{% include "_admin_close.html" %}
+{% endblock %}

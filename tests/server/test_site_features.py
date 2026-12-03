@@ -220,7 +220,7 @@ def small_song_list(path, songs=1, title="Made-up Song"):
     import zipfile
     from opendmt3.server.services import songlist
     rows = [{"number": n, "name": "made%d" % n, "title": "%s %d" % (title, n), "genre": "Pop", "composer": "Made Up",
-             "star": [1, 2, 3, 0], "pop": [1, 0, 0, 0]} for n in range(1, songs + 1)]
+             "star": [1, 2, 3, 0], "pop": [1, 0, 0, 0], "speed": [1, 0, 0, 0]} for n in range(1, songs + 1)]
     manifest = {"format": songlist.FORMAT, "version": songlist.VERSION, "saved": 1000, "by": "openDMT3 test",
                 "songs": songs, "jackets": None, "cards": None,
                 "missing": {"jackets": "The game's files have no jackets.", "cards": "The game's files have no DJ cards."},
@@ -1807,6 +1807,14 @@ class StatesTest(SiteBase):
                 "곡 목록을 가져왔습니다: /games/t3, 곡 177개, 빠진 것 없음",
             "imported the song list from an uploaded song list (list.zip): 5 songs, jackets missing, cards missing":
                 "곡 목록을 가져왔습니다: 올린 곡 목록(list.zip), 곡 5개, 자켓 없음, DJ 카드 없음",
+            "showed the mission set OURS": "미션 세트를 게임에 표시했습니다: OURS",
+            "hid the mission set OURS": "미션 세트를 숨겼습니다: OURS",
+            "made the mission set OURS": "미션 세트를 만들었습니다: OURS",
+            "changed the mission set OURS": "미션 세트를 바꿨습니다: OURS",
+            "removed the mission set OURS": "미션 세트를 지웠습니다: OURS",
+            "added the mission ONE to the set OURS": "미션 세트 OURS에 미션을 추가했습니다: ONE",
+            "changed the mission ONE of the set OURS": "미션 세트 OURS의 미션을 바꿨습니다: ONE",
+            "removed the mission ONE from the set OURS": "미션 세트 OURS의 미션을 지웠습니다: ONE",
         }
         for kept, shown in lines.items():
             self.assertEqual(strings.changed("ko", kept), shown)
@@ -1821,7 +1829,7 @@ class StatesTest(SiteBase):
                 if name.endswith(".py"):
                     with open(os.path.join(folder, name), encoding="utf-8") as f:
                         calls += len(re.findall(r"(?<!def )\b_log_change\(|self\._log\(", f.read()))
-        self.assertEqual(calls, 65, "a line was added to (or taken from) the change log: give it its words in "
+        self.assertEqual(calls, 72, "a line was added to (or taken from) the change log: give it its words in "
                                     "strings.py (log.change.*) and its line in this test")
 
     def test_home_puts_the_way_to_play_beside_the_dj(self):

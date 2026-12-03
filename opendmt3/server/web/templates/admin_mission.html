@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ mission.title if mission else w("admin.mission.new") }} · {{ set.title }} · {{ w("admin.title") }} · {% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}"><link rel="stylesheet" href="/static/modes.css?v={{ version }}">{% endblock %}
+{% block main %}
+{% set tab = "crews" %}{% set heading = mission.title if mission else w("admin.mission.new") %}{% include "_admin_open.html" %}
+  <div class="set-keys"><a class="btn small" href="/admin/crews/missions/{{ set.key }}">{{ w("admin.mission.back", set=set.title) }}</a></div>
+  {% if not songs %}
+  <p class="page-note muted">{{ w("admin.missions.no_songs") }} <a href="/admin/server#song-list">{{ w("admin.missions.no_songs.go") }}</a></p>
+  {% else %}
+  <form method="post" class="mission-form" novalidate data-mission>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {# What it is called (and for how many of a crew) beside what a clear earns, the first one and each after it. #}
+    <div class="mission-top">
+    <div class="card mission-name">
+      <div class="field w-name">
+        <label class="label" for="mission-title">{{ w("admin.set.title") }}<span class="count" data-count-for="mission-title">0 / {{ title_most }}</span></label>
+        <input id="mission-title" name="title" value="{{ typed.title }}" maxlength="{{ title_most }}" required autocomplete="off" data-missing="{{ w('admin.set.title.missing') }}"{% if fields.title %} aria-invalid="true" aria-describedby="mission-title-error" autofocus{% endif %}>
+        {% if fields.title %}<span class="field-error" id="mission-title-error" role="alert">{{ fields.title }}</span>{% endif %}
+      </div>
+      {% if set.kind == "crew" %}
+      <div class="field w-short">
+        <label class="label" for="mission-people">{{ w("admin.mission.people") }}</label>
+        <input id="mission-people" name="people" type="number" step="1" min="1" max="{{ people_most }}" value="{{ typed.people or '' }}" required inputmode="numeric" data-missing="{{ w('admin.mission.number.missing') }}" data-invalid="{{ w('admin.mission.number.invalid', least=1, most=people_most) }}"{% if fields.people %} aria-invalid="true" aria-describedby="mission-people-error"{% endif %}>
+        {% if fields.people %}<span class="field-error" id="mission-people-error" role="alert">{{ fields.people }}</span>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+    <div class="card mission-earn">
+      {% for when in ("first", "again") %}
+      <fieldset><legend>{{ w("missions." + when) }}</legend>
+        {% for part, most in (("max", points_most), ("crew", crew_points_most)) %}
+        <div class="field"><label class="label" for="{{ when }}-{{ part }}">{{ w("admin.mission." + part + "_points") }}</label>
+          <input id="{{ when }}-{{ part }}" name="{{ when }}_{{ part }}" type="number" step="1" min="0" max="{{ most }}" value="{{ typed[when][part + '_points'] }}" required inputmode="numeric" data-missing="{{ w('admin.mission.number.missing') }}" data-invalid="{{ w('admin.mission.number.invalid', least=0, most='{:,}'.format(most)) }}"{% if fields.earns %} aria-invalid="true"{% endif %}></div>
+        {% endfor %}
+      </fieldset>
+      {% endfor %}
+      {% if fields.earns %}<p class="form-error" role="alert">{{ fields.earns }}</p>{% endif %}
+    </div>
+    </div>
+
+    {# The three stages in the order they are played, a plate each: the song (picked in the sheet of songs; a plain list
+       without script), its pattern with POP's levels, and the effects, a line for each kind of which one is on at most. #}
+    <div class="card stage-card">
+    <h3>{{ w("admin.mission.stages") }}</h3>
+    {% if fields.stages %}<p class="form-error" role="alert">{{ fields.stages }}</p>{% endif %}
+    <div class="stage-plates">
+      {% for s in typed.stages %}
+      {% set n = loop.index %}{% set song = song_of.get(s.song) %}
+      <fieldset class="stage-plate" data-stage>
+        <legend class="stage-number">{{ w("admin.mission.stage", n=n) }}</legend>
+        <div class="stage-song">
+          <span class="stage-disc">{% if song and song.jacket %}<img class="disc" src="/jackets/{{ song.song }}.png" alt="" width="96" height="96">{% else %}<span class="disc none" aria-hidden="true"></span>{% endif %}</span>
+          <div class="stage-title"><b data-title>{{ song.title if song else "" }}</b><span data-composer>{{ song.composer if song else "" }}</span>
+            <button class="btn small" type="button" data-pick hidden>{{ w("admin.mission.change" if song else "admin.mission.pick") }}</button></div>
+        </div>
+        <label class="field stage-select"><span class="label">{{ w("admin.mission.song") }}</span>
+          <select name="song_{{ n }}" required data-missing="{{ w('admin.mission.song.missing') }}">
+            <option value="">{{ w("admin.mission.pick") }}</option>
+            {% for c in songs %}<option value="{{ c.song }}"{% if c.song == s.song %} selected{% endif %} data-levels="{{ c.levels[:patterns]|join(' ') }}"{% if n == 1 %} data-composer="{{ c.composer }}"{% if c.jacket %} data-jacket{% endif %}{% endif %}>{{ c.title }}</option>{% endfor %}
+          </select></label>
+        <div class="field">
+          <span class="label" id="pattern-{{ n }}">{{ w("admin.mission.pattern") }}</span>
+          <span class="segments patterns" style="--patterns: {{ patterns }}" role="radiogroup" aria-labelledby="pattern-{{ n }}">{% for p in range(1, patterns + 1) %}{% set level = song.levels[p - 1] if song else 0 %}<label class="choice"><input type="radio" name="pattern_{{ n }}" value="{{ p }}"{% if s.pattern == p %} checked{% endif %}{% if song and not level %} disabled{% endif %}><span><b>{{ p }}</b><small data-level>{% if level %}{{ w("missions.level", n=level) }}{% else %}-{% endif %}</small></span></label>{% endfor %}</span>
+        </div>
+        <div class="field">
+          <span class="label" id="effects-{{ n }}">{{ w("admin.mission.effects") }}</span>
+          <div class="effect-kinds" role="group" aria-labelledby="effects-{{ n }}">{% for kind in effect_kinds %}<span class="effect-kind" data-one>{% for name in kind %}<label class="choice effect-choice"><input type="checkbox" name="effect_{{ n }}" value="{{ name }}"{% if name in s.effects %} checked{% endif %}><span lang="en">{{ w("missions.effect." ~ name) }}</span></label>{% endfor %}</span>{% endfor %}</div>
+        </div>
+      </fieldset>
+      {% endfor %}
+    </div>
+    </div>
+
+    {# What it needs: a plate each, picked by pressing it; a picked one that counts something takes its number. #}
+    <div class="card">
+    <h3>{{ w("admin.mission.needs") }}{% if set.kind == "crew" %} <small>{{ w("admin.mission.needs.most", n=crew_needs_most) }}</small>{% endif %}</h3>
+    {% if fields.needs %}<p class="form-error" role="alert">{{ fields.needs }}</p>{% endif %}
+    <p class="form-error" role="alert" data-needs-missing hidden>{{ w("admin.mission.needs.missing") }}</p>
+    <div class="need-plates" data-needs{% if set.kind == "crew" %} data-most="{{ crew_needs_most }}"{% endif %}>
+      {% for name, most in needs_most.items() %}
+      {% set on = name in typed.needs %}{% set side = w("admin.mission.at_most" if name.endswith("_most") else "admin.mission.at_least") %}
+      <div class="need-plate field">
+        <label class="choice need-choice"><input type="checkbox" name="need_{{ name }}" value="1"{% if on %} checked{% endif %}><span class="need-face"><span class="need-name">{{ w("admin.mission.need." ~ name) }}{% if name not in flags %} <small>{{ side }}</small>{% endif %}</span><span class="choice-tick">{{ icon("tick") }}</span></span></label>
+        {% if name not in flags %}<input class="need-value" type="number" name="least_{{ name }}" step="1" min="{{ 0 if name.endswith('_most') else 1 }}" max="{{ most }}" value="{{ typed.needs[name] if on else need_starts[name] }}" inputmode="numeric" aria-label="{{ w('admin.mission.need.' ~ name) }} {{ side }}" data-missing="{{ w('admin.mission.number.missing') }}" data-invalid="{{ w('admin.mission.number.invalid', least=0 if name.endswith('_most') else 1, most='{:,}'.format(most)) }}">{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    </div>
+
+    <div class="form-actions"><button class="btn primary">{{ w("admin.mission.save") }}</button><a class="btn" href="/admin/crews/missions/{{ set.key }}">{{ w("common.cancel") }}</a></div>
+  </form>
+
+  {# The sheet of songs: found by title or composer, each with its disc and POP's levels; one press picks it for the stage. #}
+  <dialog class="song-sheet" id="song-sheet" aria-labelledby="song-sheet-title" data-jackets="{{ '1' if jackets }}" data-change="{{ w('admin.mission.change') }}" data-level="{{ w('missions.level', n='0') }}">
+    <div class="song-sheet-head"><h2 id="song-sheet-title"></h2>
+      <span class="field-slot marked"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg><input type="search" placeholder="{{ w('admin.mission.find') }}" aria-label="{{ w('admin.mission.find') }}" autocomplete="off"></span>
+      <button class="btn small" type="button" data-close>{{ w("common.cancel") }}</button></div>
+    <div class="song-list" style="--patterns: {{ patterns }}"></div>
+    <p class="muted" data-none hidden>{{ w("admin.mission.find.none") }}</p>
+  </dialog>
+  <script src="/static/missions.js?v={{ version }}" defer></script>
+  {% endif %}
+{% include "_admin_close.html" %}
+{% endblock %}

@@ -1,0 +1,3 @@
+{# The CREWS tab's two views, a strip under the console's title row: every crew, and CREW CHALLENGE's mission sets; `view`
+   names the one showing. #}
+<nav class="tabs quiet">{% for key, href in [("crews", "/admin/crews"), ("missions", "/admin/crews/missions")] %}<a href="{{ href }}" class="{{ 'on' if view == key }}"{% if view == key %} aria-current="page"{% endif %}>{{ w("admin.crews" if key == "crews" else "admin.missions") }}</a>{% endfor %}</nav>

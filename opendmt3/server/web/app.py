@@ -66,7 +66,7 @@ from opendmt3.server.services import sources
 from opendmt3.server.web import admin, api, launcher_pages, oidc_pages, pages, player_pages, signin_pages
 # The players' crews (CREW and a crew's page): the players' site's alone, never the admin site's; the admin's crews
 # (CREWS and a crew of the admin's): the admin pages'.
-from opendmt3.server.web import crew_admin, crew_pages, mode_pages
+from opendmt3.server.web import crew_admin, crew_pages, mode_admin, mode_pages
 # The sign-in providers' standing check, run on a thread of its own.
 from opendmt3.server.web import outside as outside_mod
 from opendmt3.server.web import launchers as launchers_mod
@@ -984,6 +984,7 @@ def _make_app(site, admin_site):
                   + [r for r in pages.routes(site) if r.path in ADMIN_SITE_PAGES] + oidc_pages.routes(site)
                   + [r for r in signin_pages.routes(site) if r.path.startswith("/admin/")] + admin.routes(site)
                   + [r for r in player_pages.routes(site) if r.path in ADMIN_SITE_PAGES] + crew_admin.routes(site)
+                  + mode_admin.routes(site)
                   + api.routes(site))
     elif split:
         # The players' site beside an admin site of its own: no admin page here; the first run is the admin site's when
@@ -999,7 +1000,8 @@ def _make_app(site, admin_site):
         # One port for everything, as before the admin site had its own.
         chosen = (pages.routes(site) + oidc_pages.routes(site) + launcher_pages.routes(site)
                   + signin_pages.routes(site) + admin.routes(site) + player_pages.routes(site)
-                  + crew_pages.routes(site) + mode_pages.routes(site) + crew_admin.routes(site) + api.routes(site))
+                  + crew_pages.routes(site) + mode_pages.routes(site) + crew_admin.routes(site)
+                  + mode_admin.routes(site) + api.routes(site))
     areas = [route if not isinstance(route, Route) or asyncio.iscoroutinefunction(route.endpoint)
              else Route(route.path, charged(route.endpoint), methods=route.methods, name=route.name)
              for route in chosen]

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_admin_mission.html" import set_fields with context %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ w("admin.set.new") }} · {{ w("admin.title") }} · {% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}"><link rel="stylesheet" href="/static/modes.css?v={{ version }}">{% endblock %}
+{% block main %}
+{% set tab = "crews" %}{% set heading = w("admin.set.new") %}{% include "_admin_open.html" %}
+  <div class="set-keys"><a class="btn small" href="/admin/crews/missions">{{ w("admin.missions.back") }}</a></div>
+  {# The kind first, three plates one of which is chosen; then what the game shows of the set. Its missions are added on its own
+     page, where this form goes. #}
+  <form method="post" class="set-new" novalidate>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="choice-cards set-kinds" role="radiogroup" aria-label="{{ w('admin.set.kind') }}">
+      {% for kind in ("challenge", "special", "crew") %}
+      <label class="choice-card">
+        <input type="radio" name="kind" value="{{ kind }}"{% if typed.kind == kind %} checked{% endif %}>
+        <span class="choice-face">
+          <span class="choice-words"><span class="choice-title">{{ w("admin.set.kind." + kind) }}</span><span class="choice-fact">{{ w("admin.set.kind." + kind + ".fact") }}</span></span>
+          <span class="choice-tick">{{ icon("tick") }}</span>
+        </span>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="card">
+      <div class="form set-form">
+        {{ set_fields() }}
+        <div class="form-actions"><button class="btn primary">{{ w("admin.set.make") }}</button></div>
+      </div>
+    </div>
+  </form>
+{% include "_admin_close.html" %}
+{% endblock %}
