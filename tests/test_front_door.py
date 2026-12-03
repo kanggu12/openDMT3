@@ -1954,34 +1954,42 @@ class LayoutTest(RecordedDocker):
     def test_a_terminal_that_says_twice_it_is_closed_still_has_things_put_back(self):
         # REPO-139: the shell tells what it runs, then the system does when the shell is gone. Before, one that came
         # between the steps and their putting back ended the command there, the server left half way.
+        import signal
         import subprocess
         import sys
-        code = ("import importlib.machinery, importlib.util, os, signal, sys, threading, time\n"
+        import time
+        code = ("import importlib.machinery, importlib.util, sys, time\n"
                 "loader = importlib.machinery.SourceFileLoader('dmt3', %r)\n"
                 "dmt3 = importlib.util.module_from_spec(importlib.util.spec_from_loader('dmt3', loader))\n"
                 "loader.exec_module(dmt3)\n"
-                "def closing():\n"
-                "    for _ in range(3000):\n"
-                "        os.kill(os.getpid(), signal.SIGHUP)\n"
                 "def steps(*given):\n"
-                "    threading.Thread(target=closing, daemon=True).start()\n"
+                "    open(sys.argv[1] + '-began', 'w').close()\n"
                 "    time.sleep(60)\n"
                 "def undone(*given):\n"
                 "    with dmt3.putting_back():\n"
-                "        time.sleep(0.2)\n"
+                "        time.sleep(0.3)\n"
                 "        open(sys.argv[1], 'w').close()\n"
                 "dmt3.ENV_FILE = sys.argv[2]\n"
                 "dmt3.refuse_old_image = lambda image: 0\n"
                 "dmt3.served_from = lambda: (True, None)\n"
                 "dmt3.volumes = lambda name=None: []\n"
                 "dmt3.is_running = lambda: True\n"
+                "dmt3.run = lambda *given, **more: (0, '')\n"
                 "dmt3.split_steps, dmt3.split_undone = steps, undone\n"
                 "dmt3.layout_split('postgresql')\n" % os.path.join(ROOT, "dmt3"))
         for attempt in range(3):
             done = os.path.join(self.folder, "put-back-%d" % attempt)
-            ended = subprocess.run([sys.executable, "-c", code, done, dmt3.ENV_FILE], capture_output=True, text=True,
-                                   timeout=60)
-            self.assertTrue(os.path.exists(done), (ended.returncode, ended.stderr))
+            child = subprocess.Popen([sys.executable, "-c", code, done, dmt3.ENV_FILE], stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_DFL))
+            until = time.monotonic() + 30
+            while not os.path.exists(done + "-began") and time.monotonic() < until:
+                time.sleep(0.01)
+            # As fast as they can be said, from another process, for a tenth of a second.
+            until = time.monotonic() + 0.1
+            while time.monotonic() < until:
+                child.send_signal(signal.SIGHUP)
+            child.wait(timeout=60)
+            self.assertTrue(os.path.exists(done), "ended by %s" % child.returncode)
 
     @unittest.skipIf(os.name == "nt", "no SIGHUP there")
     def test_a_closed_terminal_stops_a_move_as_ctrl_c_does(self):
