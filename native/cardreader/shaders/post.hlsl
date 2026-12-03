@@ -28,6 +28,9 @@ float4 c_p7 : register(c7);
  * kept, 0 when it fills the window. Taken off the pixel's position by the passes that draw into the back buffer. */
 float4 c_origin : register(c8);
 
+/* The picture's tone (postmath.c tone_constant), set for the passes that put it on. */
+float4 c_tone : register(c9);
+
 /* The samplers; post.c sets each one's filter for the pass (point or bilinear), always clamped at the edges. */
 sampler2D s0 : register(s0);
 sampler2D s1 : register(s1);
@@ -78,6 +81,26 @@ float4 ps_nearest(float2 vpos : VPOS) : COLOR
     /* Read at the centre there; past it, towards the next game pixel by the share of the screen pixel over the edge. */
     float2 c = base + (centre - clamp(centre, -range, range)) * scale + 0.5;
     return float4(fetch(s0, c * c_in.zw).rgb, 1.0);
+}
+
+/* ---------------------------------------------------------------------------------------- the picture's tone */
+
+/* A colour with the tone on it: the brightness and the contrast (a product and a sum), the middle tones (a power), the
+ * saturation (from its own grey, Rec. 709's). In the gamma space the game's picture is in. postmath.c toned is the same
+ * sums, checked by the native tests. */
+float3 toned(float3 c)
+{
+    c = pow(max(saturate(c * c_tone.x + c_tone.y), 1e-6), c_tone.z);
+    float grey = dot(c, float3(0.2126, 0.7152, 0.0722));
+    return saturate(grey + (c - grey) * c_tone.w);
+}
+
+/* The picture to the window with its tone on it: s0 read at this pixel of the picture (c_p2: its scale and offset there),
+ * bilinear for a plain copy of any size, point for a picture a filter drew at the window's own pixels. */
+float4 ps_tone(float2 vpos : VPOS) : COLOR
+{
+    float2 t = floor(vpos) - c_origin.xy + 0.5;
+    return float4(toned(fetch(s0, t * c_p2.xy + c_p2.zw).rgb), 1.0);
 }
 
 /* --------------------------------------------------------------------------------- the supersampled picture */
@@ -784,6 +807,12 @@ float4 ps_ui_down(float2 vpos : VPOS) : COLOR
         for (int x = 0; x < 4; x++)
             s += fetch(s0, (base + float2(2.0 * x + 1.0, 2.0 * y + 1.0)) * c_in.zw).rgb;
     return float4(s / 16.0, 1.0);
+}
+
+/* The same with the picture's tone on it. */
+float4 ps_ui_down_tone(float2 vpos : VPOS) : COLOR
+{
+    return float4(toned(ps_ui_down(vpos).rgb), 1.0);
 }
 
 /* A Gaussian across or down that eighth-size frame: c2.xy the direction (one texel across, or one down), c3 and c4.x

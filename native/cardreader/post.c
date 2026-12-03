@@ -117,6 +117,13 @@ static IDirect3DTexture9 *g_src;            /* the game's frame: the proxy's own
 static IDirect3DTexture9 *g_big;
 static int g_big_w, g_big_h;
 static IDirect3DTexture9 *g_aa_out;         /* the anti-aliased frame */
+/* The picture's tone: its constant and whether it moves the picture. Put on by the copy that takes the picture to the
+ * window; where the chain's last pass is a filter's own, that pass draws into g_untoned (the window's size) and the tone's
+ * pass takes it from there. */
+static float g_tone[4];
+static int g_toned;
+static IDirect3DTexture9 *g_untoned;
+static IDirect3DSurface9 *g_untoned_s;
 static IDirect3DTexture9 *g_smaa_edges, *g_smaa_weights;
 static IDirect3DTexture9 *g_area, *g_search; /* managed */
 static IDirect3DTexture9 *g_nis_edges;
@@ -332,7 +339,8 @@ static DWORD *compile(CompileFn fn, const char *source, size_t length, const D3D
 static const char *const ENTRY[PASS_KINDS] = {"ps_fxaa", "ps_ssaa", NULL, NULL, NULL, "ps_nearest", "ps_copy",
                                               "ps_easu_len", "ps_easu", "ps_rcas", "ps_nis_edges", "ps_nis_rows",
                                               "ps_nis_scale", NULL /* Anime4K's: A4K_ENTRY */,
-                                              "ps_ui_down", "ps_ui_blur", "ps_ui_glass", "ps_ui_compose"};
+                                              "ps_ui_down", "ps_ui_blur", "ps_ui_glass", "ps_ui_compose",
+                                              "ps_tone", "ps_ui_down_tone"};
 static const char *const SMAA_PRESET[4] = {"SMAA_PRESET_LOW", "SMAA_PRESET_MEDIUM", "SMAA_PRESET_HIGH",
                                            "SMAA_PRESET_ULTRA"};
 static const char *const SMAA_ENTRY[3] = {"ps_smaa_edges", "ps_smaa_weights", "ps_smaa_blend"};
@@ -374,7 +382,9 @@ static int compile_all(void)
     for (int k = 0; k < PASS_KINDS; k++) {
         /* The layer's glass passes are compiled always, apart: one that does not compile leaves the layer drawn without
          * its blur (the fixed-function look), never the picture without the chain. */
-        int layer = k == PASS_UI_DOWN || k == PASS_UI_BLUR || k == PASS_UI_GLASS || k == PASS_UI_COMPOSE;
+        /* The picture's tone: only when it moves the picture (or when every pass is measured). */
+        int tone = (k == PASS_TONE || k == PASS_UI_DOWN_TONE) && g_toned;
+        int layer = tone || k == PASS_UI_DOWN || k == PASS_UI_BLUR || k == PASS_UI_GLASS || k == PASS_UI_COMPOSE;
         if (layer) {
             if (!g_code_ps[k])
                 g_code_ps[k] = compile(fn, post, post_len, NULL, ENTRY[k], "ps_3_0");
@@ -441,6 +451,8 @@ int post_prepare(D3DPRESENT_PARAMETERS *pp, HWND window, int creating)
         g_upscale = g_upscale_chosen = g_settings.upscale;
         g_aa = g_settings.antialiasing;
         g_sharpness = g_settings.sharpness;
+        tone_constant(&g_settings.tone, g_tone);
+        g_toned = tone_set(&g_settings.tone);
         DWORD got = GetEnvironmentVariableA("OPENDMT3_POSTFX_DUMP", g_dump_dir, sizeof g_dump_dir);
         if (!got || got >= sizeof g_dump_dir)
             g_dump_dir[0] = 0;
@@ -648,6 +660,8 @@ static void release_default(void)
     /* The first screen's read-back surface: made again when next needed. */
     DROP(g_first_probe);
     DROP(g_aa_out);
+    DROP(g_untoned_s);
+    DROP(g_untoned);
     DROP(g_smaa_edges);
     DROP(g_smaa_weights);
     DROP(g_nis_edges);
@@ -751,6 +765,13 @@ static int make_default_at(IDirect3DDevice9 *dev)
     if ((g_every_pass || g_aa == AA_FXAA || aa_smaa_preset(g_aa) >= 0 || aa_pixels(g_aa) > 1) &&
         !rt_texture(dev, g_src_w, g_src_h, fmt, &g_aa_out, "the anti-aliased frame"))
         return 0;
+    /* The picture's tone over a filter that draws into the window itself: the picture before it, at the window's size. */
+    int copied = plan[count - 1] == PASS_BILINEAR;
+    if ((g_every_pass || (g_toned && !copied))) {
+        if (!rt_texture(dev, g_bb_w, g_bb_h, fmt, &g_untoned, "the picture before its tone"))
+            return 0;
+        g_untoned_s = level0(g_untoned);
+    }
     if (needs(PASS_SMAA_EDGES, plan, count) &&
         (!rt_texture(dev, g_src_w, g_src_h, D3DFMT_A8R8G8B8, &g_smaa_edges, "SMAA's edges") ||
          !rt_texture(dev, g_src_w, g_src_h, D3DFMT_A8R8G8B8, &g_smaa_weights, "SMAA's weights")))
@@ -1124,6 +1145,8 @@ static void pass_state(IDirect3DDevice9 *dev)
         IDirect3DDevice9_SetSamplerState(dev, s, D3DSAMP_SRGBTEXTURE, FALSE);
         IDirect3DDevice9_SetSamplerState(dev, s, D3DSAMP_MAXMIPLEVEL, 0);
     }
+    /* The picture's tone, for the passes that put it on (c9; no pass sets that register otherwise). */
+    IDirect3DDevice9_SetPixelShaderConstantF(dev, 9, g_tone, 1);
 }
 
 /* Bind texture `t` to sampler `s`, filtered by point (0) or bilinear (1). */
@@ -1157,7 +1180,7 @@ static void draw(IDirect3DDevice9 *dev, IDirect3DPixelShader9 *ps, IDirect3DSurf
     /* The viewport after the target (setting a target resets it to the whole surface); into the window's back buffer,
      * at the picture's place (the passes there take its origin off their pixel's position: c8, set each frame). */
     D3DVIEWPORT9 vp = {0, 0, (DWORD)w, (DWORD)h, 0.0f, 1.0f};
-    if (target == g_real_bb) {
+    if (target == g_real_bb || target == g_untoned_s) {
         vp.X = (DWORD)g_pic.x;
         vp.Y = (DWORD)g_pic.y;
     }
@@ -1277,8 +1300,36 @@ static IDirect3DTexture9 *run_aa(IDirect3DDevice9 *dev, int aa, IDirect3DTexture
 
 /* Enlarge `in` (the game's frame as drawn, g_src_w x g_src_h) with filter `up` into the back buffer's top-left
  * w x h. */
+/* The picture copied into the window bilinearly from `in` (in_w x in_h, all of it), its tone on it when one is set: every
+ * chain that ends in a plain copy ends here. */
+static void copy_to_window(IDirect3DDevice9 *dev, IDirect3DTexture9 *in, int w, int h, float in_w, float in_h)
+{
+    int tone = g_toned && g_ps[PASS_TONE];
+    /* c2 for the tone's pass: a pixel of the picture as a place in the texture (it is all of it). */
+    float k[4] = {1.0f / (float)w, 1.0f / (float)h, 0, 0};
+    bind(dev, 0, in, 1);
+    if (tone)
+        IDirect3DDevice9_SetPixelShaderConstantF(dev, 2, k, 1);
+    draw(dev, g_ps[tone ? PASS_TONE : PASS_BILINEAR], g_real_bb, w, h, in_w, in_h);
+}
+
+/* The picture a filter drew into g_untoned taken to the same pixels of the window, its tone on it. */
+static void tone_to_window(IDirect3DDevice9 *dev, int w, int h)
+{
+    float bw = (float)g_bb_w, bh = (float)g_bb_h;
+    float k[4] = {1.0f / bw, 1.0f / bh, (float)g_pic.x / bw, (float)g_pic.y / bh};
+    bind(dev, 0, g_untoned, 0);
+    IDirect3DDevice9_SetPixelShaderConstantF(dev, 2, k, 1);
+    draw(dev, g_ps[PASS_TONE], g_real_bb, w, h, bw, bh);
+    IDirect3DDevice9_SetTexture(dev, 0, NULL);
+    step(dev, "tone");
+}
+
 static void run_upscale(IDirect3DDevice9 *dev, int up, IDirect3DTexture9 *in, int w, int h)
 {
+    /* Where a filter's own last pass draws: the window, or the picture its tone is put on after. */
+    int apart = g_toned && g_ps[PASS_TONE] && g_untoned_s;
+    IDirect3DSurface9 *last_out = apart ? g_untoned_s : g_real_bb;
     /* The input's size, as floats for the passes' constants. */
     const float sw = (float)g_src_w, sh = (float)g_src_h;
     int plan[8], n = post_plan(up, AA_OFF, g_src_w, g_src_h, w, h, plan);
@@ -1311,8 +1362,10 @@ static void run_upscale(IDirect3DDevice9 *dev, int up, IDirect3DTexture9 *in, in
                       (float)g_bb_w, (float)g_bb_h, 1.0f / (float)g_bb_w, 1.0f / (float)g_bb_h};
         bind(dev, 0, g_easu, 0);
         IDirect3DDevice9_SetPixelShaderConstantF(dev, 2, k, 2);
-        draw(dev, g_ps[PASS_RCAS], g_real_bb, w, h, sw, sh);
+        draw(dev, g_ps[PASS_RCAS], last_out, w, h, sw, sh);
         step(dev, "rcas");
+        if (apart)
+            tone_to_window(dev, w, h);
         return;
     }
     if (last == PASS_NIS_SCALE && g_ps[PASS_NIS_EDGES] && g_ps[PASS_NIS_ROWS] && g_ps[PASS_NIS_SCALE] && g_nis_edges &&
@@ -1345,10 +1398,12 @@ static void run_upscale(IDirect3DDevice9 *dev, int up, IDirect3DTexture9 *in, in
         bind(dev, 3, in, 1);
         bind(dev, 4, g_nis_rows, 0);
         IDirect3DDevice9_SetPixelShaderConstantF(dev, 6, grid, 1);
-        draw(dev, g_ps[PASS_NIS_SCALE], g_real_bb, w, h, sw, sh);
+        draw(dev, g_ps[PASS_NIS_SCALE], last_out, w, h, sw, sh);
         step(dev, "nis scale");
         /* The sums unbound: their pass draws into them next frame. */
         IDirect3DDevice9_SetTexture(dev, 4, NULL);
+        if (apart)
+            tone_to_window(dev, w, h);
         return;
     }
     /* Anime4K: its four layers at the game's size, each reading the one before at whole texels (point), then its 2x
@@ -1383,16 +1438,21 @@ static void run_upscale(IDirect3DDevice9 *dev, int up, IDirect3DTexture9 *in, in
         IDirect3DDevice9_SetTexture(dev, 1, NULL);
         step(dev, "anime4k picture");
         /* That picture to the window bilinearly, read at its own size (twice the game's). */
-        bind(dev, 0, g_a4k_out, 1);
-        draw(dev, g_ps[PASS_BILINEAR], g_real_bb, w, h, 2 * sw, 2 * sh);
+        copy_to_window(dev, g_a4k_out, w, h, 2 * sw, 2 * sh);
         step(dev, "anime4k to the window");
         return;
     }
     /* Off (sharp bilinear, its own pass) or bilinear (the copy pass), both reading with a linear filter. */
-    int nearest = last == PASS_NEAREST && g_ps[PASS_NEAREST];
-    bind(dev, 0, in, 1);
-    draw(dev, g_ps[nearest ? PASS_NEAREST : PASS_BILINEAR], g_real_bb, w, h, sw, sh);
-    step(dev, nearest ? "sharp bilinear" : "bilinear");
+    if (last == PASS_NEAREST && g_ps[PASS_NEAREST]) {
+        bind(dev, 0, in, 1);
+        draw(dev, g_ps[PASS_NEAREST], last_out, w, h, sw, sh);
+        step(dev, "sharp bilinear");
+        if (apart)
+            tone_to_window(dev, w, h);
+        return;
+    }
+    copy_to_window(dev, in, w, h, sw, sh);
+    step(dev, "bilinear");
 }
 
 /* The whole chain for one choice: the game's frame copied out of the proxy, anti-aliased, enlarged. */
@@ -1876,7 +1936,9 @@ static void blur_pass(IDirect3DDevice9 *dev, IDirect3DTexture9 *src, int stage)
     if (stage == 0) {
         IDirect3DSurface9 *down = level0(g_blur[0]);
         bind(dev, 0, src, 1);
-        draw(dev, g_ps[PASS_UI_DOWN], down, BLUR_W, BLUR_H, GAME_W, GAME_H);
+        /* With the picture's tone, so the glass shows the picture as it is around it. */
+        int tone = g_toned && g_ps[PASS_UI_DOWN_TONE];
+        draw(dev, g_ps[tone ? PASS_UI_DOWN_TONE : PASS_UI_DOWN], down, BLUR_W, BLUR_H, GAME_W, GAME_H);
         DROP(down);
     } else {
         /* Across from the average (stage 1), or down from the across into the finished one not shown (stage 2). */
@@ -2331,6 +2393,22 @@ static void dump(IDirect3DDevice9 *dev, int w, int h)
             f = NULL;
             DeleteFileA(toast_path);
             layer_toast(words);
+        }
+        /* The picture's tone of the moment: tone.now holds its brightness, contrast, saturation and gamma. */
+        char tone_path[MAX_PATH * 2];
+        snprintf(tone_path, sizeof tone_path, "%s\\tone.now", g_dump_dir);
+        if ((f = fopen(tone_path, "r"))) {
+            Tone t = {0, 0, 0, 0};
+            if (fscanf(f, "%d %d %d %d", &t.brightness, &t.contrast, &t.saturation, &t.gamma) == 4) {
+                tone_constant(&t, g_tone);
+                g_toned = tone_set(&t);
+                /* Set for the rest of this frame too: its dump, when one is asked for, is of this tone. */
+                IDirect3DDevice9_SetPixelShaderConstantF(dev, 9, g_tone, 1);
+                ingame_log("post: tone now %d %d %d %d (measuring)", t.brightness, t.contrast, t.saturation, t.gamma);
+            }
+            fclose(f);
+            f = NULL;
+            DeleteFileA(tone_path);
         }
         /* Measuring every choice in one run (every pass is made when measuring, so any runs at once): choice.now holds
          * an upscale filter, a sharpness, an anti-aliasing and a shape (keep or fill), as the launcher names them. */

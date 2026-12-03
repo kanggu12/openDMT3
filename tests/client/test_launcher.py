@@ -2270,6 +2270,13 @@ class LauncherTest(FolderCase):
         saved = st.LauncherState.load().values
         self.assertEqual((saved["antialiasing"], saved["render_size"]), ("off", "game"))
 
+        # The picture's tone, below zero too; past its range it is refused and nothing changes.
+        self.assertEqual(main.main(["--set", "brightness=-12", "--set", "gamma=50"]), 0)
+        self.assertEqual(main.main(["--set", "contrast=51"]), 2)
+        saved = st.LauncherState.load().values
+        self.assertEqual([saved[name] for name in values.TONES], [-12, 0, 0, 50])
+        self.assertIn("brightness contrast saturation gamma -50 to 50", text)
+
     def test_the_picture_rows_have_words_in_both_languages(self):
         from opendmt3.client import i18n
         # Every row, its hint and every value's label, in English and Korean, none falling back to the key.
@@ -2288,6 +2295,9 @@ class LauncherTest(FolderCase):
         keys += ["sound.offset", "sound.offset.hint", "screen.motion", "screen.motion.hint", "screen.flip",
                  "screen.flip.hint"]
         keys += ["screen.motion." + value for value in values.MOTION_CLARITIES]
+        # The picture's tone: the card, its four sliders, the two lines.
+        keys += ["screen.color", "screen.brightness.hint", "screen.gamma.hint"]
+        keys += ["screen." + name for name in values.TONES]
         for key in keys:
             with self.subTest(key=key):
                 en, ko = i18n.TEXT[key]

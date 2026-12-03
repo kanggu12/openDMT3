@@ -3735,6 +3735,9 @@ def main():
     wait_out(app, 0.1)
     select.choose([value for value, _ in select.options].index("ssaa-4x"))
     wait_out(app, 0.3)
+    # The card in sight, the drop-down at the foot of it (the wheel's way there; the row's line below it too).
+    app.body.show(app.root.focus_get(), margin=app.ui.px(16), below=app.ui.px(48))
+    wait_out(app, 0.2)
     shot(app, args.out, tag + "_screen-ssaa")
     measure(app, tag + "_screen-ssaa", problems)
     if (app.state.values["antialiasing"], app.state.values["render_size"]) != ("ssaa-4x", "display"):
@@ -3749,6 +3752,30 @@ def main():
     app.changed("render_size", "game")
     if app.state.values["antialiasing"] != "off":
         problems.append("%s_screen-ssaa: the game's own size kept %s" % (tag, app.state.values["antialiasing"]))
+    # ---- the picture's tone: the Color card's four sliders by the keyboard, up, up by a tenth, all the way down and
+    # down by a tenth, each kept; then all neutral again for the screens after this one
+    app.go("screen")
+    settle(app)
+    low, high = choices.TONE_RANGE
+    tones = [x for x in widgets_of(app.root) if isinstance(x, widgets.Slider) and (x.low, x.high) == (low, high)]
+    if len(tones) != len(choices.TONES):
+        problems.append("%s_screen-color: %d sliders from %d to %d" % (tag, len(tones), low, high))
+    for slider, keys in zip(tones, (("<Right>",) * 12, ("<Prior>",), ("<Home>",), ("<Next>",))):
+        slider.canvas.focus_force()
+        wait_out(app, 0.05)
+        for key in keys:
+            slider.canvas.event_generate(key)
+            wait_out(app, 0.02)
+    kept = [app.state.values[name] for name in choices.TONES]
+    if kept != [12, 10, low, -10]:
+        problems.append("%s_screen-color: the sliders kept %r" % (tag, kept))
+    if tones:
+        app.body.show(tones[-1], margin=app.ui.px(16), below=app.ui.px(48))
+    wait_out(app, 0.2)
+    shot(app, args.out, tag + "_screen-color")
+    measure(app, tag + "_screen-color", problems)
+    for name in choices.TONES:
+        app.changed(name, 0)
     # ---- the keyboard: a switch and a button take the focus (their rings); Space flips the switch, and back
     app.go("screen")
     settle(app)

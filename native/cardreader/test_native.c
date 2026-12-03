@@ -180,6 +180,87 @@ static void test_engine(void)
           "engine: the results' words");
 }
 
+/* The picture's tone: its names, its range, and what its sums do to a colour. */
+static void test_tone(void)
+{
+    Settings s;
+    settings_default(&s);
+    check(!tone_set(&s.tone), "tone: none unless one is moved");
+    settings_read(&s, "OPENDMT3_BRIGHTNESS", "0");
+    check(!tone_set(&s.tone), "tone: 0 is none");
+    settings_read(&s, "OPENDMT3_BRIGHTNESS", "-50");
+    settings_read(&s, "OPENDMT3_CONTRAST", "50");
+    settings_read(&s, "OPENDMT3_SATURATION", "7");
+    settings_read(&s, "OPENDMT3_GAMMA", "-8");
+    check(s.tone.brightness == -50 && s.tone.contrast == 50 && s.tone.saturation == 7 && s.tone.gamma == -8 &&
+              tone_set(&s.tone), "tone: the launcher's four numbers");
+    /* Past the range, not a number, with something after it, empty: what was kept stays. */
+    const char *bad[] = {"51", "-51", "x", "5x", "", "1.5"};
+    for (int i = 0; i < 6; i++)
+        settings_read(&s, "OPENDMT3_GAMMA", bad[i]);
+    check(s.tone.gamma == -8, "tone: a number past its range leaves the one before");
+
+    /* Neutral: every colour stays (to a float's own rounding, far under half a level of 256). */
+    float k[4], out[3], most = 0;
+    Tone t = {0, 0, 0, 0};
+    tone_constant(&t, k);
+    for (int i = 0; i <= 255; i++) {
+        float in[3] = {(float)i / 255, (float)(255 - i) / 255, (float)(i * 37 % 256) / 255};
+        toned(k, in, out);
+        for (int c = 0; c < 3; c++)
+            most = fabsf(out[c] - in[c]) > most ? fabsf(out[c] - in[c]) : most;
+    }
+    check(most < 0.0005f, "tone: neutral changes no colour");
+
+    float black[3] = {0, 0, 0}, white[3] = {1, 1, 1}, grey[3] = {0.5f, 0.5f, 0.5f}, red[3] = {0.8f, 0.2f, 0.1f};
+    /* Brightness: half the light at the least, half as much again at the most, black black. */
+    Tone dim = {-50, 0, 0, 0}, bright = {50, 0, 0, 0};
+    tone_constant(&dim, k);
+    toned(k, white, out);
+    int half = fabsf(out[0] - 0.5f) < 0.001f;
+    tone_constant(&bright, k);
+    toned(k, grey, out);
+    half &= fabsf(out[0] - 0.75f) < 0.001f;
+    toned(k, black, out);
+    check(half && out[0] < 0.001f, "tone: brightness is a share of the light, black stays black");
+    /* Contrast: the middle grey stays, the rest moves away from it or towards it. */
+    Tone flat = {0, -50, 0, 0}, hard = {0, 50, 0, 0};
+    tone_constant(&flat, k);
+    toned(k, grey, out);
+    int middle = fabsf(out[0] - 0.5f) < 0.001f;
+    toned(k, white, out);
+    middle &= fabsf(out[0] - 0.75f) < 0.001f;
+    tone_constant(&hard, k);
+    toned(k, grey, out);
+    middle &= fabsf(out[0] - 0.5f) < 0.001f;
+    toned(k, red, out);
+    check(middle && out[0] > 0.94f && out[1] < 0.06f, "tone: contrast turns about the middle grey");
+    /* Gamma: black and white stay, the middle moves; its ends are each other's way back. */
+    Tone low = {0, 0, 0, -50}, high = {0, 0, 0, 50};
+    float back[3];
+    tone_constant(&high, k);
+    toned(k, grey, out);
+    int lifted = out[0] > 0.70f && out[0] < 0.72f;
+    tone_constant(&low, k);
+    toned(k, out, back);
+    lifted &= fabsf(back[0] - 0.5f) < 0.001f;
+    toned(k, white, out);
+    lifted &= out[0] > 0.999f;
+    toned(k, black, out);
+    check(lifted && out[0] < 0.001f, "tone: gamma moves the middle tones only");
+    /* Saturation: grey at the least, twice as far from the grey at the most, a grey itself never coloured. */
+    Tone none = {0, 0, -50, 0}, full = {0, 0, 50, 0};
+    tone_constant(&none, k);
+    toned(k, red, out);
+    float own = out[0];
+    int plain = fabsf(out[0] - out[1]) < 0.001f && fabsf(out[1] - out[2]) < 0.001f;
+    tone_constant(&full, k);
+    toned(k, red, out);
+    plain &= fabsf(out[1] - (own + 2 * (red[1] - own))) < 0.001f;
+    toned(k, grey, out);
+    check(plain && fabsf(out[0] - out[2]) < 0.001f, "tone: saturation from a colour's own grey");
+}
+
 /* Supersampling: the size drawn at, what brings it down, and the texture coordinates its draws are judged by. */
 static void test_ssaa(void)
 {
@@ -4834,6 +4915,7 @@ int main(void)
     test_engine();
     test_render_size();
     test_ssaa();
+    test_tone();
     test_pass_times();
     test_post();
     test_pacer();

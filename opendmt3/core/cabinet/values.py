@@ -53,6 +53,11 @@ ANTIALIASINGS = ("off", "fxaa", "smaa-low", "smaa-medium", "smaa-high", "smaa-ul
 # render_size is "display" with them (normalize, changed).
 SUPERSAMPLED = {"ssaa-2x": 2, "ssaa-4x": 4}
 
+# The finished picture's tone (the in-game layer's last pass, post.c): each from -50 to 50, 0 the game's own picture,
+# and with all four at 0 nothing runs. The range is the layer's (TONE_MOST in native/cardreader/postmath.h).
+TONES = ("brightness", "contrast", "saturation", "gamma")
+TONE_RANGE = (-50, 50)
+
 # The picture choices' defaults, kept in one place and equal to the layer's own (UPSCALE_DEFAULT, SHARPNESS_DEFAULT
 # and AA_DEFAULT in native/cardreader/postmath.h), so a game started without the launcher looks the same.
 UPSCALE_DEFAULT = "fsr1"
@@ -154,6 +159,10 @@ DEFAULTS = {
     "upscale": UPSCALE_DEFAULT,     # how the picture is enlarged to the window (the layer's)
     "sharpness": SHARPNESS_DEFAULT, # how much fsr1 and nis sharpen (the layer's)
     "antialiasing": ANTIALIASING_DEFAULT,  # edge smoothing before the enlarging (the layer's)
+    "brightness": 0,                # the finished picture's tone, 0 the game's own (the layer's)
+    "contrast": 0,
+    "saturation": 0,
+    "gamma": 0,
     "pass_times": False,            # the picture's GPU time measured by pass, into the launcher's log when the game
                                     # closes (the layer's; Help, Save a report carries it)
 }
@@ -161,7 +170,7 @@ DEFAULTS = {
 # The choices openDMT3's in-game layer reads when the game starts, not lines of setting.ini.
 LAYER_CHOICES = ("frame_pacing", "show_fps", "fps_position", "sound_device", "upscale", "sharpness", "antialiasing",
                  "picture_shape", "pass_times", "low_latency", "sound_path", "render_size", "audio_offset",
-                 "motion_clarity", "flip_model", "master_volume") + EQ_BANDS
+                 "motion_clarity", "flip_model", "master_volume") + TONES + EQ_BANDS
 
 
 class ChoiceError(ValueError):
@@ -200,6 +209,19 @@ def _percent(name, value):
     # Out-of-range numbers are refused rather than clamped, so a typo never passes silently.
     if not 0 <= number <= 100:
         raise ChoiceError("%s takes a number from 0 to 100, not %r" % (name, value))
+    return number
+
+
+def _tone(name, value):
+    """One of the picture's tone's four, a whole number within TONE_RANGE, refused rather than clamped."""
+    low, high = TONE_RANGE
+    words = "%s takes a number from %d to %d, not %r" % (name, low, high, value)
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        raise ChoiceError(words) from None
+    if not low <= number <= high:
+        raise ChoiceError(words)
     return number
 
 
@@ -275,6 +297,8 @@ def normalize(values):
                                   "xxxxxxxxxxxx}, as --sound-devices lists them), not %r" % value)
         elif name in ("master_volume", "music_volume", "key_volume", "sharpness"):
             out[name] = _percent(name, value)
+        elif name in TONES:
+            out[name] = _tone(name, value)
         elif name in EQ_BANDS:
             out[name] = _decibels(name, value, *EQ_RANGE)
         elif name == "audio_offset":
@@ -339,7 +363,7 @@ def layer_environment(values, language="en"):
     """What openDMT3's in-game layer (CRT_R1.dll, native/cardreader) reads from its environment when the game starts:
     the words' language, whether it draws its own pointer, the frame pacing, the frame rate chip and its corner, the
     sound device, who mixes the game's sounds and whether the sound engine's shortest period is asked for, the upscale
-    filter with its sharpness, the anti-aliasing, the picture's shape, whether the picture's GPU time is measured by
+    filter with its sharpness, the anti-aliasing, the picture's tone and shape, whether the picture's GPU time is measured by
     pass, the size the game draws at, the audio offset, motion clarity, the flip model. PLAY starts the game with these
     on top of the launcher's own environment."""
     v = normalize(values)
@@ -365,6 +389,11 @@ def layer_environment(values, language="en"):
         "OPENDMT3_SHARPNESS": str(v["sharpness"]),
         # Edge smoothing before the enlarging, by the layer's names for it.
         "OPENDMT3_ANTIALIASING": v["antialiasing"],
+        # The finished picture's tone, each as decimal text.
+        "OPENDMT3_BRIGHTNESS": str(v["brightness"]),
+        "OPENDMT3_CONTRAST": str(v["contrast"]),
+        "OPENDMT3_SATURATION": str(v["saturation"]),
+        "OPENDMT3_GAMMA": str(v["gamma"]),
         # The game's own shape kept with bars beside it, or the window filled.
         "OPENDMT3_PICTURE_SHAPE": v["picture_shape"],
         # The picture's GPU time by pass: the layer's note beside it, read into the launcher's log at the game's end.

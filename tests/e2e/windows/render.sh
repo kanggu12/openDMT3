@@ -8,9 +8,10 @@
 # frame (ingame/render_probe.py: through its projection, through a copy into its texture and back, and in screen-space
 # vertices as its videos are drawn; a texture's edge with nothing of its other side in it), all of it again after a device
 # reset (as the game makes one when its window turns between full screen and a window). Then the same supersampled, with
-# two and with four pixels drawn for each of the picture's, and stepped down while it runs as the safety net does. The
-# game's own D3DX9_40.dll is put beside the probe, as the game has it, for the chain's shaders. Nothing reaches a real
-# screen.
+# two and with four pixels drawn for each of the picture's, and stepped down while it runs as the safety net does. Then the
+# picture's tone (brightness, contrast, saturation, gamma) over every upscale filter: the frame with it is the frame
+# without it with the tone's sums on each pixel (ingame/tone_probe.py). The game's own D3DX9_40.dll is put beside the
+# probe, as the game has it, for the chain's shaders. Nothing reaches a real screen.
 #
 #   [OPENDMT3_WINE_GPU=1] tests/e2e/windows/render.sh GAME_PARENT BUILD_DIR OUT_DIR
 # GAME_PARENT is a folder holding the client data up to four levels down (only its D3DX9_40.dll is read), BUILD_DIR is
@@ -75,5 +76,22 @@ probe() {
 probe off "the game's targets made at 1800x1080"
 probe ssaa-2x "the game's back buffer made at 2546x1527, its other targets at 1800x1080" half one
 probe ssaa-4x "the game's back buffer made at 3600x2160, its other targets at 1800x1080" half one
+# The tone, each of the four moved, over the filters (the game at its own size, so that they run).
+TONE="20 -15 30 -25"
+mkdir -p "$OUT/probe/out-tone"
+echo "the picture's tone ($TONE):"
+docker run --rm --name "$C" --network none --ulimit core=1 -e TONE="$TONE" "${WINE_RUN_ARGS[@]}" -v "$OUT/probe:/p" \
+  "$(wine_image opendmt3-wine:local)" bash -c '
+  env -u GALLIUM_DRIVER -u LD_LIBRARY_PATH Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp >/dev/null 2>&1 &
+  export WINEPREFIX=/w DISPLAY=:99 WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all
+  wineboot -i >/dev/null 2>&1; wineserver -w
+  cd /p && PROBE_TONE="$TONE" OPENDMT3_INGAME_LOG="Z:\\p\\out-tone\\probe.log" OPENDMT3_POSTFX_DUMP="Z:\\p\\out-tone" \
+    wine render_probe.exe > /p/out-tone/probe.txt 2>/dev/null
+  echo "exit $?" >> /p/out-tone/probe.txt
+  wineserver -k' || true
+grep -q "^exit 0" "$OUT/probe/out-tone/probe.txt" || { echo "FAIL: the probe did not run with the picture's tone"; exit 1; }
+# shellcheck disable=SC2086  (four numbers)
+python3 "$HERE/ingame/tone_probe.py" "$OUT/probe/out-tone" $TONE ||
+  { echo "FAIL: the picture's tone is not its sums over the picture"; exit 1; }
 echo "PASS: drawn at 1800x1080, and with two and four pixels for each of its, the game is answered its own sizes and its"
-echo "      parts are in their places, after a reset too, and stepped down while it runs"
+echo "      parts are in their places, after a reset too, and stepped down while it runs; the picture's tone is on it"

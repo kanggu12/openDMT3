@@ -54,13 +54,23 @@ const char *const SETTINGS_NAMES[] = {"OPENDMT3_LANGUAGE", "OPENDMT3_CURSOR", "O
                                       "OPENDMT3_SHARPNESS", "OPENDMT3_ANTIALIASING", "OPENDMT3_PICTURE_SHAPE",
                                       "OPENDMT3_PASS_TIMES", "OPENDMT3_LOW_LATENCY", "OPENDMT3_SOUND_PATH",
                                       "OPENDMT3_RENDER", "OPENDMT3_AUDIO_OFFSET", "OPENDMT3_MOTION_CLARITY",
-                                      "OPENDMT3_FLIP_MODEL",
+                                      "OPENDMT3_FLIP_MODEL", "OPENDMT3_BRIGHTNESS", "OPENDMT3_CONTRAST",
+                                      "OPENDMT3_SATURATION", "OPENDMT3_GAMMA",
                                       /* The sound's values, read by soundset.c itself (settings_read passes them). */
                                       "OPENDMT3_SOUND_VALUES"};
 
 /* The sound paths' names, in the order of SOUND_PATH_* (the launcher's words for them, values.py SOUND_PATHS). */
 const char *const SOUND_PATH_NAMES[SOUND_PATHS] = {"directsound", "openal", "openal-exclusive"};
 const int SETTINGS_COUNT = sizeof SETTINGS_NAMES / sizeof SETTINGS_NAMES[0];
+
+/* One of the picture's tone's four: a whole number from -TONE_MOST to TONE_MOST; anything else leaves it. */
+static void read_tone(const char *value, int *to)
+{
+    char *end = NULL;
+    long v = strtol(value, &end, 10);
+    if (end && end != value && !*end && v >= -TONE_MOST && v <= TONE_MOST)
+        *to = (int)v;
+}
 
 void settings_read(Settings *s, const char *name, const char *value)
 {
@@ -103,6 +113,14 @@ void settings_read(Settings *s, const char *name, const char *value)
         long v = strtol(value, &end, 10);
         if (end && end != value && !*end && v >= 0 && v <= 100)
             s->sharpness = (int)v;
+    } else if (!strcmp(name, "OPENDMT3_BRIGHTNESS")) {
+        read_tone(value, &s->tone.brightness);
+    } else if (!strcmp(name, "OPENDMT3_CONTRAST")) {
+        read_tone(value, &s->tone.contrast);
+    } else if (!strcmp(name, "OPENDMT3_SATURATION")) {
+        read_tone(value, &s->tone.saturation);
+    } else if (!strcmp(name, "OPENDMT3_GAMMA")) {
+        read_tone(value, &s->tone.gamma);
     } else if (!strcmp(name, "OPENDMT3_PICTURE_SHAPE")) {
         /* "fill" stretches; anything else keeps the game's shape (the default). */
         s->fill = same(value, "fill");

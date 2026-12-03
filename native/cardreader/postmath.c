@@ -105,6 +105,38 @@ void ssaa_reads(float t, float ratio, float last, float b, float c, float at[4],
         weight[i] /= sum;
 }
 
+int tone_set(const Tone *t)
+{
+    return t->brightness || t->contrast || t->saturation || t->gamma;
+}
+
+void tone_constant(const Tone *t, float out[4])
+{
+    /* The brightness then the contrast about the middle grey, as one product and one sum: a light colour past white on the
+     * way comes back under it where the contrast is turned down. */
+    float b = 1 + (float)t->brightness / 100, c = 1 + (float)t->contrast / 100;
+    out[0] = b * c;
+    out[1] = 0.5f * (1 - c);
+    out[2] = powf(2, -(float)t->gamma / TONE_MOST);
+    out[3] = 1 + (float)t->saturation / TONE_MOST;
+}
+
+void toned(const float k[4], const float in[3], float out[3])
+{
+    float c[3], grey = 0;
+    static const float LUMA[3] = {0.2126f, 0.7152f, 0.0722f};
+    for (int i = 0; i < 3; i++) {
+        c[i] = in[i] * k[0] + k[1];
+        c[i] = c[i] < 0 ? 0 : c[i] > 1 ? 1 : c[i];
+        c[i] = powf(c[i] > 1e-6f ? c[i] : 1e-6f, k[2]);
+        grey += c[i] * LUMA[i];
+    }
+    for (int i = 0; i < 3; i++) {
+        out[i] = grey + (c[i] - grey) * k[3];
+        out[i] = out[i] < 0 ? 0 : out[i] > 1 ? 1 : out[i];
+    }
+}
+
 int fvf_uv_at(unsigned fvf)
 {
     /* The fields in the format's own order: a position (three floats, or four when it is in screen pixels), a normal, a

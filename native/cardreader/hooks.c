@@ -2736,6 +2736,10 @@ void ingame_attach(HMODULE module)
                g_settings.motion == MOTION_CRT   ? "crt"
                : g_settings.motion == MOTION_BFI ? "bfi"
                                                  : "off");
+    if (tone_set(&g_settings.tone))
+        ingame_log("start: the picture's tone: brightness %d, contrast %d, saturation %d, gamma %d",
+                   g_settings.tone.brightness, g_settings.tone.contrast, g_settings.tone.saturation,
+                   g_settings.tone.gamma);
     QueryPerformanceFrequency(&g_frequency);
     /* Motion clarity: the choice, which takes effect where the display's refresh allows (take_refresh). */
     strobe_choose(g_settings.motion);

@@ -43,6 +43,16 @@ enum {
 #define SHARPNESS_DEFAULT 50
 #define AA_DEFAULT AA_OFF
 
+/* The picture's tone (OPENDMT3_BRIGHTNESS, OPENDMT3_CONTRAST, OPENDMT3_SATURATION, OPENDMT3_GAMMA): each from -TONE_MOST
+ * to TONE_MOST, 0 the game's own picture (values.py's TONE_RANGE). */
+#define TONE_MOST 50
+typedef struct {
+    int brightness;        /* every colour's share of light: half as much at the least, half as much again at the most */
+    int contrast;          /* the distance from the middle grey: the same shares of it */
+    int saturation;        /* the distance from a colour's own grey: none at the least, twice at the most */
+    int gamma;             /* the middle tones, black and white where they are: the exponent 2 to 1/2 */
+} Tone;
+
 /* The names the launcher writes for each choice (the same as its --set values), in the order of the enums. */
 extern const char *const UPSCALE_NAMES[UPSCALE_COUNT];
 extern const char *const AA_NAMES[AA_COUNT];
@@ -80,6 +90,8 @@ enum {
     PASS_UI_BLUR,          /* blurred, */
     PASS_UI_GLASS,         /* and a panel laid over it, tinted (never in a choice's plan: the layer draws them) */
     PASS_UI_COMPOSE,       /* or a panel composed so into a texture of its own, drawn every frame as that texture */
+    PASS_TONE,             /* the picture's tone, put on as the picture goes to the window (never in a plan either) */
+    PASS_UI_DOWN_TONE,     /* PASS_UI_DOWN with it, so the glass shows the picture around it */
     PASS_KINDS
 };
 
@@ -87,6 +99,14 @@ enum {
  * either direction gets bilinear (FSR's EASU and NIS's scaler only enlarge); Anime4K runs when the output is more than
  * 1.2 times the input both ways (its own rule), its 2x picture then brought to the output by bilinear. */
 int post_plan(int upscale, int aa, int in_w, int in_h, int out_w, int out_h, int out[8]);
+
+/* Whether any of the four moves the picture. */
+int tone_set(const Tone *t);
+/* The tone as the shader's one constant (c9): a colour times the first plus the second, held to 0 to 1, to the power of
+ * the third, then from its own grey out by the fourth. */
+void tone_constant(const Tone *t, float out[4]);
+/* post.hlsl's toned(), the same sums: a colour of 0 to 1 with the constant on it. */
+void toned(const float k[4], const float in[3], float out[3]);
 
 /* The cubic the supersampled picture is brought down with (its B and C). */
 #define SSAA_B 0.1f

@@ -117,6 +117,8 @@ class LayerChoicesTest(unittest.TestCase):
                                "OPENDMT3_LOW_LATENCY": "on", "OPENDMT3_SOUND_PATH": "directsound",
                                "OPENDMT3_RENDER": "game", "OPENDMT3_AUDIO_OFFSET": "0",
                                "OPENDMT3_MOTION_CLARITY": "off", "OPENDMT3_FLIP_MODEL": "off",
+                               "OPENDMT3_BRIGHTNESS": "0", "OPENDMT3_CONTRAST": "0", "OPENDMT3_SATURATION": "0",
+                               "OPENDMT3_GAMMA": "0",
                                "OPENDMT3_SOUND_VALUES": "master_volume=100;music_volume=100;key_volume=100;eq_60=0;"
                                                         "eq_250=0;eq_1k=0;eq_4k=0;eq_12k=0"})
         # Who mixes the game's sounds: Windows' DirectSound unless OpenAL Soft is chosen, by the layer's names.
@@ -230,6 +232,30 @@ class PictureChoicesTest(unittest.TestCase):
         # A value not offered changes nothing (the caller keeps what it had).
         with self.assertRaises(values.ChoiceError):
             values.changed(values.normalize({}), "antialiasing", "ssaa-8x")
+
+    def test_the_pictures_tone_is_neutral_until_moved(self):
+        # All four at 0, the game's own picture, and passed always (the layer then runs nothing for them).
+        self.assertEqual(values.TONES, ("brightness", "contrast", "saturation", "gamma"))
+        env = values.layer_environment({})
+        self.assertEqual([env["OPENDMT3_" + name.upper()] for name in values.TONES], ["0"] * 4)
+        low, high = values.TONE_RANGE
+        for name in values.TONES:
+            with self.subTest(name=name):
+                self.assertEqual(values.DEFAULTS[name], 0)
+                # Both ends, as text (the command line's, a plus sign too) and as the slider's number.
+                for given, kept in ((str(low), low), ("+%d" % high, high), (-7, -7)):
+                    out = values.normalize({name: given})
+                    self.assertEqual(out[name], kept)
+                    self.assertEqual(values.layer_environment(out)["OPENDMT3_" + name.upper()], str(kept))
+                for bad in (low - 1, high + 1, "1.5", "", "bright", None):
+                    with self.assertRaises(values.ChoiceError, msg=bad):
+                        values.normalize({name: bad})
+                # The layer's, not a line of setting.ini.
+                self.assertIn(name, values.LAYER_CHOICES)
+                self.assertEqual(values.ini_changes({name: 10}), values.ini_changes({}))
+        # The layer takes the same range.
+        most = int(re.search(r"#define\s+TONE_MOST\s+(\d+)", _native("postmath.h")).group(1))
+        self.assertEqual(values.TONE_RANGE, (-most, most))
 
     def test_values_the_page_does_not_offer_are_refused(self):
         # A misspelling or an out-of-range strength fails loudly rather than being stored and ignored.

@@ -32,8 +32,8 @@ GROUPS = (("screen", "sound", "controls", "game"), ("about", "help"))
 GROUP_NAMES = {
     "screen": ("screen.mode", "screen.size", "screen.vsync", "screen.pacing", "screen.motion", "screen.songs",
                "screen.fps", "screen.fps.position", "screen.shape", "screen.render", "screen.upscale",
-               "screen.sharpness", "screen.antialiasing", "screen.glow", "screen.videos", "screen.preload",
-               "screen.pass_times", "screen.flip"),
+               "screen.sharpness", "screen.antialiasing", "screen.glow", "screen.videos", "screen.brightness",
+               "screen.contrast", "screen.saturation", "screen.gamma", "screen.preload", "screen.pass_times", "screen.flip"),
     "sound": ("sound.master", "sound.music", "sound.keys", "sound.eq_60", "sound.eq_250", "sound.eq_1k", "sound.eq_4k",
               "sound.eq_12k", "sound.device", "sound.mixer", "sound.low_latency", "sound.offset"),
     "controls": ("controls.input",),

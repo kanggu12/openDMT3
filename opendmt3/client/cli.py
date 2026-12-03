@@ -30,6 +30,7 @@
                                        sharpness=0..100,
                                        antialiasing=off|fxaa|smaa-low|smaa-medium|smaa-high|smaa-ultra|
                                        ssaa-2x|ssaa-4x (the ssaa ones turn render_size=display on),
+                                       brightness, contrast, saturation, gamma=-50..50 (0 the game's own),
                                        frame_pacing=music|even|game, show_fps=on|off,
                                        fps_position=top_left|top_right|bottom_left|bottom_right,
                                        picture_shape=keep|fill, render_size=game|display (the game
@@ -746,6 +747,8 @@ def parse(argv):
                         # game drawn at the screen's size (values.changed).
                         + ", antialiasing " + " | ".join(choices.ANTIALIASINGS)
                         + " (ssaa turns render_size display on)"
+                        # The picture's tone, 0 the game's own.
+                        + ", " + " ".join(choices.TONES) + " %d to %d" % choices.TONE_RANGE
                         # The frame rate chip's corners, as the Screen page offers them.
                         + ", fps_position " + "|".join(choices.FPS_POSITIONS)
                         # The picture's shape: the game's own kept (the default) or the window filled.

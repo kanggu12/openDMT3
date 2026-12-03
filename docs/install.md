@@ -198,7 +198,7 @@ server. Choose the card's pictures and comment and the note skin on the site, un
 | Page | What it does |
 | :--- | :--- |
 | **Play** | Who plays, the ready check (what PLAY makes), the last game's stages |
-| **Screen** | Full screen or a window and its size, vertical sync, frame pacing, motion clarity (on a display that can run at a whole multiple of 60 Hz from 120 up), the picture's shape, the FPS counter and its corner, the size the game draws at, the upscale filter and its sharpness, anti-aliasing, glow, background videos, loading ahead, measuring the picture's GPU time, the flip model |
+| **Screen** | Full screen or a window and its size, vertical sync, frame pacing, motion clarity (on a display that can run at a whole multiple of 60 Hz from 120 up), the picture's shape, the FPS counter and its corner, the size the game draws at, the upscale filter and its sharpness, anti-aliasing, glow, background videos, the picture's brightness, contrast, saturation and gamma, loading ahead, measuring the picture's GPU time, the flip model |
 | **Sound** | The master volume, the volumes of the music and of the keysounds (the sound each note plays when you hit it), the equalizer, the output device, who mixes the game's sounds, low latency, and the audio offset for a device that plays late |
 | **Controls** | A mouse or a touch screen (the cursor hides on a touch screen) |
 | **Game** | The client data in use, with its client, songs and jackets; the song list (**Save the song list...** and, signed in as a server's admin, **Send the song list to this server**); FREE PLAY; the hidden patterns |
@@ -256,6 +256,10 @@ is read as late as the frame's own work allows.
   screen has and openDMT3 brings them down to it: the edges of what turns, slants and scales, and thin lines, come out
   even. The SSAA ones draw at the screen's size and above, so choosing one sets **Drawn at** to **Screen size**, and
   **1280×768** there sets **Anti-aliasing** back to **Off**.
+- **Color** (**Screen**): the finished picture's **Brightness**, **Contrast**, **Saturation** and **Gamma**, each from
+  -50 to 50 with the game's own picture at 0. **Brightness** is every colour's share of light, half as much to half as
+  much again; **Contrast** the distance from the middle grey; **Saturation** at -50 is a grey picture; **Gamma** moves the
+  middle tones and leaves black and white where they are. The overlay's bar, menu and notices keep their own colours.
 - **FPS counter** (**Screen**, off by default): a small card over the game, the frames a second (white, amber with
   the line under it in a half second short of 60) and the frame's length, updated twice a second; where a song stays
   at 60 while its judgement line moves at the display's refresh, the pictures shown a second beside them (`60 · 240`).
@@ -518,6 +522,7 @@ The settings `--set` takes, each as its page keeps it:
 | `upscale` | `off`, `smooth`, `fsr1`, `nis`, `anime4k` | **Screen**, **Upscale filter** |
 | `sharpness` | 0 to 100 | **Screen**, **Sharpness** |
 | `antialiasing` | `off`, `fxaa`, `smaa-low`, `smaa-medium`, `smaa-high`, `smaa-ultra`, `ssaa-2x`, `ssaa-4x` (the last two with `render_size` at `display`) | **Screen**, **Anti-aliasing** |
+| `brightness`, `contrast`, `saturation`, `gamma` | -50 to 50, 0 the game's own picture | **Screen**, **Color** |
 | `pass_times` | `on`, `off` | **Screen**, **Measure the picture's GPU time** |
 | `motion_clarity` | `off`, `crt`, `bfi` | **Screen**, **Motion clarity**: **Off**, **CRT beam**, **Black frames** |
 | `flip_model` | `on`, `off` | **Screen**, **Flip model** |

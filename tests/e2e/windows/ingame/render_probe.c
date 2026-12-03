@@ -15,7 +15,9 @@
  * whole one's last column stays purple to its edge, the repeated one shows its white column in the middle. Then a device
  * reset, as the game makes one when its window turns between full screen and a window, and all of it again
  * (after-src.bmp). Supersampled (OPENDMT3_ANTIALIASING=ssaa-2x or ssaa-4x), then each lighter choice the safety net steps
- * to, with no target made again: half-src.bmp, one-src.bmp.
+ * to, with no target made again: half-src.bmp, one-src.bmp. With PROBE_TONE set, instead: the picture with a ramp of
+ * colours in it through every upscale filter, each as it is (NAME-plain-out.bmp) and with that tone (NAME-toned-out.bmp),
+ * which tone_probe.py holds to each other.
  *
  *   wine render_probe.exe       (OPENDMT3_RENDER, OPENDMT3_INGAME_LOG and OPENDMT3_POSTFX_DUMP in the environment)
  * Prints one line a finding; exits 0 when the game is answered its own sizes everywhere, 1 when it is not.
@@ -139,6 +141,16 @@ static void tell(const char *name, const char *words)
     }
 }
 
+/* The tone to try (PROBE_TONE's four numbers), and the ramp drawn with it: every grey across, red to its complement down,
+ * so that each of the tone's sums is met all along its range. */
+static char g_tone[32];
+static void ramp(IDirect3DDevice9 *d)
+{
+    V v[4] = {{660, 20, 0, D3DCOLOR_XRGB(0, 0, 0), 0, 0}, {1140, 20, 0, D3DCOLOR_XRGB(255, 255, 255), 0, 0},
+              {660, 360, 0, D3DCOLOR_XRGB(200, 40, 0), 0, 0}, {1140, 360, 0, D3DCOLOR_XRGB(0, 160, 230), 0, 0}};
+    IDirect3DDevice9_DrawPrimitiveUP(d, D3DPT_TRIANGLESTRIP, 2, v, sizeof v[0]);
+}
+
 /* `count` frames drawn in the game's own 1280x768 coordinates as the game draws (see the top), the chain's dump of the
  * frame `dump_at` frames in asked for under `label` (it looks every tenth frame). */
 static void frames(IDirect3DDevice9 *d, IDirect3DSurface9 *bb, IDirect3DTexture9 *t, IDirect3DSurface9 *ts, int count,
@@ -165,6 +177,8 @@ static void frames(IDirect3DDevice9 *d, IDirect3DSurface9 *bb, IDirect3DTexture9
         IDirect3DDevice9_SetTextureStageState(d, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
         quad(d, 0, 0, 640, 384, D3DCOLOR_XRGB(255, 0, 0));
         quad(d, 640, 384, 1280, 768, D3DCOLOR_XRGB(0, 255, 0));
+        if (g_tone[0])
+            ramp(d);
         /* The glow's way: the frame copied whole into the texture, the texture's left half drawn back over the left
          * half (clamped, point-sampled), so a texture holding the frame anywhere but whole shows here as another
          * picture. */
@@ -258,6 +272,22 @@ int main(void)
     IDirect3DDevice9_CreateTexture(d, 1280, 768, 1, D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT, &t, NULL);
     IDirect3DTexture9_GetSurfaceLevel(t, 0, &ts);
     make_striped(d);
+    if (GetEnvironmentVariableA("PROBE_TONE", g_tone, sizeof g_tone)) {
+        static const char *const FILTERS[5] = {"off", "smooth", "fsr1", "nis", "anime4k"};
+        for (int i = 0; i < 5; i++) {
+            char words[48], label[32];
+            snprintf(words, sizeof words, "%s 50 off keep", FILTERS[i]);
+            /* The filter with no tone, then with it: each a while before its dump (the chain looks every tenth frame). */
+            tell("choice.now", words);
+            tell("tone.now", "0 0 0 0");
+            snprintf(label, sizeof label, "%s-plain", FILTERS[i]);
+            frames(d, bb, t, ts, 40, 20, label);
+            tell("tone.now", g_tone);
+            snprintf(label, sizeof label, "%s-toned", FILTERS[i]);
+            frames(d, bb, t, ts, 40, 20, label);
+        }
+        return g_bad ? 1 : 0;
+    }
     sizes(d, bb, t, ts, "");
     frames(d, bb, t, ts, 40, 20, "probe");
     screenshot(d, bb, "");

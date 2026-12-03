@@ -73,9 +73,9 @@ def _not_as_set(card_, ui, text):
 
 
 def build_screen(app, parent):
-    """Four cards, as OpenDMTQ's SCREEN has its Display, Frames and Quality: the display (full screen or a window, its
+    """Five cards, as OpenDMTQ's SCREEN has its Display, Frames and Quality: the display (full screen or a window, its
     size), the frames (VSync, their pacing, motion clarity, the FPS counter), the picture (its shape, the size it is
-    drawn at, its enlarging and smoothing, glow, the videos) and the experiments. A choice that brings or takes rows
+    drawn at, its enlarging and smoothing, glow, the videos), its color and the experiments. A choice that brings or takes rows
     makes its own card again and no other (Sections)."""
     ui, w = app.ui, app.words
     sections = Sections(app, parent, rows_that_come("screen"))
@@ -234,6 +234,18 @@ def build_screen(app, parent):
             _row(made, ui, w(key), lambda p, n=name: widgets.Toggle(p, ui, v[n], lambda on, n=n: app.changed(n, on)),
                  None)
 
+    def color(holder):
+        # The finished picture's tone, each slider neutral in its middle (the in-game layer's last pass over the game's
+        # picture; its own panel and menu keep their colors).
+        v = app.state.values
+        made = card(holder, ui, w("screen.color"))
+        low, high = choices.TONE_RANGE
+        for i, name in enumerate(choices.TONES):
+            _row(made, ui, w("screen." + name),
+                 lambda p, n=name: widgets.Slider(p, ui, v[n], lambda val, n=n: app.changed(n, val), low=low, high=high),
+                 # The first says what the middle is, for all four; the gamma's what it leaves alone.
+                 w("screen." + name + ".hint") if name in ("brightness", "gamma") else None, first=i == 0)
+
     def advanced(holder):
         v = app.state.values
         made = card(holder, ui, w("screen.advanced"), last=True)
@@ -249,7 +261,8 @@ def build_screen(app, parent):
              lambda p: widgets.Toggle(p, ui, v["flip_model"], lambda on: app.changed("flip_model", on)),
              w("screen.flip.hint"))
 
-    for name, build in (("display", display), ("frames", frames), ("picture", picture), ("advanced", advanced)):
+    for name, build in (("display", display), ("frames", frames), ("picture", picture), ("color", color),
+                        ("advanced", advanced)):
         sections.add(name, build)
 
 

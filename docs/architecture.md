@@ -181,7 +181,8 @@ built with MinGW) lives inside the game's process. Its `DllMain` reads the launc
 PLAY starts the game with (`OPENDMT3_LANGUAGE`, `OPENDMT3_CURSOR`, `OPENDMT3_PACING`, `OPENDMT3_FPS`,
 `OPENDMT3_FPS_POSITION`, `OPENDMT3_SOUND_DEVICE`, `OPENDMT3_UPSCALE`, `OPENDMT3_SHARPNESS`, `OPENDMT3_ANTIALIASING`,
 `OPENDMT3_PICTURE_SHAPE`, `OPENDMT3_PASS_TIMES`, `OPENDMT3_LOW_LATENCY`, `OPENDMT3_SOUND_PATH`, `OPENDMT3_RENDER`,
-`OPENDMT3_AUDIO_OFFSET`, `OPENDMT3_MOTION_CLARITY`, `OPENDMT3_FLIP_MODEL`, from `core/cabinet/values.py`
+`OPENDMT3_AUDIO_OFFSET`, `OPENDMT3_MOTION_CLARITY`, `OPENDMT3_FLIP_MODEL`, `OPENDMT3_BRIGHTNESS`, `OPENDMT3_CONTRAST`,
+`OPENDMT3_SATURATION`, `OPENDMT3_GAMMA`, from `core/cabinet/values.py`
 `layer_environment`) and turns five of the game's imports to its own: the slots of the game's import table that hold
 the real functions get ours, which call the real ones. Beside it, PLAY puts openDMT3's own `multiDLL.dll` in place of
 the cabinet's touch screen library, which hands the game every finger through this one
@@ -205,10 +206,10 @@ the cabinet's touch screen library, which hands the game every finger through th
 | `layer.c` | The layer's state and its input: the bar and its chips, the menu and the question, the toast, the mark and the frame rate chip ([the layer's parts and their input](#the-layers-parts-and-their-input)) |
 | `text.c` | The layer's words: GDI text in Pretendard Bold and Regular and DMT3 Wide, which the setup puts beside the DLL and the layer loads for the game's process only, kept once drawn so a panel drawn again costs no GDI work |
 | `post.c` | The post-process chain over the game's picture, and the layer drawn in it ([the picture's chain](#the-pictures-chain), [the layer in the chain](#the-layer-in-the-chain)) |
-| `render.c` | The game drawn at the screen's size: its targets made larger, its own sizes answered when it asks, its screen-space draws and rectangles turned ([the game drawn at the screen's size](#the-game-drawn-at-the-screens-size)) |
-| `postmath.c` | The chain's plan and numbers with no Windows calls: which passes a choice runs, FSR 1's EASU and RCAS constants (as `FsrEasuCon` and `FsrRcasCon` work them out), NIS's (as `NVScalerUpdateConfig`), NIS's filter banks, the back buffer's size |
+| `render.c` | The game drawn at the screen's size and above it: its targets made larger, its own sizes answered when it asks, its screen-space draws and rectangles turned ([the game drawn at the screen's size](#the-game-drawn-at-the-screens-size)) |
+| `postmath.c` | The chain's plan and numbers with no Windows calls: which passes a choice runs, FSR 1's EASU and RCAS constants (as `FsrEasuCon` and `FsrRcasCon` work them out), NIS's (as `NVScalerUpdateConfig`), NIS's filter banks, the supersampled picture's size and how it is brought down, the picture's tone, the back buffer's size |
 | `passtimes.c` | The picture's GPU time by pass (`OPENDMT3_PASS_TIMES=on`): each step's time a frame, kept over a stretch of frames and said as its median, with no Windows calls |
-| `shaders/post.hlsl`, `shaders/smaa.hlsl` | The passes, shader model 3.0: nearest, bilinear, EASU's lengths (once a game texel) and EASU, RCAS, NIS's edge map and its scaler's two passes (the column sums, then across), FXAA, and SMAA's three passes around `third_party/smaa/SMAA.hlsl` |
+| `shaders/post.hlsl`, `shaders/smaa.hlsl` | The passes, shader model 3.0: nearest, bilinear, EASU's lengths (once a game texel) and EASU, RCAS, NIS's edge map and its scaler's two passes (the column sums, then across), FXAA, the supersampled picture brought down, the picture's tone, and SMAA's three passes around `third_party/smaa/SMAA.hlsl` |
 | `third_party/` | SMAA's shader and its precomputed area and search textures (MIT); Anime4K's CNN x2 (S) as shader model 3.0 passes, `anime4k_x2_s.hlsl`, written by `generate.py` from Anime4K's own mpv shader with its weights as they are there (MIT); and the license texts of AMD FSR 1, NVIDIA NIS and the Blur Busters CRT beam simulator (MIT) and the FXAA 3.11 notice, whose algorithms the shaders follow |
 | `engine.c` | Windows' shared sound engine at the shortest period the game's output offers while the game runs ([the sound engine's period](#the-sound-engines-period)) |
 | `openal.c` | The Sound page's **Mixer** on OpenAL Soft: DSOAL's DirectSound over OpenAL Soft in place of Windows' own, Windows' own when it does not open ([the mixer](#the-mixer)) |
@@ -496,6 +497,12 @@ in-game layer is drawn in it:
 - **Anti-aliasing**: FXAA 3.11 Quality (preset 39) or SMAA 1x at its four presets, SMAA's luma edges (its edge pass
   reads the picture with the point filter: it reads whole pixels only); or the game drawn with more pixels than the
   picture has ([supersampling](#supersampling)).
+- **The picture's tone** (brightness, contrast, saturation, gamma; postmath.c `tone_constant`, post.hlsl `toned`) is put
+  on as the picture goes to the window. Where the chain ends in a plain copy (Smooth, Anime4K, the game drawn at the
+  screen's size) that copy's shader does it, so it costs no pass; where a filter's own last pass draws the picture (FSR 1,
+  NIS, Off) that pass draws into a texture of the window's size and one more takes it from there. With all four at 0 none
+  of it is compiled, made or run. The layer's parts are drawn after it and keep their own colours; the game's picture in
+  their glass is averaged with the tone, as the picture around it is.
 - **Written from their published sources in floats**: shader model 3.0 has no integer or bit operations, so FSR's
   fast reciprocals, bit tricks in its source, are worked out in floats to the same values. Against those sources'
   maths run in numpy on the same game frames at 3840x2160, bilinear within 1 level, FSR 1 at 71.5 to 75.5 dB PSNR and
