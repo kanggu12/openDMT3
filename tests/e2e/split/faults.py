@@ -445,7 +445,7 @@ def judge(out):
             share_ok, said = percent(admin_during + between(lines, "admin", end, after_end), lambda l: l["ok"])
             check(name, "the admin site answers", share_ok >= 99.0, said)
             # Each service's word on the cache: its keeper asks every 15 s and the site's lists more often, so each
-            # says it away within the fault, and answering again once its pause (30 s at most) has passed.
+            # says it away within the fault, and answering again at its keeper's next ask.
             for service in ("game", "site", "admin"):
                 said = between(lines, "ops", start, after_end, service=service)
                 away = [l for l in said if l["t"] <= end + 5 and l["cache_up"] == 0]
@@ -458,9 +458,10 @@ def judge(out):
                 if name != "cache-restart":
                     # Stopped or slowed past the wait for 45 s: said away.
                     check(name, "%s: its cache said away" % service, bool(away), "%d samples at 0" % len(away))
-                # Back within its pause and a keeper's ask (the restart's away, if a call met it, likewise).
-                check(name, "%s: its cache answering again within 50 s" % service, first_back is not None and
-                      first_back - end <= 50, "%.1f s after" % (first_back - end) if first_back else "never")
+                # Back at the keeper's next ask (the restart's away, if a call met it, likewise), with the sample's own
+                # seconds.
+                check(name, "%s: its cache answering again within 25 s" % service, first_back is not None and
+                      first_back - end <= 25, "%.1f s after" % (first_back - end) if first_back else "never")
         else:
             # A service stopped and started again: the others serve, its row goes at once and comes back.
             service = name.split("-", 1)[0]
