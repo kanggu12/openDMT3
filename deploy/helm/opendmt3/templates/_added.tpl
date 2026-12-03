@@ -16,6 +16,18 @@ metrics:
   existingSecret: ""
   token: ""
   serviceMonitor: {enabled: false, interval: 30s, scrapeTimeout: 10s, labels: {}}
+# Since 0.6.0.
+layout: all
+cache:
+  url: ""
+  existingSecret: ""
+  valkey:
+    enabled: false
+    image: {repository: valkey/valkey, tag: "8.1.12", pullPolicy: IfNotPresent}
+    maxmemory: 64mb
+    resources:
+      requests: {cpu: 50m, memory: 32Mi}
+      limits: {memory: 128Mi}
 {{- end -}}
 
 {{/* Put each value of the second map the first one lacks into it, the maps in both level by level. */}}

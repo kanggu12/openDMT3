@@ -614,6 +614,9 @@ class RunnerKindsTest(unittest.TestCase):
         self.assertEqual(split.commands["stop"], "kubectl -n games scale %s --replicas=0" % three)
         self.assertEqual(split.commands["start"], "kubectl -n games scale %s --replicas=1" % three)
         self.assertEqual(split.commands["remove"], "helm -n games uninstall dmt3")
+        # The Download page's installer goes in through a Deployment there is (before, one a split does not have).
+        self.assertIn("exec -i deployment/dmt3-opendmt3-admin -c server --", split.commands["installer"])
+        self.assertIn("exec -i deployment/dmt3-opendmt3 -c server --", kube.commands["installer"])
         # A cluster without the chart (its own variable only): the cluster's kind, its commands with names to fill.
         bare = runner.default(True, {"KUBERNETES_SERVICE_HOST": "10.96.0.1"})
         self.assertEqual(bare.kind, "kubernetes")

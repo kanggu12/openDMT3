@@ -1559,6 +1559,24 @@ class KoreanChecksTest(unittest.TestCase):
                          "port 4731 is the site's and the admin pages' at once")
 
 
+class SplitMountsTest(unittest.TestCase):
+
+    def test_the_site_and_admin_services_have_the_client_data_the_one_process_has(self):
+        # SPLIT-35: the client data kept mounted (GAME_DIR): the song list is read from it on the admin pages and by
+        # the site's API, so both services mount it as the one process does (before, neither did).
+        def lines(path, start, end):
+            with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+                text = f.read().split("\n%s\n" % start, 1)[1].split(end, 1)[0]
+            return [line.strip() for line in text.split("\n") if line.strip() and not line.strip().startswith("#")]
+        one = lines("compose.yaml", "    volumes:", "\n\n")
+        self.assertEqual(sum("GAME_DIR" in line or "GAME_LINKS" in line for line in one), 4)
+        self.assertEqual(lines("compose.split.yaml", "x-with-client-data: &with-client-data", "\nx-"), one)
+        for name, after in (("site", "\n  admin:"), ("admin", "\nvolumes:")):
+            service = lines("compose.split.yaml", "  %s:" % name, after)
+            self.assertIn("volumes: *with-client-data", service)
+            self.assertIn("OPENDMT3_GAME: ${GAME_DIR:-}", service)
+
+
 class LayoutTest(RecordedDocker):
     """SPLIT-24: ./dmt3 layout. Every command follows the layout .env keeps (compose.split.yaml and the database beside
     them, the data's commands in the admin service); layout split makes the database beside the server (its password

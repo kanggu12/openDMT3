@@ -59,8 +59,11 @@ helm install dmt3 ... --set admin.enabled=true --set admin.existingSecret=dmt3-a
 Without the chart, make it in the running pod (the password is printed):
 
 ```sh
-kubectl -n opendmt3 exec deploy/dmt3-opendmt3 -- python -m opendmt3.server --data /data --add-player BOSS --admin
+kubectl -n opendmt3 exec deploy/dmt3-opendmt3 -c server -- python -m opendmt3.server --data /data --add-player BOSS --admin
 ```
+
+With `layout: split` there is a Deployment a service: the commands of this guide run in the admin service's,
+`deploy/dmt3-opendmt3-admin`.
 
 ## The song list
 
@@ -69,11 +72,11 @@ the launcher (**Game**, **Save the song list...**) or with `./dmt3 catalog PATH 
 
 - On the admin pages: **Song list**, upload the file.
 - With the API: `POST /api/v1/server/song_list` with the file as the body ([api.md](api.md)).
-- Copy it into the pod and import it there:
+- Copy it into the data folder and import it there:
 
 ```sh
-POD=$(kubectl -n opendmt3 get pod -l app.kubernetes.io/instance=dmt3 -o name | head -1)
-kubectl -n opendmt3 cp opendmt3-song-list.zip "${POD#pod/}":/data/opendmt3-song-list.zip -c server
+kubectl -n opendmt3 exec -i deploy/dmt3-opendmt3 -c server -- \
+  sh -c 'cat > /data/opendmt3-song-list.zip' < opendmt3-song-list.zip
 kubectl -n opendmt3 exec deploy/dmt3-opendmt3 -c server -- \
   python -m opendmt3.server --data /data --catalog /data/opendmt3-song-list.zip --setup-only
 ```
@@ -82,7 +85,8 @@ The site shows the new song list at once. To hand out the launcher, copy the rel
 downloads folder the same way:
 
 ```sh
-kubectl -n opendmt3 cp opendmt3-launcher-0.7.0-windows-x64-installer.exe "${POD#pod/}":/data/downloads/openDMT3-win-Setup.exe -c server
+kubectl -n opendmt3 exec -i deploy/dmt3-opendmt3 -c server -- \
+  sh -c 'cat > /data/downloads/openDMT3-win-Setup.exe' < opendmt3-launcher-0.7.0-windows-x64-installer.exe
 ```
 
 ## The game's port
@@ -160,7 +164,8 @@ The chart's [values.yaml](https://github.com/kanggu12/openDMT3/blob/main/deploy/
   client certificate). Each Secret is mounted read only, readable by the server alone.
 - `layout` (`all`, one pod, by default; `split`, a Deployment a service: game, site and admin, each its Service's own
   pods, on the database server `database.*` names, refused at install without one). The three mount the one claim: a
-  ReadWriteMany class lets them spread over the nodes, ReadWriteOnce keeps them on one node
+  ReadWriteMany class lets them spread over the nodes, ReadWriteOnce keeps them on one node (beside your own
+  `affinity`)
   ([The services apart](server.md#the-services-apart)). A release that served from SQLite moves apart in two upgrades,
   so its data is moved once, by one pod: first `database.url` (or `database.existingSecret`) with `layout: all`, whose
   start copies the SQLite file into the database server; once it is ready, `layout: split`. Back: `layout: all`.
@@ -176,6 +181,8 @@ again. Two ways, each the deployment's (the admin's Server tab shows it fixed th
 - **The chart's own Valkey**: `cache.valkey.enabled=true`. One pod of Valkey's image beside the server, inside the
   cluster only (`dmt3-opendmt3-cache:6379`), its password made by the chart at the install and kept at every upgrade,
   nothing of it saved on a disk, the least used keys let go at its own limit (`cache.valkey.maxmemory`, 64 MB).
+  A tool that renders the chart without asking the cluster (Argo CD, `helm template` into `kubectl apply`) makes a new
+  password each time: name a Secret of yours in `cache.existingSecret`, with the password under the key `password`.
 - **A cache of yours** (Redis 6.2 or later, Valkey 7.2 or later): `cache.url` its address without a password
   (`redis://HOST:6379/0`, an ACL user as `redis://USER@HOST:6379/0`, `rediss://` with TLS, its certificate checked
   against `trust.*`), `cache.existingSecret` a Secret of yours with its password under the key `password`, mounted
@@ -189,7 +196,7 @@ helm upgrade --install dmt3 deploy/helm/opendmt3 -n opendmt3 --set layout=split 
 
 A cache that is away, restarted or slow never stops the server: every read is made from the database meanwhile, the
 Server tab's Data tile says so, and `opendmt3_cache_up` counts it ([Metrics](#metrics)). The chart refuses at install
-both ways at once, a Secret of yours for its own Valkey, and a Secret with no `cache.url`.
+both ways at once, and a Secret with neither.
 
 ## Signing in through other services
 
@@ -266,7 +273,7 @@ kubectl -n opendmt3 exec deploy/dmt3-opendmt3 -c server -- python -m opendmt3.se
 To keep one off the cluster, download it from the admin pages or copy it out:
 
 ```sh
-kubectl -n opendmt3 cp "${POD#pod/}":/data/backups/NAME.sqlite NAME.sqlite -c server
+kubectl -n opendmt3 exec deploy/dmt3-opendmt3 -c server -- cat /data/backups/NAME.sqlite > NAME.sqlite
 ```
 
 ## Updating
@@ -317,7 +324,8 @@ The cluster starts the server and keeps it running, so the tab asks it nothing: 
 buttons here, and names the cluster's commands instead, with this release's names (the chart tells the server its
 namespace, release, Deployment and claim):
 
-- start and stop: `kubectl -n opendmt3 scale deployment/dmt3-opendmt3 --replicas=1` (and `--replicas=0`);
+- start and stop: `kubectl -n opendmt3 scale deployment/dmt3-opendmt3 --replicas=1` (and `--replicas=0`; with
+  `layout: split`, these and the restart name the three Deployments);
 - restart: `kubectl -n opendmt3 rollout restart deployment/dmt3-opendmt3`, a new pod on the same volume;
 - remove: `helm -n opendmt3 uninstall dmt3`, and with the data
   `helm -n opendmt3 uninstall dmt3 && kubectl -n opendmt3 delete pvc dmt3-opendmt3-data`.

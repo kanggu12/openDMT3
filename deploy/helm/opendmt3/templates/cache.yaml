@@ -1,12 +1,15 @@
+{{- include "opendmt3.added" . -}}
 {{- /* The chart's own Valkey for the cache the server's services share (cache.valkey.enabled): a Secret with its
-password and its settings, one pod that keeps nothing on a disk (the database is the record of everything), and its
-Service inside the cluster, which the server is told of (opendmt3.cacheEnv). */}}
+password (unless the owner gives one, cache.existingSecret), one pod that keeps nothing on a disk (the database is the
+record of everything), and its Service inside the cluster, which the server is told of (opendmt3.cacheEnv). */}}
 {{- if .Values.cache.valkey.enabled }}
 {{- include "opendmt3.cacheChecked" . }}
 {{- $name := include "opendmt3.cacheName" . }}
+{{- $password := "" }}
+{{- if not .Values.cache.existingSecret }}
 {{- /* The password made once and kept: the one the cluster's Secret holds already (an upgrade), else a new one (the
 install; helm template makes a new one each time, which no server ever reads). */}}
-{{- $password := randAlphaNum 32 }}
+{{- $password = randAlphaNum 32 }}
 {{- $kept := lookup "v1" "Secret" .Release.Namespace $name }}
 {{- if $kept }}
 {{- if $kept.data }}
@@ -23,17 +26,10 @@ metadata:
     {{- include "opendmt3.cacheLabels" . | nindent 4 }}
 type: Opaque
 stringData:
-  # The server's file (OPENDMT3_CACHE_PASSWORD_FILE).
+  # Valkey's and the server's, each from a file.
   password: {{ $password | quote }}
-  # Valkey's settings, from this file so the password is on no command line: nothing saved on a disk, and at its own
-  # limit the least used keys let go (each is kept in the database too).
-  valkey.conf: |
-    requirepass {{ $password }}
-    save ""
-    appendonly no
-    maxmemory {{ .Values.cache.valkey.maxmemory }}
-    maxmemory-policy allkeys-lru
 ---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -53,8 +49,9 @@ spec:
       labels:
         {{- include "opendmt3.cacheSelectorLabels" . | nindent 8 }}
       annotations:
-        # New settings (its limit, a password made again) start a new pod, which reads them at its start.
-        checksum/cache: {{ printf "%s %s" $password (toString .Values.cache.valkey.maxmemory) | sha256sum }}
+        # A password made again starts a new pod, which reads it at its start (one of the owner's Secret changed: kubectl
+        # rollout restart, as for the server).
+        checksum/cache: {{ printf "%s %s" (.Values.cache.existingSecret | default "") $password | sha256sum }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -67,7 +64,7 @@ spec:
         runAsUser: 999
         runAsGroup: 999
         runAsNonRoot: true
-        # The settings' file readable by that group alone, and its working folder writable.
+        # The password's file readable by that group alone, and its folders writable.
         fsGroup: 999
         seccompProfile:
           type: RuntimeDefault
@@ -75,8 +72,26 @@ spec:
         - name: valkey
           image: {{ printf "%s:%s" .Values.cache.valkey.image.repository (toString .Values.cache.valkey.image.tag) }}
           imagePullPolicy: {{ .Values.cache.valkey.image.pullPolicy }}
-          # After the image's entry point, which starts valkey-server with a .conf file it is given.
-          args: ["/etc/valkey/valkey.conf"]
+          # The password put into a settings file of the pod's own (in memory, its own user's) from the Secret's, so it is
+          # on no command line and in no pod's spec, with what Valkey's settings take as their own signs escaped. The
+          # rest of the settings: nothing saved on a disk, and at its own limit the least used keys let go (each is kept
+          # in the database too).
+          command:
+            - sh
+            - -c
+            - >-
+              umask 077 &&
+              printf 'requirepass "%s"\n' "$(sed 's/[\\"]/\\&/g' /etc/valkey/password)" > /run/valkey/valkey.conf &&
+              exec valkey-server /run/valkey/valkey.conf "$@"
+            - valkey
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - {{ .Values.cache.valkey.maxmemory | toString | quote }}
+            - --maxmemory-policy
+            - allkeys-lru
           ports:
             - name: cache
               containerPort: 6379
@@ -99,20 +114,26 @@ spec:
           resources:
             {{- toYaml .Values.cache.valkey.resources | nindent 12 }}
           volumeMounts:
-            - name: settings
+            - name: password
               mountPath: /etc/valkey
               readOnly: true
+            - name: settings
+              mountPath: /run/valkey
             # Its working folder: nothing is saved there, but Valkey starts in it.
             - name: work
               mountPath: /data
       volumes:
-        - name: settings
+        - name: password
           secret:
-            secretName: {{ $name }}
+            secretName: {{ include "opendmt3.cacheSecret" . }}
             defaultMode: 0440
             items:
-              - key: valkey.conf
-                path: valkey.conf
+              - key: password
+                path: password
+        - name: settings
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
         - name: work
           emptyDir: {}
 ---

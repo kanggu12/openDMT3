@@ -29,7 +29,8 @@ said() { tr -s ' \n' '  ' <"$TMP/out" | grep -qF -- "$1"; }
 env_is() { grep -qF -- "$1" "$DIR/.env"; }
 has_volume() { docker volume inspect "${COMPOSE_PROJECT_NAME}_$1"; }
 no_volume() { ! docker volume inspect "${COMPOSE_PROJECT_NAME}_$1"; }
-accounts() { dmt3 database-state; (cd "$DIR" && docker compose $(files) exec -T "$1" python -m opendmt3.server --data /data \
+# accounts SERVICE: how many the database that service serves from has, asked in its container.
+accounts() { (cd "$DIR" && docker compose $(files) exec -T "$1" python -m opendmt3.server --data /data \
   --count-accounts </dev/null 2>/dev/null | tail -1); }
 files() { if grep -q LAYOUT .env; then echo "-f compose.split.yaml"; else echo "-f compose.yaml"; fi; }
 count_is() { [ "$(accounts "$1")" = "$2" ]; }
@@ -102,28 +103,28 @@ check "after a backup kept beside it" compgen -G "$DIR/opendmt3-backup-*.sqlite"
 check "no volume of it is left" test -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
 check "no container of it is left" test -z "$(docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
 
-echo "== stopped on the way, then apart on a MariaDB"
+echo "== on a MariaDB: stopped on the way, then apart"
 project b 24745
 ok "a server is set up" setup --admin BOSS --password Test1234
-stopped SIGINT "1/4" layout split
+stopped SIGINT "1/4" layout split --database mariadb
 check "Ctrl-C at the first step is put back" said "The server runs as before, one process."
-check "no database is left of it" no_volume postgresql
+check "no database is left of it" no_volume mariadb
 check "nothing of it is in .env" bash -c "! grep -q 'DATABASE\|DB_' '$DIR/.env'"
 check "the server runs" runs server
-stopped SIGINT "2/4" layout split
+stopped SIGINT "2/4" layout split --database mariadb
 check "Ctrl-C in the move ends with the server running" runs server
 check "its account is there" count_is server 1
 check "no service apart is left" not_there site
-if env_is DATABASE_BESIDE; then ok "one that had moved goes on" layout split; ok "and back" layout one; KIND=postgresql; else KIND=mariadb; fi
-ok "apart on the database it is for" layout split --database $KIND
-check "its account is there" count_is admin 1
-ok "one process again" layout one
-stopped SIGHUP "3/4" layout split
+stopped SIGHUP "3/4" layout split --database mariadb
 check "the terminal closed at the third step: one process runs" runs server
+check "on the database its data had moved to" env_is "DATABASE_BESIDE='mariadb'"
 check "its account is there" count_is server 1
 check "no service apart is left" not_there site
-ok "apart after all" layout split
+ok "apart after all, without naming the database" layout split
 check "its account is there" count_is admin 1
+ok "a player is added" add-player NOVA --password Test1234
+ok "one process again" layout one
+check "the two accounts are there" count_is server 2
 ok "removed with its data" remove --delete-data --yes
 check "no volume of it is left" test -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
 

@@ -3,6 +3,14 @@
 {{- if and (eq .Values.layout "split") (not (or .Values.database.url .Values.database.existingSecret)) }}
 {{- fail "layout: split runs on a database server: set database.url or database.existingSecret" }}
 {{- end }}
+{{- /* The three read the song list, the server's keys and the settings in one data folder: never a folder a pod. */}}
+{{- if and (eq .Values.layout "split") (not .Values.persistence.enabled) }}
+{{- fail "layout: split shares one volume among its services: leave persistence.enabled true" }}
+{{- end }}
+{{- if and (eq .Values.layout "split") (eq .Values.persistence.accessMode "ReadWriteOncePod") }}
+{{- fail (printf "layout: split shares one volume among its services, which ReadWriteOncePod keeps to one pod: %s"
+          "set persistence.accessMode to ReadWriteOnce or ReadWriteMany") }}
+{{- end }}
 {{- $root := . }}
 {{- range $role := (include "opendmt3.roles" . | fromJsonArray) }}
 {{- with $root }}
@@ -364,21 +372,9 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.affinity }}
+      {{- with (include "opendmt3.affinity" (list . $role)) }}
       affinity:
-        {{- toYaml . | nindent 8 }}
-      {{- else }}
-      {{- if and (ne $role "all") .Values.persistence.enabled (eq .Values.persistence.accessMode "ReadWriteOnce") }}
-      # A split's pods share the one claim, which a ReadWriteOnce volume mounts on one node alone: they are kept on the
-      # same node (a ReadWriteMany class lets them spread).
-      affinity:
-        podAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - labelSelector:
-                matchLabels:
-                  {{- include "opendmt3.selectorLabels" . | nindent 18 }}
-              topologyKey: kubernetes.io/hostname
-      {{- end }}
+        {{- . | nindent 8 }}
       {{- end }}
 {{- end }}
 {{- end }}

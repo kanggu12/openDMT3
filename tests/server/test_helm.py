@@ -120,6 +120,7 @@ class ChartTest(unittest.TestCase):
         # ("nil pointer evaluating interface {}.enabled") and the server could not be updated.
         earlier = sorted(os.listdir(EARLIER))
         self.assertIn("values-0.5.0.yaml", earlier)
+        self.assertIn("values-0.6.0.yaml", earlier)
         for name in earlier:
             copy = tempfile.mkdtemp()
             self.addCleanup(shutil.rmtree, copy)
@@ -127,7 +128,10 @@ class ChartTest(unittest.TestCase):
             shutil.copytree(CHART, chart)
             shutil.copyfile(os.path.join(EARLIER, name), os.path.join(chart, "values.yaml"))
             for values in ([], EVERYTHING, ["metrics.enabled=true", "metrics.serviceMonitor.enabled=true"],
-                           ["database.url=postgresql://odt3@db/odt3", "database.existingSecret=db"]):
+                           ["database.url=postgresql://odt3@db/odt3", "database.existingSecret=db"],
+                           # (A Secret of the owner's: the chart's own password is another at each rendering.)
+                           ["layout=split", "database.url=postgresql://odt3@db/odt3", "cache.valkey.enabled=true",
+                            "cache.existingSecret=ours"]):
                 args = [word for value in values for word in ("--set", value)]
                 with self.subTest(values=name, given=values):
                     # The notes are rendered too (not printed): a value they lack fails here as a template's does.
@@ -255,6 +259,48 @@ class ChartTest(unittest.TestCase):
                                                "persistence.accessMode=ReadWriteMany"))
         # The one pod (the default) is as before: no role, no component.
         self.assertNotIn("OPENDMT3_ROLE", render())
+
+    def test_a_splits_pods_stay_on_one_node_beside_the_owners_affinity_and_share_one_volume(self):
+        # SPLIT-33: the owner's affinity and the split's own rule, both (before, the owner's took its place, and two of
+        # the three pods waited forever for a volume another node held); a volume the three cannot share is refused.
+        split = ["layout=split", "database.url=postgresql://odt3@db.example:5432/odt3"]
+        theirs = ["affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0]"
+                  ".matchExpressions[0].key=disk",
+                  "affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey=rack"]
+        out = render(*split, *theirs)
+        pods = [d.split("\n      affinity:\n")[1] for d in out.split("\n---") if "OPENDMT3_ROLE" in d]
+        self.assertEqual(len(pods), 3)
+        for affinity in pods:
+            self.assertIn("key: disk", affinity)
+            self.assertIn("topologyKey: rack", affinity)
+            self.assertIn("topologyKey: kubernetes.io/hostname", affinity)
+            self.assertEqual(affinity.count("requiredDuringSchedulingIgnoredDuringExecution:"), 2)
+        # One pod, or a volume each node mounts: the owner's alone.
+        for values in (theirs, split + theirs + ["persistence.accessMode=ReadWriteMany"]):
+            out = render(*values)
+            self.assertIn("topologyKey: rack", out)
+            self.assertNotIn("kubernetes.io/hostname", out)
+        for values, said in ((["persistence.enabled=false"], "leave persistence.enabled true"),
+                             (["persistence.accessMode=ReadWriteOncePod"], "set persistence.accessMode to ReadWriteOnce")):
+            with self.assertRaisesRegex(AssertionError, said):
+                render(*split, *values)
+
+    def test_the_notes_name_the_deployment_the_commands_run_in(self):
+        # SPLIT-34: NOTES.txt as an install prints it (as an object of a copy of the chart: Helm prints the notes only
+        # where it reaches a cluster): the one pod's Deployment, and apart the admin service's (before, one a split
+        # does not have).
+        copy = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, copy)
+        chart = os.path.join(copy, "opendmt3")
+        shutil.copytree(CHART, chart)
+        with open(os.path.join(chart, "templates", "seen.yaml"), "w", encoding="utf-8") as f:
+            f.write('kind: Notes\ntext: |\n{{ include (print $.Template.BasePath "/NOTES.txt") . | indent 2 }}\n')
+        for values, name in (([], "dmt3-opendmt3"),
+                             (["layout=split", "database.url=postgresql://odt3@db/odt3"], "dmt3-opendmt3-admin")):
+            args = [word for value in values for word in ("--set", value)]
+            notes = helm("template", "dmt3", chart, "-s", "templates/seen.yaml", *args)
+            self.assertEqual(re.findall(r"exec (?:-i )?deploy/(\S+) -c server", notes), [name] * 3)
+            self.assertNotIn("<pod>", notes)
 
     def test_the_first_account_is_made_in_the_database_the_server_serves_from(self):
         # DB-25: the first account's init container takes the server's database as the server does (its address,
@@ -440,9 +486,9 @@ class ChartTest(unittest.TestCase):
 
     def test_a_cache_of_the_owners_or_the_charts_own_valkey(self):
         # CACHE-11: no cache by default; a cache of the owner's (its address, its password a file from their Secret)
-        # or the chart's own Valkey (a Secret with its password and its settings, one pod, its Service), told to every
-        # service's server alone, never the first account's init container; refused at install when both are asked
-        # for, the owner's Secret is given for the chart's Valkey, or a Secret names no cache.
+        # or the chart's own Valkey (a Secret with its password, the chart's or the owner's, one pod, its Service), told
+        # to every service's server alone, never the first account's init container; refused at install when both are
+        # asked for, or a Secret names no cache.
         plain = render()
         self.assertNotIn("OPENDMT3_CACHE", plain)
         self.assertNotIn("valkey", plain)
@@ -465,13 +511,14 @@ class ChartTest(unittest.TestCase):
         out = render(*split, "cache.valkey.enabled=true")
         docs = out.split("\n---")
         [secret] = [d for d in docs if "\nkind: Secret" in d and "\n  name: dmt3-opendmt3-cache\n" in d]
-        password = re.search(r'\n  password: "(\w+)"\n', secret).group(1)
+        password = re.search(r'\n  password: "(\w+)"', secret).group(1)
         self.assertEqual(len(password), 32)
-        # Its settings carry the same password, nothing saved on a disk, its own limit.
-        self.assertIn("    requirepass %s\n    save \"\"\n    appendonly no\n    maxmemory 64mb\n" % password, secret)
         [valkey] = [d for d in docs if "\nkind: Deployment" in d and "\n  name: dmt3-opendmt3-cache\n" in d]
         self.assertIn("image: valkey/valkey:8.1.12", valkey)
-        self.assertIn('args: ["/etc/valkey/valkey.conf"]', valkey)
+        # Its password from that Secret's file, put where Valkey reads it; nothing saved on a disk, its own limit.
+        self.assertIn("/etc/valkey/password)\" > /run/valkey/valkey.conf &&", valkey)
+        self.assertRegex(valkey, r'- --save\n\s+- ""\n\s+- --appendonly\n\s+- "no"\n\s+- --maxmemory\n\s+- "64mb"\n')
+        self.assertRegex(valkey, r"- name: password\n\s+secret:\n\s+secretName: dmt3-opendmt3-cache\n")
         # The password only in the Secret: never in the pod's command, its environment or its annotations.
         self.assertNotIn(password, valkey)
         self.assertIn("runAsUser: 999", valkey)
@@ -491,10 +538,16 @@ class ChartTest(unittest.TestCase):
         # The one pod takes it the same way.
         self.assertRegex(render("cache.valkey.enabled=true"),
                          r"- name: OPENDMT3_CACHE\n\s+value: \"redis://dmt3-opendmt3-cache:6379/0\"\n")
+        # The owner's Secret for the chart's Valkey: read by it and by every server, none made, the same at each
+        # rendering (a tool that does not ask the cluster would make a new password every time).
+        ours = split + ["cache.valkey.enabled=true", "cache.existingSecret=our-cache"]
+        out = render(*ours)
+        self.assertEqual(out, render(*ours))
+        self.assertEqual(len(re.findall(r"secretName: our-cache\n", out)), 4)
+        self.assertNotIn("secretName: dmt3-opendmt3-cache", out)
+        self.assertFalse([d for d in out.split("\n---") if "\nkind: Secret" in d and "-cache\n" in d])
         for values, said in ((("cache.url=redis://cache.example:6379/0", "cache.valkey.enabled=true"),
                               "cache.url names a cache of yours and cache.valkey.enabled makes the chart's own"),
-                             (("cache.existingSecret=our-cache", "cache.valkey.enabled=true"),
-                              "the chart's Valkey keeps a password of its own"),
                              (("cache.existingSecret=our-cache",),
                               "cache.existingSecret holds a cache's password: name that cache in cache.url")):
             with self.assertRaisesRegex(AssertionError, re.escape(said)):

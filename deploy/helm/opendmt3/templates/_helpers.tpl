@@ -126,18 +126,14 @@ JSON, the rest as written. Called with (list field value). */}}
 {{- end -}}
 
 {{/* The cache the server is told of (docs/server.md "A cache"), none by default: a cache of the owner's (cache.url) or
-the chart's own Valkey (cache.valkey.enabled). Refused at install: both at once, the owner's Secret for the chart's
-Valkey (which keeps a password of its own), and a Secret with no cache to sign in to. */}}
+the chart's own Valkey (cache.valkey.enabled). Refused at install: both at once, and a Secret with no cache to sign in
+to. */}}
 {{- define "opendmt3.cacheChecked" -}}
 {{- if and .Values.cache.url .Values.cache.valkey.enabled }}
 {{- fail "cache.url names a cache of yours and cache.valkey.enabled makes the chart's own: set one of them" }}
 {{- end }}
-{{- if and .Values.cache.existingSecret .Values.cache.valkey.enabled }}
-{{- fail (printf "%s: leave cache.existingSecret empty, or name your cache in cache.url"
-          "the chart's Valkey keeps a password of its own") }}
-{{- end }}
-{{- if and .Values.cache.existingSecret (not .Values.cache.url) }}
-{{- fail "cache.existingSecret holds a cache's password: name that cache in cache.url" }}
+{{- if and .Values.cache.existingSecret (not .Values.cache.url) (not .Values.cache.valkey.enabled) }}
+{{- fail "cache.existingSecret holds a cache's password: name that cache in cache.url, or set cache.valkey.enabled" }}
 {{- end }}
 {{- end -}}
 
@@ -165,10 +161,10 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 
 {{/* The Secret the cache's password is read from: the owner's own, the chart's Valkey's, or none. */}}
 {{- define "opendmt3.cacheSecret" -}}
-{{- if .Values.cache.valkey.enabled -}}
-{{ include "opendmt3.cacheName" . }}
-{{- else if .Values.cache.existingSecret -}}
+{{- if .Values.cache.existingSecret -}}
 {{ .Values.cache.existingSecret }}
+{{- else if .Values.cache.valkey.enabled -}}
+{{ include "opendmt3.cacheName" . }}
 {{- end -}}
 {{- end -}}
 
@@ -212,6 +208,31 @@ the node's port with type NodePort when one is named, else the Service's port.
 game, site and admin apart (layout: split), as JSON for fromJsonArray. */}}
 {{- define "opendmt3.roles" -}}
 {{- if eq .Values.layout "split" -}}["game","site","admin"]{{- else -}}["all"]{{- end -}}
+{{- end -}}
+
+{{/* The Deployment the server's own commands are run in (an account made, a song list read): the one pod's, or the
+admin service's, which has the data folder and the database as the others have. */}}
+{{- define "opendmt3.commandDeployment" -}}
+{{ include "opendmt3.fullname" . }}{{ if eq .Values.layout "split" }}-admin{{ end }}
+{{- end -}}
+
+{{/* The pods' affinity for a service (called with (list $ service)): the owner's, and for a split on a ReadWriteOnce
+claim, which mounts on one node alone, the three kept on the same node (a ReadWriteMany class lets them spread). The
+owner's own rules stay beside it. */}}
+{{- define "opendmt3.affinity" -}}
+{{- $root := index . 0 -}}
+{{- $affinity := deepCopy ($root.Values.affinity | default dict) -}}
+{{- if and (ne (index . 1) "all") (eq $root.Values.persistence.accessMode "ReadWriteOnce") -}}
+{{- $rule := "requiredDuringSchedulingIgnoredDuringExecution" -}}
+{{- $together := dict "topologyKey" "kubernetes.io/hostname" "labelSelector"
+      (dict "matchLabels" (include "opendmt3.selectorLabels" $root | fromYaml)) -}}
+{{- $pods := get $affinity "podAffinity" | default dict -}}
+{{- $_ := set $pods $rule (append (get $pods $rule | default list) $together) -}}
+{{- $_ := set $affinity "podAffinity" $pods -}}
+{{- end -}}
+{{- if $affinity -}}
+{{ toYaml $affinity }}
+{{- end -}}
 {{- end -}}
 
 {{/* The database server and the trusted authorities as the server reads them: the authorities' file, the server's

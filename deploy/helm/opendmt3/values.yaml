@@ -80,15 +80,15 @@ trust:
   existingSecret: ""
   ca: ""
 
-# The database: SQLite on the volume by default. A PostgreSQL, MySQL or MariaDB server instead (from 0.6.0's server
-# backends): its address without a password (postgresql://USER@HOST:5432/NAME?tls=verify), the password from a Secret
-# of yours (key "password"), and for a server that asks for a client certificate a TLS Secret of yours (tls.crt,
-# tls.key).
 # The server's services (docs/server.md "The services apart"): all, one pod running every one (the default), or split,
 # a Deployment a service (game, site and admin) on one database server (database.url or existingSecret, required) and
 # the one claim, mounted by the three (a ReadWriteMany class, else the pods kept on one node).
 layout: all
 
+# The database: SQLite on the volume by default. A PostgreSQL, MySQL or MariaDB server instead (from 0.6.0's server
+# backends): its address without a password (postgresql://USER@HOST:5432/NAME?tls=verify), the password from a Secret
+# of yours (key "password"), and for a server that asks for a client certificate a TLS Secret of yours (tls.crt,
+# tls.key).
 database:
   url: ""
   existingSecret: ""
@@ -99,8 +99,10 @@ database:
 # 6.2 or later or Valkey 7.2 or later: its address without a password in url (redis://HOST:6379/0; an ACL user as
 # redis://USER@HOST:6379/0; rediss:// with TLS, its certificate checked against the trusted authorities above), the
 # password from a Secret of yours (key "password"); or valkey.enabled, a Valkey of the chart's own beside the server,
-# with a password the chart makes once and keeps. Fixed on the Server tab either way (the deployment's). A cache that
-# is away never stops the server: every read is made from the database meanwhile.
+# with a password the chart makes once and keeps, or the one in existingSecret. A tool that renders the chart without
+# asking the cluster (Argo CD, helm template) would make a new one each time: give it yours there. Fixed on the Server
+# tab either way (the deployment's). A cache that is away never stops the server: every read is made from the database
+# meanwhile.
 cache:
   url: ""
   existingSecret: ""

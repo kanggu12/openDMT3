@@ -135,8 +135,9 @@ def kubernetes_commands(env):
             # The installer the Download page hands out, put into the pod's data folder (the server made its downloads
             # folder at its start) from a PC kubectl reaches the cluster from, written by the server's own user.
             # (Its container by name, -c server, as the guide's kubectl cp: the pod has the first account's too.)
+            # Apart, any of the three has the one data folder: the admin service's.
             "installer": "%s exec -i deployment/%s -c server -- sh -c 'cat > /data/downloads/%s' < FILE" % (
-                kubectl, deployment, INSTALLER_KEPT),
+                kubectl, deployment + ("-admin" if split else ""), INSTALLER_KEPT),
             # The address players reach the site at: the chart's own value, which the messages for new players carry
             # (the pod's address is no one else's). <chart>: the chart it was installed from.
             "address": "%s upgrade %s <chart> --reuse-values --set siteAddress=URL" % (helm, release)}
