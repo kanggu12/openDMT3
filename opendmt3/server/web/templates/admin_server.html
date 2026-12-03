@@ -26,7 +26,7 @@
       {% for item in p.look %}<p class="alert {{ item.tone }}{{ ' has-code' if item.code }}">{% if item.code %}<span>{{ item.text }}</span><code>{% for part in item.code.split(" ") %}{% if part.startswith("-") %}<span class="option">{{ part }}</span>{% else %}{{ part }}{% endif %}{{ " " if not loop.last }}{% endfor %}</code>{% else %}{{ item.text }}{% endif %}</p>{% endfor %}
     </div>
   </div>
-  {# The settings (server_tab.page, DESIGN 8) as four areas, a tile each (server_tab.overview): its drawn icon, its
+  {# The settings (server_tab.page) as four areas, a tile each (server_tab.overview): its drawn icon, its
      lamp, one sentence of what is in use, two facts, the one key that changes it, and the rows of facts behind its
      Details. A key opens its change in the sheet docked to the window's edge (server_flows, _wizard.html): a step a
      question, never a wall of fields. A tile whose Details are open takes the whole row. #}

@@ -145,7 +145,7 @@ class SignInError(Exception):
 
 class Ended(Exception):
     """The provider refused a refresh (invalid_grant): the person is disabled or removed there, or their session there
-    ended. The standing check blocks the account it was made for (DESIGN 8)."""
+    ended. The standing check blocks the account it was made for."""
 
 
 class LogoutError(Exception):

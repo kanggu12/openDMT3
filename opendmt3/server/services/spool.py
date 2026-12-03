@@ -1,4 +1,4 @@
-"""The game's spool (DESIGN 12): the results a cabinet sent while the database could not take them, kept in a file of
+"""The game's spool: the results a cabinet sent while the database could not take them, kept in a file of
 their own on this PC until it can, then written in the order they came, each once.
 
 A server database can be away in the middle of a song (a restart, a failover, the network). The game is sent nothing

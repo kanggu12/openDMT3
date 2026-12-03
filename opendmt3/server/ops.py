@@ -1,4 +1,4 @@
-"""The operations listener (DESIGN 9): what a monitoring system and an orchestrator ask of the server, on a port of its
+"""The operations listener: what a monitoring system and an orchestrator ask of the server, on a port of its
 own (--ops-port, 4729; --ops-host, this PC's loopback by default), with the standard library alone, so it answers
 whether or not the site's libraries are there:
 

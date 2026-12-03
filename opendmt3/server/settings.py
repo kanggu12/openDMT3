@@ -192,7 +192,7 @@ register(
             words=("Chat webhook", "채팅 웹훅")),
     Setting("site.proxy", "text", None, flag="--proxy", file="proxy", group="site",
             words=("Reverse proxy", "리버스 프록시")),
-    # The operations listener and the metrics on it (DESIGN 9).
+    # The operations listener and the metrics on it.
     _port("ops.port", 4729, "--ops-port", "OPENDMT3_OPS_PORT", "ops_port", ("Operations port", "운영 포트")),
     Setting("ops.host", "text", "127.0.0.1", flag="--ops-host", env="OPENDMT3_OPS_HOST", file="ops_host",
             group="listeners", words=("Operations address", "운영 주소")),

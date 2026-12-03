@@ -248,7 +248,7 @@ STEPS = [
         "ALTER TABLE changes ADD COLUMN crew_id INTEGER",
         "CREATE INDEX changes_by_crew ON changes (crew_id, id)",
     ],
-    # 14: the keys the program folds (DESIGN 3), as crews.name_key is: a login ID's and a DJ name's ASCII letters
+    # 14: the keys the program folds, as crews.name_key is: a login ID's and a DJ name's ASCII letters
     # lowered (accounts.fold: SQLite's NOCASE and lower() exactly), written by the program beside the value they fold,
     # so every backend finds, compares and orders names alike (a server's own case-blind collations fold more letters
     # than SQLite does, and would make two of SQLite's names one); the login key unique as the login ID is. And the

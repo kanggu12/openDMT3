@@ -1,4 +1,4 @@
-"""SERVICES: the services on each server backend answer as on SQLite (the port, DESIGN 13). One scenario of the
+"""SERVICES: the services on each server backend answer as on SQLite. One scenario of the
 services' calls at fixed moments (accounts and their keys, plays and every list made of them, the first places, the
 crews, the cabinets and sessions, MAX points, the spool's replay under its marks, a backup and its restore) runs on a
 new SQLite file and on a new database of each server named in the environment, and every answer is compared as plain

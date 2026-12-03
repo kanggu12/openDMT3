@@ -1675,7 +1675,7 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 .server-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 0; }
 .server-actions form { margin: 0; }
 .server-runner { margin: 16px 0 14px; }
-/* The Server tab's settings (server_tab.page, DESIGN 8), facts first. The head's line of what waits for the next
+/* The Server tab's settings (server_tab.page), facts first. The head's line of what waits for the next
    start: its words, then its key at the line's end. */
 .alert.settings-look > span { flex: 1 1 auto; }
 .alert.settings-look > .btn, .alert.settings-look > code { flex: none; align-self: center; }

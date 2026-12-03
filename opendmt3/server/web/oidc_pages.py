@@ -1,4 +1,4 @@
-"""Signing in through an OpenID Connect provider in the browser, at the players' site and the admin site (DESIGN 3):
+"""Signing in through an OpenID Connect provider in the browser, at the players' site and the admin site:
 
 - GET /signin/oidc/{key} starts it: the provider's state, nonce and PKCE verifier sealed in a cookie of this path
   alone (10 minutes, SameSite=Lax so the provider's redirect back carries it), then to the provider's page.

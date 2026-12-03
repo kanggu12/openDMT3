@@ -38,7 +38,7 @@ TOP_PLAYS = (
     "   ORDER BY q.mode, q.song, q.pattern, " + BEST_FIRST + " LIMIT 1)))"
     " SELECT p.mode, p.song, p.pattern, p.score, a.dj_name, p.played_at, p.id, p.account_id, a.disabled"
     " FROM c JOIN plays AS p ON p.id = c.id JOIN accounts AS a ON a.id = p.account_id")
-# Every chart's best plays on MySQL and MariaDB (DESIGN 4.1), where the walk above takes a round a chart and minutes
+# Every chart's best plays on MySQL and MariaDB, where the walk above takes a round a chart and minutes
 # for a long history (86 s on 300,000 plays, measured): each chart's best score by one grouping over plays_by_chart,
 # then its plays at that score (ties: first_places keeps the earliest, then the lower id, as BEST_FIRST orders them).
 TOP_TIES = (

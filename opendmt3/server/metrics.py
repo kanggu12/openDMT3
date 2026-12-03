@@ -1,4 +1,4 @@
-"""The server's metrics, in Prometheus's text format (version 0.0.4), with the standard library alone (DESIGN 9).
+"""The server's metrics, in Prometheus's text format (version 0.0.4), with the standard library alone.
 
 One registry for the process. A family is a counter, a gauge or a histogram, named with the `opendmt3_` prefix, in
 base units (seconds, bytes), a counter's name ending in `_total`, its labels few and fixed (each label's values a

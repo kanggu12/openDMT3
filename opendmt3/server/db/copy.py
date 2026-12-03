@@ -1,4 +1,4 @@
-"""Copy the data to another database (DESIGN 6): a backup of the database, an SQLite file of this project's tables, put
+"""Copy the data to another database: a backup of the database, an SQLite file of this project's tables, put
 into the target, every table's rows, the target made at the same version first when it is empty.
 
     copy(backup_path, config)                 the backup's rows into the database `config` names (db.config.Config)

@@ -66,7 +66,7 @@ WRITE_PATIENCE = 600.0
 SPOOL_PATIENCE = 10.0
 SPOOL_RETRY_SECONDS = 5.0
 SPOOLED = "spooled"
-# The game's counts on the operations port's /metrics (DESIGN 9), each label's values a closed list: card logins by
+# The game's counts on the operations port's /metrics, each label's values a closed list: card logins by
 # their result, the stages kept by the game's mode and those not kept by why, and how long a card login took to answer.
 LOGINS = metrics.REGISTRY.counter("opendmt3_card_logins_total", "Card logins by their result.", ("result",))
 PLAYS = metrics.REGISTRY.counter("opendmt3_plays_recorded_total", "Stages kept, by the game's mode.", ("mode",))

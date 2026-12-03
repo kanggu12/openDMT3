@@ -1,4 +1,4 @@
-"""The launcher's two ways in through the browser (DESIGN 6), as rows of sign_in_codes, so the browser's request and
+"""The launcher's two ways in through the browser, as rows of sign_in_codes, so the browser's request and
 the launcher's call may reach different processes:
 
 - The browser way (RFC 8252, a loopback redirect with PKCE): the person signs in on the site's page, which makes a

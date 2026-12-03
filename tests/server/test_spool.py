@@ -1,4 +1,4 @@
-"""SPOOL: the game's spool on SQLite (DESIGN 12): what it holds survives a restart, in its owner's file alone; it holds
+"""SPOOL: the game's spool on SQLite: what it holds survives a restart, in its owner's file alone; it holds
 a bounded number; a replay writes each result once and in order, through the layer's mark even after a crash between
 the result's commit and the entry's removal; the checks' refusals kept aside; results put while a replay runs."""
 

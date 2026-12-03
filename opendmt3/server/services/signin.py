@@ -1,5 +1,5 @@
 """Signing a person in through an outside provider, at any door (the players' site, the admin site, the launcher and
-the API): what the provider says of the person, made into this server's account (DESIGN 4 and 5).
+the API): what the provider says of the person, made into this server's account.
 
 through() takes who a provider says the person is (an OpenID Connect provider's answer or a directory's person, as
 Who) and finds their account: by the link of (provider, subject) alone; else an admin's invitation the person brought

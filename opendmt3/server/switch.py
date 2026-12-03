@@ -1,4 +1,4 @@
-"""The start that changes the database (DESIGN 6): the final copy, made by the start itself before anything is served,
+"""The start that changes the database: the final copy, made by the start itself before anything is served,
 so no play is lost to a switch.
 
 The data folder keeps which database the last run served from (`database.json`: its kind and its address without a

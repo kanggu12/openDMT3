@@ -45,7 +45,7 @@ from starlette.staticfiles import StaticFiles
 
 from opendmt3 import __version__
 from opendmt3.server import db
-# The process's metrics (DESIGN 9): the site counts and times its requests in them (Measured).
+# The process's metrics: the site counts and times its requests in them (Measured).
 from opendmt3.server import metrics
 from opendmt3.server.services import accounts as acc
 from opendmt3.server.services import activity as act
@@ -1012,7 +1012,7 @@ UNLOGGED = ("/admin/jobs/",)
 WHO_KEY = "opendmt3.who"
 
 
-# The site's requests for the metrics (DESIGN 9): counted and timed by service, route's template, method and status
+# The site's requests for the metrics: counted and timed by service, route's template, method and status
 # class; the route a template, never a path (a player's number is no label's value).
 HTTP_REQUESTS = metrics.REGISTRY.counter("opendmt3_http_requests_total", "The site's requests answered.",
                                          ("service", "route", "method", "status"))

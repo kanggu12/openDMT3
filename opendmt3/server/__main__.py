@@ -33,7 +33,7 @@ from opendmt3 import __version__
 from opendmt3.server import banner, db
 # The lines a person meets first in the language the system is shown in (Korean, else English).
 from opendmt3.server.terminal_words import tr
-# The operations listener and the metrics it serves (DESIGN 9); the start that changes the database (DESIGN 6); the
+# The operations listener and the metrics it serves; the start that changes the database; the
 # trusted authorities of every outgoing TLS connection.
 from opendmt3.server import metrics, ops, switch, trust
 # Settings that make no database (a server's kind without its host): the start's refusal in one line, as a switch's.
@@ -758,7 +758,7 @@ def parser():
     p.add_argument("--admin-address", metavar="URL", default=os.environ.get("OPENDMT3_ADMIN_ADDRESS") or None,
                    help="the admin pages' public address behind the proxy (./dmt3 expose --admin-public: "
                         "https://NAME:PORT/; or OPENDMT3_ADMIN_ADDRESS): the links and redirects to them name it")
-    # The operations listener (ops.py, DESIGN 9): health for orchestrators, the metrics for monitoring.
+    # The operations listener (ops.py): health for orchestrators, the metrics for monitoring.
     p.add_argument("--ops-port", type=int, default=int(os.environ.get("OPENDMT3_OPS_PORT") or ops.PORT),
                    help="the operations port: /health/live, /health/ready and /metrics (0: none; or OPENDMT3_OPS_PORT)")
     p.add_argument("--ops-host", metavar="ADDRESS", default=os.environ.get("OPENDMT3_OPS_HOST") or "127.0.0.1",
