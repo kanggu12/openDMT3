@@ -584,17 +584,25 @@ body.lang-en .dj-name { font: 400 28px/1.15 var(--wide); }
 .table td .stages a:not(.btn)::after { content: none; }
 .plays .stages { grid-column: 1; margin-top: 6px; }
 .stages img { display: block; width: 32px; height: 32px; }
+/* Two boards side by side: the widest DJ name, its figures and the day on one line within the card. */
+@media (min-width: 761px) {
+  .charts:not(.set) .board td, .charts:not(.set) .board th { padding-left: 7px; padding-right: 7px; }
+  .charts:not(.set) .board .place { width: 32px; }
+  .charts:not(.set) .card .table.board { width: calc(100% + 14px); margin-left: -7px; margin-right: -7px; }
+}
 /* A set's board is the page's one, across it. */
 .charts.set { grid-template-columns: minmax(0, 1fr); }
 /* On a phone a chart's board gives its width to the DJ names: a narrow place, no arrow after a name. */
 @media (max-width: 480px) {
-  .charts .board .place, .charts .board th:first-child { width: 22px; }
+  .charts .board .place, .charts .board th:first-child { width: 28px; }
   .charts .board td > a { overflow-wrap: anywhere; }
   .charts .board td > a:not(.btn)::after { content: none; }
   .charts .board .won { grid-template-columns: 16px 32px; column-gap: 6px; }
   .charts.set .board .score { font-size: 14px; }
 }
-@media (max-width: 380px) { .charts .board td > a { font-size: 14px; } .charts .board td, .charts .board th { padding-left: 4px; padding-right: 4px; } }
+@media (max-width: 380px) { .charts .board td > a { font-size: 14px; } .charts .board td, .charts .board th { padding-left: 4px; padding-right: 4px; }
+  .charts .card .table.board { width: calc(100% + 8px); margin-left: -4px; margin-right: -4px; }
+  .charts.set .board td > a, .charts.set .board .score { font-size: 13px; } }
 @media (max-width: 760px) {
   /* On a phone the rank stands under the score, and the title and its line keep the width. */
   .plays li { grid-template-columns: 1fr auto; }
@@ -1137,12 +1145,13 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .as-table { margin-top: 10px; }
 .as-table summary { cursor: pointer; color: var(--ash); font-size: 13px; }
 .stats.activity { margin-top: 18px; }
-/* Three modes played: the five figures on one line, on a phone the two of the time played over the three modes. */
-.stats.activity:has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+/* Five figures stand on one line; on a phone the two of one kind have a line of their own. */
+.stats:is(.activity, .places):has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 760px) {
-  .stats.activity:has(> :nth-child(5)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .stats.activity:has(> :nth-child(5)) > * { grid-column: span 2; }
+  .stats:is(.activity, .places):has(> :nth-child(5)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .stats:is(.activity, .places):has(> :nth-child(5)) > * { grid-column: span 2; }
   .stats.activity:has(> :nth-child(5)) > :nth-child(-n+2) { grid-column: span 3; }
+  .stats.places:has(> :nth-child(5)) > :nth-child(n+4) { grid-column: span 3; }
 }
 /* A DJ's places in the rankings, each a way to its ranking. */
 .stats.places { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--seam); }
@@ -1459,6 +1468,8 @@ textarea.message { font-size: 14px; }
 /* A CLUB set's picture is the game's screen's shape (16 by 9), not a disc. */
 .songcell .jacket.set { width: 72px; }
 .songcell .jacket.none.set { border: 0; border-radius: 0; background: linear-gradient(135deg, var(--seam) 50%, var(--well) 50%); }
+/* On a phone a set's picture stands over its title, which keeps the width. */
+@media (max-width: 480px) { .songcell:has(> .jacket.set) { display: grid; justify-items: start; gap: 8px; } }
 .hero-text .disc.set { width: 200px; }
 /* Each song's podium (Rankings, By song): the song, then its three places of one width, each place a DJ's icon, name
    and score under the name (the result's score colour); the reader's own place tinted as one's own row is. */

@@ -36,7 +36,7 @@ from opendmt3.server.messages import PATTERNS, SONG_SELECT_MODES
 from opendmt3.server.web.work import long, threaded
 from opendmt3.server.web import control
 # The crews' answers the pages show (Home's crew, a DJ's crew, Rankings' CREWS): crew_views.py, the API's too.
-from opendmt3.server.web import crew_views
+from opendmt3.server.web import crew_views, mode_views
 # The sign-in providers that serve each door, and what they decide (outside.Refused).
 from opendmt3.server.web import oidc_pages, outside
 from opendmt3.server.web import strings
@@ -486,6 +486,7 @@ def routes(site):
         # Where the DJ stands in each mode's ranking by total; the best scores show their first BESTS_SHOWN. Their crew
         # (or, for a leader who may ask them in now, the way to), as their records in the API have it.
         return site.render(request, "dj.html", user=user, dj=dj, places=_dj_places(site, dj["player"]),
+                           modes=mode_views.dj_modes(site, dj["player"]),
                            bests_shown=BESTS_SHOWN, club=crew_views.dj_crew(site, dj["player"], user["id"]),
                            notice=notice, error=error)
 

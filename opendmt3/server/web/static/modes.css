@@ -1,0 +1,319 @@
+/* The game's two crew modes: CREW CHALLENGE's missions (the players' page, an admin's sets and the form that makes one)
+   and CREW RACE on a crew's page; in the site's own tokens (site.css). */
+
+/* --------------------------------------------------------------------------------------------- the sets */
+.missions-head { margin-bottom: 18px; }
+.stat .value.lit { color: var(--lime); }
+/* Two columns of sets, filled as evenly as their missions go, ending on one line; one column in the sets' own order
+   where the page is narrow (each set has its place in --order). */
+.mission-sets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.mission-sets > .column { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.mission-sets .card { margin-bottom: 0; padding-bottom: 10px; }
+.mission-sets > .column > .card:last-child { flex: 1; }
+/* A set's band: its picture from the card's own corner, its title with how long and from which level under it, how far at its
+   end. */
+.card.k-list.mission-set > .band-head:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 52px; }
+.card.k-list.mission-set > .band-head.covered:first-child { grid-template-columns: 128px minmax(0, 1fr) auto; padding: 0 var(--pad-x) 0 0; }
+.card.k-list.mission-set > .band-head.badged:first-child { grid-template-columns: 48px minmax(0, 1fr) auto; min-height: 72px; }
+.mission-set .set-title { display: grid; gap: 4px; min-width: 0; }
+.mission-set .band-note { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; font-variant-numeric: tabular-nums; }
+.mission-set .band-note .tag { margin: 0; }
+.set-count { font: 800 17px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--chalk); }
+.set-cover { display: block; aspect-ratio: 16 / 9; object-fit: cover; }
+.mission-set .set-cover { width: 100%; height: 100%; min-height: 72px; }
+.mission-set .set-title > h3 { margin: 0; overflow-wrap: anywhere; font: 400 15px/1.3 var(--wide); letter-spacing: 0.04em; text-transform: uppercase; }
+.set-words { margin: -4px 0 8px; color: var(--ash); white-space: pre-line; }
+.set-foot { margin: 0; padding: 12px 0 8px; border-top: 1px solid var(--seam); font-size: 13px; color: var(--ash); }
+/* A set past the reader's level: its picture and its missions dimmed, still to be read. */
+.mission-set.locked .set-cover { filter: grayscale(0.7) brightness(0.6); }
+.mission-set.locked .mission > summary { opacity: 0.6; }
+.mission-set.locked .mission[open] > summary { opacity: 1; }
+
+/* ------------------------------------------------------------------------------------------- a mission */
+.mission { border-top: 1px solid var(--seam); }
+.set-words + .mission { border-top: 0; }
+.mission > summary { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto minmax(92px, auto); align-items: center;
+                     column-gap: 14px; min-height: 64px; padding: 10px 0; }
+.mission > summary::before { content: none; }
+.mission > summary:hover .mission-title { color: var(--accent); }
+/* Its place in the set, or the tick once it is cleared. */
+.mission-mark { display: grid; place-items: center; width: 22px; height: 22px; font: 800 13px/1 var(--text-face);
+                font-variant-numeric: tabular-nums; color: var(--ash); background: var(--slot); box-shadow: inset 0 0 0 1px var(--slot-edge);
+                clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); }
+.mission.cleared .mission-mark { color: var(--ink); background: var(--lime); box-shadow: none; }
+.mission-mark svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: square; }
+.mission-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.mission-title { font-weight: 600; overflow-wrap: anywhere; transition: color var(--quick); }
+.mission-needs { display: flex; flex-wrap: wrap; gap: 0 14px; flex-basis: 100%; font-size: 13px; line-height: 1.45; color: var(--ash); font-variant-numeric: tabular-nums; }
+.mission-needs > span { white-space: nowrap; }
+.mission-effects { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+/* An effect in the game's own word: a small leaning plate, quiet (it says how, not how well). */
+.effect { display: inline-block; padding: 1px 6px; font: 700 11px/1.45 var(--text-face); letter-spacing: 0.03em; white-space: nowrap;
+          color: var(--cyan); background: rgba(95, 211, 255, 0.1); }
+.mission-discs { display: inline-flex; gap: 4px; }
+.disc { display: block; flex: none; }
+.disc.none { box-sizing: border-box; border: 1px solid var(--slot-edge); border-radius: 50%; background: radial-gradient(circle, var(--slot-edge) 0 16%, transparent 17%); }
+/* The right end: the reader's best, or what the first clear earns. */
+.mission-end { display: grid; justify-items: end; gap: 4px; text-align: right; }
+.mission-end .won { display: inline-flex; gap: 6px; }
+.mission-end .score { font: 800 15px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--score); }
+.mission-prize { font: 800 15px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--chalk); }
+.mission-earns { font-size: 12px; line-height: 1.3; color: var(--ash); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A crew mission's members: a lamp each, lit for one who cleared it. */
+.lamps { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 132px; }
+.lamps i { width: 14px; height: 9px; border-radius: 1px; transform: skewX(-24deg); background: var(--lamp-quiet); }
+.lamps i.on { background: var(--lamp-net); box-shadow: var(--lamp-light); }
+
+/* What opens under it: the three stages one under the other, its facts beside them. */
+.mission-open { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 20px; margin: 0 0 14px 36px; padding: 14px 16px;
+                background: var(--k-screen); box-shadow: inset 0 1px 0 var(--k-shade), inset 0 2px 4px rgba(0, 0, 0, 0.55), inset 0 -1px 0 var(--k-catch); }
+.mission-stages { display: grid; align-content: start; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.mission-stages li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 12px; }
+.stage-words { display: grid; gap: 2px; min-width: 0; }
+.stage-words > a { color: var(--chalk); font-weight: 600; overflow-wrap: anywhere; }
+.stage-chart { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; line-height: 1.6; color: var(--ash); }
+.mission-facts { display: grid; align-content: start; gap: 8px; margin: 0; font-size: 13px; }
+.mission-facts > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); column-gap: 12px; }
+.mission-facts dt { color: var(--ash); }
+.mission-facts dd { margin: 0; color: var(--chalk); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* A fact of two parts: side by side where they fit, else one under the other, neither broken. */
+.parts { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.parts > span { white-space: nowrap; }
+.mission-facts .fact-more { color: var(--ash); }
+
+/* -------------------------------------------------------------------------------------------- CREW RACE */
+/* The course a crew is raced by: its DJ and total at the head, its three stages in the order they were played. */
+.course-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: -2px 0 14px; }
+.course-by { min-width: 0; font-size: 13px; color: var(--ash); }
+.course-by > a { margin-right: 8px; font: 700 17px/1.3 var(--text-face); color: var(--chalk); overflow-wrap: anywhere; }
+.course-head > .score { font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; }
+/* The stages share the card's height, which is the races' beside it: a hairline between them, as between the races. */
+.card.course { display: flex; flex-direction: column; }
+.course .mission-stages { flex: 1; grid-auto-rows: 1fr; align-content: stretch; gap: 0; }
+.course .mission-stages li { grid-template-columns: auto minmax(0, 1fr) auto; padding: 8px 0; border-top: 1px solid var(--seam); }
+.course .mission-stages li:last-child { padding-bottom: 0; }
+@media (min-width: 761px) { .course .mission-stages .disc { width: 72px; height: 72px; } .course .mission-stages li { column-gap: 16px; } }
+.course .mission-stages .score { font: 800 15px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--chalk); }
+/* The races: how it ended on a small leaning plate, who raced whom, the two totals with the higher one lit. */
+.races { margin: 0; padding: 0; list-style: none; }
+.races li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; column-gap: 14px; padding: 10px 0;
+            border-top: 1px solid var(--seam); }
+.races li:first-child { border-top: 0; padding-top: 0; }
+.race-end { display: grid; place-items: center; height: 22px; font: 400 11px/1 var(--wide); letter-spacing: 0.04em; transform: skewX(-12deg);
+            color: var(--ash); background: var(--rail); }
+.race-end.win { color: var(--ink); background: var(--lime); }
+.race-who { min-width: 0; }
+/* A name goes to the next line whole before it is ever broken. */
+.race-names { display: flex; flex-wrap: wrap; gap: 0 5px; font-weight: 600; overflow-wrap: anywhere; }
+.race-names > * { min-width: 0; }
+.race-names a { color: var(--chalk); }
+.race-names i { font-style: normal; font-weight: 400; color: var(--ash); }
+.race-when { font-size: 13px; color: var(--ash); }
+.race-scores { display: grid; justify-items: end; gap: 5px; font: 600 13px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--ash); }
+.race-scores b { font: 800 15px/1 var(--text-face); color: var(--score); }
+.races-more { margin: 0; }
+/* CREW's two views over its page. */
+:is(.missions-page, .crew-page, .crews-page) > .tabs.quiet { margin-top: 0; }
+:is(.crew-page, .crews-page) > .tabs.quiet { grid-column: 1 / -1; margin-bottom: 0; }
+
+/* ---------------------------------------------------------------------------------------- an admin's sets */
+/* The list: a set's title with why it is not in the game, its kind and who made it under it; a hidden one quieter. */
+.sets-list td { vertical-align: middle; }
+.set-name { font-weight: 600; }
+.set-cell { display: flex; align-items: center; gap: 14px; }
+.sets-list .set-cover { flex: none; width: 80px; height: 45px; }
+.set-cover.none { display: grid; place-items: center; color: var(--ash); background: var(--slot); box-shadow: inset 0 0 0 1px var(--slot-edge); }
+.sets-list tr.off .set-cover { filter: grayscale(1) brightness(0.6); }
+.set-more { display: block; margin-top: 2px; font-size: 13px; color: var(--ash); }
+.sets-list .switch { min-height: 24px; vertical-align: middle; }
+.sets-list .switch-cell { width: 108px; text-align: right; }
+.sets-list tr.off .set-name { color: var(--ash); }
+.sets-list form { display: inline-block; margin: 0; }
+.set-keys { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.set-keys form { margin: 0; }
+/* A set at a glance, its switch at the right. */
+.set-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px 32px; margin-bottom: 18px; }
+.set-head:has(> .set-cover) { grid-template-columns: 160px minmax(0, 1fr) auto; }
+.set-switch { display: grid; justify-items: end; gap: 4px; }
+.set-switch form { margin: 0; }
+/* Its missions: what each is, its songs, what it earns, how many cleared it, its keys. */
+.mission-lines { margin: 0; padding: 0; list-style: none; }
+.mission-line { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 264px 56px; align-items: center; column-gap: 18px;
+                padding: 12px 0; border-top: 1px solid var(--seam); }
+.mission-lines.own .mission-line { grid-template-columns: 22px minmax(0, 1fr) auto 264px 56px auto; }
+.mission-line:first-child { border-top: 0; padding-top: 0; }
+.mission-line:last-child { padding-bottom: 0; }
+.line-earns { display: grid; gap: 2px; margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.line-earns > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); }
+.line-earns dt { color: var(--ash); }
+.line-earns dd { margin: 0; }
+.line-clears { display: grid; justify-items: end; gap: 2px; font-size: 12px; color: var(--ash); }
+.line-clears b { font: 800 15px/1.1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--chalk); }
+.line-keys { display: flex; gap: 8px; }
+.line-keys form { margin: 0; }
+/* A set's fields. */
+.set-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 32px; }
+.set-said { display: grid; align-content: start; gap: 16px; min-width: 0; }
+.set-rules { display: flex; flex-wrap: wrap; gap: 16px 24px; }
+.set-look { align-content: start; }
+/* The two lines the game has. */
+.set-form textarea { min-height: 70px; }
+.set-form > .form-actions { grid-column: 1 / -1; justify-content: space-between; }
+.set-form .w-name, .mission-name .w-name { --w: 100%; max-width: 360px; }
+.mission-form fieldset, .set-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.set-form .field > legend.label { padding: 0; margin-bottom: 6px; }
+.days { display: flex; align-items: center; gap: 8px; }
+.days > span { flex: none; width: 8px; text-align: center; }
+.days input { width: 168px; color-scheme: dark; }
+/* The game's pictures to choose from, the chosen one in the section's edge with its tick. */
+.covers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.covers > .choice { position: relative; }
+.covers .set-cover { width: 100%; height: auto; opacity: 0.6; transition: opacity var(--quick); }
+.covers > .choice:hover .set-cover { opacity: 1; }
+.covers input:checked + .set-cover { opacity: 1; outline: 3px solid var(--accent); outline-offset: -3px; }
+.covers input:focus-visible + .set-cover { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.segments.numbers { grid-template-columns: repeat(10, 38px); }
+.segments.numbers > .choice > span { padding: 0; height: var(--ctl); font-size: 15px; }
+/* A new one: its kind on three plates; what only a special one has, or a crew's has not, follows the choice. */
+.set-kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 18px; }
+.set-kinds .choice-face { grid-template-columns: minmax(0, 1fr) 24px; align-items: start; height: 100%; }
+.set-new:not(:has([name="kind"][value="special"]:checked)) .only-special { display: none; }
+.set-new:has([name="kind"][value="crew"]:checked) .not-crew { display: none; }
+
+/* ------------------------------------------------------------------------------------- a mission's form */
+.mission-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.mission-top > .card { margin: 0; }
+.mission-name { display: grid; align-content: start; gap: 16px; }
+.mission-earn { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; gap: 12px 32px; }
+.mission-earn fieldset { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.mission-earn legend { padding: 0; margin-bottom: 8px; font: 700 15px/1.2 var(--text-face); }
+.mission-earn > .form-error { grid-column: 1 / -1; }
+.mission-form > .card { margin: 18px 0 0; }
+.mission-form h3 small { font: 400 13px/1.3 var(--text-face); letter-spacing: 0; text-transform: none; color: var(--ash); }
+.mission-form > .card > .form-error { margin: 0 0 14px; }
+.mission-form > .card > .form-error[hidden] { display: none; }
+/* Three plates side by side, the parts of each on one line with its neighbours'. */
+.stage-plates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 calc(-1 * var(--pad-x)); }
+.mission-form .stage-plate { display: grid; grid-template-rows: auto auto auto auto; align-content: start; gap: 14px; padding: 4px var(--pad-x); }
+.mission-form .stage-plate + .stage-plate { border-left: 1px solid var(--seam); }
+.stage-number { float: left; width: 100%; padding: 0; font: 400 12px/1 var(--wide); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+body.lang-ko .stage-number { font: 700 13px/1 var(--text-face); letter-spacing: 0; }
+.stage-song { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 16px; }
+.stage-disc .disc { width: 96px; height: 96px; }
+.stage-title { display: grid; grid-template-rows: auto auto 1fr; justify-items: start; gap: 2px; min-width: 0; min-height: 112px; }
+.stage-title b { font: 700 17px/1.3 var(--text-face); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.stage-title > span { font-size: 13px; color: var(--ash); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+.stage-title .btn { align-self: end; margin-top: 8px; }
+/* No song yet: its key alone, in the middle beside the disc. */
+.stage-title:has(b:empty) { display: flex; align-items: center; min-height: 0; }
+.stage-title:has(b:empty) > :not(.btn) { display: none; }
+.stage-title:has(b:empty) .btn { align-self: center; margin: 0; }
+/* With the sheet of songs the list is only kept, not drawn; what is wrong with it still is. */
+.scripted .stage-select:not(:has(.field-error)) { display: none; }
+.scripted .stage-select > :not(.field-error) { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.segments.patterns { grid-template-columns: repeat(var(--patterns), minmax(0, 1fr)); justify-content: stretch; }
+.segments.patterns > .choice > span { display: grid; place-content: center; justify-items: center; gap: 3px; height: 48px; padding: 0; }
+.patterns b { font: 800 15px/1 var(--text-face); }
+.patterns small { font: 400 12px/1 var(--text-face); font-variant-numeric: tabular-nums; }
+.segments.patterns > .choice > input:disabled + span { color: var(--faint); background: var(--slot-off); box-shadow: inset 0 0 0 1px var(--slot-off-edge); cursor: not-allowed; }
+/* The effects, a line for each kind. */
+.effect-kinds { display: grid; gap: 4px; }
+.effect-kind { display: flex; flex-wrap: wrap; gap: 4px; }
+.effect-choice > span { display: block; padding: 5px 8px; font: 700 11px/1.2 var(--text-face); letter-spacing: 0.02em; color: var(--ash);
+                        background: var(--slot); box-shadow: inset 0 0 0 1px var(--slot-edge); }
+.effect-choice:hover > span { color: var(--chalk); }
+.effect-choice > input:checked + span { color: var(--ink); background: var(--cyan); box-shadow: none; }
+.effect-choice > input:focus-visible + span { outline: 2px solid var(--cyan); outline-offset: 2px; }
+/* What it needs: a plate each, three a line; the picked one with the section's edge, its tick, and its number at its end. */
+.need-plates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 18px; align-items: start; }
+.need-plate { position: relative; grid-template-columns: minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 0 12px; min-height: 58px; padding: 8px 10px 8px 14px;
+              box-sizing: border-box; background: linear-gradient(180deg, var(--deck-top), var(--deck));
+              box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px var(--seam); }
+.need-plate:has(:checked) { background: linear-gradient(180deg, #24304a, #1b2333); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 2px var(--accent); }
+/* The whole plate is its key, less the number beside it. */
+.need-choice::before { content: ""; position: absolute; inset: 0; }
+.need-face { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 12px; }
+.need-face .choice-tick { order: -1; }
+.need-name { font-weight: 600; }
+.need-name small { margin-left: 2px; font: 400 13px/1 var(--text-face); color: var(--ash); }
+.need-choice > input:checked + .need-face .choice-tick { background: var(--accent-fill); box-shadow: none; }
+.need-choice > input:checked + .need-face .choice-tick .icon { color: var(--accent-ink); }
+.need-choice > input:focus-visible + .need-face { outline: 2px solid var(--cyan); outline-offset: 4px; }
+.need-choice > input:disabled + .need-face { opacity: 0.45; cursor: not-allowed; }
+.need-plate > .need-value { position: relative; width: 116px; }
+.need-plate:not(:has(:checked)) .need-value { display: none; }
+.need-plate > .field-error { position: relative; grid-column: 1 / -1; margin: 6px 0 2px; }
+.mission-form > .form-actions { margin-top: 24px; }
+
+/* The sheet of songs: the glass of the questions' panel, a list that scrolls in it. */
+.song-sheet { width: min(640px, calc(100vw - 32px)); height: min(720px, calc(100vh - 48px)); padding: 0; border: 0; color: var(--chalk);
+              background: var(--glass-sheen), rgba(26, 31, 37, 0.96); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 18px 40px rgba(0, 0, 0, 0.6);
+              clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%); }
+.song-sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); animation: ask-rise 0.16s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.song-sheet::backdrop { background: rgba(9, 11, 14, 0.55); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); }
+.song-sheet-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px 16px; padding: 18px 24px 14px; border-bottom: 1px solid var(--seam); }
+.song-sheet-head h2 { margin: 0; font: 400 15px/1.3 var(--wide); letter-spacing: 0.04em; text-transform: uppercase; }
+body.lang-ko .song-sheet-head h2 { font: 700 17px/1.3 var(--text-face); letter-spacing: 0; }
+.song-sheet-head .field-slot { grid-column: 1 / -1; grid-row: 2; }
+.song-sheet-head .field-slot input { width: 100%; }
+.song-list { overflow-y: auto; overscroll-behavior: contain; padding: 6px 12px 12px; }
+.song-key { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; padding: 8px 12px; border: 0;
+            text-align: left; color: var(--chalk); background: none; font: 400 15px/1.35 var(--text-face); cursor: pointer;
+            content-visibility: auto; contain-intrinsic-size: auto 60px; }
+.song-key[hidden] { display: none; }
+.song-key .disc { width: 40px; height: 40px; }
+.song-key:hover { background: rgba(255, 255, 255, 0.06); }
+.song-key[aria-pressed="true"] { background: var(--accent-fill); color: var(--accent-ink); }
+.song-key[aria-pressed="true"] :is(.song-words span, .song-levels i) { color: inherit; }
+.song-key:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+.song-words { display: grid; min-width: 0; }
+.song-words b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.song-words span { font-size: 13px; color: var(--ash); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.song-levels { display: grid; grid-template-columns: repeat(var(--patterns), 26px); text-align: right; font-variant-numeric: tabular-nums; }
+.song-levels i { font: 700 14px/1 var(--text-face); }
+.song-levels i.no { font-weight: 400; color: var(--faint); }
+.song-sheet > [data-none] { grid-row: 2; align-self: start; margin: 0; padding: 18px 24px; }
+.song-sheet > [data-none][hidden] { display: none; }
+
+@media (max-width: 1060px) {
+  .stage-plates { grid-template-columns: minmax(0, 1fr); }
+  .mission-form .stage-plate { padding: 4px var(--pad-x) 22px; }
+  .mission-form .stage-plate + .stage-plate { padding-top: 22px; border-top: 1px solid var(--seam); border-left: 0; }
+  .mission-form .stage-plate:last-child { padding-bottom: 4px; }
+  .need-plates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mission-line, .mission-lines.own .mission-line { grid-template-columns: 22px minmax(0, 1fr) auto; row-gap: 10px; }
+  .mission-line > .line-earns { grid-column: 2; }
+  .mission-line > .line-clears { grid-column: 3; }
+  .mission-line > .line-keys { grid-column: 2 / -1; }
+}
+@media (max-width: 760px) {
+  .song-words :is(b, span) { white-space: normal; overflow-wrap: anywhere; }
+  .song-sheet-head { padding: 16px 18px 12px; }
+  .song-list { padding: 6px; }
+  .song-levels { grid-template-columns: repeat(var(--patterns), 22px); }
+  .set-kinds, .set-form, .mission-top { grid-template-columns: minmax(0, 1fr); }
+  .set-form > .form-actions { justify-content: flex-start; }
+  .mission-earn { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .set-head, .set-head:has(> .set-cover) { grid-template-columns: minmax(0, 1fr); }
+  .card.k-list.mission-set > .band-head.covered:first-child { grid-template-columns: 104px minmax(0, 1fr) auto; }
+  .set-switch { justify-items: start; }
+  .mission-line .mission-words { grid-column: 2 / -1; }
+  .mission-line .mission-discs { grid-column: 2 / -1; }
+  .need-plates { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .segments.numbers { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .covers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1060px) {
+  .mission-sets { grid-template-columns: minmax(0, 1fr); }
+  .mission-sets > .column { display: contents; }
+  .mission-sets .card { order: var(--order); }
+}
+@media (max-width: 760px) {
+  .mission-set .band-note { gap: 10px; }
+  .mission > summary { grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 12px; row-gap: 8px; align-items: start; }
+  .mission-words { grid-column: 2 / -1; }
+  .mission-discs { grid-column: 2; }
+  .mission-end { grid-column: 3; align-self: center; }
+  .mission-open { grid-template-columns: minmax(0, 1fr); margin-left: 0; row-gap: 14px; }
+}

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_emblem.html" import emblem_tile %}
+{% from "_mission.html" import row with context %}
+{% block title %}{{ w("missions.title") }} · {% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}"><link rel="stylesheet" href="/static/modes.css?v={{ version }}">{% endblock %}
+{% block top %}
+<section class="hero small"><div class="shards" aria-hidden="true">{{ stage() }}</div>
+  <div class="hero-text"><p class="kicker" lang="en">{{ w("missions.kicker") }}</p><h1 class="word">{{ w("missions.title") }}</h1></div>
+</section>
+{% endblock %}
+{% block main %}
+{% set crew = found.crew %}
+<section class="page missions-page">
+  {% set view = "missions" %}{% include "_crew_views.html" %}
+  {% if not found.sets %}
+  <p class="page-note muted">{{ w("missions.none" if not charts else "missions.none.hidden") }}</p>
+  {% else %}
+  {# How far the reader is: every set, this week's, the crew's, and what the crew earns more for it. #}
+  {% set ns = namespace(all=0, done=0, week=0, week_done=0, crew=0, crew_done=0) %}
+  {% for s in found.sets %}
+    {% if s.kind == "crew" %}{% if s.source == "week" %}{% set ns.crew = ns.crew + s.missions|length %}{% set ns.crew_done = ns.crew_done + s.missions|selectattr("done")|list|length %}{% endif %}
+    {% else %}{% set ns.all = ns.all + s.missions|length %}{% set ns.done = ns.done + s.done %}{% if s.source == "week" %}{% set ns.week = ns.week + s.missions|length %}{% set ns.week_done = ns.week_done + s.done %}{% endif %}{% endif %}
+  {% endfor %}
+  <div class="card k-result missions-head">
+    <div class="stats">
+      <div class="stat"><span class="value">{{ w("missions.of", n=ns.done, of=ns.all) }}</span><span class="label">{{ w("missions.head.cleared") }}</span></div>
+      {% if ns.week %}<div class="stat"><span class="value">{{ w("missions.of", n=ns.week_done, of=ns.week) }}</span><span class="label">{{ w("missions.head.week") }}</span></div>{% endif %}
+      {% if ns.crew %}<div class="stat"><span class="value">{{ w("missions.of", n=ns.crew_done, of=ns.crew) if crew else "-" }}</span><span class="label">{{ w("missions.head.crew") }}</span></div>
+      <div class="stat"><span class="value{{ ' lit' if crew and crew.bonus }}">{{ w("missions.bonus", n=crew.bonus) if crew else "-" }}</span><span class="label">{{ w("missions.head.bonus") }}</span></div>{% endif %}
+    </div>
+  </div>
+  {# Two columns of sets in the game's order: this week's and the crew's first. #}
+  <div class="mission-sets">
+    {% for column in columns %}<div class="column">
+    {% for s in column %}
+    <div class="card k-list mission-set{{ ' locked' if not s.open }}" id="{{ s.key }}" style="--order: {{ s.order }}">
+      {# Its picture in the game, as the cover of the card's band (a crew's: its emblem); how long and from which level under
+         its title, how far at its end. #}
+      {% set cover = s.picture in set_pictures %}{% set badge = s.kind == "crew" and crew %}
+      <div class="band-head{{ ' covered' if cover }}{{ ' badged' if badge }}">
+        {% if cover %}<img class="set-cover" src="/cards/mission/{{ s.picture }}.png" alt="" width="128" height="72" loading="lazy">{% elif badge %}{{ emblem_tile(crew.emblem, crew.name) }}{% endif %}
+        <div class="set-title"><h3 lang="en">{{ s.title }}</h3>
+          {% set until = s.kind == "special" or (s.kind == "crew" and s.source == "week") %}{% set level = s.kind != "crew" and s.level > 1 %}
+          {% if until or level %}<p class="band-note">{% if until %}<span>{{ w("missions.until", when=(s.ends - 1)|date) }}</span>{% endif %}{% if level %}{% if s.open %}<span>{{ w("missions.level", n=s.level) }}</span>{% else %}<span class="tag bad">{{ w("missions.locked", n=s.level) }}</span>{% endif %}{% endif %}</p>{% endif %}</div>
+        {% if s.kind != "crew" %}<b class="set-count">{{ w("missions.of", n=s.done, of=s.missions|length) }}</b>
+        {% elif crew %}<b class="set-count">{{ w("missions.of", n=s.missions|selectattr("done")|list|length, of=s.missions|length) }}</b>{% endif %}
+      </div>
+      {% if s.words %}<p class="set-words">{{ s.words if s.source == "admin" else w("missions.words." ~ s.key) }}</p>{% endif %}
+      {% for m in s.missions %}{{ row(m, loop.index, jackets, s.kind) }}{% endfor %}
+      {% if s.kind == "crew" and s.source == "week" %}
+      <p class="set-foot">{% if crew %}{{ w("missions.bonus.each", n=found.crew_bonus) }}{% else %}{{ w("missions.crew.none") }} <a href="/crews">{{ w("missions.crew.go") }}</a>{% endif %}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+    </div>{% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

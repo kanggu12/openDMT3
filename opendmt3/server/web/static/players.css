@@ -197,13 +197,13 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
    its right end, the search for DJs to invite (the site's search: the magnifier in the field, the key beside it) at a
    table row's height, so the band keeps the list band's height; a full crew's band says so there instead. */
 .card.k-list > .band-head:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 8px 16px; margin: -22px calc(-1 * var(--pad-x)) 16px; padding: 6px var(--pad-x); background: var(--k-band);
+  gap: 8px 16px; min-height: 44px; box-sizing: border-box; margin: -22px calc(-1 * var(--pad-x)) 16px; padding: 4px var(--pad-x); background: var(--k-band);
   box-shadow: inset 0 -1px 0 var(--deck-top); }
 .band-head > h3 { margin: 0; }
 .band-find { --ctl: var(--ctl-sm); margin: 0; max-width: none; }
 /* The field narrows to fit a phone's band down to room for a DJ name's eight letters, then the search takes a line of
    its own under the name. */
-.band-find .field-slot { flex: 0 1 216px; min-width: 120px; }
+.band-find .field-slot { flex: 0 1 auto; width: 216px; min-width: 120px; }
 .band-note { margin: 0; font-size: 13px; color: var(--ash); }
 /* The DJs found, a strip under the band two to a line (a hairline over every row but the first line's), a seam under
    it before the members. */

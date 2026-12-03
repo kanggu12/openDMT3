@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_emblem.html" import emblem_tile %}
 {% block title %}{{ w("title.crews") }} · {% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}"><link rel="stylesheet" href="/static/modes.css?v={{ version }}">{% endblock %}
 {% block top %}
 {# A page that works rather than shows: the low head (the page's name, no sentence under it). #}
 <section class="page-head"><div class="page-head-text"><h1 class="word">{{ w("nav.crew") }}</h1></div></section>
@@ -11,6 +11,7 @@
    first crews of the ranking, the two ending on one line (while the server has no crew yet, that card says so: the pair
    stays, never a form alone in half the page). #}
 <section class="grid crews-page">
+  {% set view = "crew" %}{% include "_crew_views.html" %}
   {% if invites %}
   <div class="card wide k-list" id="invites">
     <h3>{{ w("crews.invites") }}</h3>

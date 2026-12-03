@@ -1,0 +1,3 @@
+{# CREW's two views on the players' site: one's crew (or the way into one) and CREW CHALLENGE's missions; `view` names the
+   one showing. #}
+<nav class="tabs quiet">{% for key, href in [("crew", "/crews"), ("missions", "/crews/missions")] %}<a href="{{ href }}" class="{{ 'on' if view == key }}"{% if view == key %} aria-current="page"{% endif %}>{{ w("missions.title" if key == "missions" else "missions.tab.crew") }}</a>{% endfor %}</nav>

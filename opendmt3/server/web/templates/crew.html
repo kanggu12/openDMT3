@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_emblem.html" import emblem_tile %}
 {% block title %}{{ crew.name }} · {% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}"><link rel="stylesheet" href="/static/modes.css?v={{ version }}">{% endblock %}
 {% block top %}
 {# The crew's own stage, as a DJ's: the kicker, and its name in the head's chrome. #}
 <section class="hero small"><div class="shards" aria-hidden="true">{{ stage() }}</div>
@@ -13,6 +13,8 @@
 {# The reader's own row in the members' list (their joined day and points), when they are one. #}
 {% set own = crew.members|selectattr("player", "equalto", user.id)|first %}
 <section class="grid crew-page">
+  {# One's own crew is CREW's first view. #}
+  {% if you.role %}{% set view = "crew" %}{% include "_crew_views.html" %}{% endif %}
   {# The head: the emblem on its own tile beside the crew's figures (the result's display face), the leader among them;
      at its foot, where the reader stands with the crew: an invite to answer (the page's main key: Accept), or a
      member's way out. #}
@@ -102,6 +104,7 @@
       </tbody>
     </table>
   </div>
+  {% include "_crew_race.html" %}
   {% if leads %}
   {# The leader's own cards under the members: two columns ending on one line, the crew's name with disbanding under
      it, beside the emblem (its card spans both). #}

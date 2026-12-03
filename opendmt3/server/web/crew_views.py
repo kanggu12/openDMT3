@@ -16,6 +16,7 @@ from opendmt3.server.services import crews as crw
 # The week's bounds (its Monday at midnight on the server's clock), as the players' rankings of this week have them,
 # the level of each player, kept with the level ranking, and a query's number read as the logs read theirs.
 from opendmt3.server.web.common import _digits, _levels, _week_start
+from opendmt3.server.web import mode_views
 
 # The crews' kept lists are made of the ledger as well as of what the lists of plays follow: its newest row is their
 # "newest" (cache.py), the change count the rest (every crew change counts one: services/crews.py).
@@ -164,7 +165,7 @@ def dj_crew(site, player, viewer_id, now=None):
 def state(site, crew_id, viewer=None, everyone=False, now=None):
     """One crew as its page and GET /api/v1/crews/{crew} show it, or None when there is none: its badge, when it was
     made, its members' most, its leader, its points in all and this week with its places in both rankings, its members
-    by their points for it (each with their icon and level), and the viewer's part (`viewer`: their row): their role
+    by their points for it (each with their icon and level), its course and races in CREW RACE, and the viewer's part (`viewer`: their row): their role
     and, outside it, a waiting invite. Its leader (and `everyone`: an admin) also gets the invites it sent; an admin
     every member (a banned one too, with their login ID), the crew's change log lines and its ledger's newest page."""
     now = time.time() if now is None else now
@@ -188,6 +189,7 @@ def state(site, crew_id, viewer=None, everyone=False, now=None):
         ledger = [dict(r) for r in store.ledger(crew_id, LEDGER_PAGE)] if everyone else None
         total, weekly = store.points(crew_id), store.points(crew_id, start, end)
         ranked = {by: _ranked(site, connection, by, start, end) for by in ("total", "week")}
+        race = mode_views.crew_race(site, connection, crew_id)
     finally:
         connection.close()
     # Each member's level from the level ranking (kept with it); a member without experience has none to show.
@@ -208,7 +210,7 @@ def state(site, crew_id, viewer=None, everyone=False, now=None):
                   leader=leader,
                   points={"total": total, "week": weekly},
                   places={"total": _place(ranked["total"], crew_id), "week": _place(ranked["week"], crew_id)},
-                  members=shown, week_start=start)
+                  members=shown, race=race, week_start=start)
     you = None
     if viewer is not None:
         you = {"role": role, "invite": {"by": invite["invited_by"], "by_name": invite["by_name"], "at": invite["at"]}

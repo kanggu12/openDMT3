@@ -33,10 +33,14 @@
       <div class="stat"><span class="value">{{ dj.summary.charts }}</span><span class="label">{{ w("dj.charts") }}</span></div>
       <div class="stat date"><span class="value small-value">{{ dj.summary.last|when if dj.summary.last else "-" }}</span><span class="label">{{ w("dj.last") }}</span></div>
     </div>
-    {# The DJ's place in each mode's ranking by total ("3 / 12"), each a way to that ranking. #}
-    {% if places %}
+    {# The DJ's place in each mode's ranking by total ("3 / 12"), each a way to that ranking; then CREW CHALLENGE and
+       CREW RACE: the missions cleared, the races won of those raced. #}
+    {% set raced = modes.races.won + modes.races.lost %}
+    {% if places or modes.missions or raced %}
     <div class="stats places">
       {% for p in places %}<a class="stat" href="/rankings?mode={{ p.mode }}"><span class="value">{{ w("dj.place", n=p.place, of=p.of) }}</span><span class="label">{{ w("dj.place.label", mode=p.mode_name) }}</span></a>{% endfor %}
+      {% if modes.missions %}<a class="stat" href="/crews/missions"><span class="value">{{ modes.missions }}</span><span class="label">{{ w("dj.missions.n") }}</span></a>{% endif %}
+      {% if raced %}<div class="stat"><span class="value">{{ w("dj.races", won=modes.races.won, of=raced) }}</span><span class="label">{{ w("dj.races.won") }}</span></div>{% endif %}
     </div>
     {% endif %}
   </div>
@@ -87,6 +91,18 @@
       </ul>
       {% if dj.summary.plays > dj.recent|length %}<p class="muted small cut">{{ w("list.latest", n=dj.recent|length, of="{:,}".format(dj.summary.plays)) }}</p>{% endif %}
     </div>
+    {% if modes.clears %}
+    <div class="card k-list">
+      <h3 lang="en">{{ w("dj.missions") }}</h3>
+      <ul class="plays">
+      {% for c in modes.clears %}
+        <li><span class="song">{{ c.title }}</span>
+          <span class="muted">{{ marks(c) }}{{ w("admin.missions.kind." + c.kind) }}{{ combo(c) }} · {{ c.at|when }}</span>
+          {{ score(c) }}</li>
+      {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
   </div>
   <div class="column">
     <div class="card k-result">

@@ -1,0 +1,66 @@
+{# A CREW CHALLENGE mission as the players' page and an admin's show it: its line (its place or the tick once cleared, its
+   title, what it needs, its three stages' discs, how it went or what it earns), opening on its stages and its facts.
+   Imported with context (w). `jackets`: whether the server has the songs' pictures. #}
+{% from "_play.html" import rank, trophy with context %}
+
+{% macro need(name, value) %}{{ w("missions.need." ~ name) if value is true else w("missions.need." ~ name, n="{:,}".format(value)) }}{% endmacro %}
+
+{# A song's disc, or its ring without the pictures. #}
+{% macro disc(stage, size, jackets) %}{% if jackets %}<img class="disc" src="/jackets/{{ stage.song }}.png" alt="" width="{{ size }}" height="{{ size }}" loading="lazy">{% else %}<span class="disc none" style="width: {{ size }}px; height: {{ size }}px" aria-hidden="true"></span>{% endif %}{% endmacro %}
+
+{% macro chart(stage) %}{{ w("missions.stage", n=stage.pattern, level=stage.level) if stage.level else w("missions.stage.no_level", n=stage.pattern) }}{% endmacro %}
+
+{# The effects a mission has, each once, in the game's own words. #}
+{% macro effects(names) %}{% for name in names %}<span class="effect" lang="en">{{ w("missions.effect." ~ name) }}</span>{% endfor %}{% endmacro %}
+
+{% macro earns(of) %}<span class="parts">{% if of.max_points %}<span>{{ w("missions.earns", n="{:,}".format(of.max_points)) }}</span>{% endif %}{% if of.crew_points %}<span>{{ w("missions.earns.crew", n=of.crew_points) }}</span>{% endif %}{% if not of.max_points and not of.crew_points %}-{% endif %}</span>{% endmacro %}
+
+{% macro open_part(m, jackets, base="") %}
+<div class="mission-open">
+  <ol class="mission-stages">
+    {% for s in m.stages %}
+    <li>{{ disc(s, 48, jackets) }}<div class="stage-words"><a href="{{ base }}/songs/{{ s.song }}">{{ s.title }}</a><span class="stage-chart">{{ chart(s) }}{% if s.effects %} {{ effects(s.effects) }}{% endif %}</span></div></li>
+    {% endfor %}
+  </ol>
+  <dl class="mission-facts">
+    {{ caller() if caller else "" }}
+    <div><dt>{{ w("missions.first") }}</dt><dd>{{ earns(m.first) }}</dd></div>
+    <div><dt>{{ w("missions.again") }}</dt><dd>{{ earns(m.again) }}</dd></div>
+    <div><dt>{{ w("missions.by") }}</dt><dd>{{ w("missions.by.none") if not m.cleared else (w("missions.by.one") if m.cleared == 1 else w("missions.by.n", n="{:,}".format(m.cleared))) }}</dd></div>
+  </dl>
+</div>
+{% endmacro %}
+
+{# The line's words: the title with its effects, then what it needs. #}
+{% macro words(m) %}
+{% set used = [] %}{% for s in m.stages %}{% for name in s.effects if name not in used %}{% set _ = used.append(name) %}{% endfor %}{% endfor %}
+<span class="mission-words"><span class="mission-title">{{ m.title }}</span>{% if used %}<span class="mission-effects">{{ effects(used) }}</span>{% endif %}<span class="mission-needs">{% for name, value in m.needs.items() %}<span>{{ need(name, value) }}</span>{% endfor %}</span></span>
+{% endmacro %}
+
+{% macro discs(m, jackets) %}<span class="mission-discs" aria-hidden="true">{% for s in m.stages %}{{ disc(s, 32, jackets) }}{% endfor %}</span>{% endmacro %}
+
+{# A player's: the tick once they cleared it, their best (or what the first clear earns); a crew mission also how many of
+   the crew cleared it, a lamp each. #}
+{% macro row(m, place, jackets, kind) %}
+<details class="mission{{ ' cleared' if m.mine }}" id="mission-{{ m.number }}">
+  <summary>
+    <span class="mission-mark" aria-hidden="true">{% if m.mine %}<svg viewBox="0 0 16 16"><path d="M3 8.4l3.2 3.2L13 4.8"/></svg>{% else %}{{ place }}{% endif %}</span>
+    {{ words(m) }}
+    {{ discs(m, jackets) }}
+    <span class="mission-end">
+      {% if kind == "crew" %}
+      <span class="lamps" role="img" aria-label="{{ w('missions.together', n=m.members|length, of=m.people) }}">{% for i in range(m.people) %}<i class="{{ 'on' if i < m.members|length }}"></i>{% endfor %}</span>
+      <span class="mission-earns">{{ w("missions.together", n=[m.members|length, m.people]|min, of=m.people) }}</span>
+      {% elif m.mine %}
+      <span class="won">{{ trophy(m.mine) }}{{ rank(m.mine) }}</span><span class="score">{{ "{:,}".format(m.mine.score) }}</span>
+      {% else %}
+      <span class="mission-prize">{{ w("missions.earns", n="{:,}".format(m.first.max_points)) if m.first.max_points else "" }}</span>{% if m.first.crew_points %}<span class="mission-earns">{{ w("missions.earns.crew", n=m.first.crew_points) }}</span>{% endif %}
+      {% endif %}
+    </span>
+  </summary>
+  {% call open_part(m, jackets) %}
+    {% if m.mine %}<div><dt>{{ w("missions.mine") }}</dt><dd><span class="parts"><span>{{ "{:,}".format(m.mine.score) }}</span><span>{{ w("play.combo", n="{:,}".format(m.mine.combo)) }}</span></span><span class="parts fact-more"><span>{{ m.mine.at|when }}</span>{% if m.mine.times > 1 %}<span>{{ w("missions.mine.times", n=m.mine.times) }}</span>{% endif %}</span></dd></div>{% endif %}
+    {% if kind == "crew" and m.members %}<div><dt>{{ w("crew.members") }}</dt><dd>{% for who in m.members %}<a href="/dj/{{ who.player }}">{{ who.dj_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</dd></div>{% endif %}
+  {% endcall %}
+</details>
+{% endmacro %}

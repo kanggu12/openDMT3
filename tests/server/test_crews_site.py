@@ -204,7 +204,8 @@ class CrewPageTest(CrewSiteBase):
         self.assertNotIn("crew-you", page)
         # The members across the page, a board; the leader's cards are the leader's alone.
         self.assertIn('class="table members board"', page)
-        for card in ('class="band-head"', 'role="search"', 'class="invited"', 'id="settings"', 'id="emblem"',
+        self.assertNotIn('class="band-head"', page.split('id="members"', 1)[1].split("</table>", 1)[0])
+        for card in ('role="search"', 'class="invited"', 'id="settings"', 'id="emblem"',
                      'id="disband"'):
             self.assertNotIn(card, page)
         # Korean.

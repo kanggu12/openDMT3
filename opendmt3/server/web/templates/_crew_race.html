@@ -1,0 +1,33 @@
+{# CREW RACE on a crew's page (`crew.race`: mode_views.crew_race), two cards of one height: the course other crews race it
+   by, its best member's, with the three stages as they were played; and its members' races, how many were won and the
+   newest. `players`: what goes before a players' page's path in a link. #}
+{% from "_mission.html" import chart, disc, effects with context %}
+{% set course = crew.race.course %}
+<div class="card k-result course" id="course">
+  <h3>{{ w("race.course") }}</h3>
+  {% if course %}
+  <div class="course-head">
+    <p class="course-by"><a href="{{ players }}/dj/{{ course.player }}">{{ course.dj_name }}</a>{{ course.at|date }}</p>
+    <span class="score">{{ "{:,}".format(course.score) }}</span>
+  </div>
+  <ol class="mission-stages">
+    {% for s in course.stages %}
+    <li>{{ disc(s, 48, jackets) }}<div class="stage-words"><a href="{{ players }}/songs/{{ s.song }}">{{ s.title }}</a><span class="stage-chart">{{ chart(s) }}{% if s.effects %} {{ effects(s.effects) }}{% endif %}</span></div><span class="score">{{ "{:,}".format(s.score) }}</span></li>
+    {% endfor %}
+  </ol>
+  {% else %}<p class="muted">{{ w("race.course.none") }}</p>{% endif %}
+</div>
+<div class="card k-list" id="races">
+  <div class="band-head"><h3>{{ w("race.recent") }}</h3>{% if crew.race.recent %}<p class="band-note">{{ w("race.record", won=crew.race.won, lost=crew.race.lost) }}</p>{% endif %}</div>
+  {% if crew.race.recent %}
+  <ul class="races">
+    {% for r in crew.race.recent %}
+    <li><span class="race-end{{ ' win' if r.won }}" lang="en">{{ w("race.win" if r.won else "race.lose") }}</span>
+      <span class="race-who"><span class="race-names"><a href="{{ players }}/dj/{{ r.player }}">{{ r.dj_name }}</a><i>{{ w("race.against") }}</i>{% if r.opponent.crew %}<a href="/{{ 'admin/' if admin_page }}crews/{{ r.opponent.crew }}">{{ r.opponent.name }}</a>{% else %}{{ r.opponent.name }}{% endif %}</span><span class="race-when">{{ r.at|when }}</span></span>
+      <span class="race-scores"><b>{{ "{:,}".format(r.score) }}</b><span>{{ "{:,}".format(r.opponent_score) }}</span></span></li>
+    {% endfor %}
+  </ul>
+  {% set raced = crew.race.won + crew.race.lost %}
+  {% if raced > crew.race.recent|length %}<p class="muted small cut">{{ w("list.latest", n=crew.race.recent|length, of="{:,}".format(raced)) }}</p>{% endif %}
+  {% else %}<p class="muted">{{ w("race.none") }}</p>{% endif %}
+</div>

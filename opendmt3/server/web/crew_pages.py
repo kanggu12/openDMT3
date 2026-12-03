@@ -29,6 +29,7 @@ from opendmt3.server.web import strings
 from opendmt3.server.web.common import _not_found, _redirect, not_found
 # A form's number read as the Account page reads one (a radio button's, a hidden field's).
 from opendmt3.server.web.pages import _number
+from opendmt3.server.web.mode_views import songs_there
 # The worker threads a handler hands its work to, its processor time counted (work.py).
 from opendmt3.server.web.work import threaded
 
@@ -232,7 +233,7 @@ def routes(site):
         return site.render(request, "crew.html", user=user, crew=crew, leads=leads, notice=notice, error=error,
                            renamed=renamed, find=find, found=views.find(site, find, crew_id) if find else None,
                            choices=tables, pictures=bool(tables.get("icon")), name_max=crw.NAME_MOST,
-                           find_most=FIND_MOST)
+                           find_most=FIND_MOST, jackets=songs_there(site)["jackets"])
 
     return [
         Route("/crews", crews_page, methods=["GET", "POST"]),
