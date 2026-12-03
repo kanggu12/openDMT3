@@ -218,11 +218,9 @@ class Sampler:
         first, then put in the old day's place at once, so no page at the same moment finds none."""
         if not self.elsewhere:
             return
-        try:
-            written = os.stat(self.path).st_mtime_ns
-        except OSError:
-            return
-        if written == self._read_at:
+        # Its time, size and number: two points written within one tick of the file system's clock are two days.
+        written = files.stamp(self.path)
+        if written is None or written == self._read_at:
             return
         fresh = self._kept()
         with self._lock:

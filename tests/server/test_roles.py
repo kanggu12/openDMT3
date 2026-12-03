@@ -192,7 +192,10 @@ class RoleTest(unittest.TestCase):
         self.assertEqual(sites["site"].machine.figures()["cpu"], 50.0)
         # A new point read by one request while another asks: the day as it was or as it is, never none.
         day, seen = sites["site"].machine, []
+        before = os.stat(day.path)
         sites["admin"].machine.keep()
+        # Written within one tick of the file system's clock (Windows' is some milliseconds long): still a new day.
+        os.utime(day.path, ns=(before.st_atime_ns, before.st_mtime_ns))
         real = day._kept
 
         def kept():
