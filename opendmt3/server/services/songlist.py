@@ -10,9 +10,9 @@ and the DJ cards, exactly as a server keeps them after reading a game folder, an
   cards/<kind>/<number>.png   each DJ card picture (kind: icon, plate or pattern), in version 2 each crew emblem
                               picture (kind: crew_plate or crew_pattern), and in version 3 each note skin's (kind: skin)
 
-Version 2 is version 1 with the crews' tables and pictures. Version 3 adds CLUB's sets and the note skins, and keeps
-the experience points of every rank (versions 1 and 2 have an A's alone); every song list is saved as version 3 now,
-and the older two are still taken.
+Version 2 is version 1 with the crews' tables and pictures. Version 3 adds CLUB's sets, the note skins and the crews the
+game brings for CREW RACE, and keeps the experience points of every rank (versions 1 and 2 have an A's alone); every song
+list is saved as version 3 now, and the older two are still taken.
 
 save() makes one from a data folder a reading just filled (sources.save reads any form into one first); take() takes
 one into a server's data folder, with the same result as reading the game folder it was saved from: the same
@@ -45,8 +45,8 @@ from opendmt3.server.services import cards, catalog, files, pictures, progress
 # What a song list says it is, and the newest version of its form this openDMT3 writes and reads.
 FORMAT = "openDMT3 song list"
 VERSION = 3
-# The first version that may hold the crews' parts, and the first with CLUB's sets, the note skins and every rank's
-# experience points.
+# The first version that may hold the crews' parts, and the first with CLUB's sets, the note skins, CREW RACE's crews and
+# every rank's experience points.
 CREWS_FROM = 2
 SETS_FROM_VERSION = 3
 # The name the launcher and ./dmt3 save it under: in lowercase, the tool and what it is, as the release's files are
@@ -80,9 +80,11 @@ NAMES = (
 # The folders those names are in, which some tools list as entries of their own.
 FOLDERS = ("jackets/", "sets/", "cards/", "cards/icon/", "cards/plate/", "cards/pattern/", "cards/skin/",
            "cards/crew_plate/", "cards/crew_pattern/")
-# A song's fields, in the order the song list's reader writes them (discstock.parse), and the longest text any of them
-# holds (a whole game's longest title is 36 characters).
+# A song's fields, in the order the song list's reader writes them (discstock.parse), the one more it has from version 3
+# on (the speed of each of its POP charts), and the longest text any of them holds (a whole game's longest title is 36
+# characters).
 SONG_FIELDS = ("number", "name", "title", "genre", "composer", "star", "pop")
+SPEED = "speed"
 # A CLUB set's, in the order discsets.parse writes them, and how many there may be (a whole game has 39).
 SET_FIELDS = ("number", "name", "title", "stages")
 SETS_MOST = 1000
@@ -93,6 +95,7 @@ NUMBER_MOST = 99999
 CARD_NUMBER_MOST = 0xFFFF
 # A chart's level is 0 (no such chart) to 99; the experience tables' numbers stay under these.
 LEVEL_MOST = 99
+SPEED_MOST = 0xFF
 POINTS_MOST = 10_000_000
 LEVELS_MOST = 1000
 # The cards.json fields, in the order cards.import_from writes them: the DJ cards' always, then the note skins (version
@@ -101,6 +104,12 @@ CARD_FIELDS = cards.KINDS + ("points", "levels")
 CREW_FIELDS = cards.CREW_KINDS + ("crew_points",)
 # A crew point table's numbers: one row a mode, a win's, a loss's and a challenge's bonus.
 CREW_POINTS_MOST = 100_000
+# The crews the game brings for CREW RACE (20 in a whole game): how many at most, and each one's whole numbers and words.
+RACES = "races"
+RACES_MOST = 1000
+RACE_NUMBERS = {"number": NUMBER_MOST, "plate": CARD_NUMBER_MOST, "pattern": CARD_NUMBER_MOST, "points": POINTS_MOST,
+                "place": NUMBER_MOST, "before": NUMBER_MOST, "icon": CARD_NUMBER_MOST, "title": 0xFFFFFFFF}
+RACE_WORDS = {"crew": 32, "dj": 32, "comment": 32}
 # A fixed time for every entry, so the same song list always makes the same file.
 ENTRY_TIME = (2020, 1, 1, 0, 0, 0)
 
@@ -508,7 +517,7 @@ def _listed(data, version):
     fields = {"songs", "sets"} if version >= SETS_FROM_VERSION else {"songs"}
     if not isinstance(shaped, dict) or set(shaped) != fields or not isinstance(shaped["songs"], list):
         raise _shape("song list", "not a list of songs")
-    listed = {"songs": _songs(shaped)}
+    listed = {"songs": _songs(shaped, SONG_FIELDS + (SPEED,) if version >= SETS_FROM_VERSION else SONG_FIELDS)}
     if "sets" in shaped:
         listed["sets"] = _sets(shaped["sets"])
     return listed
@@ -530,13 +539,13 @@ def _sets(found):
     return sets
 
 
-def _songs(shaped):
-    """The song list's songs, checked field by field and rebuilt in the reader's order."""
+def _songs(shaped, fields):
+    """The song list's songs, each of `fields`, checked field by field and rebuilt in the reader's order."""
     if len(shaped["songs"]) > SONGS_MOST:
         raise _shape("song list", "more than %d songs" % SONGS_MOST)
     songs, numbers = [], set()
     for song in shaped["songs"]:
-        if not isinstance(song, dict) or set(song) != set(SONG_FIELDS):
+        if not isinstance(song, dict) or set(song) != set(fields):
             raise _shape("song list", "a song's fields")
         if not _whole(song["number"], 0, NUMBER_MOST) or song["number"] in numbers:
             raise _shape("song list", "a song's number")
@@ -547,8 +556,11 @@ def _songs(shaped):
             levels = song[column]
             if not (isinstance(levels, list) and len(levels) == 4 and all(_whole(v, 0, LEVEL_MOST) for v in levels)):
                 raise _shape("song list", "a song's levels")
+        if SPEED in fields and not (isinstance(song[SPEED], list) and len(song[SPEED]) == 4
+                                    and all(_whole(v, 0, SPEED_MOST) for v in song[SPEED])):
+            raise _shape("song list", "a song's speeds")
         # The reader's own order of fields, whatever order the file has them in.
-        songs.append({field: song[field] for field in SONG_FIELDS})
+        songs.append({field: song[field] for field in fields})
     return songs
 
 
@@ -557,8 +569,8 @@ def _tables(data, version=1):
     cards.import_from writes them."""
     shaped = _json(data, "DJ cards")
     # What a list of this version may hold beside the DJ cards' own.
-    more = (set(CREW_FIELDS) if version >= CREWS_FROM else set()) | ({cards.SKIN} if version >= SETS_FROM_VERSION
-                                                                     else set())
+    more = (set(CREW_FIELDS) if version >= CREWS_FROM else set()) | ({cards.SKIN, RACES}
+                                                                     if version >= SETS_FROM_VERSION else set())
     if not isinstance(shaped, dict) or not set(CARD_FIELDS) <= set(shaped) or not set(shaped) <= set(CARD_FIELDS) | more:
         raise _shape("DJ cards", "its tables")
     # Each DJ card kind's choices, in the reading's order.
@@ -594,7 +606,32 @@ def _tables(data, version=1):
                         for row in rows)):
             raise _shape("DJ cards", "the crew points")
         tables["crew_points"] = [list(row) for row in rows]
+    if RACES in shaped:
+        if not isinstance(shaped[RACES], list) or len(shaped[RACES]) > RACES_MOST:
+            raise _shape("DJ cards", "the race crews")
+        tables[RACES] = [_race(row) for row in shaped[RACES]]
     return tables
+
+
+def _race(row):
+    """One of the crews the game brings for CREW RACE as cards.import_from writes it, checked and rebuilt."""
+    def stage(s):
+        return (isinstance(s, dict) and set(s) == {"song", "pattern", "speed", "counts", "effects"}
+                and _whole(s["song"], 0, NUMBER_MOST) and s["pattern"] in messages.PATTERNS
+                and _whole(s["pattern"], 1, 4) and _whole(s["speed"], 0, 0xFF)
+                and isinstance(s["counts"], list) and len(s["counts"]) == 7
+                and all(_whole(n, 0, 0xFFFF) for n in s["counts"])
+                and isinstance(s["effects"], list) and len(s["effects"]) == 4
+                and all(_whole(n, -1, 0x7F) for n in s["effects"]))
+    if not (isinstance(row, dict) and set(row) == {"stages"} | set(RACE_NUMBERS) | set(RACE_WORDS)
+            and all(_whole(row[key], 0, most) for key, most in RACE_NUMBERS.items())
+            and all(_text(row[key], most) for key, most in RACE_WORDS.items())
+            and isinstance(row["stages"], list) and len(row["stages"]) == cards.RACE_STAGES
+            and all(stage(s) for s in row["stages"])):
+        raise _shape("DJ cards", "a race crew")
+    order = ("number", "crew", "plate", "pattern", "points", "place", "before", "dj", "icon", "title", "comment")
+    return dict({key: row[key] for key in order},
+                stages=[{key: s[key] for key in ("song", "pattern", "speed", "counts", "effects")} for s in row["stages"]])
 
 
 def _choices(items, kind):

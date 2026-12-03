@@ -40,10 +40,10 @@ log = logging.getLogger("opendmt3.catalog")
 
 from opendmt3.core import errors
 from opendmt3.core import game as g
-from opendmt3.core.formats import discsets, discstock
+from opendmt3.core.formats import discsets, discstock, stage_lists
 from opendmt3.core.formats import pak as P
-# Where a CLUB set's number starts among the songs' (a play of CLUB is one of a set).
-from opendmt3.server.messages import SETS_FROM
+# Where a CLUB set's number starts among the songs' (a play of CLUB is one of a set), and a song's patterns.
+from opendmt3.server.messages import PATTERNS, SETS_FROM
 # How far a reading has come, for the admin page's job (nothing without one).
 from opendmt3.server.services import cards, files, pictures, progress
 
@@ -170,15 +170,34 @@ def _songs(game):
         except P.PakError:
             # The list's own bytes are cut short, or not the game's.
             raise _damaged_songs() from None
+        speeds = _speeds(layers)
     if raw is None:
         raise g.GameError("the game's files have no song list", "error.game.no_song_list")
     try:
-        return discstock.parse(raw)
+        songs = discstock.parse(raw)
     except (UnicodeError, ValueError) as e:
         # Bytes that are not the game's UTF-16 table (a damaged or half-written file, or an empty one): the list that
         # cannot be read, as every caller already says it, never a traceback out of the server's wizard or the
         # launcher's guide. What the decoder said stays chained to it for the log.
         raise _damaged_songs() from e
+    for song in songs:
+        # The speed of each of its POP charts, pattern 1 to 4 (0: POP has no such chart).
+        song["speed"] = [speeds.get(song["number"], {}).get(pattern, 0) for pattern in PATTERNS]
+    return songs
+
+
+def _speeds(layers):
+    """The speed of each of POP's charts ({song: {pattern: speed}}) from its stages' lists; {} when they cannot be read (the
+    races and the missions then have no charts to name, everything else goes on)."""
+    found = {}
+    for path in stage_lists.POP_LISTS:
+        try:
+            raw = layers.read(path)
+            for song, by_pattern in stage_lists.speeds(raw).items() if raw is not None else ():
+                found.setdefault(song, {}).update(by_pattern)
+        except (P.PakError, ValueError) as e:
+            log.debug("POP's charts were not read from %s: %s", path, e)
+    return found
 
 
 def _sets(game):

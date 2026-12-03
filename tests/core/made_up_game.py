@@ -142,6 +142,19 @@ class GameCase(FolderCase):
             discsets.PICTURE_PATH % "setthree": png(566, 318, (3, 3, 3, 255))})
         self.game = g.Game.find(self.tmp)
 
+    def race_table(self):
+        """The crews a client brings for CREW RACE, as its table has them (tabs, UTF-16), two made up."""
+        head = ("GSN\tCREWID\tCREWNAME\tEMBLEM\tCREWPOINT\tLASTRANK\tBEFORELASTRANK\tUSERNICK\tUSERICON\tUSERTITLE\t"
+                "USERTITLECOMMENT") + "".join("\t%s%d" % (name, i) for i in (1, 2, 3) for name in (
+                    "MUSICNUM", "PATTERNNUM", "SPEED", "JUDG_MAX", "JUDG_COOL", "JUDG_GOOD", "JUDG_MISS", "JUDG_BREAK",
+                    "RANDOMEFF", "FADEEFF", "BLINKEFF", "DIRECTEFF"))
+        rows = [[41, 1, "Made Crew", 3 | 1 << 16, 12, 2, 5, "MADE DJ", 6, 0x8001 | 7 << 16, "HELLO"],
+                [42, 2, "Other Crew", 1, 1, 1, 1, "OTHER", 1, 0x8001, ""]]
+        stages = [7, 1, 1, 100, 20, 10, 5, 3, -1, -1, -1, -1, 8, 2, 2, 90, 8, 7, 6, 5, 1, -1, -1, 10,
+                  9, 3, 1, 50, 4, 3, 2, 1, -1, -1, -1, -1]
+        lines = [head] + ["\t".join(str(cell) for cell in row + stages) for row in rows]
+        return "".join(line + "\r\n" for line in lines).encode("utf-16")
+
     def add_crews(self):
         """The crews' tables (in a later script patch) and pictures (in the emblems' archive, written again with them),
         all made up: emblem plates (0 the game's "no crew", 1 a basic one, an S and an A one) and patterns (0 none,
@@ -157,7 +170,8 @@ class GameCase(FolderCase):
                 "5,Made/Crew/Pattern/b_wing.png"),
             cards.TABLES["crew_points"]: table(
                 "MODE,WINBONUS,LOSEBONUS,CHALLENGEBONUS", "STAR,7,0,0", "POP,8,0,0", "CLUB,6,0,0", "CREW,11,9,3",
-                "CREWCHALLENGE,10,0,0", "LATER,99,0,0")})
+                "CREWCHALLENGE,10,0,0", "LATER,99,0,0"),
+            cards.TABLES["races"]: self.race_table()})
         # The pictures beside the DJ cards' in their family's archive (a numbered patch of it is not one this made-up
         # client's table opens).
         self._pak(os.path.join(self.pack, "emblem.pak"), dict(self.emblem_files, **{

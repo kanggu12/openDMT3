@@ -353,7 +353,8 @@ class SetsSongListTest(GameCase):
         catalog.read(self.tmp, self.direct, now=1000)
 
     def rewritten(self, version):
-        """The saved song list as an openDMT3 that wrote `version` (1 or 2) saved it: no sets, an A's points alone."""
+        """The saved song list as an openDMT3 that wrote `version` (1 or 2) saved it: no sets, no speeds, an A's points
+        alone."""
         out = os.path.join(self.tmp, "version-%d.zip" % version)
         with zipfile.ZipFile(self.file) as src, zipfile.ZipFile(out, "w") as dst:
             for info in src.infolist():
@@ -363,7 +364,8 @@ class SetsSongListTest(GameCase):
                 if info.filename == "manifest.json":
                     data = json.dumps(dict(self.manifest, version=version)).encode("utf-8")
                 elif info.filename == catalog.FILE:
-                    data = json.dumps({"songs": json.loads(data)["songs"]}).encode("utf-8")
+                    data = json.dumps({"songs": [{k: v for k, v in song.items() if k != "speed"}
+                                                 for song in json.loads(data)["songs"]]}).encode("utf-8")
                 elif info.filename == cards.FILE:
                     tables = json.loads(data)
                     tables["points"] = {pattern: row[5] for pattern, row in tables["points"].items()}
@@ -422,6 +424,16 @@ class SetsSongListTest(GameCase):
                 # The client data read again brings all of it.
                 catalog.read(self.tmp, data, now=2)
                 self.assertFalse(catalog.older(data))
+
+    def test_each_song_has_the_speeds_of_its_pop_charts(self):
+        # SETS-05
+        self.assertEqual({number: list(song["speed"]) for number, song in catalog.load(self.direct).items()},
+                         {1: [2, 0, 0, 0], 2: [1, 0, 0, 0], 3: [2, 0, 0, 0]})
+        good = {"songs": [dict(song) for song in catalog.load(self.direct).values()], "sets": []}
+        for wrong in ([1, 2, 3], [1, 2, 3, 256], [1, 2, 3, True], "1234", None):
+            songs = json.dumps(dict(good, songs=[dict(good["songs"][0], speed=wrong)])).encode("utf-8")
+            with self.subTest(wrong=wrong), self.assertRaises(songlist.SongListError):
+                songlist._listed(songs, songlist.VERSION)
 
     def test_a_set_not_as_openDMT3_saves_it_is_refused(self):
         # SETS-04
@@ -529,7 +541,7 @@ class CrewSongListTest(GameCase):
         self.assertEqual(tables["crew_points"], [[7, 0, 0], [8, 0, 0], [6, 0, 0], [11, 9, 3], [10, 0, 0]])
         # After the DJ cards' tables, in the reading's order.
         self.assertEqual(list(tables), ["icon", "plate", "pattern", "points", "levels", "crew_plate", "crew_pattern",
-                                        "crew_points"])
+                                        "crew_points", "races"])
         self.assertIsNotNone(cards.picture(self.direct, "crew_plate", 2))
         self.assertIsNone(cards.picture(self.direct, "crew_plate", 0))
         self.assertEqual(cards.counts(tables), {"icon": 2, "plate": 2, "pattern": 2, "crew_plate": 3,
@@ -550,6 +562,30 @@ class CrewSongListTest(GameCase):
         for name in (cards.FILE, os.path.join(cards.FOLDER, "crew_plate", "2.png"),
                      os.path.join(cards.FOLDER, "crew_pattern", "1.png")):
             self.assertEqual(taken[name], direct[name], name)
+
+    def test_the_crews_the_game_brings_for_its_race_are_read_whole(self):
+        first, second = cards.load(self.direct)["races"]
+        self.assertEqual({key: first[key] for key in first if key != "stages"},
+                         {"number": 41, "crew": "Made Crew", "plate": 3, "pattern": 1, "points": 12, "place": 2,
+                          "before": 5, "dj": "MADE DJ", "icon": 6, "title": 0x8001 | 7 << 16, "comment": "HELLO"})
+        # Each stage's judgements in the game's own order: none, BREAK, MISS, GOOD, COOL, MAX, MAX during a fever.
+        self.assertEqual(first["stages"], [
+            {"song": 7, "pattern": 1, "speed": 1, "counts": [0, 3, 5, 10, 20, 100, 0], "effects": [-1] * 4},
+            {"song": 8, "pattern": 2, "speed": 2, "counts": [0, 5, 6, 7, 8, 90, 0], "effects": [1, -1, -1, 10]},
+            {"song": 9, "pattern": 3, "speed": 1, "counts": [0, 1, 2, 3, 4, 50, 0], "effects": [-1] * 4}])
+        self.assertEqual((second["number"], second["pattern"], second["comment"]), (42, 0, ""))
+
+    def test_a_race_crew_the_reader_would_not_write_is_refused(self):
+        good = cards.load(self.direct)["races"][0]
+        self.assertEqual(songlist._race(json.loads(json.dumps(good))), good)
+        wrong = [dict(good, number=-1), dict(good, crew="A" * 33), dict(good, dj="line\nline"), dict(good, more=1),
+                 dict(good, stages=good["stages"][:2]), {k: v for k, v in good.items() if k != "icon"}]
+        wrong += [dict(good, stages=[dict(good["stages"][0], **change)] + good["stages"][1:]) for change in (
+            {"pattern": 5}, {"pattern": True}, {"song": 1.5}, {"counts": [1] * 6}, {"counts": [1 << 16] * 7},
+            {"effects": [0, 0, 0, 128]})]
+        for row in wrong:
+            with self.assertRaises(songlist.SongListError):
+                songlist._race(row)
 
     def test_a_server_of_an_older_version_refuses_it_in_its_words(self):
         with mock.patch.object(songlist, "VERSION", songlist.VERSION - 1):

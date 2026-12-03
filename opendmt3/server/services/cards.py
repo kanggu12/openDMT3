@@ -1,10 +1,10 @@
 """The DJ card: what the game shows for a player beside their name, and the choices a player has for it.
 
 The game draws the card from the player's details (0x65): a level, an icon, a title plate with a pattern drawn over
-it, and a one-line comment over the plate; and it draws the notes in the skin the details name. The pictures, and the tables that number them, are in the player's own
-game files. Whoever runs the server reads them from there with the song list (catalog.py): the tables go in
-cards.json and the pictures, small as they are, in cards/<kind>/<number>.png, so the site can offer them. Nothing of
-it ships with openDMT3; without it, every card keeps the defaults below.
+it, and a one-line comment over the plate; and it draws the notes in the skin the details name. The pictures, and the
+tables that number them, are in the player's own game files. Whoever runs the server reads them from there with the song
+list (catalog.py): the tables go in cards.json and the pictures, small as they are, in cards/<kind>/<number>.png, so the
+site can offer them. Nothing of it ships with openDMT3; without it, every card keeps the defaults below.
 
 The level comes from experience, which the game turns into a level with its own table (expTitle). The server adds
 experience up from the stages a player cleared, as the game does at a session's end: by its table of points per pattern
@@ -60,9 +60,11 @@ TABLES = {
     "crew_plate": "Resource\\Script\\Uidata\\crewEmblemPlate.csv",
     "crew_pattern": "Resource\\Script\\Uidata\\crewEmblemPattern.csv",
     "crew_points": "Resource\\Script\\Item\\ResultCrewPoint.csv",
+    # And the crews the game itself brings for CREW RACE (services/races.py).
+    "races": "Resource\\Script\\DefaultMission\\DefaultMission.csv",
 }
 # The tables a reading may go without (the crews'); the others it needs.
-OPTIONAL_TABLES = ("crew_plate", "crew_pattern", "crew_points")
+OPTIONAL_TABLES = ("crew_plate", "crew_pattern", "crew_points", "races")
 # The family of the game's files each kind's pictures are in.
 PICTURES = {"icon": "Icon", "plate": "emblem", "pattern": "emblem", "crew_plate": "emblem", "crew_pattern": "emblem"}
 # The note skins' family and their folders: the notes of STAR and of POP, and the judgements' effects, by the skin's
@@ -78,6 +80,8 @@ SKINS_MOST = 100            # far past the game's thirteen: where the look for t
 # The game's modes in the order the client reads the crew points' rows (STAR first): a row each, its bonus for a win,
 # a loss and a challenge.
 CREW_POINT_MODES = 5
+# The crews the game itself brings for CREW RACE: 11 columns of the crew and its DJ, then 12 for each of three stages.
+RACE_STAGES, RACE_COLUMNS = 3, 11 + 12 * 3
 # The grades a crew emblem's picture is named with (its table has no grade column), as the DJ cards' tables name them.
 CREW_GRADES = {"s": "S", "a": "A", "b": "B", "c": "C", "d": "D"}
 
@@ -139,6 +143,28 @@ def _crew_points(raw):
     return out
 
 
+def _races(raw):
+    """The crews the game itself brings for CREW RACE, from its table (GSN, CREWID, CREWNAME, EMBLEM, CREWPOINT, LASTRANK,
+    BEFORELASTRANK, then the DJ's name, icon, title and comment, then 12 columns a stage: the song, the pattern, the speed,
+    how many notes were MAX, COOL, GOOD, MISS and BREAK, and the four effects), as messages.crew_race takes them."""
+    out = []
+    for row in _rows(raw)[1:]:
+        if len(row) < RACE_COLUMNS:
+            continue
+        stages = []
+        for i in range(RACE_STAGES):
+            song, pattern, speed, *rest = (int(cell) for cell in row[11 + 12 * i:23 + 12 * i])
+            judged, effects = rest[:5], rest[5:]
+            # In the game's own order (none, BREAK, MISS, GOOD, COOL, MAX, MAX during a fever), as a play's are kept.
+            stages.append({"song": song, "pattern": pattern, "speed": speed, "counts": [0] + judged[::-1] + [0],
+                           "effects": effects})
+        emblem_number, card_title = int(row[3]), int(row[9])
+        out.append({"number": int(row[0]), "crew": row[2], "plate": emblem_number & 0xFFFF, "pattern": emblem_number >> 16,
+                    "points": int(row[4]), "place": int(row[5]), "before": int(row[6]), "dj": row[7], "icon": int(row[8]),
+                    "title": card_title, "comment": row[10], "stages": stages})
+    return out
+
+
 def _points(raw):
     """{pattern number: the experience of a stage cleared on it, rank by rank (grades.NAMES' order)} from
     ResultExpPoint.csv (Level, S++, ..., F): the game's own column "Level" is looked up with the pattern's number."""
@@ -189,8 +215,8 @@ def _read_tables(game):
 
 
 def _tables(game):
-    """The tables parsed: ({kind: the pictures' table}, the experience points, the levels, the crew points or None).
-    The crew emblems' kinds are in the first only when the game's files have their tables. CardError when one of the
+    """The tables parsed: ({kind: the pictures' table}, the experience points, the levels, what is kept of the crews'
+    tables as it is: {"crew_points", "races"}, each only when the game's files have it). The crew emblems' kinds are in the first only when the game's files have their tables. CardError when one of the
     DJ cards' tables is not there, GameError (damaged) when one is not shaped as the game's (a column missing, a number
     that is none)."""
     raw = _read_tables(game)
@@ -201,8 +227,8 @@ def _tables(game):
         for kind in CREW_KINDS:
             if kind in raw:
                 found[kind] = _crew_pictures_table(raw[kind])
-        crew_points = _crew_points(raw["crew_points"]) if "crew_points" in raw else None
-        return found, _points(raw["points"]), _levels(raw["levels"]), crew_points
+        crews = {key: read(raw[key]) for key, read in (("crew_points", _crew_points), ("races", _races)) if key in raw}
+        return found, _points(raw["points"]), _levels(raw["levels"]), crews
     except (ValueError, IndexError, UnicodeError):
         # The table is there but not as the game writes it: half-written, or not the game's.
         raise _damaged() from None
@@ -299,7 +325,7 @@ def import_from(game, data_dir):
     Each picture is kept in the server's one form (pictures.canonical) when Pillow is there, so a song list taken in
     later gives the same bytes; one that does not decode, or is larger than a DJ card's picture may be, is not
     offered. Without Pillow the game's own bytes are kept."""
-    tables, points, levels, crew_points = _tables(game)
+    tables, points, levels, crews = _tables(game)
     keep = pictures.available()
     # The kinds this reading offers: the DJ cards' always, the crew emblems' when the game's files have them.
     kinds = [kind for kind in PICTURE_KINDS if kind in tables or kind == SKIN]
@@ -351,8 +377,7 @@ def import_from(game, data_dir):
     for kind in CREW_KINDS:
         if kind in offered:
             data[kind] = offered[kind]
-    if crew_points is not None:
-        data["crew_points"] = crew_points
+    data.update(crews)
     tmp = os.path.join(data_dir, FILE + ".new")
     with files.open_new(tmp, text=True) as f:
         json.dump(data, f)
@@ -523,15 +548,15 @@ def skin_shown(row, tables):
 
 
 def of(row, tables, records, crew=None):
-    """What the game's 0x65 needs for an account row: experience (the stages cleared's, with an admin's change:
-    players.py), icon, title, comment, note skin, the MAX points the song select shows and the player's crew (as
-    crews.Crews.shown gives it, None: in none), its emblem as the tables have it."""
-    from opendmt3.server.services import players
+    """What the game's 0x65 needs for an account row: experience (the stages cleared's and the crew modes', with an admin's
+    change: players.py), icon, title, comment, note skin, the MAX points the song select shows, the crew races won and the
+    player's crew (as crews.Crews.shown gives it, None: in none), its emblem as the tables have it."""
+    from opendmt3.server.services import players, races
     cleared = records.cleared(row["id"]) if records is not None else []
     icon, plate, pattern = shown(row, tables)
     return {"exp": players.experience(row, experience(tables, cleared)), "icon": icon,
             "title": title(plate, pattern), "comment": row["comment"], "points": players.points_shown(row),
-            "skin": skin_shown(row, tables),
+            "skin": skin_shown(row, tables), "won": races.Races(records.db).won(row["id"]) if records is not None else 0,
             "crew": crew and {"id": crew["id"], "name": crew["name"], "points": crew["points"], "place": crew["place"],
                               "before": crew["before"],
                               "emblem": emblem(*emblem_shown(crew["plate"], crew["pattern"], tables))}}
