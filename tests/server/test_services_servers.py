@@ -152,6 +152,7 @@ def scenario(database, data, start):
         out["crew_points"] = [crews.points(crew), crews.points(crew, again_at, again_at + 45)]
         out["crew_ranking"] = plain(crews.ranking())
         out["members"] = only(crews.members(crew), "login_id", "role", "crew_points")
+        out["crew_modes"] = crew_modes(connection, accounts, records, activity, crew, (nova, rio, hana), start)
     finally:
         connection.close()
     # The site's reads (a Site on the same database): the invite's search by the DJ names' keys, the hours of play.
@@ -195,6 +196,56 @@ def scenario(database, data, start):
     bak.restore(database, data, name)
     out["restored"] = counts() == before
     out["backup_tables"] = before
+    return out
+
+
+def crew_modes(connection, accounts, records, activity, crew, who, start):
+    """The crew modes' part: courses, races, missions, and what they come to in a player's level."""
+    from opendmt3.server import crew_messages as cm
+    from opendmt3.server.services import cards, missions, races
+    from tests.e2e.web import results
+    from tests.server import test_crew_modes as made
+    nova, rio, hana = who
+    songs, out = made.song_list(), {}
+    courses, store = races.Races(connection), missions.Missions(connection)
+    for player, points in ((nova, 250000), (rio, 270000), (nova, 240000)):
+        session = activity.start("198.51.100.7", player, at=start + 300)
+        for song in (5, 6, 7):
+            records.add(player, "x", 1, results.stage(1, song, 1, points, (1, 2, 3, 4, 290), 60), at=start + 400,
+                        session_id=session)
+        out["offer_%d_%d" % (player, points)] = courses.offer(player, session, 3 * points)
+    out["course"] = plain(courses.course(nova, songs))
+    out["crews"] = plain(courses.crews({crew: (1, 2)}, {}, songs))
+    out["members"] = plain(courses.members(nova, crew, {}, songs))
+    for player, opponent, kind, won in ((nova, 230, cm.CREW_RACE, True), (rio, 230, cm.CREW_RACE, False),
+                                        (nova, rio, cm.MEMBER_RACE, True)):
+        courses.keep(player, None, cm.race_result(made.race(player, opponent, kind, won)), "Été", start + 500)
+    out["against"] = [plain(courses.crew_records(crew)), plain(courses.member_records(nova)), courses.won(nova),
+                      courses.totals(crew_id=crew), courses.totals(account_id=rio)]
+    out["races"] = plain(courses.recent(crew_id=crew))
+    number = store.make_set({"kind": cm.CHALLENGE, "title": "Été"}, "BOSS")
+    stages = [{"song": song, "pattern": 1, "effects": ["blind"]} for song in (1, 2, 3)]
+    for title in ("ONE", "TWO"):
+        store.add_mission(number, {"title": title, "stages": stages, "needs": {"score": 5}, "first": [1, 2],
+                                   "again": [0, 0]}, songs, "BOSS")
+    store.show("admin_%d" % number, True, "BOSS")
+    store.show("steady", False, "BOSS")
+    sets = store.sets(songs, now=start)
+    # (The numbers of an admin's are the moments they were made at.)
+    out["sets"] = [(s["key"].split("_")[0], s["title"], [(m["title"], m["stages"], m["needs"], m["place"])
+                                                          for m in s["missions"]]) for s in plain(sets)]
+    side = [m for s in sets if s["key"] == "crew" for m in s["missions"]][0]["number"]
+    for player, points in ((nova, 800000), (nova, 900000), (rio, 700000)):
+        store.keep(player, None, cm.mission_result(made.cleared(player, side, cm.CREW_MISSION, points)), "Side", start + 600)
+    best = store.bests(nova)[side]
+    out["cleared"] = [best["score"], best["times"], plain(store.crew_clears(crew, [side])), store.cleared_by([side, 101]),
+                      store.bonus(crew, sets), [row["score"] for row in store.recent(nova)]]
+    connection.execute("UPDATE accounts SET crew_exp = 30 WHERE id = ?", (nova,))
+    row = connection.execute("SELECT * FROM accounts WHERE id = ?", (nova,)).fetchone()
+    out["exp"] = cards.view(row, {"levels": [12, 42, 92]}, [])["level"]
+    records.reset(rio)
+    out["reset"] = [connection.execute("SELECT COUNT(*) FROM %s WHERE account_id = ?" % table, (rio,)).fetchone()[0]
+                    for table in ("race_courses", "race_results", "mission_clears")]
     return out
 
 

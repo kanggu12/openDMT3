@@ -73,6 +73,19 @@ def _results_step(dialect):
     ]
 
 
+# Step 19's courses from the plays kept before it: each player's session of three cleared POP stages (mode 1) with the
+# highest total, the first of equal ones. The same words on every backend; a MySQL upgrade cut short after it finds the
+# players it has.
+_COURSES_FILLED = (
+    "INSERT INTO race_courses (account_id, session_id, score) SELECT s.account_id, MIN(s.session_id), s.score FROM"
+    " (SELECT account_id, session_id, SUM(score) AS score FROM plays WHERE mode = 1 AND session_id IS NOT NULL"
+    "  AND account_id IS NOT NULL GROUP BY account_id, session_id HAVING COUNT(*) = 3) AS s"
+    " JOIN (SELECT t.account_id, MAX(t.score) AS score FROM"
+    "  (SELECT account_id, session_id, SUM(score) AS score FROM plays WHERE mode = 1 AND session_id IS NOT NULL"
+    "   AND account_id IS NOT NULL GROUP BY account_id, session_id HAVING COUNT(*) = 3) AS t GROUP BY t.account_id) AS b"
+    " ON b.account_id = s.account_id AND b.score = s.score"
+    " WHERE s.account_id NOT IN (SELECT account_id FROM race_courses) GROUP BY s.account_id, s.score")
+
 # Each entry upgrades the database by one version. Never edit a step once released; add a new one.
 STEPS = [
     # 1: accounts (the ID typed at the cabinet is also the site's sign-in), cabinets seen, the change log.
@@ -730,6 +743,321 @@ STEPS = [
     # the total the game shows and compares with the player's record; the points before the bonuses were kept until this
     # step. From here a CLUB session's set is kept as a play too (messages.set_record). And each account's note skin.
     {dialect: _results_step(dialect) for dialect in ("sqlite", "postgresql", "mysql")},
+    # 19: the game's crew modes (services/races.py, services/missions.py). What they earned each account in experience, by
+    # the game's own count (their sessions keep no play it could be counted from). Each player's course for CREW RACE: the
+    # session of three POP stages with their highest total, which others race (its stages are that session's plays; filled
+    # here from the plays kept before). The races that were raced: who, for which crew, against whom, the scores, the bytes
+    # the game sent. CREW CHALLENGE's sets and missions an admin made (the others are made from the song list), and every
+    # clear of a mission, whichever it was of, with its title at that time. The servers' statements are what
+    # baseline.ddl() writes for the same tables.
+    {
+        "sqlite": [
+            "ALTER TABLE accounts ADD COLUMN crew_exp INTEGER NOT NULL DEFAULT 0",
+            """CREATE TABLE race_courses (
+               account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+               session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+               score INTEGER NOT NULL
+           )""",
+            _COURSES_FILLED,
+            """CREATE TABLE race_results (
+               id INTEGER PRIMARY KEY,
+               account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+               crew_id INTEGER REFERENCES crews(id) ON DELETE SET NULL,
+               session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+               kind INTEGER NOT NULL,
+               opponent INTEGER NOT NULL,
+               opponent_name TEXT NOT NULL,
+               won INTEGER NOT NULL,
+               score INTEGER NOT NULL,
+               opponent_score INTEGER NOT NULL,
+               record BLOB,
+               at INTEGER NOT NULL
+           )""",
+            "CREATE INDEX race_results_by_crew ON race_results (crew_id, kind, opponent, won)",
+            "CREATE INDEX race_results_by_account ON race_results (account_id, kind, opponent, won)",
+            """CREATE TABLE mission_sets (
+               id INTEGER PRIMARY KEY,
+               kind INTEGER NOT NULL,
+               title TEXT NOT NULL,
+               words TEXT NOT NULL,
+               level INTEGER NOT NULL DEFAULT 1,
+               picture INTEGER NOT NULL DEFAULT 1,
+               starts INTEGER,
+               ends INTEGER,
+               built_in TEXT,
+               shown INTEGER NOT NULL DEFAULT 1,
+               made_by TEXT NOT NULL,
+               made_at INTEGER NOT NULL
+           )""",
+            """CREATE TABLE missions (
+               id INTEGER PRIMARY KEY,
+               set_id INTEGER NOT NULL REFERENCES mission_sets(id) ON DELETE CASCADE,
+               place INTEGER NOT NULL,
+               title TEXT NOT NULL,
+               stages TEXT NOT NULL,
+               needs TEXT NOT NULL,
+               earns TEXT NOT NULL,
+               people INTEGER NOT NULL DEFAULT 0
+           )""",
+            "CREATE INDEX missions_by_set ON missions (set_id, place)",
+            """CREATE TABLE mission_clears (
+               id INTEGER PRIMARY KEY,
+               account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+               crew_id INTEGER REFERENCES crews(id) ON DELETE SET NULL,
+               session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+               mission INTEGER NOT NULL,
+               kind INTEGER NOT NULL,
+               title TEXT NOT NULL,
+               score INTEGER NOT NULL,
+               combo INTEGER NOT NULL,
+               trophy INTEGER NOT NULL,
+               grade INTEGER NOT NULL,
+               counts TEXT NOT NULL,
+               record BLOB,
+               at INTEGER NOT NULL
+           )""",
+            "CREATE INDEX mission_clears_by_account ON mission_clears (account_id, mission, score)",
+            "CREATE INDEX mission_clears_by_mission ON mission_clears (mission, account_id, score)",
+            "CREATE INDEX mission_clears_by_crew ON mission_clears (crew_id, mission, account_id)",
+        ],
+        "postgresql": [
+            "ALTER TABLE accounts ADD COLUMN crew_exp BIGINT NOT NULL DEFAULT 0",
+            """CREATE TABLE race_courses (
+    account_id BIGINT NOT NULL,
+    session_id BIGINT NOT NULL,
+    score BIGINT NOT NULL,
+    PRIMARY KEY (account_id),
+    FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE,
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+)""",
+            _COURSES_FILLED,
+            """CREATE TABLE race_results (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    account_id BIGINT NOT NULL,
+    crew_id BIGINT,
+    session_id BIGINT,
+    kind BIGINT NOT NULL,
+    opponent BIGINT NOT NULL,
+    opponent_name TEXT COLLATE "C" NOT NULL,
+    won BIGINT NOT NULL,
+    score BIGINT NOT NULL,
+    opponent_score BIGINT NOT NULL,
+    record BYTEA,
+    at BIGINT NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE SET NULL,
+    FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE SET NULL,
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+)""",
+            "CREATE INDEX race_results_by_crew ON race_results (crew_id, kind, opponent, won)",
+            "CREATE INDEX race_results_by_account ON race_results (account_id, kind, opponent, won)",
+            """CREATE TABLE mission_sets (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    kind BIGINT NOT NULL,
+    title TEXT COLLATE "C" NOT NULL,
+    words TEXT COLLATE "C" NOT NULL,
+    level BIGINT NOT NULL DEFAULT 1,
+    picture BIGINT NOT NULL DEFAULT 1,
+    starts BIGINT,
+    ends BIGINT,
+    built_in TEXT COLLATE "C",
+    shown BIGINT NOT NULL DEFAULT 1,
+    made_by TEXT COLLATE "C" NOT NULL,
+    made_at BIGINT NOT NULL
+)""",
+            """CREATE TABLE missions (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    set_id BIGINT NOT NULL,
+    place BIGINT NOT NULL,
+    title TEXT COLLATE "C" NOT NULL,
+    stages TEXT COLLATE "C" NOT NULL,
+    needs TEXT COLLATE "C" NOT NULL,
+    earns TEXT COLLATE "C" NOT NULL,
+    people BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (set_id) REFERENCES mission_sets (id) ON DELETE CASCADE
+)""",
+            "CREATE INDEX missions_by_set ON missions (set_id, place)",
+            """CREATE TABLE mission_clears (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    account_id BIGINT NOT NULL,
+    crew_id BIGINT,
+    session_id BIGINT,
+    mission BIGINT NOT NULL,
+    kind BIGINT NOT NULL,
+    title TEXT COLLATE "C" NOT NULL,
+    score BIGINT NOT NULL,
+    combo BIGINT NOT NULL,
+    trophy BIGINT NOT NULL,
+    grade BIGINT NOT NULL,
+    counts TEXT COLLATE "C" NOT NULL,
+    record BYTEA,
+    at BIGINT NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE SET NULL,
+    FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE SET NULL,
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+)""",
+            "CREATE INDEX mission_clears_by_account ON mission_clears (account_id, mission, score)",
+            "CREATE INDEX mission_clears_by_mission ON mission_clears (mission, account_id, score)",
+            "CREATE INDEX mission_clears_by_crew ON mission_clears (crew_id, mission, account_id)",
+        ],
+        "mysql": [
+            "ALTER TABLE accounts ADD COLUMN crew_exp BIGINT NOT NULL DEFAULT 0",
+            """CREATE TABLE race_courses (
+    account_id BIGINT NOT NULL,
+    session_id BIGINT NOT NULL,
+    score BIGINT NOT NULL,
+    PRIMARY KEY (account_id),
+    FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE,
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+            _COURSES_FILLED,
+            """CREATE TABLE race_results (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    account_id BIGINT NOT NULL,
+    crew_id BIGINT,
+    session_id BIGINT,
+    kind BIGINT NOT NULL,
+    opponent BIGINT NOT NULL,
+    opponent_name TEXT NOT NULL,
+    won BIGINT NOT NULL,
+    score BIGINT NOT NULL,
+    opponent_score BIGINT NOT NULL,
+    record BLOB,
+    at BIGINT NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE SET NULL,
+    FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE SET NULL,
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+            "CREATE INDEX race_results_by_crew ON race_results (crew_id, kind, opponent, won)",
+            "CREATE INDEX race_results_by_account ON race_results (account_id, kind, opponent, won)",
+            """CREATE TABLE mission_sets (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    kind BIGINT NOT NULL,
+    title TEXT NOT NULL,
+    words TEXT NOT NULL,
+    level BIGINT NOT NULL DEFAULT 1,
+    picture BIGINT NOT NULL DEFAULT 1,
+    starts BIGINT,
+    ends BIGINT,
+    built_in TEXT,
+    shown BIGINT NOT NULL DEFAULT 1,
+    made_by TEXT NOT NULL,
+    made_at BIGINT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+            """CREATE TABLE missions (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    set_id BIGINT NOT NULL,
+    place BIGINT NOT NULL,
+    title TEXT NOT NULL,
+    stages TEXT NOT NULL,
+    needs TEXT NOT NULL,
+    earns TEXT NOT NULL,
+    people BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (set_id) REFERENCES mission_sets (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+            "CREATE INDEX missions_by_set ON missions (set_id, place)",
+            """CREATE TABLE mission_clears (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    account_id BIGINT NOT NULL,
+    crew_id BIGINT,
+    session_id BIGINT,
+    mission BIGINT NOT NULL,
+    kind BIGINT NOT NULL,
+    title TEXT NOT NULL,
+    score BIGINT NOT NULL,
+    combo BIGINT NOT NULL,
+    trophy BIGINT NOT NULL,
+    grade BIGINT NOT NULL,
+    counts TEXT NOT NULL,
+    record BLOB,
+    at BIGINT NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE SET NULL,
+    FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE SET NULL,
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin""",
+            "CREATE INDEX mission_clears_by_account ON mission_clears (account_id, mission, score)",
+            "CREATE INDEX mission_clears_by_mission ON mission_clears (mission, account_id, score)",
+            "CREATE INDEX mission_clears_by_crew ON mission_clears (crew_id, mission, account_id)",
+        ],
+        "mariadb": [
+            "ALTER TABLE accounts ADD COLUMN crew_exp BIGINT NOT NULL DEFAULT 0",
+            """CREATE TABLE race_courses (
+    account_id BIGINT NOT NULL,
+    session_id BIGINT NOT NULL,
+    score BIGINT NOT NULL,
+    PRIMARY KEY (account_id),
+    FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE,
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin""",
+            _COURSES_FILLED,
+            """CREATE TABLE race_results (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    account_id BIGINT NOT NULL,
+    crew_id BIGINT,
+    session_id BIGINT,
+    kind BIGINT NOT NULL,
+    opponent BIGINT NOT NULL,
+    opponent_name TEXT NOT NULL,
+    won BIGINT NOT NULL,
+    score BIGINT NOT NULL,
+    opponent_score BIGINT NOT NULL,
+    record BLOB,
+    at BIGINT NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE SET NULL,
+    FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE SET NULL,
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin""",
+            "CREATE INDEX race_results_by_crew ON race_results (crew_id, kind, opponent, won)",
+            "CREATE INDEX race_results_by_account ON race_results (account_id, kind, opponent, won)",
+            """CREATE TABLE mission_sets (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    kind BIGINT NOT NULL,
+    title TEXT NOT NULL,
+    words TEXT NOT NULL,
+    level BIGINT NOT NULL DEFAULT 1,
+    picture BIGINT NOT NULL DEFAULT 1,
+    starts BIGINT,
+    ends BIGINT,
+    built_in TEXT,
+    shown BIGINT NOT NULL DEFAULT 1,
+    made_by TEXT NOT NULL,
+    made_at BIGINT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin""",
+            """CREATE TABLE missions (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    set_id BIGINT NOT NULL,
+    place BIGINT NOT NULL,
+    title TEXT NOT NULL,
+    stages TEXT NOT NULL,
+    needs TEXT NOT NULL,
+    earns TEXT NOT NULL,
+    people BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (set_id) REFERENCES mission_sets (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin""",
+            "CREATE INDEX missions_by_set ON missions (set_id, place)",
+            """CREATE TABLE mission_clears (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    account_id BIGINT NOT NULL,
+    crew_id BIGINT,
+    session_id BIGINT,
+    mission BIGINT NOT NULL,
+    kind BIGINT NOT NULL,
+    title TEXT NOT NULL,
+    score BIGINT NOT NULL,
+    combo BIGINT NOT NULL,
+    trophy BIGINT NOT NULL,
+    grade BIGINT NOT NULL,
+    counts TEXT NOT NULL,
+    record BLOB,
+    at BIGINT NOT NULL,
+    FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE SET NULL,
+    FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE SET NULL,
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_nopad_bin""",
+            "CREATE INDEX mission_clears_by_account ON mission_clears (account_id, mission, score)",
+            "CREATE INDEX mission_clears_by_mission ON mission_clears (mission, account_id, score)",
+            "CREATE INDEX mission_clears_by_crew ON mission_clears (crew_id, mission, account_id)",
+        ],
+    },
 ]
 VERSION = len(STEPS)
 # How long a statement waits for another connection's write to end before it gives up with "database is locked", in

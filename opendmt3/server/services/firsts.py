@@ -102,10 +102,14 @@ class FirstPlaces:
             self.version += 1
             return True
 
-    def follow(self, before):
+    def follow(self, before, counted=0):
         """The game server's own writes since `before` (the connection's total_changes then) are ones the table
         follows already (a play it was offered, a session, a cabinet): the table still matches the database. Nothing
-        moves when the table was out of date before them (a write it was not told of): it is built at the next look."""
+        moves when the table was out of date before them (a write it was not told of): it is built at the next look.
+        `counted`: how many changes of what the site shows those writes counted (records.changed), none of them one of the
+        first places' (a crew race's result)."""
         with self._lock:
             if self._stamp is not None and self._stamp[1] == before:
-                self._stamp = (self._stamp[0], self.records.db.total_changes)
+                # SQLite's data_version does not move with the connection's own writes; a server database's count does.
+                counted = 0 if isinstance(self.records.db, sqlite3.Connection) else counted
+                self._stamp = (self._stamp[0] + counted, self.records.db.total_changes)

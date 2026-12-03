@@ -347,7 +347,7 @@ class Records:
         cards, the play sessions, the cabinets and an admin's change of a crew's points stay. Returns how many plays
         went."""
         # Imported here: the crews' service reads the change count of this module.
-        from opendmt3.server.services import crews
+        from opendmt3.server.services import crews, races
         # The plays and the crew points they earned go together, or neither does.
         with db.immediate(self.db):
             if account_id is None:
@@ -358,6 +358,8 @@ class Records:
                 cursor = self.db.execute("DELETE FROM plays WHERE account_id = ?", (account_id,))
             # The crew points those plays earned go with them; an admin's change of a crew's points stays.
             crews.forget_earned(self.db, account_id)
+            # So do the courses made of them, the races, the missions cleared and the experience those earned.
+            races.forget(self.db, account_id)
             # The site's lists of everyone's plays are made again (a reset can leave the newest play's number as it
             # was).
             changed(self.db)

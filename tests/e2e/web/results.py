@@ -18,6 +18,9 @@ def stage(mode, song, pattern, points, counts, combo, fever_bonus=0, combo_bonus
     rank = grades.grade(mode, points + fever_bonus + combo_bonus, seven)
     raw = bytearray(messages.RECORD_SIZE)
     struct.pack_into("<IBB", raw, 0, song, pattern, grades.ALL_COMBO if all_combo else grades.trophy(rank))
+    # A speed of the song list's, and no effects on.
+    raw[6] = 1
+    struct.pack_into("<4h", raw, 31, -1, -1, -1, -1)
     struct.pack_into("<II", raw, 7, points, combo)
     struct.pack_into("<7H", raw, 15, *seven)
     raw[29], raw[30] = perfect, all_combo

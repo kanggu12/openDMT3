@@ -6,9 +6,10 @@ beside the name on the song select. The game earns MAX points as it plays and re
 stage_points below); nothing in the client spends them (they were spent on the arcade's online service), so the
 server keeps the balance and an admin sets it, adds to it, or makes it unlimited (the game then shows the most).
 
-The level is the experience of the stages cleared (cards.experience) with the admin's change on top (exp_extra), so a
-level an admin sets stays as the player goes on playing, and grows from there. A ban is a disabled account (the game
-refuses its card, the site and the launcher its sign-in) with the reason the player is shown when they sign in.
+The level is the experience of the stages cleared (cards.experience) and of the crew modes' sessions (crew_exp, the game's
+own count) with the admin's change on top (exp_extra), so a level an admin sets stays as the player goes on playing, and
+grows from there. A ban is a disabled account (the game refuses its card, the site and the launcher its sign-in) with the
+reason the player is shown when they sign in.
 
 The picture is the site's own (the game shows only the icons of its table): a picture the player uploads is decoded,
 cut to a square and encoded again here as a PNG of PICTURE_SIZE pixels, so nothing of the file that came (its
@@ -70,8 +71,9 @@ def points_shown(row):
 
 
 def experience(row, earned):
-    """The experience the game is sent: what the stages cleared earned, with the admin's change, never below 0."""
-    return max(0, earned + _field(row, "exp_extra"))
+    """The experience the game is sent: what the stages cleared earned (`earned`) and the crew modes did, with the admin's
+    change, never below 0."""
+    return max(0, earned + _field(row, "crew_exp") + _field(row, "exp_extra"))
 
 
 def level_start(tables, level):
@@ -201,7 +203,7 @@ class Players:
         level = _whole(level, 1, top)
         if level is None:
             raise PlayerError("a level is 1 to %d" % top, "error.player.level", top=top)
-        extra = level_start(tables, level) - earned
+        extra = level_start(tables, level) - earned - _field(row, "crew_exp")
         with db.immediate(self.db):
             self.db.execute("UPDATE accounts SET exp_extra = ? WHERE id = ?", (extra, row["id"]))
             # The DJ page and the lists show the level.
