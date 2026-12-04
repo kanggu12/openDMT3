@@ -682,6 +682,33 @@ card, and the game's draws read that one. Nothing is made beforehand, shipped or
   the notes' picture, and side by side the frames could not be told apart. Its blocks show little more: where the picture is
   flat, 0.1 to 2.7 in a hundred of the steps across a block's edge are over two levels.
 
+### The background videos
+
+The client plays its videos with Bink, on the thread that makes its frames: about 30 times a second it locks the video's
+six textures, has Bink decode the next picture into them and lets them go. That is one frame in eight at 240 Hz, and a
+picture takes 1.2 ms in the middle and over 4 at the slowest, as long as such a frame has in all (4.17 ms): those frames
+came late, whatever the graphics card, the more the busier the PC. Here (`video.c`), in the build of Bink and of the client
+measured:
+
+- **Decoded ahead.** Bink has threads of its own and decodes on them when asked. The picture after the one just shown is
+  handed to them as soon as the client steps the video on, 33 ms before it is due, into memory of openDMT3's. When the client
+  asks for it, it is there. Two pictures under way on one of Bink 1.9's threads can leave the wait for one of them without an
+  end, so each video that plays has a pair of threads to itself; a third video at the same time is decoded as the client
+  does.
+- **Its textures.** In place of the client's own in its record are dynamic textures of openDMT3's, written whole with a
+  lock that waits for nothing. The next picture goes into the set that is not shown, between two of the game's frames, a
+  plane at a time on a thread of its own; when the client asks for the picture, only the set's number changes.
+- **The rest is the client's.** Bink's clock counts a picture as played when the client asks for it, so a video keeps its
+  time with its song. The first picture of a video, its jumps and its end are made as before. At a device's reset
+  the client has its own textures back, with the picture shown in them.
+
+Every plane of every picture of 21 of the game's own videos came out byte for byte as the client decodes them (8,000
+pictures). `OPENDMT3_VIDEO=game` (measuring only) decodes as the client does, and the counter's lines in the log say how
+many pictures were made ahead and what they took of the game's frame. What it is worth is [measured](testing.md#the-background-videos-decoded-ahead).
+
+The picture's colors are right as they are: the client's shader turns Bink's planes into RGB with Bink's own constants
+(BT.601, 16 to 235).
+
 ### The layer in the chain
 
 The layer is drawn by the chain after the upscale, into the real back buffer at the window's own pixels, so its edges

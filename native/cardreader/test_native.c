@@ -26,6 +26,7 @@
 #include "replay.h"
 #include "look.h"
 #include "paint.h"
+#include "video.h"
 
 static int failures, checks;
 
@@ -1632,6 +1633,11 @@ void ingame_log(const char *fmt, ...)
         strcat(g_sound_log, line);
         strcat(g_sound_log, "\n");
     }
+}
+int ingame_patch_imports(HMODULE module, void *real, void *ours)
+{
+    (void)module, (void)real, (void)ours;
+    return 0;
 }
 void sound_volumes_start(int music, int keys)
 {
@@ -5009,6 +5015,575 @@ static void test_replay(void)
     check(holding && g_fake_refs == refs && !replay_whole(), "recorder: dropped before a reset, its objects let go of");
 }
 
+/* The background videos (video.c): a stand-in for Bink, as its library behaves where the game and the layer meet it. A
+ * frame is made from the one before it (each byte the last picture's plus the frame's own number), into the buffer that
+ * is not the current one, which it then makes current; nothing else may be done with a video while a frame is under way on
+ * its threads (Bink does nothing then, and says nothing), and a thread's word that a frame is done is lost when the one
+ * before it has not been read. */
+#define FAKE_FRAMES 9
+#define FAKE_W 20
+#define FAKE_H 6
+#define FAKE_PITCH 32
+typedef struct {
+    uint32_t words[0x100]; /* [2] frames, [3] next, [4] and [0xc8] the frame last decoded, [0x3c] [0x3d] under way, [0xad] played */
+    VideoBuffers *buffers;
+    int closed, missed;    /* closed; calls Bink would have done nothing in */
+} FakeVideo;
+static struct {
+    int refuse;       /* the threads do not start */
+    int started;      /* a bit for each started */
+    int waits, lose;  /* waits asked; the next frame's word is lost */
+    FakeVideo *unread[8];
+} g_bink;
+
+static int fake_under_way(const FakeVideo *v)
+{
+    return v->words[0x3c] || v->words[0x3d];
+}
+
+static void fake_picture(FakeVideo *v)
+{
+    uint32_t from = v->buffers->current, to = from ^ 1;
+    for (int p = 0; p < 3; p++) {
+        uint32_t w = p ? FAKE_W / 2 : FAKE_W, h = p ? FAKE_H / 2 : FAKE_H;
+        const VideoPlane *a = &v->buffers->frames[from][p], *b = &v->buffers->frames[to][p];
+        /* Textures that could not be locked: Bink writes nothing. */
+        if (!a->buffer || !b->buffer)
+            continue;
+        for (uint32_t y = 0; y < h; y++)
+            for (uint32_t x = 0; x < w; x++)
+                /* Frame 1 is whole by itself, as a video's first is. */
+                b->buffer[y * b->pitch + x] =
+                    (BYTE)((v->words[3] == 1 ? 0 : a->buffer[y * a->pitch + x]) + v->words[3] * 7 + p + x);
+    }
+}
+
+static void fake_count(FakeVideo *v)
+{
+    v->buffers->current ^= 1;
+    v->words[0xad]++;
+    v->words[0xc8] = v->words[4] = v->words[3];
+}
+
+static int WINAPI fake_do_frame(void *video)
+{
+    FakeVideo *v = video;
+    v->missed += fake_under_way(v);
+    if (fake_under_way(v) || v->words[0xc8] == v->words[3])
+        return 0;
+    fake_picture(v);
+    fake_count(v);
+    return 0;
+}
+
+static void WINAPI fake_next_frame(void *video)
+{
+    FakeVideo *v = video;
+    v->missed += fake_under_way(v);
+    if (!fake_under_way(v))
+        v->words[3] = v->words[3] >= v->words[2] ? 1 : v->words[3] + 1;
+}
+
+static void WINAPI fake_go_to(void *video, uint32_t frame, int32_t flags)
+{
+    FakeVideo *v = video;
+    (void)flags;
+    v->missed += fake_under_way(v);
+    if (!fake_under_way(v))
+        v->words[3] = frame;
+}
+
+static void WINAPI fake_close(void *video)
+{
+    FakeVideo *v = video;
+    v->missed += fake_under_way(v);
+    v->closed = 1;
+}
+
+static void WINAPI fake_use_buffers(void *video, VideoBuffers *b)
+{
+    ((FakeVideo *)video)->buffers = b;
+}
+
+static int WINAPI fake_start_thread(int32_t thread, const void *param)
+{
+    (void)param;
+    if (g_bink.refuse)
+        return 0;
+    g_bink.started |= 1 << thread;
+    return 1;
+}
+
+static int WINAPI fake_start_frame(void *video, int32_t a, int32_t b)
+{
+    FakeVideo *v = video;
+    if (fake_under_way(v) || v->words[0xc8] == v->words[3])
+        return 0;
+    /* Bink's threads write the picture at once here; it is current, and counted, only when waited for. */
+    fake_picture(v);
+    int32_t threads[2] = {a, b};
+    for (int i = 0; i < 2; i++) {
+        v->words[0x3c + i] = 0x300u | (uint32_t)threads[i];
+        if (!g_bink.unread[threads[i]] && !g_bink.lose)
+            g_bink.unread[threads[i]] = v;
+    }
+    g_bink.lose = 0;
+    return 1;
+}
+
+static int WINAPI fake_wait_frame(void *video, int32_t microseconds)
+{
+    FakeVideo *v = video;
+    (void)microseconds;
+    g_bink.waits++;
+    if (!fake_under_way(v))
+        return 1;
+    for (int i = 0; i < 2; i++) {
+        uint32_t t = v->words[0x3c + i] & 0xff;
+        /* Its word is the one in the queue, or it never comes. */
+        if (v->words[0x3c + i] && g_bink.unread[t] != v)
+            return 0;
+        g_bink.unread[t] = NULL;
+    }
+    v->words[0x3c] = v->words[0x3d] = 0;
+    fake_count(v);
+    return 1;
+}
+
+static const VideoCalls FAKE_BINK = {fake_do_frame,    fake_next_frame,   fake_go_to,       fake_close,
+                                     fake_use_buffers, fake_start_thread, fake_start_frame, fake_wait_frame};
+
+/* Direct3D's textures where a video meets them: their memory, locked and let go of, and who holds them. */
+typedef struct {
+    const IDirect3DTexture9Vtbl *lpVtbl;
+    LONG refs;
+    int dynamic, locked, locks;
+    DWORD flags; /* the last lock's */
+    BYTE memory[FAKE_H * FAKE_PITCH];
+} FakeTexture;
+static struct {
+    const IDirect3DDevice9Vtbl *lpVtbl;
+    LONG refs;
+    int made, alive, refuse, lost; /* textures made and still there; it makes none; it is lost (nothing locks) */
+} g_video_device;
+
+static ULONG STDMETHODCALLTYPE fake_texture_add(IDirect3DTexture9 *t)
+{
+    return (ULONG)++((FakeTexture *)t)->refs;
+}
+
+static ULONG STDMETHODCALLTYPE fake_texture_release(IDirect3DTexture9 *t)
+{
+    FakeTexture *f = (FakeTexture *)t;
+    LONG left = --f->refs;
+    if (!left && f->dynamic) {
+        g_video_device.alive--;
+        free(f);
+    }
+    return (ULONG)left;
+}
+
+static HRESULT STDMETHODCALLTYPE fake_texture_device(IDirect3DTexture9 *t, IDirect3DDevice9 **out)
+{
+    (void)t;
+    g_video_device.refs++;
+    *out = (IDirect3DDevice9 *)&g_video_device;
+    return D3D_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE fake_texture_lock(IDirect3DTexture9 *t, UINT level, D3DLOCKED_RECT *lr, const RECT *rect,
+                                                   DWORD flags)
+{
+    FakeTexture *f = (FakeTexture *)t;
+    if (g_video_device.lost || level || rect || f->locked)
+        return D3DERR_INVALIDCALL;
+    f->locked = 1;
+    f->locks++;
+    f->flags = flags;
+    /* Fresh memory, as a lock that discards hands it over: nothing of the last picture is in it. */
+    if (flags & D3DLOCK_DISCARD)
+        memset(f->memory, 0xee, sizeof f->memory);
+    lr->Pitch = FAKE_PITCH;
+    lr->pBits = f->memory;
+    return D3D_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE fake_texture_unlock(IDirect3DTexture9 *t, UINT level)
+{
+    (void)level;
+    ((FakeTexture *)t)->locked = 0;
+    return D3D_OK;
+}
+
+static const IDirect3DTexture9Vtbl FAKE_TEXTURE = {.AddRef = fake_texture_add,
+                                                   .Release = fake_texture_release,
+                                                   .GetDevice = fake_texture_device,
+                                                   .LockRect = fake_texture_lock,
+                                                   .UnlockRect = fake_texture_unlock};
+
+static ULONG STDMETHODCALLTYPE fake_device_release(IDirect3DDevice9 *d)
+{
+    (void)d;
+    return (ULONG)--g_video_device.refs;
+}
+
+static HRESULT STDMETHODCALLTYPE fake_create_texture(IDirect3DDevice9 *d, UINT w, UINT h, UINT levels, DWORD usage,
+                                                     D3DFORMAT format, D3DPOOL pool, IDirect3DTexture9 **out, HANDLE *share)
+{
+    (void)d, (void)share;
+    if (g_video_device.refuse || levels != 1 || usage != D3DUSAGE_DYNAMIC || format != D3DFMT_A8 || pool != D3DPOOL_DEFAULT ||
+        w > FAKE_W || h > FAKE_H)
+        return D3DERR_INVALIDCALL;
+    FakeTexture *t = calloc(1, sizeof *t);
+    t->lpVtbl = &FAKE_TEXTURE;
+    t->refs = t->dynamic = 1;
+    g_video_device.made++;
+    g_video_device.alive++;
+    *out = (IDirect3DTexture9 *)t;
+    return D3D_OK;
+}
+
+static const IDirect3DDevice9Vtbl FAKE_VIDEO_DEVICE = {.Release = fake_device_release, .CreateTexture = fake_create_texture};
+
+/* The game's end of a video: its record, with the textures it made. */
+typedef struct {
+    FakeVideo video;
+    VideoRecord record;
+    FakeTexture textures[2][3];
+} GameVideo;
+
+static void game_video(GameVideo *g)
+{
+    memset(g, 0, sizeof *g);
+    g->video.words[2] = FAKE_FRAMES;
+    g->video.words[3] = 1;
+    VideoBuffers *b = &g->record.buffers;
+    b->total = 2;
+    b->y_width = FAKE_W, b->y_height = FAKE_H;
+    b->c_width = FAKE_W / 2, b->c_height = FAKE_H / 2;
+    for (int f = 0; f < 2; f++)
+        for (int p = 0; p < 3; p++) {
+            b->frames[f][p].allocate = 1;
+            g->textures[f][p].lpVtbl = &FAKE_TEXTURE;
+            g->textures[f][p].refs = 1;
+            g->record.sets[f].planes[p] = (IDirect3DTexture9 *)&g->textures[f][p];
+        }
+}
+
+/* The client's own two steps: every texture locked, the current set to be written and the other only to be read (Bink
+ * writes that one all the same), and let go of, their memory forgotten. */
+static void __cdecl game_lock(VideoRecord *r)
+{
+    for (uint32_t f = 0; f < 2; f++)
+        for (int p = 0; p < 3; p++) {
+            D3DLOCKED_RECT lr;
+            IDirect3DTexture9 *t = r->sets[f].planes[p];
+            if (SUCCEEDED(t->lpVtbl->LockRect(t, 0, &lr, NULL, f == r->buffers.current ? 0 : D3DLOCK_READONLY))) {
+                r->buffers.frames[f][p].buffer = lr.pBits;
+                r->buffers.frames[f][p].pitch = (uint32_t)lr.Pitch;
+            }
+        }
+}
+
+static void __cdecl game_unlock(IDirect3DDevice9 *dev, VideoRecord *r, void *video)
+{
+    (void)dev, (void)video;
+    for (int f = 0; f < 2; f++)
+        for (int p = 0; p < 3; p++) {
+            IDirect3DTexture9 *t = r->sets[f].planes[p];
+            t->lpVtbl->UnlockRect(t, 0);
+            r->buffers.frames[f][p].buffer = NULL;
+        }
+}
+
+/* The client's frame of a video that is due; `turned`: its two steps come to the layer. */
+static void game_frame(GameVideo *g, int turned)
+{
+    if (turned)
+        video_lock(&g->record);
+    else
+        game_lock(&g->record);
+    video_use_buffers(&g->video, &g->record.buffers);
+    video_do_frame(&g->video);
+    if (turned)
+        video_unlock((IDirect3DDevice9 *)&g_video_device, &g->record, &g->video);
+    else
+        game_unlock((IDirect3DDevice9 *)&g_video_device, &g->record, &g->video);
+    video_next_frame(&g->video);
+}
+
+/* The client closes a video: its record's textures let go of first, then Bink's. */
+static void game_close(GameVideo *g)
+{
+    for (int f = 0; f < 2; f++)
+        for (int p = 0; p < 3; p++) {
+            IDirect3DTexture9 *t = g->record.sets[f].planes[p];
+            g->record.sets[f].planes[p] = NULL;
+            t->lpVtbl->Release(t);
+        }
+    video_close(&g->video);
+}
+
+/* The picture the game draws: the set its buffers' number says, each plane's own part. */
+static void shown_picture(const GameVideo *g, BYTE out[3][FAKE_W * FAKE_H])
+{
+    memset(out, 0, 3 * FAKE_W * FAKE_H);
+    for (int p = 0; p < 3; p++) {
+        int w = p ? FAKE_W / 2 : FAKE_W, h = p ? FAKE_H / 2 : FAKE_H;
+        const FakeTexture *t = (const FakeTexture *)g->record.sets[g->record.buffers.current].planes[p];
+        for (int y = 0; y < h; y++)
+            memcpy(out[p] + y * w, t->memory + y * FAKE_PITCH, (size_t)w);
+    }
+}
+
+/* Every texture of a video let go of as many times as it was locked, a picture on its way into them waited for. */
+static int none_locked(const GameVideo *g)
+{
+    int n = 0;
+    for (int i = 0; i < 3; i++) {
+        Sleep(1);
+        video_between();
+    }
+    for (int f = 0; f < 2; f++)
+        for (int p = 0; p < 3; p++)
+            n += g->textures[f][p].locked + ((const FakeTexture *)g->record.sets[f].planes[p])->locked;
+    return !n;
+}
+
+/* What a video shows and where it stands after one of its frames. */
+typedef struct {
+    BYTE picture[3][FAKE_W * FAKE_H];
+    uint32_t next, played;
+} Shown;
+
+static Shown shown_now(const GameVideo *g)
+{
+    Shown s;
+    memset(&s, 0, sizeof s);
+    shown_picture(g, s.picture);
+    s.next = g->video.words[3];
+    s.played = g->video.words[0xad];
+    return s;
+}
+
+/* Forty frames (the video goes round more than four times), with a go to its start, to where it stands and to another
+ * frame on the way; each frame's state in `out`. `between`: the presents' step after every frame (1), or after every
+ * third only (3: a frame not done in time for the next). How often the shown picture changed between two frames. */
+#define STEPS 40
+static int play(GameVideo *g, int turned, int between, Shown *out)
+{
+    int changed = 0;
+    game_video(g);
+    for (int i = 0; i < STEPS; i++) {
+        if (i == 14)
+            video_go_to(&g->video, 1, 1);
+        if (i == 20)
+            video_go_to(&g->video, g->video.words[3], 1);
+        if (i == 30)
+            video_go_to(&g->video, 5, 1);
+        game_frame(g, turned);
+        out[i] = shown_now(g);
+        if (between && i % between == 0) {
+            video_between();
+            Shown after = shown_now(g);
+            changed += !!memcmp(&after, &out[i], sizeof after);
+        }
+    }
+    return changed;
+}
+
+static void test_video(void)
+{
+    static GameVideo many[30], one;
+    static Shown plain[STEPS], got[STEPS];
+    GameVideo *g = &one;
+    g_video_device.lpVtbl = &FAKE_VIDEO_DEVICE;
+    video_use(&FAKE_BINK, 0);
+    play(g, 0, 1, plain);
+    VideoCounts c = video_counts();
+    check(c.frames == STEPS && c.ahead == 0 && !g_bink.waits && !g_bink.started && g->video.buffers == &g->record.buffers,
+          "video: turned off, every frame decoded as the client does, only counted");
+
+    /* Ahead of time, the textures the game's own (a client other than the one measured). */
+    video_use(&FAKE_BINK, 1);
+    game_video(g);
+    game_frame(g, 0);
+    Shown first = shown_now(g);
+    check(!memcmp(&first, &plain[0], sizeof first) && g->video.buffers == &g->record.buffers && !g_bink.started,
+          "video: a video's first frame as the client makes it, nothing under way for one only loaded");
+    game_close(g);
+    video_counts();
+    int changed = play(g, 0, 1, got);
+    c = video_counts();
+    check(!memcmp(got, plain, sizeof got) && !changed && !g->video.missed && none_locked(g),
+          "video: decoded ahead, each frame's picture, place and count as the client's own");
+    /* Of the 39 played: the second (nothing was under way yet) and those gone to were made on the game's frame. */
+    check(c.frames == STEPS && c.ahead == STEPS - 5 && g_bink.started == 3 && g->video.buffers != &g->record.buffers &&
+              fake_under_way(&g->video),
+          "video: every frame on Bink's two threads but the first two and the three gone to");
+    game_close(g);
+    check(g->video.closed && !g->video.missed && !g_video_device.made,
+          "video: a frame under way waited for before a close; no texture of ours made");
+
+    /* The client leaves a picture out (it is late): it steps on with its own textures locked. */
+    video_use(&FAKE_BINK, 1);
+    video_use_textures(game_lock, game_unlock);
+    game_video(g);
+    game_frame(g, 1);
+    video_lock(&g->record);
+    video_use_buffers(&g->video, &g->record.buffers);
+    video_do_frame(&g->video);
+    video_next_frame(&g->video);
+    int theirs = g->record.sets[0].planes[0] == (IDirect3DTexture9 *)&g->textures[0][0];
+    video_do_frame(&g->video);
+    video_unlock((IDirect3DDevice9 *)&g_video_device, &g->record, &g->video);
+    int left = 0;
+    for (int f = 0; f < 2; f++)
+        for (int p = 0; p < 3; p++)
+            left += g->textures[f][p].locked;
+    video_next_frame(&g->video);
+    Shown skipped = shown_now(g);
+    check(theirs && !left && !memcmp(&skipped, &plain[2], sizeof skipped) &&
+              g->record.sets[0].planes[0] != (IDirect3DTexture9 *)&g->textures[0][0],
+          "video: a picture left out with the game's textures locked: they are let go of first, then ours");
+    game_close(g);
+    video_before_reset();
+    video_counts();
+    memset(&g_video_device.made, 0, sizeof g_video_device.made);
+    /* The textures ours too. */
+    for (int between = 1; between <= 3; between += 2) {
+        video_use(&FAKE_BINK, 1);
+        video_use_textures(game_lock, game_unlock);
+        changed = play(g, 1, between, got);
+        c = video_counts();
+        int own = 0, locks = 0, discard = 1;
+        for (int f = 0; f < 2; f++)
+            for (int p = 0; p < 3; p++) {
+                const FakeTexture *t = (const FakeTexture *)g->record.sets[f].planes[p];
+                own += t->dynamic;
+                locks += g->textures[f][p].locks;
+                discard &= t->flags == D3DLOCK_DISCARD;
+            }
+        check(!memcmp(got, plain, sizeof got) && !changed && !g->video.missed && none_locked(g),
+              between == 1 ? "video: our textures: each frame's picture, place and count as the client's own"
+                           : "video: our textures, frames not done between two of the game's: the same");
+        check(own == 6 && locks == 12 && discard && c.ahead == STEPS - 5,
+              "video: the game's own locked for its first two frames alone, ours written whole");
+        if (between == 1) {
+            /* A device's reset: none of ours left, the game's own shown meanwhile with the same picture. */
+            Shown before = shown_now(g);
+            video_before_reset();
+            Shown after = shown_now(g);
+            check(!g_video_device.alive && !g_video_device.refs && !memcmp(&before, &after, sizeof after) &&
+                      g->record.sets[0].planes[0] == (IDirect3DTexture9 *)&g->textures[0][0],
+                  "video: before a reset the game's own textures back with the picture shown, none of ours left");
+            GameVideo *q = &many[0];
+            video_between();
+            game_frame(g, 1);
+            /* The same frame the client's own way, from the same place. */
+            (void)q;
+            check(g->video.words[0xad] == plain[STEPS - 1].played + 1 && g_video_device.alive == 6 && none_locked(g),
+                  "video: after it the next frame shown, its textures ours again");
+        }
+        int made = g_video_device.made;
+        game_close(g);
+        int let = 1;
+        for (int f = 0; f < 2; f++)
+            for (int p = 0; p < 3; p++)
+                let &= g->textures[f][p].refs == 0;
+        check(let && g_video_device.alive == 6 && !g->video.missed, "video: closed, the game's textures let go of, ours kept");
+        play(g, 1, 1, got);
+        check(g_video_device.made == made && !memcmp(got, plain, sizeof got), "video: the next video takes the textures kept");
+        game_close(g);
+        video_before_reset();
+        check(!g_video_device.alive, "video: and none kept past a reset");
+        g_video_device.made = 0;
+    }
+
+    /* The device makes no such textures: the game's own, as before. */
+    g_video_device.refuse = 1;
+    video_use(&FAKE_BINK, 1);
+    video_use_textures(game_lock, game_unlock);
+    play(g, 1, 1, got);
+    check(!memcmp(got, plain, sizeof got) && !g_video_device.made && !g_video_device.refs && none_locked(g),
+          "video: a device that makes no such textures: the game's own, the pictures right");
+    game_close(g);
+    g_video_device.refuse = 0;
+
+    /* Thirty loaded and all played: no more than two frames under way, each on two threads of its own, none lost. */
+    video_use(&FAKE_BINK, 1);
+    video_use_textures(game_lock, game_unlock);
+    memset(&g_bink, 0, sizeof g_bink);
+    int most = 0, same = 1;
+    for (int i = 0; i < 30; i++)
+        game_video(&many[i]);
+    for (int k = 0; k < 6; k++)
+        for (int i = 0; i < 30; i++) {
+            game_frame(&many[i], 1);
+            Shown s = shown_now(&many[i]);
+            same &= !memcmp(&s, &plain[k], sizeof s);
+            int n = 0;
+            for (int j = 0; j < 30; j++)
+                n += fake_under_way(&many[j].video);
+            most = n > most ? n : most;
+        }
+    for (int i = 0; i < 30; i++) {
+        game_close(&many[i]);
+        same &= !many[i].video.missed;
+    }
+    check(most == 2 && same && g_bink.started == 15, "video: thirty at a time: two frames under way at most, every picture right");
+    video_before_reset();
+    check(!g_video_device.alive, "video: their textures let go of with them");
+
+    /* A frame's word lost all the same: made on the game's frame, and those two threads not asked again. */
+    video_use(&FAKE_BINK, 1);
+    memset(&g_bink, 0, sizeof g_bink);
+    game_video(g);
+    same = 1;
+    for (int i = 0; i < 12; i++) {
+        g_bink.lose = i == 5;
+        game_frame(g, 0);
+        Shown s = shown_now(g);
+        same &= !memcmp(&s, &plain[i], sizeof s);
+    }
+    check(same && !g->video.missed && g_bink.started == 15, "video: a frame lost on Bink's threads: decoded again, the others go on");
+    game_close(g);
+
+    /* A lost device: nothing locks. Nothing is written, and the video goes on. */
+    video_use(&FAKE_BINK, 1);
+    video_use_textures(game_lock, game_unlock);
+    game_video(g);
+    for (int i = 0; i < 4; i++)
+        game_frame(g, 1);
+    g_video_device.lost = 1;
+    game_frame(g, 1);
+    video_between();
+    g_video_device.lost = 0;
+    game_frame(g, 1);
+    Shown s = shown_now(g);
+    check(!memcmp(&s, &plain[5], sizeof s) && none_locked(g), "video: textures not locked for a frame: the one after it right again");
+    game_close(g);
+    video_before_reset();
+
+    /* Left as the client has it: Bink's threads would not start, or buffers of another kind than expected. */
+    memset(&g_bink, 0, sizeof g_bink);
+    g_bink.refuse = 1;
+    video_use(&FAKE_BINK, 1);
+    play(g, 0, 1, got);
+    check(!memcmp(got, plain, sizeof got) && g->video.buffers == &g->record.buffers,
+          "video: Bink's threads would not start: as the client has it");
+    game_close(g);
+    g_bink.refuse = 0;
+    video_use(&FAKE_BINK, 1);
+    game_video(g);
+    g->record.buffers.total = 1;
+    for (int i = 0; i < 6; i++)
+        game_frame(g, 0);
+    check(g->video.words[0xad] == 6 && g->video.buffers == &g->record.buffers && !g_bink.started,
+          "video: buffers of another kind: as the client has them");
+    video_use(&FAKE_BINK, 0);
+}
+
 int main(void)
 {
     test_single_precision();
@@ -5062,6 +5637,7 @@ int main(void)
     test_pictures();
     test_chip_plate();
     test_redirect();
+    test_video();
     printf("%d checks, %d failed\n", checks, failures);
     return failures;
 }

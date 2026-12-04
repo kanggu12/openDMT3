@@ -23,6 +23,7 @@
 #include "logfile.h"
 #include "methods.h"
 #include "postmath.h"
+#include "video.h"
 
 /* initguid.h first: this file then holds DSDEVID_DefaultPlayback itself, with no import library for it. */
 #include <initguid.h>
@@ -1350,6 +1351,8 @@ static LONG g_gpu_frames;
 static int g_post_passes;
 /* Every frame's length, one a line in milliseconds, when OPENDMT3_INGAME_FRAMES names a file (measuring only). */
 static FILE *g_series;
+/* Measuring only (OPENDMT3_FRAME_PARTS names a file): each frame's time by what it went on (parts_row). */
+static FILE *g_parts;
 
 /* This frame's chain cost into the counters. */
 static void count_post(void)
@@ -1581,6 +1584,8 @@ static void count_present(LONGLONG now, int game)
         g_jit_held = g_jit_missed = g_jit_missed_held = g_jit_measured = 0;
         g_jit_lead_sum = g_jit_work_sum = g_jit_all_sum = g_jit_cpu_sum = 0;
     }
+    /* The background videos in these two seconds. */
+    video_summary(f);
     /* The flip model: what the presents were shown at (the refreshes the display's mode gives a frame, its rate rounded
      * to the nearest 60th). A display found to follow the frames (a variable refresh rate) has no refresh to keep the
      * ticks in: the display lock stops until it is found keeping its own refresh again. Only frames shown whole are
@@ -1642,6 +1647,8 @@ static void count_present(LONGLONG now, int game)
     g_gpu_frames = 0;
     if (g_series)
         fflush(g_series);
+    if (g_parts)
+        fflush(g_parts);
     memset(g_buckets, 0, sizeof g_buckets);
     g_frames = 0;
     g_gap_sum = g_gap_max = g_layer_sum = g_layer_max = 0;
@@ -2145,10 +2152,42 @@ static int leave_unshown(IDirect3DDevice9 *dev)
     return 1;
 }
 
+/* Measuring only (g_parts, OPENDMT3_FRAME_PARTS): what each frame's time went on, a row a frame in microseconds:
+ * the game's own work on the processor, the background video's part of it, the chain's and the layer's, the wait for the
+ * frame before on the GPU, the wait for this frame's picture, the wait for its tick, and the rest (the present, its
+ * refresh and the frame's later start). */
+static LONGLONG g_parts_from, g_parts_video;
+
+static void parts_row(LONGLONG start, LONGLONG in, LONGLONG drawn, LONGLONG previous, LONGLONG locked, LONGLONG ready,
+                      LONGLONG tick, LONGLONG end)
+{
+    double us = 1e6 / (double)g_frequency.QuadPart;
+    LONGLONG video = video_ticks();
+    fprintf(g_parts, "%ld,%.3f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f,%.0f\n", ingame_frame(),
+            (double)(tick - g_parts_from) * us / 1000.0, (double)(in - start) * us, (double)(video - g_parts_video) * us,
+            (double)(drawn - in) * us, (double)(previous - drawn) * us, (double)(ready - locked) * us,
+            (double)(tick - ready) * us, (double)(end - tick) * us);
+    g_parts_video = video;
+}
+
+static void parts_attach(void)
+{
+    char path[MAX_PATH];
+    DWORD got = GetEnvironmentVariableA("OPENDMT3_FRAME_PARTS", path, sizeof path);
+    if (!got || got >= sizeof path || !(g_parts = fopen(path, "w")))
+        return;
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    g_parts_from = t.QuadPart;
+    fputs("frame,ms,game,video,chain,previous,picture,tick,rest\n", g_parts);
+}
+
 static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *src, const RECT *dst, HWND window,
                                              const RGNDATA *dirty)
 {
-    LARGE_INTEGER t0, now;
+    LARGE_INTEGER t0, now, in, drawn;
+    LONGLONG started = g_frame_start;
+    QueryPerformanceCounter(&in);
     /* The smooth line: the game's frame recorded up to here (smooth.c). */
     smooth_frame_end(dev);
     /* Measuring only: the game's frame just made, a row of the score's watch (line.c), before anything of the
@@ -2198,6 +2237,7 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
         strobe_draw(dev, 0);
     /* The previous frame done on the GPU before this one goes (at most one queued); within the frame's wait below,
      * so it delays nothing that is on time. */
+    QueryPerformanceCounter(&drawn);
     wait_previous_frame(dev);
     /* The frame's work on the processor ends here; the locks set its tick from now. */
     QueryPerformanceCounter(&t0);
@@ -2323,11 +2363,16 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
         }
         hold_still(dev, window, dst, dirty);
     }
+    /* A background video's frame made ahead, into its textures (video.c). */
+    video_between();
     /* The game's next frame held back until just before its tick, so the input it reads first is that much newer; its
      * start is where its work is counted from. */
     jit_rest();
     QueryPerformanceCounter(&t1);
     g_frame_start = t1.QuadPart;
+    if (g_parts && started)
+        parts_row(started, in.QuadPart, drawn.QuadPart, t0.QuadPart, locked.QuadPart, ready.QuadPart, now.QuadPart,
+                  t1.QuadPart);
     /* The smooth line wanted since the device was made (a reset or the game's screen's new rate took the display above
      * 61 Hz): attached here, before the next frame is recorded (once a process, as at the device's making). */
     if (!smooth_on() && smooth_wanted())
@@ -2372,6 +2417,8 @@ static HRESULT STDMETHODCALLTYPE our_reset(IDirect3DDevice9 *dev, D3DPRESENT_PAR
         IDirect3DQuery9_Release(g_skip_done);
         g_skip_done = NULL;
     }
+    /* The background videos' textures of ours (video.c). */
+    video_before_reset();
     /* The layer's own state block (drawn without the chain) goes too, and motion clarity's kept pictures. */
     post_layer_before_reset();
     strobe_release();
@@ -2699,7 +2746,10 @@ static int hook_all(void)
     int keys = ingame_patch_imports(game, (void *)real_keys, (void *)our_keys);
     int pointer = ingame_patch_imports(game, (void *)real_cursor, (void *)our_cursor);
     int frame = ingame_patch_imports(game, (void *)real_active, (void *)our_active);
-    ingame_log("hooks: sound %d, picture %d, keys %d, pointer %d, frame %d", sound, picture, keys, pointer, frame);
+    /* The game's background videos, decoded ahead of its frames (video.c). */
+    int video = video_attach(game);
+    ingame_log("hooks: sound %d, picture %d, keys %d, pointer %d, frame %d, video %d", sound, picture, keys, pointer,
+               frame, video);
     return sound + picture + keys + pointer + frame;
 }
 
@@ -2764,6 +2814,7 @@ void ingame_attach(HMODULE module)
     /* The client's file calls: openDMT3's own files in the game's place (files.c), before the client opens any. */
     files_attach();
     unlock_measure();
+    parts_attach();
     /* Measuring only: values of the game's memory a frame (watch.c), when asked. */
     watch_attach();
 }

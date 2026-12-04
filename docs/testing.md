@@ -290,6 +290,7 @@ and `repair.sh` need no client data.
 | `repair.sh` | `--repair` put back a lost launcher file and a changed updater; with `openDMT3.exe` lost, the console program named the installer's Repair; the installer over the same version offered Repair, which put the file back, kept the settings and started the launcher |
 | `ingame.sh` | Every step of [the in-game layer's test](#what-ingamesh-checks), over four plays of the real client: the layer's parts on this PC, then offline with the picture defaults, with FSR 1 at 80 and SMAA High, and with NVIDIA NIS and SMAA Ultra |
 | `render.sh` | [The game drawn at the screen's size](architecture.md#the-game-drawn-at-the-screens-size) and [supersampled](architecture.md#supersampling), without the game (four minutes): a 32-bit Direct3D 9 program (`ingame/render_probe.c`) loads the built `CRT_R1.dll` as the game does and asks for a 1280x768 back buffer in a window over a 1920x1080 screen with `OPENDMT3_RENDER=display`. It is answered 1280x768 everywhere the game reads a size (its back buffer, a render-target texture's level and surface, the viewport, a viewport of its own set and read back, a screenshot of its own read into a 1280x768 surface), and the frame it drew, dumped by the chain at 1800x1080, has each of its parts where the game's would land (`ingame/render_probe.py`: through its projection, through a copy into its texture and back, and in screen-space vertices as the game's videos are drawn), and a texture drawn larger keeps its far side out of its edge; all of it again after a device reset, then with `ssaa-2x` and `ssaa-4x` and stepped down while it runs; and the picture's tone over every upscale filter, each pixel held to the tone's sums over the frame without it (`ingame/tone_probe.py`); and the bars with the picture blurred in them, held to a blur worked out on the same frame and to the same bars some frames later (`ingame/bars_probe.py`); and a picture of the game's own [twice as large](architecture.md#the-games-pictures-twice-as-large), its colours and alpha held to the network's, worked out again from its weights, also when it is filled again and after a reset, with a page of letters written into while it is drawn with (`ingame/textures_probe.py`), and pictures loaded and let go of by one thread for 8 s while the other draws with them. It reads only `D3DX9_40.dll` from the client data, for the chain's shaders |
+| `videos.sh` | [The background videos decoded ahead](architecture.md#the-background-videos), without the game (two minutes): videos read out of the client data, each played twice with the game's own Bink, as the client decodes it and by `video.c`, every plane of every picture compared to the byte (`ingame/videos_probe.c`). Not in CI, which has no client data |
 | `touch.sh` | [The touch screen](architecture.md#the-touch-screen), without the game (a minute): a 32-bit program (`ingame/touch_probe.c`) loads the built `CRT_R1.dll` and `multiDLL.dll` as the game's imports do and calls the stand-in as the game does, with touches made up by `OPENDMT3_TOUCH_INJECT` (Wine has no touch screen to make them with), each read read back the way the game reads it. The stand-in has the three names the client imports at the original's numbers and no other; beside openDMT3's library it opens, and a finger is a press at its place, a second one while it holds a new finger, the second let go leaves the first held, both let go a release, a finger down in the read another came up in a press with nothing else on the game's screen; with `OPENDMT3_MULTI_TOUCH=off`, or with no openDMT3 library beside it, the open fails, so the game plays the mouse as before. It reads no client data |
 | `remove.sh` | openDMT3 removed three ways (**Help**'s **Uninstall** answered **Remove all**, `--uninstall`, the app list with the game open and then closed) left no install, app list line, shortcut or Run value, and the client data as its list in `backup\` says (`folder_check.py`) |
 
@@ -806,6 +807,28 @@ Its four layers run on the game's 1280x768 pixels whatever the window's size, so
 window, where EASU's and NIS's scaler grow with the window's pixels: about 1.7 times FSR 1's chain at 1920x1080, 0.6
 times at 3840x2160. At the card's resting 225 MHz its chain takes about 1.1 ms of a 16.7 ms frame at 1920x1080 and
 1.2 ms at 3840x2160.
+
+#### The background videos decoded ahead
+
+On 2026-12-04, the same card, the guest's tutorial at 3840x2160 and 240 Hz with the launcher's default picture
+(`gpu/holds.sh` with `OPENDMT3_REFRESH=240`, `OPENDMT3_VBLANK=wait` and `OPENDMT3_PRESENT_EVERY=0`, which leaves out the
+copy to the virtual screen a player's PC does not make), each frame's time by what it went on (`OPENDMT3_FRAME_PARTS`).
+Four runs of one build in turns, the videos decoded ahead and on the game's frame (`OPENDMT3_VIDEO=game`), about 19,000
+frames each. Other work took a part of the PC's 32 processors throughout, more in the last run.
+
+| Run, the load average over it | Frames a second | Over a refresh late | The game's own work, median and 99 % | Frames whose game's work alone was over 4.17 ms |
+|---|---|---|---|---|
+| Ahead, 14 to 9 | 237.0 | 1.2 % | 0.66, 2.03 ms | 1 |
+| On the game's frame, 9 to 7 | 230.1 | 4.9 % | 0.62, 4.35 ms | 241 |
+| On the game's frame, 7 to 8 | 224.9 | 7.0 % | 0.77, 4.89 ms | 368 |
+| Ahead, 8 to 17 | 208.6 | 12.6 % | 1.02, 2.76 ms | 21 |
+
+On the game's frame 2,400 of a run's frames had a picture to decode, 1.2 ms in the middle and over 4 for the slowest; ahead
+no such frame is left, and what makes a frame late is the PC's other work. A frame took 1.7 ms of its 4.17 in the first run:
+0.76 ms the game, 0.38 openDMT3's picture chain on the processor, 0.60 waiting for the card.
+
+The pictures are the client's own (`tests/e2e/windows/videos.sh`, with the game's Bink): 21 videos, 8,000 pictures, every
+plane the same to the byte.
 
 #### A song, each frame started just in time, before and after
 
