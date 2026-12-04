@@ -849,8 +849,10 @@ def _drag(root):
         import ctypes
         hwnd = int(root.wm_frame(), 16)
         ctypes.windll.user32.ReleaseCapture()
-        # WM_NCLBUTTONDOWN on HTCAPTION: as if the caption had been pressed.
-        ctypes.windll.user32.SendMessageW(hwnd, 0x00A1, 2, 0)
+        # WM_NCLBUTTONDOWN on HTCAPTION: as if the caption had been pressed. Posted, for the window's own loop to take:
+        # Windows moves the window within that message until the button is up, and whatever of Python's ran meanwhile (a
+        # progress bar's timer, a binding) within a call of Python's own into Windows ended the program.
+        ctypes.windll.user32.PostMessageW(hwnd, 0x00A1, 2, 0)
     except Exception:  # noqa: BLE001  (the window stays where it is)
         log.exception("could not move the window")
 

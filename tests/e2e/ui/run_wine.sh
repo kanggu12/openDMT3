@@ -61,4 +61,14 @@ for combo in "${COMBOS[@]}"; do
   echo "  ${line:-no result: see $OUT/$combo.log}"
   case "$line" in *" 0 problems"*) ;; *) failed=1 ;; esac
 done
-[ $failed = 0 ] && echo "PASS: every combo measured with 0 problems" || { echo "FAIL: see the logs in $OUT"; exit 1; }
+# A window of its own (the installer's) moved by its header while it works (drag.py): an error inside Windows ends the whole
+# program, so the line it says at its end is what counts.
+docker run --rm --name "$NAME-drag" --network none -e OPENDMT3_VIRTUAL_DISPLAY=1 -e PYTHONDONTWRITEBYTECODE=1 \
+  -v "$REPO:/src:ro" opendmt3-winbuild:local bash -c "
+    export WINEDEBUG=-all DISPLAY=:99
+    Xvfb :99 -screen 0 1180x800x24 -nolisten tcp >/dev/null 2>&1 &
+    sleep 1
+    cd /src && timeout 240 wine 'C:\\python\\python.exe' tests/e2e/ui/drag.py
+  " > "$OUT/drag.log" 2>&1
+grep "moved by its header: .*PASS" "$OUT/drag.log" || { echo "FAIL: a window moved by its header, see $OUT/drag.log"; failed=1; }
+[ $failed = 0 ] && echo "PASS: every combo measured with 0 problems, a window moved by its header" || { echo "FAIL: see the logs in $OUT"; exit 1; }
