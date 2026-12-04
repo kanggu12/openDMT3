@@ -286,6 +286,9 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | LAUNCHER-204 | The launcher back on the screen after a game, and a change right then | The page about the last game at once; no picture taken of a window that is not drawn yet | `tests/client/test_still.py#test_a_window_back_on_the_screen_is_drawn_before_a_picture_is_taken` | unit |
 | LAUNCHER-205 | A setting changed: with PLAY ready or not, after an update's word, while the game runs, with something else said meanwhile | **Saved** for 2.5 s whatever the check made after it says, then how things stand | `tests/client/test_launcher.py#test_the_check_made_after_it_leaves_it_to_be_read` | unit |
 | LAUNCHER-206 | A choice pressed that is on already (a double click) | Nothing is done a second time | `tests/client/test_launcher.py#test_a_press_on_the_choice_that_is_on_does_nothing` | unit |
+| LAUNCHER-207 | Every screen, two languages, at every size: the edges that run beside each other (a card's, a field's, a key's, a rule, the head's bright line), the words over and under a rule, where a card's content starts and ends | An edge is on the next one or 10 logical pixels from it; words 4 from a rule; nothing starts or ends 3 to 7 pixels off its card's padding | `tests/e2e/ui/spacing.py#off its card's padding` | ui |
+| LAUNCHER-208 | The check of the edges on a page made up to fail it | Each planted fault said (a rule and a field off the padding, a key close under a field, words on a rule, a key close under a card's top, a card close under the head); the page as it is said of nothing | `tests/e2e/ui/shots.py#the check of the boxes' room missed a planted` | ui |
+| LAUNCHER-209 | The keyboard on a key, a choice, a field, a switch, a slider's knob, a tick box, PLAY | Its own edge in the keyboard's cyan, nothing drawn outside it | `tests/client/test_theme.py#test_the_keyboards_mark_is_the_controls_own_edge` | unit |
 
 ## TS-INSTALL: the installer and updates
 

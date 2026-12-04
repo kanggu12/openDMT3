@@ -3162,6 +3162,52 @@ def planted_composition_check(app, out, tag, problems):
     settle(app)
 
 
+def planted_edges_check(app, out, tag, problems):
+    """spacing.py's edges tried on a page made up to fail them, at this run's own fonts and scale: a rule five pixels in from
+    the card's other rule, a key four pixels under a field, words right under a rule, a field three pixels in from the card's
+    padding, a key five pixels under the card's top edge, and a card six pixels under the page's head. Each must be said;
+    the run's own page must be said of nothing."""
+    import tkinter as tk
+    from opendmt3.client import theme
+    app.go("controls")
+    settle(app)
+    clean = spacing.check(app.root, app.ui, "%s_controls" % tag)
+    if clean:
+        problems.append("%s: the check of the boxes' room says of a page as it is: %s" % (tag, clean[0]))
+    px, content = app.ui.px, app.body.inner.winfo_children()[0]
+    for child in content.winfo_children():
+        child.destroy()
+    # The page's own room over its first card, all but six pixels of it taken back.
+    room = content.pack_info()["pady"]
+    content.pack_configure(pady=(px(6), 0))
+    made = widgets.Card(content, app.ui, title="Made-up edges")
+    made.pack(fill="x")
+    made.action("Made-up action", lambda: None).pack_configure(pady=(px(5), 0))
+    tk.Label(made.body, text="Made-up words", font=app.fonts.body, bg=made.face, fg=theme.TEXT).pack(anchor="w")
+    widgets.divider(made.body, app.ui)
+    tk.Label(made.body, text="Words on a rule", font=app.fonts.body, bg=made.face, fg=theme.TEXT).pack(anchor="w")
+    widgets.divider(made.body, app.ui, pady=0)
+    short = widgets.divider(made.body, app.ui)
+    short.pack_configure(padx=(px(5), 0))
+    field = widgets.Field(made.body, app.ui, width=20)
+    field.pack(anchor="w", padx=(px(3), 0))
+    widgets.Button(made.body, app.ui, "Made-up key", lambda: None).pack(anchor="w", pady=(px(4), 0))
+    settle(app)
+    label = "%s_planted-edges" % tag
+    shot(app, out, label)
+    said = spacing.check(app.root, app.ui, label)
+    wanted = (("ScrollArea", "runs 6 px"), ("Made-up action", "runs"), ("Words on a rule", "from a rule"),
+              ("Frame", "starts 5 px off"), ("Field", "starts 3 px off"), ("Made-up key", "runs 4 px"))
+    for first, second in wanted:
+        second = second if app.ui.scale == 1.0 else second.split()[0]
+        if not any(first in p and second in p for p in said):
+            problems.append("%s: the check of the boxes' room missed a planted %r (%s): it said %s"
+                            % (tag, first, second, said))
+    content.pack_configure(pady=room)
+    app.go("controls")
+    settle(app)
+
+
 def planted_check(app, out, tag, problems):
     """The check for hidden content (hidden) tried on a page made up to need it, at this run's own fonts and scale:
     eighty made-up lines, taller than any window (forty fit the large size beside the menu column), where the page goes.
@@ -3577,6 +3623,7 @@ def main():
     play_fits_check(app, args.out, tag, problems)
     planted_check(app, args.out, tag, problems)
     planted_composition_check(app, args.out, tag, problems)
+    planted_edges_check(app, args.out, tag, problems)
     # ---- another server: not connected, connected, signed in (no network: the remembered state is drawn)
     for name, url, remote_state in (
             ("server-none", None, None),
@@ -3828,6 +3875,7 @@ def main():
     switch = [x for x in widgets_of(app.root) if isinstance(x, widgets.Toggle) and x.winfo_ismapped()][0]
     before = switch.value
     switch.focus_force()
+    app.body.show(switch, margin=app.ui.px(48), below=app.ui.px(48))
     wait_out(app, 0.2)
     shot(app, args.out, tag + "_focus-switch")
     measure(app, tag + "_focus-switch", problems)

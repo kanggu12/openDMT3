@@ -118,7 +118,7 @@ def _records_drawn(app, box, dj):
     if card.get("level"):
         # The level as the game's level badge shows it: its tier's gem (a tier every ten levels), then "Lv n".
         gem = art.level_gem(theme.level_tier(card["level"]), ui.scale)
-        badge = tk.Label(top, bg=top.cget("bg"), bd=0)
+        badge = tk.Label(top, bg=top.cget("bg"), bd=0, padx=0, pady=0)
         badge.image = ImageTk.PhotoImage(gem, master=badge)
         badge.opendmt3_picture = gem
         badge.configure(image=badge.image)
@@ -141,13 +141,14 @@ def _records_drawn(app, box, dj):
     for i, (value, key) in enumerate(((summary["plays"], "records.plays"), (summary["songs"], "records.songs"),
                                       (summary["charts"], "records.charts"), (done["sessions"], "records.sessions"),
                                       (played, "records.time"))):
-        cell = tk.Frame(numbers, bg=numbers.cget("bg"))
-        cell.grid(row=0, column=i, sticky="w", padx=(0, ui.px(28)))
+        # The numbers on one line's foot and their names on the next, whichever face a number is in.
+        bg = numbers.cget("bg")
         # Digits and their units in one face ("1시간 3분" whole in Pretendard, "1 h 3 min" in the wide face).
-        tk.Label(cell, text=str(value), font=ui.fonts.by_script(str(value), ui.fonts.display_big,
-                                                                  ui.fonts.display_big_hangul),
-                 fg=theme.TEXT, bg=cell.cget("bg")).pack(anchor="w")
-        tk.Label(cell, text=w(key), font=ui.fonts.small, fg=theme.MUTED, bg=cell.cget("bg")).pack(anchor="w")
+        tk.Label(numbers, text=str(value), font=ui.fonts.by_script(str(value), ui.fonts.display_big,
+                                                                     ui.fonts.display_big_hangul),
+                 fg=theme.TEXT, bg=bg).grid(row=0, column=i, sticky="sw", padx=(0, ui.px(28)))
+        tk.Label(numbers, text=w(key), font=ui.fonts.small, fg=theme.MUTED, bg=bg).grid(row=1, column=i, sticky="w",
+                                                                                          padx=(0, ui.px(28)))
     # ---- the last 12 weeks: one bar a week, this week last; the chosen week's number under the chart. A week is
     # chosen by a click or a tap on it, or with the arrow keys once Tab has reached the chart (a cyan ring), never by
     # the pointer alone: a touch screen has no pointer resting over a bar. The pointer over a bar shows its number
@@ -155,21 +156,23 @@ def _records_drawn(app, box, dj):
     weeks = done["weeks"]
     most = max([wk["plays"] for wk in weeks] or [0])
     widgets.section(head.body, ui, w("records.weeks"), bg=head.body.cget("bg")).pack(fill="x",
-                                                                                     pady=(ui.px(18), ui.px(8)))
-    chart_height = ui.px(84)
+                                                                                     pady=(ui.px(20), ui.px(12)))
+    chart_height = ui.px(88)
     ring = max(1, ui.px(2))
+    # Its keyboard ring goes round the week the keys are on, as a list's does, not round the whole chart (a frame with
+    # the bars against its edges).
     chart = tk.Canvas(head.body, height=chart_height, bg=head.body.cget("bg"), bd=0, takefocus=1, cursor="hand2",
-                      highlightthickness=ring, highlightbackground=head.body.cget("bg"), highlightcolor=theme.CYAN)
+                      highlightthickness=0)
     chart.pack(fill="x")
     # What it is to the UI run (tests/e2e/ui/shots.py), which chooses its weeks as a person does.
     chart.opendmt3_weeks = True
     readout = tk.Label(head.body, text=w("records.most", n=most), font=ui.fonts.small, fg=theme.MUTED,
                        bg=head.body.cget("bg"))
-    readout.pack(anchor="w", pady=(ui.px(4), 0))
+    readout.pack(anchor="w", pady=(ui.px(8), 0))
     day = lambda t: time.strftime("%m/%d", time.localtime(t))  # noqa: E731  (a week's ends as month/day)
-    # The week chosen (None: none yet, the line says the most in a week and how to choose one) and the one the
-    # pointer is over.
-    picked = {"week": None, "over": None}
+    # The week chosen (None: none yet, the line says the most in a week and how to choose one), the one the pointer is
+    # over, and whether the chart has the keyboard.
+    picked = {"week": None, "over": None, "keys": False}
 
     def say():
         shown = picked["over"] if picked["over"] is not None else picked["week"]
@@ -182,28 +185,35 @@ def _records_drawn(app, box, dj):
 
     def draw(_event=None):
         chart.delete("all")
-        width = chart.winfo_width() - 2 * ring
+        width = chart.winfo_width()
         if width < 50:
             return
         slot = width / len(weeks)
-        bar = min(ui.px(22), slot * 0.7)
-        base = chart_height - 1
-        chart.create_line(ring, base, ring + width, base, fill=theme.LINE)
+        bar = min(ui.px(22), slot * 0.5)
+        # The line the bars stand on, and the room over the tallest of them, inside the chosen week's slab.
+        base, over_bar = chart_height - ui.px(4), ui.px(10)
+        chart.create_line(0, base, width, base, fill=theme.LINE)
+        # The week the keys are on: the chosen one, or this week before any is.
+        on = picked["week"] if picked["week"] is not None else len(weeks) - 1
         for i, wk in enumerate(weeks):
-            x = ring + i * slot + (slot - bar) / 2
+            x = i * slot + (slot - bar) / 2
+            # A week's slab keeps a step either side of its bar.
+            room = min(ui.px(10), (slot - bar) / 2)
             if i == picked["week"]:
-                # The chosen week: a slab of the cards' lighter colour the bar's height of the chart behind its bar.
-                chart.create_rectangle(x - ui.px(3), ring, x + bar + ui.px(3), base, fill=theme.PANEL_HI, outline="")
+                # The chosen week: a slab of the cards' lighter colour, the chart's height, behind its bar.
+                chart.create_rectangle(x - room, 0, x + bar + room, base, fill=theme.PANEL_HI, outline="")
+            if i == on and picked["keys"]:
+                chart.create_rectangle(x - room + ring // 2, ring // 2, x + bar + room - ring // 2, base - ring // 2,
+                                       outline=theme.CYAN, width=ring)
             if not wk["plays"] or not most:
                 continue
-            top_y = base - (base - ui.px(4)) * wk["plays"] / most
+            top_y = base - (base - over_bar) * wk["plays"] / most
             # Its own bar in the section's bright colour once chosen, the others in its light.
             colour = ui.section["accent"] if i == picked["week"] else ui.section["light"]
             chart.create_rectangle(x, top_y, x + bar, base, fill=colour, outline="")
 
     def week_at(x):
-        width = max(1, chart.winfo_width() - 2 * ring)
-        return min(len(weeks) - 1, max(0, int((x - ring) / width * len(weeks))))
+        return min(len(weeks) - 1, max(0, int(x / max(1, chart.winfo_width()) * len(weeks))))
 
     def choose(i):
         picked["week"], picked["over"] = i, None
@@ -219,7 +229,13 @@ def _records_drawn(app, box, dj):
         picked["over"] = i
         say()
 
+    def keys(on):
+        picked["keys"] = on
+        draw()
+
     chart.bind("<Configure>", draw)
+    chart.bind("<FocusIn>", lambda e: keys(True))
+    chart.bind("<FocusOut>", lambda e: keys(False))
     # A click or a tap chooses the week under it, and brings the keyboard to the chart.
     chart.bind("<Button-1>", lambda e: (chart.focus_set(), choose(week_at(e.x))))
     chart.bind("<Motion>", lambda e: over(week_at(e.x)))
@@ -241,7 +257,7 @@ def _records_drawn(app, box, dj):
         for i, item in enumerate(items):
             if i:
                 # One play each, parted by the card's faint lines, as PLAY's last game has them.
-                widgets.divider(card.body, ui, pady=8)
+                widgets.divider(card.body, ui)
             def facts(line, combo, item=item):
                 words = " · ".join(part for part in (chart_words(w, item), combo) if part)
                 tk.Label(line, text=words, font=ui.fonts.small, fg=theme.MUTED, bg=line.cget("bg")).pack(side="left")

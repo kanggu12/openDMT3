@@ -585,7 +585,8 @@ def plain_plate(width, height, fill, top=None, cut_left=True):
     ImageDraw.Draw(img).polygon(_slanted((w, h), slant, cut_left), fill=_rgb(fill) + (255,))
     if top:
         line = Image.new("L", (w, h), 0)
-        ImageDraw.Draw(line).line([(slant, SS // 2), (w - 1, SS // 2)], fill=255, width=SS)
+        # From the plate's own top-left corner: where that end stands upright, the light began short of it and left a notch.
+        ImageDraw.Draw(line).line([(slant if cut_left else 0, SS // 2), (w - 1, SS // 2)], fill=255, width=SS)
         shape = Image.new("L", (w, h), 0)
         ImageDraw.Draw(shape).polygon(_slanted((w, h), slant, cut_left), fill=255)
         img.paste(Image.new("RGBA", (w, h), _rgb(top) + (255,)), (0, 0), Image.composite(line, Image.new("L", (w, h), 0), shape))
@@ -633,25 +634,23 @@ def field_face(width, height, state="normal", scale=1.0, bg=None):
 
 
 def slot_key(width, height, state="normal", scale=1.0, focused=False):
-    """A key inside a slot (a password's Show, a Copy): small quiet metal with two corners cut, as the keys lean (the
-    top left and the foot's right); lighter under the pointer, lit while it is pressed in (Show while the password
-    shows: a cyan line along its foot inside), and the keyboard's cyan ring inside its edge while it has the keyboard.
-    Returns an RGBA picture."""
-    k = SS
-    w, h = width * k, height * k
-    cut = max(1, int(round(4 * scale))) * k
-    shape = [(cut, 0), (w, 0), (w, h - cut), (w - cut, h), (0, h), (0, cut)]
-    fill = {"normal": theme.RAIL, "hover": theme.RAIL_UP, "on": theme.RAIL_UP}[state]
-    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    """A key at a slot's end (a password's Show), as tall as the slot inside its edge: the slot's own face with a line
+    down its left side, no box of its own; quiet metal under the pointer and while it is pressed in (Show while the
+    password shows: a cyan line along its foot too), and the keyboard's cyan ring inside its edge while it has the
+    keyboard. Returns an RGBA picture."""
+    fill = {"normal": None, "hover": theme.PANEL_HI, "on": theme.PANEL_HI}[state]
+    img = Image.new("RGBA", (width, height), _rgb(fill or theme.FIELD) + (255,))
     draw = ImageDraw.Draw(img)
-    draw.polygon(shape, fill=_rgb(fill) + (255,))
-    line = max(1, int(round(2 * scale))) * k
+    line = max(1, int(round(2 * scale)))
+    # What parts it from the typing: the slot's own edge's colour, clear of the slot's edges where it has no fill.
+    room = 0 if fill else max(1, int(round(7 * scale)))
+    draw.rectangle([0, room, max(1, int(round(scale))) - 1, height - room - 1], fill=_rgb(theme.SLOT_EDGE) + (255,))
     if state == "on":
-        # Pressed in: the keyboard's cyan along its foot, inside.
-        draw.rectangle([cut, h - 2 * line, w - cut - 1, h - line - 1], fill=_rgb(theme.CYAN) + (255,))
+        # Pressed in: the keyboard's cyan along its foot.
+        draw.rectangle([0, height - line, width - 1, height - 1], fill=_rgb(theme.CYAN) + (255,))
     if focused:
-        draw.line(shape + shape[:1], fill=_rgb(theme.CYAN) + (255,), width=line)
-    return img.resize((width, height), Image.LANCZOS)
+        draw.rectangle([0, 0, width - 1, height - 1], outline=_rgb(theme.CYAN) + (255,), width=line)
+    return img
 
 
 def field_mark(kind, size, colour, scale=1.0):
@@ -807,37 +806,40 @@ def has_letters(text):
     return any(ch.isalpha() or ch.isdigit() for ch in text or "")
 
 
-# PLAY's five looks at its size: the guide's last step and the launcher's column share them, and a window made again
-# (another language) takes them.
-@_kept(12)
-def play_button(width, height, state="normal"):
+# PLAY's five looks at its size, with the keyboard and without: the guide's last step and the launcher's column share them,
+# and a window made again (another language) takes them.
+@_kept(16)
+def play_button(width, height, state="normal", focus=0):
     """The PLAY button as the game sets its chosen mode (TOUCH TO START): a leaning blue slab with light stripes on
-    the slant and a bright top rim; flat and dark while it cannot be pressed or the game is open."""
+    the slant and a bright top rim; flat and dark while it cannot be pressed or the game is open. `focus`: the keyboard is
+    on it, its edge the keyboard's cyan that many pixels thick (0: it is not)."""
     look = {
         "normal": (theme.BLUE, "#6f9bff", "#1a3fb8"),
         "hover": ("#3a6dff", "#8fb2ff", "#1a3fb8"),
         "pressed": ("#2150d6", "#5b8cff", "#12309a"),
     }
     if state in look:
-        return striped_plate(width, height, *look[state])
-    return plain_plate(width, height, {"disabled": "#262d37", "playing": "#2c3646"}[state], top=theme.LINE)
+        plate = striped_plate(width, height, *look[state])
+    else:
+        plate = plain_plate(width, height, {"disabled": "#262d37", "playing": "#2c3646"}[state], top=theme.LINE)
+    if not focus:
+        return plate
+    return _lean_edge(plate, focus)
 
 
 # A tick box's looks: ticked or not, by the pointer and the keyboard, in a section's colour.
 @_kept(32)
 def tick_box(checked, state="normal", scale=1.0, colours=None, focused=False):
     """A tick box: a 20 px square slot, its edge a step lighter than a field's (it is small), lighter still
-    under the pointer; ticked, filled in the section's colour with the tick in its ink; the keyboard's cyan ring two
-    pixels out while it has the keyboard; quieter while it cannot be used. The picture has room round the box for the
-    ring (RING_ROOM logical pixels each side). Returns an RGBA picture."""
+    under the pointer; ticked, filled in the section's colour with the tick in its ink; its edge the keyboard's cyan two
+    pixels wide while it has the keyboard, as a field's is (a ring outside it would set the box in from the fields over it);
+    quieter while it cannot be used. Returns an RGBA picture."""
     k = SS
-    room = int(round(TICK_RING_ROOM * scale))
     size = int(round(20 * scale))
-    total = size + 2 * room
-    w = total * k
+    w = size * k
     img = Image.new("RGBA", (w, w), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    x0, x1 = room * k, (room + size) * k - 1
+    x0, x1 = 0, w - 1
     e = max(1, int(round(scale))) * k
     colours = colours or theme.SECTION_COLOURS["technika"]
     if state == "disabled":
@@ -859,16 +861,12 @@ def tick_box(checked, state="normal", scale=1.0, colours=None, focused=False):
         points = [(x0 + 4.8 * u, x0 + 10.4 * u), (x0 + 8.4 * u, x0 + 14.0 * u), (x0 + 15.6 * u, x0 + 6.2 * u)]
         draw.line(points, fill=_rgb(ink) + (255,), width=max(k, int(round(2.4 * u))))
     if focused:
-        ring = max(1, int(round(2 * scale))) * k
-        gap = max(1, int(round(2 * scale))) * k
-        draw.rectangle([x0 - gap - ring, x0 - gap - ring, x1 + gap + ring, x1 + gap + ring],
-                       outline=_rgb(theme.CYAN) + (255,), width=ring)
-    return img.resize((total, total), Image.LANCZOS)
+        draw.rectangle([x0, x0, x1, x1], outline=_rgb(theme.CYAN) + (255,), width=max(1, int(round(2 * scale))) * k)
+    return img.resize((size, size), Image.LANCZOS)
 
 
-# The room a tick box's and a switch's picture keeps round it for the keyboard's ring (logical pixels): 2 of gap and
-# 2 of ring.
-TICK_RING_ROOM = 4
+# The room a switch's picture keeps round it (logical pixels): a press a little beside it is the switch's too.
+SWITCH_ROOM = 4
 
 
 # A switch's looks: every switch of a page shares them (SCREEN has seven).
@@ -876,10 +874,10 @@ TICK_RING_ROOM = 4
 def switch(on, state="normal", scale=1.0, colours=None, focused=False):
     """A switch: a 42 by 24 round track (only switches, lamps and badges are round); off, the slot with the
     knob in the ash's grey at its left; on, the track in the section's colour with the knob in its ink at its right;
-    the edge lighter under the pointer; the keyboard's cyan ring two pixels out; quieter while it cannot be used. The
-    picture keeps TICK_RING_ROOM round the track for the ring. Returns an RGBA picture."""
+    the edge lighter under the pointer, the keyboard's cyan while it has the keyboard; quieter while it cannot be used.
+    The picture keeps SWITCH_ROOM round the track. Returns an RGBA picture."""
     k = SS
-    room = int(round(TICK_RING_ROOM * scale))
+    room = int(round(SWITCH_ROOM * scale))
     width, height = int(round(42 * scale)), int(round(24 * scale))
     tw, th = (width + 2 * room) * k, (height + 2 * room) * k
     img = Image.new("RGBA", (tw, th), (0, 0, 0, 0))
@@ -903,10 +901,8 @@ def switch(on, state="normal", scale=1.0, colours=None, focused=False):
     middle_y = (y0 + y1) / 2.0
     draw.ellipse([middle_x - d / 2, middle_y - d / 2, middle_x + d / 2, middle_y + d / 2], fill=_rgb(knob_colour) + (255,))
     if focused:
-        ring = max(1, int(round(2 * scale))) * k
-        gap = max(1, int(round(2 * scale))) * k
-        draw.rounded_rectangle([x0 - gap - ring, y0 - gap - ring, x1 + gap + ring, y1 + gap + ring],
-                               radius=r + gap + ring, outline=_rgb(theme.CYAN) + (255,), width=ring)
+        draw.rounded_rectangle([x0, y0, x1, y1], radius=r, outline=_rgb(theme.CYAN) + (255,),
+                               width=max(1, int(round(2 * scale))) * k)
     return img.resize((width + 2 * room, height + 2 * room), Image.LANCZOS)
 
 
@@ -914,8 +910,8 @@ def switch(on, state="normal", scale=1.0, colours=None, focused=False):
 @_kept(16)
 def slider_knob(scale=1.0, state="normal", focused=False):
     """A slider's knob: 10 by 22, chalk, standing upright, a pixel of ink round it and a soft shadow under
-    it; white under the pointer; the metal while it cannot be used; the keyboard's cyan ring round it. The picture
-    keeps 4 logical pixels round the knob for the ring and the shadow. Returns an RGBA picture."""
+    it; white under the pointer; the metal while it cannot be used; its edge the keyboard's cyan while it has the
+    keyboard. The picture keeps 4 logical pixels round the knob for the shadow. Returns an RGBA picture."""
     k = SS
     room = 4
     w, h = int(round((10 + 2 * room) * scale)), int(round((22 + 2 * room) * scale))
@@ -930,9 +926,8 @@ def slider_knob(scale=1.0, state="normal", focused=False):
     draw.rounded_rectangle([x0, y0, x1, y1], radius=1 * scale * k, fill=_rgb(face) + (255,),
                            outline=_rgb(theme.INK) + (255,), width=max(k, int(round(scale * k))))
     if focused:
-        ring = max(1, int(round(2 * scale))) * k
-        draw.rounded_rectangle([x0 - ring, y0 - ring, x1 + ring, y1 + ring], radius=2 * k,
-                               outline=_rgb(theme.CYAN) + (255,), width=ring)
+        draw.rounded_rectangle([x0, y0, x1, y1], radius=1 * scale * k, outline=_rgb(theme.CYAN) + (255,),
+                               width=max(1, int(round(2 * scale))) * k)
     return img.resize((w, h), Image.LANCZOS)
 
 
@@ -1136,8 +1131,8 @@ def play_mark(text, colour, scale=1.0):
 def choice_row(texts, chosen, hover, colours, scale=1.0, focused=None, enabled=True, room=None):
     """A row of 2 to 4 choices of which one is on (segmented keys): the game's leaning keys side by side, 2
     px apart, 34 px tall, the metal with words in the ash's grey, the metal's lighter shade with chalk words under the
-    pointer, the chosen one filled in the section's colour with its ink; the keyboard's cyan two pixels inside the key
-    it is on (`focused`); quieter while it cannot be used.
+    pointer, the chosen one filled in the section's colour with its ink; the edge of the key the keyboard is on
+    (`focused`) its cyan; quieter while it cannot be used.
 
     texts: the words; chosen, hover, focused: indexes (hover and focused may be None); room: the width it has, when
     known: a row wider than that takes its keys' side room in, down to 8 px, so that every choice is seen (SCREEN's
@@ -1172,12 +1167,7 @@ def choice_row(texts, chosen, hover, colours, scale=1.0, focused=None, enabled=T
             fill, colour = theme.RAIL, theme.MUTED
         plate = plain_plate(w, height, fill)
         if i == focused and enabled:
-            # The keyboard's ring, two pixels inside the key's own outline.
-            ring = Image.new("RGBA", (w * SS, height * SS), (0, 0, 0, 0))
-            points = lean_outline(0, 0, w * SS - 1, height * SS - 1, grow=-3 * scale * SS)
-            ImageDraw.Draw(ring).line(points + points[:2], fill=_rgb(theme.CYAN) + (255,),
-                                      width=max(SS, int(round(2 * scale * SS))))
-            plate.alpha_composite(ring.resize((w, height), Image.LANCZOS))
+            plate = _lean_edge(plate, max(1, int(round(2 * scale))))
         img.alpha_composite(plate, (x, 0))
         draw.text((x + w / 2, height / 2), text, font=font, fill=_rgb(colour) + (255,), anchor="mm")
         edges.append((x + lean // 2, x + w - lean // 2))
@@ -1202,6 +1192,22 @@ def lean_outline(x, y, width, height, grow=0.0):
     top, foot = y - grow, y + height + grow
     return [(x + lean + LEAN * grow - side, top), (x + width + LEAN * grow + side, top),
             (x + width - lean - LEAN * grow + side, foot), (x - LEAN * grow - side, foot)]
+
+
+def _lean_edge(plate, width):
+    """A leaning plate (an RGBA picture as large as the plate) with the keyboard on it: its own edge, `width` pixels of it,
+    in the keyboard's cyan. The plate's outline less the same outline drawn in: a line along it left a pixel of the plate
+    outside at its sharp corners."""
+    w, h = plate.size
+
+    def ring(d, s):
+        d.polygon(lean_outline(0, 0, w * s, h * s), fill=255)
+        d.polygon(lean_outline(0, 0, w * s, h * s, grow=-width * s), fill=0)
+
+    # Where the ring lies on the plate only: its shape (the corners' smooth pixels) stays the plate's.
+    cyan = Image.new("RGBA", plate.size, _rgb(theme.CYAN) + (255,))
+    cyan.putalpha(plate.getchannel("A"))
+    return Image.composite(cyan, plate, _mask(plate.size, ring))
 
 
 def _gradient(size, top, bottom):
@@ -1333,7 +1339,7 @@ def button_face(size, margin, look, state, focused, scale, under=None, bg=None):
     colour.
 
     `under` is what lies beneath (a dialog's panel pixels) or `bg` a plain colour; `margin` pixels on every side
-    hold the focus ring when the button has the keyboard.
+    show it.
     """
     colours = BUTTON_LOOKS[look]
     w, h = size
@@ -1357,15 +1363,14 @@ def button_face(size, margin, look, state, focused, scale, under=None, bg=None):
                                                    ((margin + bw - 2) * s, (margin + 1) * s)], fill=110, width=s))
         img.paste(Image.new("RGB", (w, h), (255, 255, 255)), (0, 0), shine)
     if focused:
-        # The keyboard's ring follows the button's own outline in the focus colour: a little outside it when the
-        # picture has room around the button (a dialog's), else just inside its edge (a page's, drawn edge to edge).
-        gap = max(2, int(round(3 * scale)))
+        # The keyboard's ring is the button's own edge in the focus colour, as a field's and a tick box's: a ring a few
+        # pixels outside it, or inside, was a second edge beside the first.
         width = max(2, int(round(2 * scale)))
-        grow = gap if margin >= gap else -(width // 2 + 1)
 
         def ring(d, s):
-            points = lean_outline(margin * s, margin * s, bw * s - s, bh * s - s, grow * s)
-            d.line(points + points[:2], fill=255, width=width * s)
+            box = (margin * s, margin * s, bw * s, bh * s)
+            d.polygon(lean_outline(*box), fill=255)
+            d.polygon(lean_outline(*box, grow=-width * s), fill=0)
         img.paste(Image.new("RGB", (w, h), _rgb(theme.CYAN)), (0, 0), _mask((w, h), ring))
     return img
 

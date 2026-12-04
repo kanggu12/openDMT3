@@ -5,6 +5,7 @@ with images from art.py. Each keeps its own images alive (Tk drops an image the 
 """
 
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 
 from PIL import ImageTk
@@ -25,6 +26,12 @@ class Ui:
         self.words = words
         self.section_name = "technika"
         self.section = theme.SECTION_COLOURS["technika"]
+        # A label's words start where its box does: Tk keeps a border and a padding of its own round them (3 pixels on
+        # Windows, 2 elsewhere), and the words of a card stood that far in from its lines, keys and lamps. One pixel stays,
+        # for what ClearType draws past a letter's width; over and under them the room stays what it was.
+        root.option_add("*Label.borderWidth", 0)
+        root.option_add("*Label.padX", 1)
+        root.option_add("*Label.padY", 3 if root.tk.call("tk", "windowingsystem") == "win32" else 2)
 
     def px(self, n):
         """Logical pixels (at 100 % scaling) to real pixels on this screen."""
@@ -89,6 +96,8 @@ class SlimBar(tk.Canvas):
         self.grip, self.over = None, False
         # The thumb's one rectangle once it is made (paint moves it), and the colour it was last given.
         self._thumb, self._thumb_colour = None, None
+        # The page's head behind the thumb (head), so that the head runs to the window's edge while the bar shows.
+        self._head, self._head_at = None, 0
         self.bind("<Configure>", lambda e: self.paint())
         self.bind("<ButtonPress-1>", self._press)
         self.bind("<B1-Motion>", self._drag)
@@ -100,6 +109,35 @@ class SlimBar(tk.Canvas):
         """What the scrolled canvas reports: where the view starts and ends."""
         self.first, self.last = float(first), float(last)
         self.paint()
+
+    def head(self, picture):
+        """The page's head as it looks behind the bar: the right end of `picture` (PIL), moved as the page is (head_to)."""
+        width = int(self.cget("width"))
+        self._head_picture = picture.crop((picture.width - width, 0, picture.width, picture.height))
+        self._head_image = ImageTk.PhotoImage(self._head_picture, master=self)
+        if self._head is None:
+            self._head = self.create_image(0, -self._head_at, image=self._head_image, anchor="nw")
+        else:
+            self.itemconfigure(self._head, image=self._head_image)
+        # Under the thumb, whichever was made first.
+        self.tag_lower(self._head)
+
+    def head_to(self, at):
+        """The page is `at` pixels down: its head as far up behind the bar."""
+        if at != self._head_at:
+            self._head_at = at
+            if self._head is not None:
+                self.coords(self._head, 0, -at)
+
+    @property
+    def opendmt3_picture(self):
+        """The bar's ground for a dialog's view of the window (snapshot.py): the part of the head in view."""
+        if self._head is None:
+            return None
+        from PIL import Image
+        picture = Image.new("RGB", (max(1, self.winfo_width()), max(1, self.winfo_height())), art._rgb(self.cget("bg")))
+        picture.paste(self._head_picture.convert("RGB"), (0, -self._head_at))
+        return picture
 
     def thumb(self):
         """The thumb's top and bottom in pixels."""
@@ -522,6 +560,8 @@ class ScrollArea(tk.Frame):
         c.itemconfigure(self._sub_item, text=sub, width=max(1, sub_width))
         # The picture under the page's other items, whatever was made first.
         c.tag_lower(self._head_item)
+        # And behind the scroll bar, which lies over the area's right edge.
+        self.bar.head(picture)
         if picture.height != self.head_height:
             self.head_height = picture.height
             c.coords(self._window, 0, self.head_height)
@@ -548,6 +588,7 @@ class ScrollArea(tk.Frame):
             # At the right edge, the area's whole height, over the page: the bar was made after the canvas, so it
             # stands above it (a Canvas's own lift() raises its drawn items, not the widget).
             self.bar.place(relx=1.0, y=0, relheight=1.0, anchor="ne")
+        self.bar.head_to(int(self.canvas.canvasy(0)))
         self.bar.set(first, last)
 
     def _on_resize(self, event):
@@ -757,7 +798,7 @@ def section(parent, ui, text, bg=None):
     # where black would not show.
     picture = art.name_plate(words, ui.scale, fill=theme.INK if bg == theme.PANEL else theme.PANEL_HI)
     image = ImageTk.PhotoImage(picture, master=row)
-    plate = tk.Label(row, image=image, bg=bg, bd=0)
+    plate = tk.Label(row, image=image, bg=bg, bd=0, padx=0, pady=0)
     # Kept on the label: Tk shows a picture only while Python holds it. The words ride along for the tests.
     plate.image, plate.words, plate.opendmt3_picture = image, words, picture
     plate.pack(side="left")
@@ -983,7 +1024,7 @@ class Toggle(tk.Label):
         self.colours = ui.section if ui.section["accent"] not in (theme.PINK, theme.AMBER) else dict(
             ui.section, accent=theme.NET, fill=theme.NET, ink=theme.INK, light=theme.NET)
         # Where the track's visible edge starts inside the picture (the ring's room): setting rows line it up.
-        self.opendmt3_inset = ui.px(art.TICK_RING_ROOM)
+        self.opendmt3_inset = ui.px(art.SWITCH_ROOM)
         self.over, self.focused, self.enabled = False, False, True
         self.pictures = {}
         self.bind("<Button-1>", lambda e: self.enabled and self.set(not self.value, notify=True))
@@ -1024,7 +1065,7 @@ class Toggle(tk.Label):
 class Tick(tk.Frame):
     """A line with a tick box (art.tick_box): the box, then its words in the text's own size and ink;
     ticked in the page's section's colour with the tick in its ink; the box's edge lighter under the pointer; the
-    keyboard's cyan ring round the box once Tab has reached it; Space or Enter, or a click on the box or the words,
+    box's edge in the keyboard's cyan once Tab has reached it; Space or Enter, or a click on the box or the words,
     ticks it or takes the tick away. A tick goes with its form's key (nothing happens until the form is sent).
     `value` is whether it is ticked; command(value) after each change, if given."""
 
@@ -1036,13 +1077,11 @@ class Tick(tk.Frame):
         self.colours = choice_colours(ui)
         self.over, self.focused, self.enabled = False, False, True
         self.pictures = {}
-        self.box = tk.Label(self, bg=bg, bd=0, highlightthickness=0, takefocus=1, cursor="hand2")
+        self.box = tk.Label(self, bg=bg, bd=0, padx=0, pady=0, highlightthickness=0, takefocus=1, cursor="hand2")
         self.box.pack(side="left")
         self.words = tk.Label(self, text=text, font=ui.fonts.body, fg=theme.TEXT, bg=bg, cursor="hand2", padx=0,
                               pady=0)
-        # The box's ring room is part of its picture: the words keep 10 px from the box itself.
-        self.words.pack(side="left", padx=(ui.px(10) - ui.px(art.TICK_RING_ROOM), 0))
-        self.opendmt3_inset = ui.px(art.TICK_RING_ROOM)
+        self.words.pack(side="left", padx=(ui.px(10), 0))
         for part in (self.box, self.words):
             part.bind("<Button-1>", lambda e: self.flip())
             part.bind("<Enter>", lambda e: self._paint(over=True))
@@ -1182,6 +1221,10 @@ class Segmented(tk.Label):
             self.command(value)
 
 
+# The room a slider keeps before its track and after it (logical pixels): the knob and its keyboard ring at the ends.
+SLIDER_ROOM = 10
+
+
 class Slider(tk.Frame):
     """A slider from `low` to `high` (0 to 100 unless given): a 4 px track filled from its start in the
     page's section's colour, an upright chalk knob (art.slider_knob), white under the pointer, and the value at its
@@ -1197,6 +1240,8 @@ class Slider(tk.Frame):
         # The range the track spans, and what the number says after itself.
         self.low, self.high, self.unit = int(low), int(high), unit
         self.w, self.h = ui.px(width), ui.px(34)
+        # Its track starts this far inside its box: the knob at the low end stands over the start.
+        self.opendmt3_inset = ui.px(SLIDER_ROOM)
         self.colour = ui.section["accent"]
         self.over, self.focused = False, False
         self.knobs = {(state, ring): ImageTk.PhotoImage(art.slider_knob(ui.scale, state, ring), master=parent)
@@ -1244,11 +1289,11 @@ class Slider(tk.Frame):
 
     def _x(self, value):
         """Where a value sits on the track (the knob's middle stays inside the canvas)."""
-        pad = self.ui.px(10)
+        pad = self.ui.px(SLIDER_ROOM)
         return pad + (self.w - 2 * pad) * (value - self.low) / float(max(1, self.high - self.low))
 
     def _drag(self, event):
-        pad = self.ui.px(10)
+        pad = self.ui.px(SLIDER_ROOM)
         frac = (event.x - pad) / float(max(1, self.w - 2 * pad))
         # The nearest whole value on the track, never past either end.
         self.value = int(round(self.low + min(1.0, max(0.0, frac)) * (self.high - self.low)))
@@ -1585,8 +1630,8 @@ def fit_words(font, text, room):
     return text + "\u2026"
 
 
-# The room between a setting's name and its control (logical pixels).
-LABEL_GAP = 18
+# The room between a setting's name and its control's column, whose controls show a step further in (setting_row).
+LABEL_GAP = 12
 
 
 def name_width(ui, names):
@@ -1620,9 +1665,10 @@ def setting_row(parent, ui, title, control_factory, hint=None, bg=None, stretch=
     tk.Label(row, text=title, font=ui.fonts.body_bold, fg=theme.TEXT, bg=bg, anchor="w",
              width=0).grid(row=0, column=0, sticky="w", padx=(0, ui.px(LABEL_GAP)))
     control = control_factory(row)
-    # Every control's visible edge on one line: a switch keeps its keyboard ring's room round its track inside its
-    # picture, so the others are set in by as much. `stretch`: words in the column (text_row), as wide as it is.
-    room = ui.px(art.TICK_RING_ROOM)
+    # Every control's visible edge on one line: a slider keeps half its knob before its track and a switch its keyboard
+    # ring's room round its own, both inside their pictures, so the others are set in by the most of these (the slider's).
+    # `stretch`: words in the column (text_row), as wide as it is.
+    room = ui.px(SLIDER_ROOM)
     inset = getattr(control, "opendmt3_inset", 0)
     control.grid(row=0, column=1, sticky="ew" if stretch else "w", padx=(room - inset, 0))
     hint_label = None
@@ -1658,11 +1704,13 @@ def fit_names(container, ui, more=()):
     return width
 
 
-def flow(box, children, gap):
-    """Lay `children` (made in `box`) out left to right, `gap` pixels apart, starting a new row (`gap` under the last)
+def flow(box, children, gap, under=None):
+    """Lay `children` (made in `box`) out left to right, `gap` pixels apart, starting a new row (`under` pixels below the
+    last, a half more than `gap` unless told: one key's foot and the next one's top run beside each other)
     where the next would pass the box's width, as words flow in a line. The box takes the rows' height; it must get its
     width from its own parent (pack fill="x"), never from the children, so a new layout changes only its height and
     never its width (no layout that undoes itself)."""
+    under = gap * 3 // 2 if under is None else under
     # Placed children leave the box's size to it: the box sets its own height.
     box.pack_propagate(False)
     box.grid_propagate(False)
@@ -1677,7 +1725,7 @@ def flow(box, children, gap):
             w, h = child.winfo_reqwidth(), child.winfo_reqheight()
             if x and x + w > width:
                 # The next row, under the tallest of the row before.
-                x, y, row_height = 0, y + row_height + gap, 0
+                x, y, row_height = 0, y + row_height + under, 0
             child.place(x=x, y=y)
             x += w + gap
             row_height = max(row_height, h)
@@ -1753,14 +1801,29 @@ def path_label(parent, ui, path, font=None, fg=theme.TEXT, bg=None):
 
 def link(parent, ui, text, command, fg=None, bg=None, chevron=True):
     """Words that take the player somewhere (a page by its menu's name, the launcher from the guide's last step): a
-    click, or Enter or Space once Tab has reached them (a cyan ring). In link blue with a chevron after them
-    by default, on the parent's colour unless told."""
+    click, or Enter or Space once Tab has reached them (in the keyboard's cyan, underlined: a ring round them would set the
+    words in from the lines they stand under). In link blue with a chevron after them by default, on the parent's colour
+    unless told."""
     bg = bg or parent.cget("bg")
     # Link blue on every page: a link is openDMT3's own way on, never a section's colour
     # (pink on RECORDS and ONLINE read as a problem).
     words = tk.Label(parent, text=text + (" \u203a" if chevron else ""), font=ui.fonts.body_bold,
-                     fg=fg or theme.BLUE_HI, bg=bg, cursor="hand2", takefocus=1,
-                     highlightthickness=max(1, ui.px(2)), highlightbackground=bg, highlightcolor=theme.CYAN)
+                     fg=fg or theme.BLUE_HI, bg=bg, cursor="hand2", takefocus=1, highlightthickness=0)
+    rest = {}
+
+    def keyboard(on):
+        if on and not rest:
+            # As it looks now (a font given after it was made too), then that font underlined, in the keyboard's colour.
+            rest.update(font=words.cget("font"), fg=words.cget("fg"))
+            words.underlined = tkfont.Font(root=words, font=rest["font"])
+            words.underlined.configure(underline=True)
+            words.configure(font=words.underlined, fg=theme.CYAN)
+        elif not on and rest:
+            words.configure(**rest)
+            rest.clear()
+
+    words.bind("<FocusIn>", lambda e: keyboard(True))
+    words.bind("<FocusOut>", lambda e: keyboard(False))
     for sequence in ("<Button-1>", "<Return>", "<KP_Enter>", "<space>"):
         words.bind(sequence, lambda e: command())
     return words
@@ -1816,21 +1879,22 @@ class Card(tk.Frame):
                                        padx=0, pady=0)
             self.name_label.words = words
             # The band's room round its words: the plate's side room, and the band's own above and under them.
-            self.name_label.pack(side="left", padx=(ui.px(pad), 0), pady=ui.px(10))
+            self.name_label.pack(side="left", padx=(ui.px(pad), 0), pady=ui.px(12))
             top_room = 12
         elif words and look["tab"] is not None:
             # A card's name in the game's capitals, English in both languages as the menu's, the content in
             # the page's language, on the kind's tab.
             picture = art.name_plate(words, ui.scale, fill=look["tab"], colour=look["tab_ink"])
             image = ImageTk.PhotoImage(picture, master=self)
-            self.tab = tk.Label(self.head, image=image, bg=plate, bd=0)
+            self.tab = tk.Label(self.head, image=image, bg=plate, bd=0, padx=0, pady=0)
             # Kept on the label: Tk shows a picture only while Python holds it. The words ride along for the tests.
             self.tab.image, self.tab.words, self.tab.opendmt3_picture = image, words, picture
             self.tab.pack(side="left", anchor="nw")
             # The tab already stands between the seam and the content.
             top_room = 12
-        # A card's action at the head's right end stands a little in from the seam, its top in line with the tab's.
-        self.head_pad = (ui.px(pad - 8), ui.px(6))
+        # A card's action at the head's right end stands clear of the top edge, as far as the content does of the tab.
+        # On a list's band the key keeps as much under it: the band ends there.
+        self.head_room = (ui.px(12), ui.px(12) if band else 0)
         # The room a control keeps at the card's top right: the cut and the card's own padding, so that no key or tag
         # stands in the 45-degree cut or flush against it.
         self.corner_room = ui.px(self.cut + pad)
@@ -1838,12 +1902,12 @@ class Card(tk.Frame):
             # The status panel's sunken screen, set into the plate: a pixel of shade round it, its lower edge catching
             # the light, the rows on it. It ends with its rows: a plate taller than them shows its own face below.
             frame = tk.Frame(inside, bg=theme.WELL_SHADE, padx=1, pady=1)
-            frame.pack(fill="x", anchor="n", padx=ui.px(pad - 6), pady=(ui.px(top_room - 2), ui.px(pad - 6)))
+            frame.pack(fill="x", anchor="n", padx=ui.px(pad), pady=(ui.px(top_room), ui.px(pad)))
             screen = tk.Frame(frame, bg=look["well"])
             screen.pack(fill="x")
             tk.Frame(frame, bg=theme.WELL_LIGHT, height=1).place(x=0, rely=1.0, y=-1, relwidth=1.0, height=1)
             self.face = look["well"]
-            self.body = tk.Frame(screen, bg=self.face, padx=ui.px(10), pady=0)
+            self.body = tk.Frame(screen, bg=self.face, padx=ui.px(14), pady=0)
             self.body.pack(fill="x", pady=ui.px(12))
             # The plate under the screen, for what is not a row of it (a way on, a link): empty until something is put
             # in it, its room under it the plate's.
@@ -1874,7 +1938,7 @@ class Card(tk.Frame):
         # Under the cut: the band where a list's band runs to the edge, else the plate.
         picture = art.corner(cut, band or plate, outside, seam=look["seam"], rim=look["rim"])
         self._corner = ImageTk.PhotoImage(picture, master=self)
-        corner = tk.Label(self, image=self._corner, bd=0, highlightthickness=0, bg=outside)
+        corner = tk.Label(self, image=self._corner, bd=0, padx=0, pady=0, highlightthickness=0, bg=outside)
         # A dialog draws the window behind it from the widgets (snapshot.py): the corner as it looks.
         corner.opendmt3_picture = picture
         corner.place(relx=1.0, x=-cut, y=0, width=cut, height=cut, bordermode="outside")
@@ -1884,14 +1948,14 @@ class Card(tk.Frame):
             size = ui.px(look["foot_cut"])
             picture = art.corner_foot(size, plate, outside, look["seam"])
             image = ImageTk.PhotoImage(picture, master=self)
-            foot = tk.Label(self, image=image, bd=0, highlightthickness=0, bg=outside)
+            foot = tk.Label(self, image=image, bd=0, padx=0, pady=0, highlightthickness=0, bg=outside)
             foot.image, foot.opendmt3_picture = image, picture
             foot.place(x=0, rely=1.0, y=-size, width=size, height=size, bordermode="outside")
         if look.get("rail"):
-            # A step rail: down the plate's left edge, in the margin beside the steps' lamps, from under the tab to the
-            # foot's room.
-            tk.Frame(inside, bg=look["rail"], width=ui.px(3)).place(x=ui.px(pad // 2) - ui.px(1), y=ui.px(44),
-                                                                    width=ui.px(3), relheight=1.0, height=-ui.px(60))
+            # A step rail: along the plate's left edge itself, as the menu's rule lies on its slab's (a line in the margin
+            # was one more edge beside the card's own), from under the tab to the foot.
+            tab = self.tab.opendmt3_picture.height if self.tab is not None else 0
+            tk.Frame(inside, bg=look["rail"], width=ui.px(3)).place(x=0, y=tab, width=ui.px(3), relheight=1.0, height=-tab)
 
     def state(self, tone):
         """A status panel's lamp after its name, for the whole of what it shows: lit green when all is ready
@@ -1902,11 +1966,17 @@ class Card(tk.Frame):
         picture = art.lamp(colour, lit, self.ui.scale, size=(17, 13))
         image = ImageTk.PhotoImage(picture, master=self)
         if self.state_lamp is None:
-            # After the tab, on the tab's middle.
-            self.state_lamp = tk.Label(self.head, bg=self.head.cget("bg"), bd=0)
-            self.state_lamp.pack(side="left", anchor="w", padx=(self.ui.px(10), 0), pady=(self.ui.px(4), 0))
+            # After the tab, on its words' middle, however tall an action makes the head.
+            self.state_lamp = tk.Label(self.head, bg=self.head.cget("bg"), bd=0, padx=0, pady=0)
+            self.state_lamp.pack(side="left", anchor="nw", padx=(self.ui.px(10), 0),
+                                 pady=(self._on_tab(picture.height), 0))
         self.state_lamp.configure(image=image)
         self.state_lamp.image, self.state_lamp.opendmt3_picture, self.state_lamp.tone = image, picture, tone
+
+    def _on_tab(self, height):
+        """The room over something `height` pixels tall for it to stand on the middle of the tab's plate."""
+        tab = self.tab.opendmt3_picture.height if self.tab is not None else height
+        return max(0, (tab - height + 1) // 2)
 
     def badge(self, name):
         """Who is signed in, after the state lamp (a page's lead): the member card's own platinum in miniature (a card's
@@ -1918,19 +1988,20 @@ class Card(tk.Frame):
         self.plate_badge.opendmt3_tag, self.plate_badge.words = True, name
         picture = art.card_glyph(self.ui.scale)
         image = ImageTk.PhotoImage(picture, master=self)
-        glyph = tk.Label(self.plate_badge, image=image, bg=bg, bd=0)
+        glyph = tk.Label(self.plate_badge, image=image, bg=bg, bd=0, padx=0, pady=0)
         glyph.image, glyph.opendmt3_picture = image, picture
         glyph.pack(side="left")
         tk.Label(self.plate_badge, text=name, font=self.ui.fonts.body_bold, fg=theme.TEXT, bg=bg, padx=0,
-                 pady=0).pack(side="left", padx=(self.ui.px(8), 0))
-        # After the lamp, on the tab's middle (the lamp's own room before it).
-        self.plate_badge.pack(side="left", anchor="w", padx=(self.ui.px(12), 0), pady=(self.ui.px(4), 0))
+                 pady=0, bd=0).pack(side="left", padx=(self.ui.px(8), 0))
+        # After the lamp, on the tab's middle as it is.
+        self.plate_badge.pack(side="left", anchor="nw", padx=(self.ui.px(12), 0),
+                              pady=(self._on_tab(max(picture.height, self.ui.fonts.body_bold.metrics("linespace"))), 0))
 
     def action(self, text, command, kind="secondary"):
         """What the card does, as a small button at the right end of its tab's row (OpenDMTQ's Check again), out of
         the cut corner by the cut and the card's padding (corner_room)."""
         button = Button(self.head, self.ui, text, command, kind=kind, size="small")
-        button.pack(side="right", padx=(0, self.corner_room), pady=(self.head_pad[1], 0))
+        button.pack(side="right", padx=(0, self.corner_room), pady=self.head_room)
         return button
 
 
@@ -2013,18 +2084,18 @@ class Field(tk.Canvas):
     launcher's scale). The typing goes to a plain Tk entry in the slot's flat middle (`entry`: Windows' own typing,
     Korean input included); a click anywhere on the face puts the caret there.
 
-    `secret`: a password's dots, and Show inside the slot's right end (a small quiet key, two corners cut), which shows
-    what was typed until it is pressed again (Hide, the key lit); Tab reaches it right after the field (its cyan
-    ring), Enter or Space presses it. `mark`: "person", "lock" or "search" at the slot's left end, faint, cyan while
+    `secret`: a password's dots, and Show at the slot's right end, parted from the typing by a line and no box of its own
+    (a box in the slot's was two edges a few pixels apart), which shows what was typed until it is pressed again (Hide,
+    the key lit); Tab reaches it right after the field (its cyan ring), Enter or Space presses it. `mark`: "person", "lock" or "search" at the slot's left end, faint, cyan while
     the field is typed in. `placeholder`: an example in the faint grey while the field is empty and not typed in.
     Used as a Tk entry is (get, insert, delete, bind, focus_set...): those calls reach the entry inside. Its width is
     `width` characters, or what its box gives it (pack fill, grid sticky, a dialog's window): the face follows."""
 
-    # Its height, the room either side of the words, the key's room and its inset, the mark's size and room, by size
-    # (logical pixels).
+    # Its height, the room either side of the words, the key's inset (the slot's edge at its widest, the keyboard's) and
+    # least width, the mark's size and room, by size (logical pixels).
     HEIGHTS = {"sm": 26, "md": 34, "lg": 40}
     PADS = {"sm": 8, "md": 10, "lg": 12}
-    KEY_INSET, KEY_MIN, MARK = 5, 56, {"sm": 14, "md": 16, "lg": 16}
+    KEY_INSET, KEY_MIN, MARK = 2, 56, {"sm": 14, "md": 16, "lg": 16}
 
     def __init__(self, parent, ui, width=24, secret=False, placeholder=None, size="md", mark=None):
         self.ui, self.bg, self.secret, self.size, self.mark_kind = ui, parent.cget("bg"), secret, size, mark
@@ -2050,7 +2121,7 @@ class Field(tk.Canvas):
                           for state in ("normal", "hover", "on") for ring in (False, True)}
             self._key_images = {look: ImageTk.PhotoImage(picture, master=self) for look, picture in self._keys.items()}
             self.toggle = tk.Label(self, text=words[0], font=ui.fonts.key, fg=theme.MUTED, bg=theme.FIELD,
-                                   image=self._key_images[("normal", False)], compound="center", bd=0,
+                                   image=self._key_images[("normal", False)], compound="center", bd=0, padx=0, pady=0,
                                    highlightthickness=0, cursor="hand2", takefocus=1)
             self._key_under, self._key_ring = False, False
             for sequence in ("<Button-1>", "<Return>", "<KP_Enter>", "<space>"):

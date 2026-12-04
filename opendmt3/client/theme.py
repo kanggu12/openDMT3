@@ -61,11 +61,11 @@ AMBER = "#ffb33d"       # something PLAY will change, a warning
 CYAN = "#5fd3ff"        # the keyboard's place (focus rings)
 
 # The theme's details, measured from TECHNIKA 3's screens and the Platinum Crew site.
-# A card's edge as one line: a hairline round it, lit along its top (the light follows the cut corner down its
-# diagonal), a step darker along its foot (the raised plate in one pixel).
+# A card's edge as one line: a hairline round all four sides, lit along its top (the light follows the cut corner down
+# its diagonal). Its foot is the hairline itself: a step darker it was the page's own colour, and the sides ended in nothing.
 SEAM = "#2b3139"
 RIM = "#46505c"
-FOOT = "#111317"
+FOOT = SEAM
 # A lamp lit for "fine", "ready", "connected": the cabinet's NET lamp (lime is STAR MIXING's, a section's colour).
 NET = "#32a923"
 # TECHNIKA 3's score colour (its result screen's SCORE, #e25906 on white, lifted for a dark card: 6.6:1 on PANEL).
@@ -169,7 +169,7 @@ CARD_LOOKS = {
     # The member's plate: the base plate, holding the platinum card of the one who plays (art.member_card).
     "member": dict(_PLATE),
     # The game's result panel: black glass, cut at two opposite corners.
-    "result": dict(_PLATE, face=GLASS, seam="#20262e", rim=GLASS_TOP, foot="#050607", tab="#1b2027", foot_cut=14),
+    "result": dict(_PLATE, face=GLASS, seam="#20262e", rim=GLASS_TOP, foot="#20262e", tab="#1b2027", foot_cut=14),
     # A step rail: the plate with a rail down its left edge beside the steps' lamps.
     "steps": dict(_PLATE, rail=LINE),
     # A quiet info plate: no tab (its name a caption in the hints' grey), no light along its top, a step off the page.

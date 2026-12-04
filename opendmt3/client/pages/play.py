@@ -58,7 +58,7 @@ def _who_plays(app, parent, changed):
     else:
         picture = art.member_slot(w("play.no_card"), ui.scale)
     image = ImageTk.PhotoImage(picture, master=top)
-    shown = tk.Label(top, image=image, bg=top.cget("bg"), bd=0)
+    shown = tk.Label(top, image=image, bg=top.cget("bg"), bd=0, padx=0, pady=0)
     # Kept on the label: Tk shows a picture only while Python holds it; the words ride along for the tests, and it is
     # the card's content, an object (compose.py).
     shown.image, shown.opendmt3_picture, shown.words, shown.opendmt3_object = image, picture, member, True
@@ -146,14 +146,14 @@ def build_play(app, parent):
     widgets.label(result.body, ui, _last_session(app), fg=theme.MUTED, wrap_margin=0).pack(fill="x")
     for play in (app.state.last_session or {}).get("plays", [])[:plays_shown(app)]:
         # Per cleared stage (a CLUB set is one): its song, and under it its pattern on the game's chip.
-        widgets.divider(result.body, ui, pady=8)
+        widgets.divider(result.body, ui)
 
         def chip(line, combo, play=play):
             # A CLUB set's stages are of a chart each: the mode's name in the pattern's place.
             words = w("play.pattern", n=play["pattern"]) if play["pattern"] else play.get("mode_name") or "CLUB"
             plate = art.name_plate(words.upper(), ui.scale, fill=theme.WELL_LIGHT)
             image = ImageTk.PhotoImage(plate, master=line)
-            badge = tk.Label(line, image=image, bg=line.cget("bg"), bd=0)
+            badge = tk.Label(line, image=image, bg=line.cget("bg"), bd=0, padx=0, pady=0)
             badge.image, badge.opendmt3_picture, badge.words = image, plate, words
             badge.pack(side="left", padx=(0, ui.px(8)))
             if combo:
@@ -228,7 +228,7 @@ def _checks_drawn(app, box, checks):
     def next_line():
         # The faint line between two checks (none before the first).
         if shown:
-            widgets.divider(box, ui, pady=8)
+            widgets.divider(box, ui, pady=10)
 
     for check in checks:
         name = w("check." + check.key)

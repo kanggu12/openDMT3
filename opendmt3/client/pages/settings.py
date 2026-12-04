@@ -30,7 +30,7 @@ class _Named:
     def __init__(self, parent, ui, title):
         self.body = tk.Frame(parent, bg=parent.cget("bg"))
         self.body.pack(fill="x", pady=(0, ui.px(CARD_GAP)))
-        widgets.section(self.body, ui, title).pack(fill="x", pady=(0, ui.px(10)))
+        widgets.section(self.body, ui, title).pack(fill="x", pady=(0, ui.px(12)))
 
 
 def _row(card_, ui, title, control, hint, first=False):
@@ -59,6 +59,14 @@ def _state_row(card_, ui, title, text, key=None):
             button.pack(side="left", padx=(ui.px(widgets.LABEL_GAP), 0))
             # The words' wrap: the column less the key and the room before it.
             widgets.follow_width(ui, words, widgets.LABEL_GAP, (button,))
+
+            def beside(event):
+                # On one line the key follows the words; where they wrap they take the room there is, and the key stands at the
+                # column's end, not wherever the longest of their lines leaves it.
+                whole = ui.fonts.body.measure(text) + ui.px(widgets.LABEL_GAP) + button.winfo_reqwidth()
+                words.pack_configure(expand=whole > event.width, fill="x")
+
+            box.bind("<Configure>", beside, add="+")
         else:
             widgets.follow_width(ui, words, 0)
         return box
@@ -505,12 +513,9 @@ def build_game(app, parent):
         # (one card, one sentence).
         opened = app.game_list = found_list.FoundList(app, on_pick=close_list, hide_chosen=True)
     if opened is not None:
-        # The list to change to, under the card in use, on the same card of the page (a rule between the two only
-        # when there is a card in use above it).
-        if folder:
-            widgets.divider(files.body, ui, pady=14)
+        # The list to change to, under the card in use as one card is under another: its own name starts it.
         box = tk.Frame(files.body, bg=files.body.cget("bg"))
-        box.pack(fill="x")
+        box.pack(fill="x", pady=(ui.px(CARD_GAP) if folder else 0, 0))
         opened.build(box)
     # The operator data is kept in openDMT3's own folder, made at the first PLAY: its card shows once there is a
     # folder to open (a heading over nothing says nothing).

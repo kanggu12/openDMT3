@@ -88,8 +88,10 @@ bottom edge with no way to scroll to it, or a menu column whose names run under 
 and **PLAY**, or the guide's buttons); **Play** must show whole at the size the launcher opens at, and a page's scroll
 bar must leave the page its whole width. Its spacing pass (`tests/e2e/ui/spacing.py`, as OpenDMTQ's) fails on two
 boxes that touch or overlap, words over a box they are no part of, words closer to the edge of the menu column or a
-card than its padding, words lying on a page's field outside any card, and gaps between stacked boxes off the
-launcher's spacing scale; every drop-down on every page is opened and its list must lie whole on the screen and over
+card than its padding, words lying on a page's field outside any card, gaps between stacked boxes off the
+launcher's spacing scale, two edges that run beside each other less than 10 logical pixels apart and not on each other (a
+card's, a field's, a key's, a rule, the head's bright line), words on a rule, and what starts or ends a few pixels off its
+card's padding (tried first on a page made up to fail each of these); every drop-down on every page is opened and its list must lie whole on the screen and over
 everything at its corners (read from the screen's own pixels); and no screen may light two main actions at once. Its
 composition pass (`tests/e2e/ui/compose.py`) holds every page, guide step and dialog to one size for each role of key
 (height, room either side of the words, least width; none stretched across its card), the words of every key in its

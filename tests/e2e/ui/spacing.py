@@ -2,7 +2,10 @@
 its own: two boxes that touch or overlap without meaning to (cards, fields, buttons, switches, the menu column's list
 and its foot), words over a box they are no part of or right against one beside them, words closer to the edge of
 the box they sit in than its padding, words lying on the page's own field outside any card, and gaps between boxes
-stacked one after another that are off the launcher's spacing scale (SCALE). Also an opened drop-down's list
+stacked one after another that are off the launcher's spacing scale (SCALE). And edges (_edges): two lines that run
+beside each other (a card's, a field's, a key's edge, a rule, the head's bright line) lie on each other or stand
+LEAST_EDGE apart, words never stand on a rule, and what a card holds starts and ends on its padding's lines: a rule or
+a field a few pixels in or out of them is a second line beside the first. Also an opened drop-down's list
 (check_list): on the screen whole, clear of its field, over everything at its corners, inside its own card and the
 page's view, and across no other card's edge (what floats never crosses another box's edge).
 
@@ -32,6 +35,16 @@ CARD_SIDES, CARD_FOOT = 18, 16
 RAIL_SIDES, RAIL_FOOT = 18, 20
 # Any other band of its own colour: words at least this far from its edges.
 BAND_SIDES, BAND_ENDS = 8, 4
+# Two lines that run beside each other: on each other (TOGETHER pixels at most), or this far apart. Between them they read
+# as one line drawn twice, or as a box that missed its place.
+LEAST_EDGE, TOGETHER = 10, 2
+# How long two lines run beside each other before it is seen (a key's slanted end beside a corner is not).
+LEAST_RUN = 16
+# The least room between words (their line's whole height) and a rule over or under them.
+LEAST_RULE = 4
+# What starts or ends this near a card's padding's line without being on it (STARTS pixels: a label's own pixel and Tk's
+# rounding) missed it; further in, it stands there on purpose.
+NEAR_LINE, STARTS = 8, 2
 # A pixel either way: Tk rounds a scaled size to whole pixels.
 SLACK = 1
 
@@ -245,6 +258,110 @@ def _gathered(root, origin):
     return found
 
 
+def _edges(root, ui, name, origin, found):
+    """Lines too near each other, words on a rule, and what stands a few pixels off its card's padding (see the module's
+    words). The lines are read from the widgets: a card's four edges, a field's and a well's, a key's and a row of choices'
+    top and foot (their ends lean), a rule (a frame a pixel or two thick), a name's tab and the page's head."""
+    problems, across, down, rules = [], [], [], []
+
+    def box_lines(widget, box, upright=True):
+        across.append((box[1], box[0], box[2], widget))
+        across.append((box[3], box[0], box[2], widget))
+        if upright:
+            down.append((box[0], box[1], box[3], widget))
+            down.append((box[2], box[1], box[3], widget))
+
+    for widget, kind, box in found:
+        if any(isinstance(p, widgets.Rail) for p in _ancestors(widget)) or kind in ("text", "rail", "menu", "foot"):
+            continue
+        # Only what shows whole: a box the page's scroll cuts ends in no edge there. A switch's ends are round and a slider is
+        # a line of its own: neither has an edge that runs beside another's.
+        if _whole(widget, origin) == box and (kind in ("card", "field") or
+                                              isinstance(widget, (widgets.Button, widgets.Segmented))):
+            box_lines(widget, box, upright=kind in ("card", "field"))
+    for widget in _all(root):
+        try:
+            if not widget.winfo_ismapped() or not widget.winfo_viewable() or getattr(widget, "opendmt3_skip", False):
+                continue
+            parents = _ancestors(widget)
+            if isinstance(widget, widgets.ScrollArea) and widget.head_height:
+                # The head's bright line, at its foot: the page moved, it moves with it.
+                foot = widget.inner.winfo_rooty() - origin[1]
+                top = widget.canvas.winfo_rooty() - origin[1]
+                if foot > top:
+                    left = widget.canvas.winfo_rootx() - origin[0]
+                    across.append((foot, left, left + widget.canvas.winfo_width(), widget))
+                continue
+            card = next((p for p in parents if isinstance(p, widgets.Card)), None)
+            if card is None or any(isinstance(p, (widgets.Field, widgets.Select, widgets.Button)) for p in parents):
+                continue
+            if widget is card.tab:
+                box = _shown_box(widget, origin)
+                if box is not None and _whole(widget, origin) == box:
+                    across.append((box[3], box[0], box[2], widget))
+                continue
+            if widget.winfo_class() != "Frame" or widget.master is card and widget.place_info():
+                # A card's own light and foot are placed on its edges.
+                continue
+            colour, under = str(widget.cget("bg")).lower(), str(widget.master.cget("bg")).lower()
+            box = _shown_box(widget, origin)
+            if colour == under or box is None or _whole(widget, origin) != box:
+                continue
+            if box[3] - box[1] <= 3 and box[2] - box[0] >= ui.px(LEAST_RUN):
+                across.append((box[1], box[0], box[2], widget))
+                rules.append((widget, box))
+            elif box[2] - box[0] <= 3:
+                down.append((box[0], box[1], box[3], widget))
+            elif not widget.place_info() and box[3] - box[1] > ui.px(10) and widget.master is not card.head:
+                box_lines(widget, box)
+        except tk.TclError:
+            continue
+    near = ui.px(LEAST_EDGE) - SLACK
+    for lines, way in ((across, "over"), (down, "beside")):
+        for i, (at_a, from_a, to_a, a) in enumerate(lines):
+            for at_b, from_b, to_b, b in lines[i + 1:]:
+                if a is b or not TOGETHER < abs(at_a - at_b) < near:
+                    continue
+                if min(to_a, to_b) - max(from_a, from_b) < ui.px(LEAST_RUN):
+                    continue
+                problems.append("%s: an edge of %s runs %d px %s one of %s: on it, or %d px from it" % (
+                    name, _name(a), abs(at_a - at_b), way, _name(b), ui.px(LEAST_EDGE)))
+    # ---- words on a rule, or right over or under it.
+    for text, kind, _box in found:
+        box = _text_box(text, origin) if kind == "text" else None
+        if box is None:
+            continue
+        for rule, line in rules:
+            if min(box[2], line[2]) - max(box[0], line[0]) <= 0:
+                continue
+            gap = max(line[1] - box[3], box[1] - line[3])
+            if gap < ui.px(LEAST_RULE) - SLACK:
+                problems.append("%s: the words %s stand %d px from a rule" % (name, _name(text), gap))
+    # ---- what a card holds starts and ends on its padding's lines.
+    for card, kind, _box in found:
+        if kind != "card":
+            continue
+        areas = {card.body, card.plate_area}
+        for area in areas:
+            pad = area.winfo_pixels(str(area.cget("padx")))
+            left = area.winfo_rootx() - origin[0] + pad
+            right = area.winfo_rootx() - origin[0] + area.winfo_width() - pad
+            held = [(w, k, _text_box(w, origin) if k == "text" else b) for w, k, b in found
+                    if k != "card" and _inside(w, area)]
+            held += [(w, "rule", b) for w, b in rules if _inside(w, area)]
+            for widget, what, box in held:
+                if box is None or any(isinstance(p, widgets.Field) for p in _ancestors(widget)):
+                    continue
+                off = box[0] - left
+                if STARTS < abs(off) < ui.px(NEAR_LINE):
+                    problems.append("%s: %s starts %d px off its card's padding" % (name, _name(widget), off))
+                if what in ("field", "rule", "button"):
+                    off = right - box[2]
+                    if STARTS < abs(off) < ui.px(NEAR_LINE):
+                        problems.append("%s: %s ends %d px off its card's padding" % (name, _name(widget), off))
+    return problems
+
+
 def check(root, ui, name):
     """The problems of the window's boxes and room as they show now (see the module's words)."""
     problems = []
@@ -327,6 +444,7 @@ def check(root, ui, name):
             if sides:
                 problems.append("%s: %s is closer to its card's %s than the card's padding (%s px)" % (
                     name, _name(child), "/".join(sides), "/".join(str(by) for by in short if by > SLACK)))
+    problems.extend(_edges(root, ui, name, origin, found))
     # ---- the gaps between boxes stacked one after another on the same side of their box, on the spacing scale.
     seen = set()
     for widget, _k, _b in found:

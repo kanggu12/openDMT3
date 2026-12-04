@@ -210,7 +210,7 @@ def play_line(parent, ui, w, play, left, top=0):
         words = w("play." + trophy)
         plate = art.play_mark(words, theme.CUPS[trophy], ui.scale)
         image = ImageTk.PhotoImage(plate, master=head)
-        mark = tk.Label(head, image=image, bg=bg, bd=0)
+        mark = tk.Label(head, image=image, bg=bg, bd=0, padx=0, pady=0)
         mark.image, mark.opendmt3_picture, mark.words = image, plate, words
         mark.pack(side="right", anchor="n", padx=(ui.px(10), 0), pady=(ui.px(1), 0))
     widgets.label(head, ui, play["title"], font=ui.fonts.body_bold, wrap_margin=0).pack(side="left", fill="x",
@@ -231,7 +231,7 @@ def play_line(parent, ui, w, play, left, top=0):
     if rank or trophy:
         picture = art.play_rank(rank, trophy if trophy in theme.CUPS else None, ui.scale)
         image = ImageTk.PhotoImage(picture, master=line)
-        shown = tk.Label(line, image=image, bg=bg, bd=0)
+        shown = tk.Label(line, image=image, bg=bg, bd=0, padx=0, pady=0)
         shown.image, shown.opendmt3_picture, shown.words = image, picture, rank or ""
         shown.pack(side="right")
 

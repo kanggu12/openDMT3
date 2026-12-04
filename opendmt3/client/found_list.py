@@ -69,7 +69,8 @@ class FoundList:
         # The two ways to choose one by hand, under the list, as OpenDMTQ's setup has its folder picker under its list
         # (inside the card that says nothing was found, while it shows: paint).
         row = self.keys = tk.Frame(parent, bg=parent["bg"])
-        row.pack(fill="x", pady=(px(14), 0))
+        # A step under the last card (its own room under it, 16, is part of it).
+        row.pack(fill="x", pady=(px(4), 0))
         widgets.Button(row, ui, w("guide.2.choose"), self.choose_folder).pack(side="left")
         widgets.Button(row, ui, w("intake.choose_archive"), self.choose_archive).pack(side="left", padx=(px(8), 0))
         if self.items is None and not self.searching:
@@ -147,7 +148,7 @@ class FoundList:
         elif not nothing and self.none is not None:
             if self.keys is not None and self.keys.winfo_exists() and not self.keys.winfo_manager():
                 # The keys under the list again, now that there is a list.
-                self.keys.pack(fill="x", pady=(ui.px(14), 0), after=box)
+                self.keys.pack(fill="x", pady=(ui.px(4), 0), after=box)
             self.none.destroy()
             self.none = None
         chosen = os.path.normcase(self.app.state.game_folder or "")
@@ -194,7 +195,7 @@ class FoundList:
             # The empty list and its two ways, or the words alone: nothing under them.
             self.none.pack(fill="x")
         for card in order:
-            card.pack(fill="x", pady=(0, px(10)))
+            card.pack(fill="x", pady=(0, px(16)))
         self.on_update()
 
     def _empty_state(self, box):
@@ -210,8 +211,8 @@ class FoundList:
         cards.EmptySlot(whole, self.app, w("guide.2.none"),
                         w("guide.2.looked", places="  ·  ".join(names))).pack(fill="x")
         ways = tk.Frame(whole, bg=box["bg"])
-        # As far under the slot as one card is under another on the list (paint), a step more than none.
-        ways.pack(fill="x", pady=(px(12), 0))
+        # As far under the slot as one card is under another on the list (paint).
+        ways.pack(fill="x", pady=(px(16), 0))
         for column in (0, 1):
             # Two columns of one width; the row as tall as the taller tile, which each tile fills.
             ways.columnconfigure(column, weight=1, uniform="ways")
@@ -220,7 +221,7 @@ class FoundList:
                                                        ("archive", "intake.choose_archive", self.choose_archive))):
             tile = widgets.Card(ways, ui, kind="settings")
             # Half the gap between them each side of the middle: one step of the scale between the two tiles.
-            tile.grid(row=0, column=column, sticky="nsew", padx=(0, px(6)) if column == 0 else (px(6), 0))
+            tile.grid(row=0, column=column, sticky="nsew", padx=(0, px(8)) if column == 0 else (px(8), 0))
             self._way(tile, kind, key, command)
         return whole
 
@@ -234,7 +235,7 @@ class FoundList:
         # Its drawing on top, large enough to tell the two ways apart at a glance.
         picture = art.choice_icon(kind, ui.scale, size=44)
         image = ImageTk.PhotoImage(picture, master=tile.body)
-        icon = tk.Label(tile.body, image=image, bg=face, bd=0)
+        icon = tk.Label(tile.body, image=image, bg=face, bd=0, padx=0, pady=0)
         # Kept on the label: Tk shows a picture only while Python holds it; the picture rides along for a dialog's view
         # of the window behind it (snapshot.py).
         icon.image, icon.opendmt3_picture = image, picture

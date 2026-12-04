@@ -35,8 +35,9 @@ NAV = ("play", "screen", "sound", "controls", "game", "online", "records", "help
 HEAD_LEAST = 96
 # The room under the line of words, to the head's foot.
 HEAD_FOOT = 16
-# The room under a page's last card (logical pixels), once the page is scrolled to its foot.
-FOOT = 20
+# The room over a page's first card, from the head's bright rule to the card's edge, and under its last one once the page
+# is scrolled to its foot (logical pixels): two lines a few pixels apart read as one drawn twice.
+HEAD_ROOM, FOOT = 20, 20
 # The page's margin either side of its column of cards (logical pixels): the column starts where the head's title does.
 PAGE_MARGIN = 32
 # Where the title stands in the head and where the line under it starts (left edge and baseline, left edge and top).
@@ -274,8 +275,8 @@ class LauncherApp:
         # lit while a player's card goes in at PLAY. Off: black glass and grey words.
         self.cabinet_lamps = {}
         for key in ("card", "net"):
-            lamp = tk.Label(under, bg=theme.BAR, bd=0, highlightthickness=0)
-            lamp.pack(side="right", padx=(px(4), 0))
+            lamp = tk.Label(under, bg=theme.BAR, bd=0, padx=0, pady=0, highlightthickness=0)
+            lamp.pack(side="right", padx=(px(8), 0))
             self.cabinet_lamps[key] = lamp
         # PLAY under it all, as wide as the column holds.
         self.play_button = self._make_play(foot)
@@ -310,24 +311,29 @@ class LauncherApp:
         return foot
 
     def play_size(self, rail):
-        """PLAY's slab (pixels): as wide as the column `rail` holds, less its keyboard ring either side."""
-        ring = max(1, self.ui.px(2))
-        return rail.inner_width() - 2 * ring, self.ui.px(PLAY_HEIGHT)
+        """PLAY's slab (pixels): as wide as the column `rail` holds."""
+        return rail.inner_width(), self.ui.px(PLAY_HEIGHT)
 
     # -------------------------------------------------------------------------------------- PLAY
 
     def _make_play(self, parent):
         """PLAY: the angular blue slab, its word in the game's wide letters."""
-        px = self.ui.px
         # Its size, and its pictures by look, each drawn the first time that look shows (_play_image): a start shows
         # one or two of the five, and drawing all five took 36 ms of the start at 200 %.
         self._play_size = self.play_size(self.rail)
         self._play_pictures, self._play_images = {}, {}
-        # The keyboard reaches it too, as OpenDMTQ's PLAY: Tab brings a cyan ring round it, Enter or Space presses it.
+        # The keyboard reaches it too, as OpenDMTQ's PLAY: Tab turns its edge cyan, Enter or Space presses it.
         button = tk.Label(parent, image=self._play_image("normal"), text=self.words("bottom.play"),
                           compound="center", font=self.fonts.display_big, fg=theme.TEXT, bg=theme.BAR,
-                          cursor="hand2", bd=0, takefocus=1, highlightthickness=max(1, px(2)),
-                          highlightbackground=theme.BAR, highlightcolor=theme.CYAN)
+                          cursor="hand2", bd=0, padx=0, pady=0, takefocus=1, highlightthickness=0)
+        button.focused = False
+
+        def keyboard(on):
+            button.focused = on
+            self._paint_play()
+
+        button.bind("<FocusIn>", lambda e: keyboard(True))
+        button.bind("<FocusOut>", lambda e: keyboard(False))
         button.bind("<Enter>", lambda e: self._paint_play("hover"))
         button.bind("<Leave>", lambda e: self._paint_play())
         button.bind("<Button-1>", lambda e: self._paint_play("pressed"))
@@ -336,11 +342,13 @@ class LauncherApp:
             button.bind(key, lambda e: self.play())
         return button
 
-    def _play_image(self, look):
-        """PLAY's Tk image in `look` (normal, hover, pressed, disabled, playing), its picture drawn the first time that
-        look shows; art.play_button keeps it for a window made again (another language, the guide's end)."""
+    def _play_image(self, look, focused=False):
+        """PLAY's Tk image in `look` (normal, hover, pressed, disabled, playing), with the keyboard on it or not, its
+        picture drawn the first time it shows so; art.play_button keeps it for a window made again (another language, the
+        guide's end)."""
+        state, look = look, (look, focused)
         if look not in self._play_images:
-            picture = art.play_button(*self._play_size, state=look)
+            picture = art.play_button(*self._play_size, state=state, focus=max(1, self.ui.px(2)) if focused else 0)
             # The picture for a dialog's view of the window (snapshot.py), the Tk image for the label: both kept here,
             # as Tk drops an image the moment Python forgets it.
             self._play_pictures[look] = picture
@@ -359,8 +367,9 @@ class LauncherApp:
         else:
             look, text = mouse or "normal", self.words("bottom.play")
         # The look's image first (drawn now if it never showed), then its picture for a dialog's view of the window.
-        image = self._play_image(look)
-        self.play_button.opendmt3_picture = self._play_pictures[look]
+        focused = self.play_button.focused
+        image = self._play_image(look, focused)
+        self.play_button.opendmt3_picture = self._play_pictures[(look, focused)]
         self.play_button.configure(image=image, text=text,
                                    fg=theme.TEXT if look not in ("disabled", "playing") else theme.FAINT,
                                    cursor="hand2" if look not in ("disabled", "playing") else "arrow")
@@ -742,7 +751,7 @@ class LauncherApp:
         for child in self.body.inner.winfo_children():
             child.destroy()
         content = tk.Frame(self.body.inner, bg=theme.BG)
-        content.pack(fill="both", expand=True, padx=self.ui.px(PAGE_MARGIN), pady=(self.ui.px(4), self.ui.px(FOOT)))
+        content.pack(fill="both", expand=True, padx=self.ui.px(PAGE_MARGIN), pady=(self.ui.px(HEAD_ROOM), self.ui.px(FOOT)))
         if moved and self.status_tone in ("ok", "bad"):
             # Another page: an earlier action's result (done, or failed) leaves the foot, which says how PLAY stands; a
             # line about how things stand stays, and the page may say its own. While the check is still being made, its

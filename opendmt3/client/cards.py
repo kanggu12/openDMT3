@@ -43,7 +43,7 @@ def chip(parent, ui, state, bg):
     # Drawn as a picture: the plate leans, which Tk's own shapes cannot.
     picture = art.name_plate(words, ui.scale, fill=fill, colour=ink)
     image = ImageTk.PhotoImage(picture, master=parent)
-    plate = tk.Label(parent, image=image, bg=bg, bd=0)
+    plate = tk.Label(parent, image=image, bg=bg, bd=0, padx=0, pady=0)
     # Kept on the label: Tk shows a picture only while Python holds it. The words ride along for the tests, and the
     # picture for a dialog's view of the window behind it (snapshot.py).
     plate.image, plate.words, plate.opendmt3_picture = image, words, picture
@@ -124,7 +124,7 @@ class Card(tk.Frame):
     def _thumbs(self, box, thumbs, bg):
         """Three of the folder's own jackets: the player's game, at a glance."""
         for image in thumbs:
-            tk.Label(box, image=image, bg=bg).pack(side="left", padx=(self.ui.px(4), 0))
+            tk.Label(box, image=image, bg=bg, padx=0, pady=0).pack(side="left", padx=(self.ui.px(8), 0))
 
     # -------------------------------------------------------------------------------------------- drawing
 
@@ -136,7 +136,7 @@ class Card(tk.Frame):
         body = tk.Frame(self, bg=bg)
         body.pack(fill="x")
         # The card's room inside its edge, as the launcher's cards keep it.
-        inside = tk.Frame(body, bg=bg, padx=px(16), pady=px(12))
+        inside = tk.Frame(body, bg=bg, padx=px(18), pady=px(16))
         inside.pack(side="left", fill="x", expand=True)
         # The top line: the chip, then what the path is (a game folder, an archive), then IN USE at the right.
         top = tk.Frame(inside, bg=bg)
@@ -200,7 +200,7 @@ class EmptySlot(tk.Frame):
         body.pack(fill="x")
         tk.Frame(self, bg=theme.WELL_LIGHT, height=1).place(x=0, rely=1.0, y=-1, relwidth=1.0, height=1)
         # The room a found card keeps inside its edge (cards.Card._plate), so the slot is that card's place exactly.
-        inside = tk.Frame(body, bg=face, padx=px(16), pady=px(12))
+        inside = tk.Frame(body, bg=face, padx=px(18), pady=px(16))
         inside.pack(fill="x")
         # At the right, the three jackets' places, as large as a ready folder's jackets and as far apart.
         right = tk.Frame(inside, bg=face)
@@ -210,11 +210,11 @@ class EmptySlot(tk.Frame):
         self.discs = []
         for _ in range(3):
             image = ImageTk.PhotoImage(picture, master=self)
-            disc = tk.Label(right, image=image, bg=face, bd=0)
+            disc = tk.Label(right, image=image, bg=face, bd=0, padx=0, pady=0)
             # Kept on the label: Tk shows a picture only while Python holds it; the picture rides along for a dialog's
             # view of the window behind it (snapshot.py).
             disc.image, disc.opendmt3_picture = image, picture
-            disc.pack(side="left", padx=(px(4), 0))
+            disc.pack(side="left", padx=(px(8), 0))
             self.discs.append(disc)
         text = tk.Frame(inside, bg=face)
         # The words keep clear of the discs, as a card's keep clear of its jackets.

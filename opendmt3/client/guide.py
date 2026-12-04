@@ -69,14 +69,22 @@ class Guide:
         app, px = self.app, self.app.ui.px
         # The launcher's own PLAY's size: as wide as the column holds.
         size = app.play_size(self.rail)
-        self._play_pictures = {look: art.play_button(*size, state=look) for look in ("normal", "hover", "pressed",
-                                                                                     "disabled")}
+        # Each look as it is, and with the keyboard on it (its edge cyan).
+        self._play_pictures = {(look, on): art.play_button(*size, state=look, focus=max(1, px(2)) if on else 0)
+                               for look in ("normal", "hover", "pressed", "disabled") for on in (False, True)}
         self._play_images = {look: ImageTk.PhotoImage(p, master=app.root) for look, p in self._play_pictures.items()}
-        slab = tk.Label(parent, image=self._play_images["normal"], text=app.words("bottom.play"), compound="center",
-                        font=app.fonts.display_big, fg=theme.TEXT, bg=theme.BAR, cursor="hand2", bd=0, takefocus=1,
-                        highlightthickness=max(1, px(2)), highlightbackground=theme.BAR, highlightcolor=theme.CYAN)
-        slab.opendmt3_picture = self._play_pictures["normal"]
-        slab.words, slab.mouse = app.words("bottom.play"), None
+        slab = tk.Label(parent, image=self._play_images[("normal", False)], text=app.words("bottom.play"),
+                        compound="center", font=app.fonts.display_big, fg=theme.TEXT, bg=theme.BAR, cursor="hand2", bd=0,
+                        padx=0, pady=0, takefocus=1, highlightthickness=0)
+        slab.opendmt3_picture = self._play_pictures[("normal", False)]
+        slab.words, slab.mouse, slab.focused = app.words("bottom.play"), None, False
+
+        def keyboard(on):
+            slab.focused = on
+            self._paint_play(slab.mouse)
+
+        slab.bind("<FocusIn>", lambda e: keyboard(True))
+        slab.bind("<FocusOut>", lambda e: keyboard(False))
         slab.bind("<Enter>", lambda e: self._paint_play("hover"))
         slab.bind("<Leave>", lambda e: self._paint_play(None))
         slab.bind("<Button-1>", lambda e: self._paint_play("pressed"))
@@ -99,8 +107,8 @@ class Guide:
         slab.mouse = mouse
         lit = self.app.ready()
         look = (mouse or "normal") if lit else "disabled"
-        slab.opendmt3_picture = self._play_pictures[look]
-        slab.configure(image=self._play_images[look], fg=theme.TEXT if lit else theme.FAINT,
+        slab.opendmt3_picture = self._play_pictures[(look, slab.focused)]
+        slab.configure(image=self._play_images[(look, slab.focused)], fg=theme.TEXT if lit else theme.FAINT,
                        cursor="hand2" if lit else "arrow")
 
     def _queue_header(self, now=False):
@@ -161,8 +169,8 @@ class Guide:
         for child in self.body.inner.winfo_children():
             child.destroy()
         content = tk.Frame(self.body.inner, bg=theme.BG)
-        from opendmt3.client.app import FOOT
-        content.pack(fill="both", expand=True, padx=px(32), pady=(px(4), px(FOOT)))
+        from opendmt3.client.app import FOOT, HEAD_ROOM
+        content.pack(fill="both", expand=True, padx=px(32), pady=(px(HEAD_ROOM), px(FOOT)))
         [self._welcome, self._folder, self._screen, self._login, self._ready][index](content)
         # One column for the names of the step's settings, as a page has (common.ROWS_THAT_COME names the guide's own
         # as "guide:<step>", apart from the pages').
@@ -393,10 +401,11 @@ class Guide:
             widgets.divider(players.body, ui)
             for i, r in enumerate(rows):
                 if i:
-                    widgets.divider(players.body, ui, pady=6)
+                    # The rows meet their lines: the marked one's slab runs from one to the next.
+                    widgets.divider(players.body, ui, pady=0)
                 on = r["login_id"] == app.state.player
                 line = tk.Frame(players.body, bg=theme.PANEL_HI if on else players.body.cget("bg"), padx=px(10),
-                                pady=px(6), cursor="hand2")
+                                pady=px(8), cursor="hand2")
                 line.pack(fill="x")
                 parts = [widgets.Lamp(line, ui, theme.BLUE_HI if on else theme.MUTED, lit=on),
                          tk.Label(line, text=r["dj_name"], font=app.fonts.body_bold, fg=theme.TEXT, bg=line["bg"]),

@@ -94,6 +94,42 @@ class PictureTest(unittest.TestCase):
             self.assertEqual(face.getpixel((2, 2)), art._rgb(theme.PANEL))
             self.assertEqual(face.getpixel((147, 37)), art._rgb(theme.PANEL))
 
+    def test_the_keyboards_mark_is_the_controls_own_edge(self):
+        # Where the keyboard is shows by the control's own edge in the keyboard's cyan: no line of its own a few pixels
+        # outside the control or inside it, at any scale.
+        cyan = art._rgb(theme.CYAN)
+        star = theme.SECTION_COLOURS["star"]
+        for scale in (1.0, 1.5, 2.0):
+            pairs = {
+                "tick box": [art.tick_box(True, scale=scale, focused=on) for on in (False, True)],
+                "switch": [art.switch(True, scale=scale, colours=star, focused=on) for on in (False, True)],
+                "slider": [art.slider_knob(scale, focused=on) for on in (False, True)],
+                "choice": [art.choice_row(("One", "Two"), 0, None, star, scale, focused=0 if on else None)[0]
+                           for on in (False, True)],
+                "PLAY": [art.play_button(int(218 * scale), int(52 * scale), focus=int(2 * scale) if on else 0)
+                         for on in (False, True)],
+            }
+            for name, (rest, focused) in pairs.items():
+                with self.subTest(control=name, scale=scale):
+                    self.assertEqual(rest.size, focused.size)
+                    box = rest.getchannel("A").point(lambda a: 255 if a > 60 else 0).getbbox()
+                    with_keyboard = focused.getchannel("A").point(lambda a: 255 if a > 60 else 0).getbbox()
+                    self.assertEqual(box, with_keyboard, "something is drawn outside the control")
+                    # Across the middle: the first pixels of it are the cyan edge, then the control's own face again.
+                    y = (box[1] + box[3]) // 2
+                    line = [focused.getpixel((x, y)) for x in range(focused.width)]
+                    start = next(x for x, p in enumerate(line) if p[3] > 200)
+                    self.assertTrue(any(max(abs(a - b) for a, b in zip(line[x][:3], cyan)) < 30
+                                        for x in range(start, start + int(3 * scale))), line[start:start + 6])
+            # A button over a plain colour, with room round it: the room stays the colour.
+            margin = int(6 * scale)
+            face = art.button_face((int(150 * scale), int(46 * scale)), margin, "neutral", "normal", True, scale,
+                                   bg=theme.PANEL)
+            over = face.crop((0, 0, face.width, margin - 1))
+            plain = art._rgb(theme.PANEL)
+            # Scaling the picture down leaves a step or two of the plate's light beside it: no line.
+            self.assertLess(max(abs(a - b) for _, c in over.getcolors() for a, b in zip(c, plain)), 8)
+
     def test_a_page_made_again_takes_the_pictures_it_had(self):
         from PIL import Image
         # The same arguments give the same picture, drawn once; it is the picture the function draws.

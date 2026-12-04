@@ -24,8 +24,9 @@ SIGN_IN_FIELDS = {"error.api.wrong_sign_in": "online.password", "error.account.i
                   "error.account.password": "online.password"}
 # How many characters a form's fields are wide (as wide as the longest real value plus room): an ID and a
 # DJ name 12, a password 16 (and Show), an address 32; and the sign-in's width (logical pixels: the site's door holds
-# its fields 364 px wide in a 420 px card; at the launcher's scale, 340).
-ID_CHARS, PASSWORD_CHARS, ADDRESS_CHARS, SIGN_IN_WIDTH = 12, 16, 32, 340
+# its fields 364 px wide in a 420 px card; here as wide as the two keys of the other ways in, side by side, so that they end
+# on one line).
+ID_CHARS, PASSWORD_CHARS, ADDRESS_CHARS, SIGN_IN_WIDTH = 12, 16, 32, 346
 
 
 def _main(app):
@@ -406,7 +407,7 @@ def _sign_in_form(app, parent, remembered, rerender, test_link, banned, ticked=F
             # Under the form's key, the server's other ways in on a row of their own, quieter (smaller keys), each
             # saying what it does: in the browser, or on another device (a phone or a PC) with a code.
             row = tk.Frame(form, bg=form.bg)
-            row.pack(anchor="w", pady=(ui.px(10), 0))
+            row.pack(anchor="w", pady=(ui.px(12), 0))
             for i, (name, words) in enumerate(offered):
                 way_keys[name] = widgets.Button(row, ui, w(words), lambda name=name: outside(browser=name == "browser"),
                                                 size="small")
@@ -651,7 +652,7 @@ def test_card(app, where, parent, typed, rerender=None):
         steps, running = kept["steps"], kept["running"]
         for i, step in enumerate(steps):
             if i:
-                widgets.divider(inside, ui, pady=8)
+                widgets.divider(inside, ui, pady=10)
             line = tk.Frame(inside, bg=inside.cget("bg"))
             line.pack(fill="x")
             colour, lit = TEST_LAMPS[step.state]
@@ -673,7 +674,7 @@ def test_card(app, where, parent, typed, rerender=None):
                 # What to do, in plain words, in the text's own colour: the step's lamp already says it failed.
                 widgets.label(words, ui, w(step.fix[0], **step.fix[1]), font=ui.fonts.small, fg=theme.TEXT,
                               wrap_margin=0).pack(fill="x", pady=(ui.px(4), 0))
-        widgets.divider(inside, ui, pady=8)
+        widgets.divider(inside, ui)
         foot = tk.Frame(inside, bg=inside.cget("bg"))
         foot.pack(fill="x")
         if running:
@@ -848,7 +849,7 @@ def build_online(app, parent):
         for i, r in enumerate(rows):
             if i:
                 # One line a player, parted by the card's faint lines.
-                widgets.divider(players, ui, pady=8)
+                widgets.divider(players, ui)
             _player_line(app, players, r, lambda: sections.redo("players"))
 
     def add_card(holder):
