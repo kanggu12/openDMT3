@@ -517,6 +517,7 @@
     toast.style.left = from + "px";
     toast.style.width = Math.max(0, to - from) + "px";
     toast.style.height = b.height + "px";
+    toast.style.minHeight = "";
     var words = toast.querySelector(".toast-words");
     if (window.innerWidth <= 760 || to - from < 260 || words.scrollHeight > words.clientHeight + 1 ||
         words.scrollWidth > words.clientWidth + 1 || words.getClientRects().length > 1 ||
@@ -526,6 +527,9 @@
       toast.style.left = "0px";
       toast.style.width = "100%";
       toast.style.height = "auto";
+      // Over the admin site's strip it is no shorter than the strip: the strip's line would show a few pixels under its own.
+      var rail = document.querySelector(".rail");
+      if (rail) { toast.style.minHeight = rail.offsetHeight + "px"; }
     }
   }
   // Shown; a done one goes after six seconds unless the pointer or the keyboard is on it (and six seconds after it
