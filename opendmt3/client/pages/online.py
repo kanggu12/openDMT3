@@ -260,16 +260,20 @@ def _sign_in_rows(app, parent, remote_state, rerender, test_link):
     ticked = bool(remote_state.get("remember_id"))
 
     def form_again(keep_id=True):
-        for child in holder.winfo_children():
-            child.destroy()
-        _sign_in_form(app, holder, remembered if keep_id else "", rerender, test_link, banned,
-                      ticked=ticked and keep_id)
+        def make():
+            for child in holder.winfo_children():
+                child.destroy()
+            _sign_in_form(app, holder, remembered if keep_id else "", rerender, test_link, banned,
+                          ticked=ticked and keep_id)
+        widgets.still_of(holder).change(make)
 
     def banned(reason, login_id):
         """The account is banned: a plate in place of the form, and the way to sign in with another ID."""
-        for child in holder.winfo_children():
-            child.destroy()
-        _banned_plate(app, holder, reason, lambda: form_again(keep_id=False))
+        def make():
+            for child in holder.winfo_children():
+                child.destroy()
+            _banned_plate(app, holder, reason, lambda: form_again(keep_id=False))
+        widgets.still_of(holder).change(make)
 
     form_again()
     return holder
@@ -625,8 +629,10 @@ def test_card(app, where, parent, typed, rerender=None):
     shown = {}
 
     def draw():
-        if not holder.winfo_exists():
-            return
+        if holder.winfo_exists():
+            widgets.still_of(holder).change(drawn)
+
+    def drawn():
         kept = getattr(app, "server_test", None)
         made = shown.get("card")
         if kept is None:

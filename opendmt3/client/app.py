@@ -10,18 +10,21 @@ from the thread that created it.
 import logging
 import queue
 import threading
+import time
 import tkinter as tk
 
 from PIL import ImageTk
 
 from opendmt3.core import safety
 from opendmt3.core import game as g
-from opendmt3.client import actions, art, collecting, hosting, i18n, theme, updates, widgets
+from opendmt3.client import actions, art, collecting, hosting, i18n, still, theme, updates, widgets
 # Where the window goes: plain numbers, importable without Tk (and so tested where Tk is missing).
 from opendmt3.client.window_room import title_bar_height, window_box, work_area
 
 log = logging.getLogger("opendmt3.launcher")
 
+# How long Check again is seen at work at least (seconds): the answer is often there sooner than the eye.
+CHECK_SEEN = 0.4
 # The menu, top to bottom.
 NAV = ("play", "screen", "sound", "controls", "game", "online", "records", "help", "about")
 # The page head (logical pixels): the title and the line under it over the section's shards (PLAY's discs at its right),
@@ -82,6 +85,8 @@ PLAY_SHOWN = ("title", "pattern", "mode_name", "score", "combo", "rank", "trophy
 # The status line's most lines at the column's foot: the menu above keeps the room for them whatever the line says, so it
 # never moves when a message comes or goes; a longer line ends in "…" (the log has it).
 STATUS_LINES = 3
+# How long the foot says that a change is saved (milliseconds).
+SAVED_SEEN = 2500
 
 
 def clip_lines(font, text, width, most=STATUS_LINES):
@@ -130,9 +135,14 @@ class LauncherApp:
         self.session = None             # the running game, while it runs
         self.discs = None               # song discs from the player's archives (None: not read yet)
         self.checks = None              # the last ready check (None: being made)
+        self.checks_shown = None        # the last one's answer, which the pages show until the next one's (None: none yet)
+        self.check_key = None           # the Check again pressed, and when, until its answer is shown
         self.page = "play"              # the page on show
         self.busy = False               # PLAY is getting the folder ready
         self.status_text, self.status_tone = "", "normal"
+        self.saved_job = None                 # the timer of the foot's "Saved" (say_saved)
+        self.saying_saved = False             # the foot's line is that "Saved"
+        self.under_saved = None               # the game's line it stands over, while one runs
         self.status_sticky = False            # a message the ready check must not replace (an update's outcome)
         self.status_from_check = False        # the foot's line says how the ready check stands (set_status)
         self._header_job = None
@@ -148,11 +158,17 @@ class LauncherApp:
         self.main_buttons = []                # the page's main buttons (pages.main_button), lit while PLAY is not
         self.folder_look = None               # what the folder in use is (client/intake.py), for the Game page
         self.game_list = None                 # the Game page's list of folders to change to, while it is open
+        self.awaited = {}                     # what the window's first picture waits for (_show)
+        # The whole window kept as it looks while it is made again (another language, the guide's end).
+        self.still = still.still_of(self.root)
         self._setup_fonts()
         self._size_window()
+        # The window is seen once its first page is drawn.
+        curtain = still.Curtain(self.root)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.after(50, self._pump)
         self.show()
+        self.still.then(curtain.lift)
         self._update_outcome()
         if self.state.mode == "this_pc" and self.state.lan:
             # Open to the other PCs on this network: the server runs while the launcher is open, not only at PLAY.
@@ -192,6 +208,9 @@ class LauncherApp:
 
     def show(self):
         """Build the guide on a first start, else the launcher itself."""
+        self.still.change(self._show)
+
+    def _show(self):
         for child in self.root.winfo_children():
             child.destroy()
         if not self.state.guide_done:
@@ -203,6 +222,11 @@ class LauncherApp:
         self.guide = None
         self._build_main()
         self.go(self.page)
+        # The window shows with its check's answer and its discs when they come soon enough, not one after another.
+        if self.checks is None:
+            self.awaited["checks"] = self.still.wait()
+        if self.page == "play" and self.discs is None and self.state.game_folder:
+            self.awaited["discs"] = self.still.wait()
         self.refresh_checks()
         self.load_discs()
 
@@ -219,24 +243,23 @@ class LauncherApp:
         # ---- the column's foot, made after the page so that Tab goes the menu, the page, then the foot (Tk's Tab
         # follows the order things were made in): what is going on, a report, then PLAY
         foot = self.make_foot(self.rail)
-        status = tk.Frame(foot, bg=theme.BAR)
+        # The line's room is always its most lines', the words at its foot: nothing over or under it moves, and nothing is
+        # drawn again, when a longer message comes and goes (each setting changed says it is saved).
+        line = self.fonts.small.metrics("linespace")
+        status = tk.Frame(foot, bg=theme.BAR, height=STATUS_LINES * line)
         status.pack(side="top", fill="x")
         # The lamp before the line: quiet metal while there is nothing to say, lit in the colour of what happened (the
         # NET lamp's green while it says the launcher is ready). It stands on the middle of the line's first row,
         # however many rows the line wraps to.
         self.status_lamp = widgets.Lamp(status, ui, theme.MUTED, lit="quiet", bg=theme.BAR)
-        drop = max(0, (self.fonts.small.metrics("linespace") - self.status_lamp.opendmt3_picture.height + 1) // 2)
-        self.status_lamp.pack(side="left", anchor="n", pady=(drop, 0))
-        # The line wraps at the column's room after the lamp: a long error (a path) takes more rows, never a cut, and
-        # the menu above makes room for it (widgets.Rail.fit).
+        self.status_drop = max(0, (line - self.status_lamp.opendmt3_picture.height + 1) // 2)
+        # The line wraps at the column's room after the lamp: a long error (a path) takes more rows, never a cut.
         wrap = self.rail.inner_width() - self.status_lamp.opendmt3_picture.width - px(8)
         # No room of its own round the words (Tk's 1 px either side by default): a line as wide as the wrap fits the
         # label's box exactly, never a pixel past it.
         self.status_label = tk.Label(status, text="", font=self.fonts.small, fg=theme.MUTED, bg=theme.BAR,
                                      justify="left", anchor="w", wraplength=wrap, padx=0, pady=0, bd=0)
-        self.status_label.pack(side="left", fill="x", expand=True, padx=(px(8), 0))
-        # The column keeps the room for the line's most lines over it (widgets.Rail.fit), whatever it says now.
-        foot.opendmt3_status = (self.status_label, STATUS_LINES * self.fonts.small.metrics("linespace"))
+        self.status_label.place(x=self.status_lamp.opendmt3_picture.width + px(8), rely=1.0, anchor="sw", width=wrap)
         # A report for whoever helps, a quiet link under the line, its words in the line's own column after the lamp
         # (its keyboard ring's width in from there); the HELP page's Tools has it too, with its hint.
         under = tk.Frame(foot, bg=theme.BAR)
@@ -445,6 +468,8 @@ class LauncherApp:
             return
         self._telling_failure = True
         try:
+            # A page that was being made when it went wrong: the window as far as it came, not the picture over it.
+            self.still.give_up()
             from opendmt3.client import dialogs
             w = self.words
             # The action it stopped, named by the key that started it (its words, without a trailing "..."); the
@@ -498,16 +523,20 @@ class LauncherApp:
             self.host.stop()
             self.root.destroy()
             return
-        self.root.deiconify()
         minutes = record["seconds"] // 60
         span = self.words("common.minutes", m=minutes) if minutes else self.words("common.seconds", s=record["seconds"])
         crashed = record["crashed"]
         self.set_status(self.words("status.crashed") if crashed else self.words("status.ended", time=span),
                         "bad" if crashed else "ok")
         self.refresh_checks()
-        # The pages that say what the last game did: PLAY (its stages), Sound (the steps its sound went in).
-        if self.page in ("play", "sound"):
-            self.go(self.page)
+        # The pages that say what the last game did: PLAY (its stages), Sound (the steps its sound went in). Made before
+        # the window is back on the screen, which then shows them at once.
+        try:
+            if self.page in ("play", "sound"):
+                self.go(self.page)
+        finally:
+            # Back in any case: what went wrong is said in it.
+            self.root.deiconify()
 
     def _collect_plays(self, since):
         """The stages cleared in the session that just ended, for the PLAY page (on a worker thread)."""
@@ -688,7 +717,17 @@ class LauncherApp:
     # ----------------------------------------------------------------------------------- pages
 
     def go(self, page):
-        """Show a page: its name lit in the menu, its head (title and line) and its cards."""
+        """Show a page: its name lit in the menu, its head (title and line) and its cards. The page on show already is
+        made again where it stands: scrolled to where it was, the keyboard on the control it was on."""
+        if page != self.page:
+            # The menu's name lit at once, under the press; the page when it is finished.
+            self.rail.set_current(page)
+            self.body.still.change(lambda: self._make(page))
+        else:
+            self.body.keep_place(lambda: self._make(page))
+
+    def _make(self, page):
+        """The page's widgets, made in the place of the ones there."""
         from opendmt3.client import pages
         moved = page != self.page
         if moved:
@@ -732,6 +771,11 @@ class LauncherApp:
         """Show `page` with its setting row called `name` in view and the keyboard on its control (HELP's lines lead
         to the setting they name)."""
         self.go(page)
+        # Once the page has its layout: a row's place is known then.
+        self.body.still.then(lambda: self._to_setting(name))
+
+    def _to_setting(self, name):
+        """The setting row called `name` in view and the keyboard on its control."""
         self.root.update_idletasks()
         found, rows = [self.body.inner], []
         while found:
@@ -758,10 +802,9 @@ class LauncherApp:
             self.set_status(self.words("status.ready"), "ready")
 
     def redraw(self, page):
-        """The page on show drawn again for a choice that adds or takes rows, or an answer that came: where it was
-        scrolled to and with the keyboard on the control it was on (widgets.ScrollArea.keep_place)."""
+        """The page on show drawn again for a choice that adds or takes rows, or an answer that came (go)."""
         if self.page == page:
-            self.body.keep_place(lambda: self.go(page))
+            self.go(page)
 
     def _queue_header(self, now=False):
         """Draw the page's head again: at once (`now`: a page switch, the PLAY page's discs, the area's first width), or
@@ -862,11 +905,33 @@ class LauncherApp:
 
         threading.Thread(target=work, daemon=True, name="check").start()
 
+    def check_again(self, key):
+        """Check again, pressed (`key`): the key works until the answer is there, long enough to be seen (the answer may
+        be the same as before, and then nothing else on the page changes)."""
+        key.busy(True)
+        self.check_key = key, time.monotonic()
+        self.refresh_checks()
+
+    def _check_answered(self):
+        """The key of the Check again pressed, itself again once it was seen at work."""
+        if self.check_key is None:
+            return
+        key, since = self.check_key
+        left = CHECK_SEEN - (time.monotonic() - since)
+        if left > 0:
+            self.root.after(int(1000 * left) + 1, self._check_answered)
+            return
+        self.check_key = None
+        if key.winfo_exists():
+            key.busy(False)
+
     def _checked(self, checks):
-        self.checks = checks
+        self.checks = self.checks_shown = checks
+        self._check_answered()
         # The lamps follow what the check found (ID CARD goes out while the players cannot be read).
         self._paint_cabinet_lamps()
-        if not self.busy and not (self.session and self.session.running()):
+        # Not over a "Saved", which says how PLAY stands once it was read (_saved_seen).
+        if not self.busy and not self.saying_saved and not (self.session and self.session.running()):
             if not self.state.game_folder:
                 self.set_status(self.why_not_ready(), self.not_ready_tone(), from_check=True)
             elif not self.ready():
@@ -882,6 +947,7 @@ class LauncherApp:
         if self.guide is not None:
             # The guide's last step: its PLAY follows the check.
             self.guide.checks_changed()
+        self._came("checks")
 
     def load_discs(self):
         """Read a few song discs from the player's archives for the PLAY header (once per folder)."""
@@ -897,6 +963,10 @@ class LauncherApp:
 
         threading.Thread(target=work, daemon=True, name="discs").start()
 
+    def _came(self, what):
+        """What the window's first picture waits for is there (_show)."""
+        self.awaited.pop(what, lambda: None)()
+
     def _discs_loaded(self, discs):
         self.discs = discs
         if self.page == "play":
@@ -905,6 +975,7 @@ class LauncherApp:
         elif self.page == "game":
             # The Game page's card shows three of them.
             self.go("game")
+        self._came("discs")
 
     # ---------------------------------------------------------------------------------- status
 
@@ -913,6 +984,7 @@ class LauncherApp:
         next answer replaces it, whatever its tone; any other line is an action's result, which stays until the next
         action or another page."""
         self.status_text, self.status_tone, self.status_from_check = text, tone, from_check
+        self.saying_saved = False
         self._paint_status()
 
     def _paint_status(self):
@@ -928,6 +1000,7 @@ class LauncherApp:
         shown = clip_lines(self.fonts.small, break_long_words(self.fonts.small, self.status_text, wrap), wrap)
         # The words in the hints' ink while there is nothing to report (ready is the usual state, its lamp says it).
         self.status_label.configure(text=shown, fg=theme.MUTED if self.status_tone in ("normal", "ready") else theme.TEXT)
+        self.status_lamp.place(x=0, rely=1.0, anchor="nw", y=self.status_drop - self.status_label.winfo_reqheight())
 
     def cabinet_lamp_states(self):
         """Which of the cabinet's lamps are lit: NET while the server the game plays on is there (signed in to another
@@ -966,13 +1039,46 @@ class LauncherApp:
         """A setting changed on a page: remember it, and check the folder against it again."""
         self.state.set_value(name, value)
         self.state.save()
-        self.set_status(self.words("status.saved"), "normal")
+        self.say_saved()
         self.refresh_checks()
+
+    def say_saved(self, said="status.saved"):
+        """The foot says a change is saved, long enough to be read: the check made after each one answers at once, and its
+        words took these away before they were seen. Another change meanwhile only makes it longer. The lamp stays as it
+        was."""
+        if not self.saying_saved:
+            # The game's line (a new card's number in it, perhaps) comes back.
+            running = self.session and self.session.running()
+            self.under_saved = (self.status_text, self.status_tone) if running else None
+        # A start's word about an update has been there to read until now.
+        self.status_sticky = False
+        self.set_status(self.words(said), "ready" if self.ready() else "normal")
+        self.saying_saved = True
+        if self.saved_job is not None:
+            self.root.after_cancel(self.saved_job)
+        self.saved_job = self.root.after(SAVED_SEEN, self._saved_seen)
+
+    def _saved_seen(self):
+        self.saved_job = None
+        if not self.saying_saved:
+            # Something else was said meanwhile.
+            return
+        if self.busy:
+            # PLAY gets the game ready, and says its own next step over this; if it says none, how things stand comes after it.
+            self.saved_job = self.root.after(SAVED_SEEN, self._saved_seen)
+            return
+        self.saying_saved = False
+        if self.session and self.session.running():
+            # Changed while the game runs, whose line it was.
+            self.set_status(*(self.under_saved or (self.words("status.playing"), "ok")))
+        else:
+            # How PLAY stands again; while the check is still being made, its answer takes the line's place (_checked).
+            self._status_from_checks()
 
     def set_unlock(self, on):
         self.state.unlock = bool(on)
         self.state.save()
-        self.set_status(self.words("status.saved"), "normal")
+        self.say_saved()
         self.refresh_checks()
 
     def set_language(self, language):
@@ -982,10 +1088,14 @@ class LauncherApp:
         self.state.save()
         self._setup_fonts()
         self.show()
+        if self.guide is None:
+            # In the new language, over what the foot still said in the old one.
+            self.say_saved("status.saved.now")
 
     def set_folder(self, folder):
         self.state.game_folder = folder
-        self.discs = None
+        # What the last check said was of another folder.
+        self.discs = self.checks_shown = None
         self.state.save()
         self.refresh_checks()
         self.load_discs()

@@ -252,10 +252,16 @@ def _cap(widget, font, words):
     return bottom - top
 
 
+def _slack(widget):
+    """What a heading's capitals may be under the body's: a quarter of a pixel at 100 %, which nobody sees, and as much of
+    the screen at any other scale (half a pixel at 200 %)."""
+    return 0.25 * max(1.0, theme.scale_of(widget.winfo_toplevel())) + 0.01
+
+
 def _heading(widget, name, what, font, words, body):
-    """A heading's capitals no smaller than the body's (a quarter of a pixel of measure's slack)."""
+    """A heading's capitals no smaller than the body's."""
     heading, under = _cap(widget, font, words), _cap(widget, body, "H")
-    if heading is not None and under is not None and heading + 0.25 < under:
+    if heading is not None and under is not None and heading + _slack(widget) < under:
         return ["%s: %s is smaller than the body under it (its capitals %.1f px, the body's %.1f)"
                 % (name, what, heading, under)]
     return []
@@ -284,7 +290,7 @@ def words_and_headings(root, ui, name):
             size = (picture.info.get("text_px") if picture is not None else None) or art.PLATE_TEXT * ui.scale
             top, bottom = art.ink_band(theme.WIDE_FILE, size, "H")
             plate_cap = bottom - top
-            if body_cap is not None and plate_cap + 0.25 < body_cap:
+            if body_cap is not None and plate_cap + _slack(widget) < body_cap:
                 problems.append("%s: the card's name %r is smaller than its body (capitals %.1f px, the body's %.1f)"
                                 % (name, widget.tab.words, plate_cap, body_cap))
     return problems
@@ -452,7 +458,8 @@ def status_lamp(app, name):
     panel = getattr(app, "check_card", None)
     if panel is None or not panel.winfo_exists() or not panel.winfo_ismapped() or panel.state_lamp is None:
         return []
-    checks = app.checks
+    # The last answer, until the next one's: what the panel shows.
+    checks = app.checks_shown
     if checks is None:
         wanted = "quiet"
     elif any(not c.ok and actions.failing(c) for c in checks):

@@ -26,7 +26,7 @@ def build_help(app, parent):
     ui, w = app.ui, app.words
     pair = Pair(app, parent)
     checks = pair_card(pair.left, ui, w("help.checks"), kind="status")
-    checks.action(w("help.recheck"), app.refresh_checks)
+    again = checks.action(w("help.recheck"), lambda: app.check_again(again))
     # Its lamp follows the whole check (pages.refresh_checks).
     app.check_card = checks
     app.check_box = tk.Frame(checks.body, bg=checks.body.cget("bg"))

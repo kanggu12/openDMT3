@@ -121,6 +121,17 @@ middle and the last of each kind) not wholly on the screen or with something ove
 does not fit. Both
 also count what they looked at, so a page that silently stops being visited fails the run.
 
+What a page shows between two states is checked on its own (`tests/e2e/ui/flicker.sh OUT_DIR [LANG] [PAGES] [SCALE]`, eight
+minutes): the launcher on Windows' Python under Wine presses every choice of every settings page, opens every drop-down and
+every page, the guide and the other language, while another process reads the virtual screen's own memory, more than a
+thousand times a second (`flicker.py`). A pixel that shows something else than before and after the change, and nothing
+between the two, is one that flashed (the pressed control's own new look, there at once, is not); more than 2 in a
+thousand of them for longer than a display at 60 Hz shows a picture fail the run, with the pictures before, at the worst
+moment and after written out. Wine shows a window's parts one after the other, so on a machine busy with other work a page
+in the middle of that can be caught: run it again on a quiet one. On a Windows machine whose screen nobody uses, its two
+halves read the desktop itself (`flicker.py watch --screen desktop`): version 0.8.0 flashed at 43 of 79 changes
+on such a desktop, for 28 to 295 ms.
+
 Each check is tested itself: `OPENDMT3_REPO` points it at a copy of the tree, and `tests/e2e/web/selftest.sh OUT_DIR`
 plants ten faults in a copy (a table that sticks out on a phone, words cut off in a box of a fixed height, a stacked
 cell with no label, a button's words out of its middle, the phone menu cut, a group's name smaller than its rows, a

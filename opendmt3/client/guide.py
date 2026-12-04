@@ -146,6 +146,14 @@ class Guide:
     # ------------------------------------------------------------------------------------- steps
 
     def show(self, index):
+        """Show a step, from its top; the step on show already is made again where it stands (redraw)."""
+        if index == self.index and self.body.inner.winfo_children():
+            self.body.keep_place(lambda: self._make(index))
+        else:
+            self.body.still.change(lambda: self._make(index))
+
+    def _make(self, index):
+        """The step's widgets, made in the place of the ones there."""
         self.index = index
         px = self.app.ui.px
         # The step's main buttons are made again with it (pages.main_button).
@@ -185,7 +193,7 @@ class Guide:
         """The step on show drawn again (a choice changed its rows, an answer came), where it was scrolled to and with
         the keyboard on the control it was on (widgets.ScrollArea.keep_place)."""
         if self.app.guide is self:
-            self.body.keep_place(lambda: self.show(self.index))
+            self.show(self.index)
 
     def _can_go_on(self):
         """DISC CHECK needs a usable folder; LOG IN needs a player when playing on this PC."""
@@ -261,10 +269,14 @@ class Guide:
         self.app.state.language = None if language == "system" else language
         self.app.state.save()
         self.app._setup_fonts()
-        for child in self.app.root.winfo_children():
-            child.destroy()
-        # build() shows the step the guide is on (self.index), once.
-        self.build()
+
+        def make():
+            for child in self.app.root.winfo_children():
+                child.destroy()
+            # build() shows the step the guide is on (self.index), once.
+            self.build()
+
+        self.app.still.change(make)
 
     # -------------------------------------------------------------------------- 2 DISC CHECK
 

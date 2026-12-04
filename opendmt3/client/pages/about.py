@@ -88,6 +88,9 @@ def build_about(app, parent):
 
     def say(text, fg=theme.MUTED, result=None):
         """Show `text` under the version; with a `result` that has an update, its button below."""
+        widgets.still_of(found).change(lambda: said(text, fg, result))
+
+    def said(text, fg, result):
         for child in found.winfo_children():
             child.destroy()
         widgets.label(found, ui, text, fg=fg, wrap_margin=0).pack(fill="x", pady=(ui.px(10), 0))
@@ -96,7 +99,7 @@ def build_about(app, parent):
             main_button(app, found, w("about.update_now", v=result.version), lambda: update(result)).pack(
                 anchor="w", pady=(ui.px(10), 0))
         # In a small window the words (and the button) may land past the window's foot: bring them into view.
-        app.body.show(found, ui.px(14))
+        app.body.still.then(lambda: found.winfo_exists() and app.body.show(found, ui.px(14)))
 
     def check():
         say(w("about.checking"))

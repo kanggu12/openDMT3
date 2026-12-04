@@ -22,6 +22,15 @@ def build_records(app, parent):
     waiting = card(box, ui, last=True, kind="info")
     widgets.label(waiting.body, ui, w("records.loading"), fg=theme.MUTED).pack(anchor="w")
     state, host = app.state, app.host
+    # The page shows with its records when they come soon enough.
+    still = widgets.still_of(box)
+    came = still.wait(box)
+
+    def shown(draw, what):
+        # The page may have been left while they were read.
+        if box.winfo_exists():
+            still.change(lambda: draw(app, box, what))
+        came()
 
     def work():
         try:
@@ -34,11 +43,11 @@ def build_records(app, parent):
                 # The server no longer takes the sign-in: forgotten, as everywhere a call is refused so; the card
                 # under says so with the way to ONLINE's sign-in.
                 app.post(app.token_refused)
-            app.post(lambda e=e: box.winfo_exists() and _records_failed(app, box, e))
+            app.post(lambda e=e: shown(_records_failed, e))
             return
         if state.mode == "server":
             app.post(lambda: app.server_reached(True))
-        app.post(lambda: box.winfo_exists() and _records_drawn(app, box, found))
+        app.post(lambda: shown(_records_drawn, found))
 
     threading.Thread(target=work, daemon=True, name="records").start()
 

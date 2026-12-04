@@ -102,7 +102,7 @@ def _who_plays(app, parent, changed):
     def chosen(login_id):
         app.state.player = login_id
         app.state.save()
-        app.set_status(w("status.saved"), "normal")
+        app.say_saved()
         # The records' button and the line under the choice follow it: this card again, and no other.
         changed()
 
@@ -131,7 +131,7 @@ def build_play(app, parent):
     # The ready check, filled in when the worker thread finishes it; Check again at its title's right end, as
     # OpenDMTQ's has it (the check is made again, the server asked again); its lamp follows the whole check.
     ready = pair_card(row.left, ui, w("play.ready"), kind="status")
-    ready.action(w("help.recheck"), app.refresh_checks)
+    again = ready.action(w("help.recheck"), lambda: app.check_again(again))
     app.check_card = ready
     app.check_box = tk.Frame(ready.body, bg=ready.body.cget("bg"))
     app.check_box.pack(fill="x")
@@ -181,11 +181,22 @@ def _last_session(app):
 
 
 def refresh_checks(app):
-    """Fill the ready check (PLAY page, the guide's last step) or the checks (HELP page) from app.checks: a line for
-    each check, parted by the card's faint lines as OpenDMTQ's are."""
+    """Fill the ready check (PLAY page, the guide's last step) or the checks (HELP page) from checks: a line for
+    each check, parted by the card's faint lines as OpenDMTQ's are. A check that found what the last one did leaves the
+    lines as they are, and while one is made the last one's stand there until its answer comes (app.checks_shown)."""
     box = getattr(app, "check_box", None)
     if box is None or not box.winfo_exists():
         return
+    checks = app.checks_shown
+    said = None if checks is None else [(c.key, c.ok, c.page, str(c.detail), actions.failing(c),
+                                         actions.said(c, app.words)) for c in checks]
+    if box.winfo_children() and getattr(box, "opendmt3_said", ()) == said:
+        return
+    box.opendmt3_said = said
+    widgets.still_of(box).change(lambda: _checks_drawn(app, box, checks))
+
+
+def _checks_drawn(app, box, checks):
     for child in box.winfo_children():
         child.destroy()
     ui, w = app.ui, app.words
@@ -193,15 +204,15 @@ def refresh_checks(app):
     # made, pink when something went wrong, amber when something is still to do, green when PLAY can go.
     panel = getattr(app, "check_card", None)
     if panel is not None and panel.winfo_exists() and _inside(box, panel):
-        if app.checks is None:
+        if checks is None:
             panel.state("quiet")
-        elif any(not c.ok and actions.failing(c) for c in app.checks):
+        elif any(not c.ok and actions.failing(c) for c in checks):
             panel.state("bad")
-        elif any(not c.ok and not c.key.startswith("step:") for c in app.checks):
+        elif any(not c.ok and not c.key.startswith("step:") for c in checks):
             panel.state("todo")
         else:
             panel.state("ready")
-    if app.checks is None:
+    if checks is None:
         # Being made (a worker thread): said as a check line is, its lamp an outline until the answer comes.
         line = tk.Frame(box, bg=box.cget("bg"))
         line.pack(fill="x")
@@ -211,7 +222,7 @@ def refresh_checks(app):
         return
     # What PLAY makes ready by itself and has not yet: several are said in one line under the list (a first start has
     # all of them), one alone by its name.
-    rest = [c for c in app.checks if c.key.startswith("step:") and not c.ok]
+    rest = [c for c in checks if c.key.startswith("step:") and not c.ok]
     shown = 0
 
     def next_line():
@@ -219,7 +230,7 @@ def refresh_checks(app):
         if shown:
             widgets.divider(box, ui, pady=8)
 
-    for check in app.checks:
+    for check in checks:
         name = w("check." + check.key)
         # The folder line shows where the game is, which is what a player wants to confirm: under its name, broken
         # after its folders' separators, never inside a folder's name ("TECHNIKA / 3" once).

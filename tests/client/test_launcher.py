@@ -2974,6 +2974,107 @@ class StatusWordsTest(unittest.TestCase):
 
 
 @unittest.skipUnless(TK, "this Python has no Tk")
+class ChoiceTest(unittest.TestCase):
+    def test_a_press_on_the_choice_that_is_on_does_nothing(self):
+        """A double click on a language key made the whole window again twice."""
+        from opendmt3.client import widgets
+        row = mock.Mock(options=[("en", "English"), ("ko", "Korean")], value="en", _at=lambda x, y: 1)
+        row.set = lambda value, notify: (setattr(row, "value", value), row.command(value))
+        for _ in range(2):
+            widgets.Segmented._click(row, mock.Mock(x=40, y=10))
+        row.command.assert_called_once_with("ko")
+
+
+@unittest.skipUnless(TK, "this Python has no Tk")
+class SavedTest(unittest.TestCase):
+    """The foot's "Saved" after a setting is changed: there long enough to be read, whatever the check made after it says,
+    and then how things stand."""
+
+    def window(self, ready=True, running=False):
+        """The launcher's own line and its check, with no window: what it says is kept in `said`."""
+        from opendmt3.client import app
+
+        class Window(app.LauncherApp):
+            def __init__(self):
+                self.said, self.timers = [], []
+                self.words = lambda key, **_: key
+                self.root = mock.Mock()
+                self.root.after = lambda ms, func: self.timers.append((ms, func)) or len(self.timers)
+                self.state = mock.Mock(game_folder="somewhere")
+                self.session = mock.Mock() if running else None
+                self.busy = self.status_sticky = self.status_from_check = self.saying_saved = False
+                self.saved_job = self.check_key = self.guide = self.under_saved = None
+                self.awaited, self.checks = {}, None
+                self.set_status("status.playing" if running else "status.ready", "ok" if running else "ready")
+
+            def ready(self):
+                return ready
+
+            def why_not_ready(self):
+                return "why not"
+
+            def not_ready_tone(self):
+                return "warn"
+
+            def _paint_status(self):
+                self.said.append(self.status_text)
+
+            def _paint_play(self):
+                pass
+
+            _paint_cabinet_lamps = _paint_play
+
+        return Window()
+
+    def test_the_check_made_after_it_leaves_it_to_be_read(self):
+        from opendmt3.client import app, pages
+        for ready, after in ((True, "status.ready"), (False, "why not")):
+            window = self.window(ready)
+            window.say_saved()
+            with mock.patch.object(pages, "refresh_checks"):
+                window._checked([])
+            self.assertEqual(window.status_text, "status.saved")
+            (ms, seen), = window.timers
+            self.assertEqual(ms, app.SAVED_SEEN)
+            seen()
+            self.assertEqual(window.status_text, after)
+
+    def test_what_is_said_meanwhile_stays(self):
+        window = self.window()
+        window.checks = []
+        window.say_saved()
+        window.set_status("an action's result", "ok")
+        window.timers[-1][1]()
+        self.assertEqual(window.status_text, "an action's result")
+
+    def test_after_an_updates_word_it_goes_as_any_other_time(self):
+        window = self.window()
+        window.checks, window.status_sticky = [], True
+        window.say_saved()
+        window.timers[-1][1]()
+        self.assertEqual(window.status_text, "status.ready")
+
+    def test_while_the_game_runs_its_line_comes_back(self):
+        window = self.window(running=True)
+        # With a new card's number in it, two changes one after the other.
+        window.set_status("the new card ends in 1234", "ok")
+        window.say_saved()
+        window.say_saved()
+        window.timers[-1][1]()
+        self.assertEqual((window.status_text, window.status_tone), ("the new card ends in 1234", "ok"))
+
+    def test_while_the_launcher_is_busy_it_waits_for_the_end(self):
+        window = self.window()
+        window.checks, window.busy = [], True
+        window.say_saved()
+        window.timers[-1][1]()
+        self.assertEqual(window.status_text, "status.saved")
+        window.busy = False
+        window.timers[-1][1]()
+        self.assertEqual(window.status_text, "status.ready")
+
+
+@unittest.skipUnless(TK, "this Python has no Tk")
 class PageHeadWidthTest(unittest.TestCase):
     """The page's head is as wide as the page area and as tall as its words: it is drawn again when the area changes
     width, and a window made only taller or shorter keeps the head it has."""

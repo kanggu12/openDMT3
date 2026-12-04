@@ -97,14 +97,20 @@ class FoundList:
         self.app.root.after_idle(self._redraw)
 
     def _redraw(self):
+        """The drawing paint() asked for, with nothing half-made on the screen."""
+        box = self.box
+        if box is None or not box.winfo_exists():
+            # The step or page with the list was left meanwhile.
+            self.queued = False
+            return
+        widgets.still_of(box).change(self._drawn)
+
+    def _drawn(self):
         """Draw what changed since the last drawing: the line above the cards, and each card whose path was looked at
         again, became the folder in use (or stopped being it) or got its jackets. The other cards keep their widgets,
         put in the list's order."""
         self.queued = False
         box = self.box
-        if box is None or not box.winfo_exists():
-            # The step or page with the list was left meanwhile.
-            return
         ui, px, w = self.app.ui, self.app.ui.px, self.app.words
         # Nothing found once the search is over.
         nothing = not self.items and not self.searching

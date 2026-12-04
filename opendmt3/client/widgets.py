@@ -10,6 +10,8 @@ from tkinter import ttk
 from PIL import ImageTk
 
 from opendmt3.client import art, i18n, theme
+from opendmt3.client.still import Curtain, still_of
+from opendmt3.client.timers import cancel, later
 
 
 class Ui:
@@ -42,34 +44,6 @@ def choice_colours(ui):
     if ui.section["accent"] in (theme.PINK, theme.AMBER):
         return theme.SECTION_COLOURS["technika"]
     return ui.section
-
-
-def later(widget, func, ms=None):
-    """Run func() after `ms` milliseconds (at the window's next idle moment without), while `widget` is still there:
-    scheduled on the window's root, never on `widget` itself. Returns the timer's id, which only cancel() stops (the
-    root keeps the timer's command, and must be the one to let it go).
-
-    A widget's own after() and after_idle() end with the widget: tkinter deletes their callback's Tcl command when the
-    widget is destroyed, while Tcl's timer still names it. A page made again at once (the guide's step after Connect)
-    made commands of its own, and Python, reusing the freed object's id that such a name is made of, could give one of
-    them that very name: the old timer then called the new command with nothing, a link's handler that takes an event
-    ("missing 1 required positional argument: 'e'"), and the launcher said "That did not work" (remote_play under
-    Wine, 2026-11-19). On the root, the callback outlives the widget and finds it gone."""
-    root = widget._root()
-
-    def run():
-        # The widget may be gone by now (its page made again): then nothing to do.
-        if widget.winfo_exists():
-            func()
-
-    return root.after_idle(run) if ms is None else root.after(ms, run)
-
-
-def cancel(widget, job):
-    """Stop a timer later() set for `widget`: on the root that keeps its command. A widget's own after_cancel deletes
-    the command but leaves its name in the root's list, and the root's end then failed on a command already gone
-    ("can't delete Tcl command": the window could not close)."""
-    widget._root().after_cancel(job)
 
 
 def style_ttk(ui):
@@ -248,11 +222,6 @@ class Rail(tk.Frame):
         foot = 0
         if self.foot is not None and self.foot.winfo_exists():
             foot = self.foot.winfo_reqheight() + getattr(self.foot, "opendmt3_under", 0)
-            status = getattr(self.foot, "opendmt3_status", None)
-            if status is not None and status[0].winfo_exists():
-                # The status line's room at its most lines, not its present height: the menu never moves when a
-                # message comes or goes.
-                foot += status[1] - status[0].winfo_reqheight()
         self.list.fit(height - top - foot - px(self.ABOVE_FOOT))
 
     def set_current(self, key):
@@ -503,6 +472,9 @@ class ScrollArea(tk.Frame):
         # words under the title.
         self.head_height, self._head_item, self._sub_item = 0, None, None
         self.canvas.head_picture = None
+        # The window kept as it looks while the page, or a card of it, is made again: until its height stands still.
+        self.still = still_of(self)
+        self.still.heights.append((self, lambda: (self.inner.winfo_reqheight(), self.inner.winfo_height())))
         # What the window does when the area changes width (the head is drawn again for it), and the width it was last
         # told of (None before the first).
         self.on_width = None
@@ -640,21 +612,34 @@ class ScrollArea(tk.Frame):
         """The page drawn again by `rebuild()` (a choice that adds or removes rows, an answer that came), kept where it
         was scrolled to and with the keyboard on the control it was on, as OpenDMTQ's pages do: a choice at a page's
         foot does not throw the page back to its top."""
-        top = self.canvas.yview()[0]
+        top = self.canvas.canvasy(0)
         root = self.winfo_toplevel()
         before = focus_order(self.inner)
         focused = root.focus_get()
         index = before.index(focused) if focused in before else None
-        rebuild()
-        # Laid out first, so that the scroll's place is measured on the new page's height.
-        root.update_idletasks()
+
+        def make():
+            rebuild()
+            if index is not None:
+                # The rows before the changed one are the same, so the same place in the order is the same control.
+                after = focus_order(self.inner)
+                if index < len(after):
+                    after[index].focus_set()
+            # Laid out first, so that the scroll's place is measured on the new page's height.
+            root.update_idletasks()
+            self.back_to(top)
+
+        self.still.change(make, lambda: self.back_to(top))
+
+    def back_to(self, top):
+        """The page scrolled so that its view starts `top` pixels down again."""
+        if not self.canvas.winfo_exists():
+            # The whole window was made again meanwhile.
+            return
         self._region()
-        self.canvas.yview_moveto(top)
-        if index is not None:
-            # The rows before the changed one are the same, so the same place in the order is the same control.
-            after = focus_order(self.inner)
-            if index < len(after):
-                after[index].focus_set()
+        total = self.head_height + self.inner.winfo_reqheight()
+        if total > 0:
+            self.canvas.yview_moveto(top / total)
 
 
 def focus_order(widget):
@@ -1177,7 +1162,10 @@ class Segmented(tk.Label):
 
     def _click(self, event):
         self.focus_set()
-        self.set(self.options[self._at(event.x, event.y)][0], notify=True)
+        key = self.options[self._at(event.x, event.y)][0]
+        if key != self.value:
+            # A second press on the choice just made (a double click) is no choice.
+            self.set(key, notify=True)
 
     def _step(self, by):
         keys = [key for key, _ in self.options]
@@ -1436,7 +1424,7 @@ class SelectList(tk.Toplevel):
         self.room = None
         card = self._card()
         if card is not None:
-            self._make_room(card, height)
+            still_of(select).change(lambda: self._make_room(card, height))
         # Under the field; on no card, above it where the screen's foot is too near (a field low on a small screen).
         x, below = select.winfo_rootx(), select.winfo_rooty() + select.winfo_height() + px(2)
         self.above = card is None and below + height > select.winfo_screenheight()
@@ -1444,6 +1432,8 @@ class SelectList(tk.Toplevel):
         # Never past the screen's right edge either.
         x = max(0, min(x, select.winfo_screenwidth() - width))
         self.geometry("%dx%d+%d+%d" % (width, height, x, y))
+        # Seen once its choices are drawn.
+        curtain = Curtain(self)
         # The list's edge is the window's colour round the canvas: one pixel of seam all round, as a card's.
         self.canvas = tk.Canvas(self, bg=theme.PANEL, highlightthickness=0, bd=0, width=width - 2, height=height - 2,
                                 takefocus=1)
@@ -1470,6 +1460,7 @@ class SelectList(tk.Toplevel):
         self.bind("<ButtonPress-1>", self._outside, add="+")
         self.paint()
         self.update_idletasks()
+        curtain.lift()
         # Over everything, and the keys and the pointer to it until it closes.
         self.lift()
         try:
@@ -1511,7 +1502,7 @@ class SelectList(tk.Toplevel):
     def destroy(self):
         # The room the card made goes with the list: the card is as it was.
         if self.room is not None and self.room.winfo_exists():
-            self.room.destroy()
+            still_of(self.select).change(self.room.destroy)
         self.room = None
         super().destroy()
 

@@ -52,6 +52,7 @@ TEXT = {
     "status.crashed": ("The game closed by itself. The HELP page says what to try.",
                        "게임이 저절로 닫혔습니다. HELP 페이지에 해 볼 것이 있습니다."),
     "status.saved": ("Saved. It applies at the next PLAY.", "저장했습니다. 다음 PLAY부터 적용됩니다."),
+    "status.saved.now": ("Saved.", "저장했습니다."),
     "status.updated": ("Updated to {v}.", "{v} 버전으로 업데이트했습니다."),
     "status.not_updated": ("The update to {v} was not installed; this is still {now}. Try again on the LAUNCHER page.",
                            "{v} 버전으로 업데이트하지 못했습니다. 지금 버전은 {now}입니다. LAUNCHER 페이지에서 다시 해 보세요."),

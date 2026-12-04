@@ -166,29 +166,32 @@ class Sections:
         # The page's main buttons made with the old card go with it (pages.main_button lists the new ones).
         self.app.main_buttons = [b for b in self.app.main_buttons if b.winfo_exists() and not _inside(b, old)]
         holder = tk.Frame(self.parent, bg=self.parent.cget("bg"))
-        holder.pack(fill="x", after=old)
-        build(holder)
-        # The names' column the page has, counted again with the new card's rows, and with its group's names: the
-        # column stays the one the page's group shares (group_names; the guide's steps have none).
-        group = group_names(self.app.page) if self.app.guide is None else []
-        widgets.fit_names(self.parent, self.app.ui, list(self.more) + group)
-        old.destroy()
-        self.made[name][1] = holder
-        if area is not None:
-            # Laid out first, so that the region is the new page's; then the view where it was, in pixels.
-            root.update_idletasks()
-            area._region()
-            total = area.head_height + area.inner.winfo_reqheight()
-            if total > 0:
-                area.canvas.yview_moveto(top / total)
-        if index is not None:
-            # The rows on the other side of the changed one are the same, so the same place in the order, counted from
-            # that side, is the same control.
-            after = widgets.focus_order(holder)
-            if rows_above:
-                index += len(after) - len(before)
-            if 0 <= index < len(after):
-                after[index].focus_set()
+
+        def make():
+            holder.pack(fill="x", after=old)
+            build(holder)
+            # The names' column the page has, counted again with the new card's rows, and with its group's names: the
+            # column stays the one the page's group shares (group_names; the guide's steps have none).
+            group = group_names(self.app.page) if self.app.guide is None else []
+            widgets.fit_names(self.parent, self.app.ui, list(self.more) + group)
+            old.destroy()
+            self.made[name][1] = holder
+            if index is not None:
+                # The rows on the other side of the changed one are the same, so the same place in the order, counted
+                # from that side, is the same control.
+                after = widgets.focus_order(holder)
+                at = index + (len(after) - len(before) if rows_above else 0)
+                if 0 <= at < len(after):
+                    after[at].focus_set()
+            if area is not None:
+                root.update_idletasks()
+                area.back_to(top)
+
+        if area is None:
+            make()
+        else:
+            # Once the new card has its final height, the view again where it was, in pixels.
+            area.still.change(make, lambda: area.back_to(top))
 
 
 def play_line(parent, ui, w, play, left, top=0):

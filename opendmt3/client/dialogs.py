@@ -20,6 +20,7 @@ from PIL import Image, ImageTk
 
 from opendmt3.core import safety
 from opendmt3.client import art, snapshot, theme, widgets
+from opendmt3.client.still import Curtain, animations, still_of
 
 log = logging.getLogger("opendmt3.launcher")
 
@@ -48,20 +49,6 @@ HEAD = 52           # a window of its own: its header (the lockup, minimize and 
 HEAD_MARK = 112     # the lockup's width in that header (its label, no version: too small a DMT3 for one)
 RISE = 14           # how far the panel rises as it appears
 FRAMES = 8          # the rise, one frame every 16 ms
-
-
-def _motion_on():
-    """False when Windows is set to show no animations (Settings > Accessibility > Animation effects)."""
-    if sys.platform != "win32":
-        return True
-    try:
-        import ctypes
-        on = ctypes.c_int(1)
-        # SPI_GETCLIENTAREAANIMATION
-        ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)
-        return bool(on.value)
-    except (AttributeError, OSError):
-        return True
 
 
 def path_breaks(font, text, width):
@@ -167,7 +154,11 @@ class Dialog:
         tk.Misc.tkraise(self.canvas)
         self._bind()
         root.update_idletasks()
-        self._draw(rise=_motion_on())
+        self._draw(rise=animations())
+        curtain = getattr(root, "opendmt3_curtain", None)
+        if curtain is not None:
+            # A window of its own, seen with its first dialog drawn in it.
+            curtain.lift()
         self._take_input()
 
     # --------------------------------------------------------------------------------------------- drawing
@@ -622,7 +613,8 @@ class Dialog:
         self._cancel_jobs()
         try:
             self.canvas.grab_release()
-            self.canvas.destroy()
+            # The page under it, seen again whole.
+            still_of(self.root).change(self.canvas.destroy)
         except tk.TclError:
             pass
         try:
@@ -806,6 +798,9 @@ def window_root(title="openDMT3", language="en", label="LAUNCHER"):
     x, y = _centre(root, width, height)
     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
     root.resizable(False, False)
+    # Seen once its first dialog is drawn (Dialog lifts it), and in any case soon.
+    root.opendmt3_curtain = Curtain(root)
+    root.after(1500, root.opendmt3_curtain.lift)
     # Shown once before a dialog is drawn, so the window has its real size to draw for.
     root.update()
     root.opendmt3_frameless = frameless(root)

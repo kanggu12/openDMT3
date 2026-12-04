@@ -1389,6 +1389,28 @@ no Windows controls, so it looks the same at every scaling. Pages fill the area 
 dialogs are drawn inside the window (`dialogs.py`), over a picture of the window made from its own widgets
 (`snapshot.py`).
 
+**Nothing half made is seen** (`still.py`). Every widget is a window of its own to Windows, drawn by itself as it is made,
+laid out and taken away: a card made again for one choice showed up to sixty pictures of itself over half a second, and
+the launcher looked as if it loaded again at every press. A change of what is in the window now runs in three steps:
+
+1. The window's picture, as it is on the screen, is laid over it (a layered window of its own that takes no input), once
+   the pressed control's own new look is drawn: a press answers at once.
+2. Under it the widgets are made, get their places (looked at until the page's height stays the same) and are drawn. A
+   page whose words are read on a thread (**Records**) waits for them 400 ms at most, and shows with them.
+3. The old picture fades out within a tenth of a second, or goes at once where Windows is set to show no animations.
+
+A step waits for whole turns of the window (`still.turn`), in which Windows' own messages are seen to and the widgets drawn;
+an idle function is no such turn, as any layout runs them all at once. Whatever goes wrong under the picture, it goes: what
+is to be done at the end runs on its own, a change lasts 1.5 s at most, and an error's dialog takes the picture away first.
+
+A change made inside another, or before the last one is drawn, belongs to the same picture. A window of its own (the
+launcher's first showing, a drop-down list, an installer's dialog) is cloaked until it is drawn; one that comes back from
+the taskbar has no picture taken before it is drawn again, and the page about the last game is made before that. Wine draws
+nothing under another window; there Windows is told to draw nothing in the window meanwhile and all of it once at the end.
+The foot's status line has the room of its three lines always, so the words over PLAY come and go and nothing else moves,
+and **Saved** stays long enough to be read. `tests/e2e/ui/flicker.sh` reads the screen itself while every choice of every page
+is pressed ([Testing](testing.md#the-layout-checks)).
+
 Slow work runs on worker threads and hands its result back through a queue the window empties every 50 ms, since only
 the window's thread may touch Tk. The window draws what changed and no more: a page's header keeps its shards for each
 page and size (`art.header_shards`), so the title comes in the same turn as the page; a resize draws the header once
