@@ -25,7 +25,7 @@
 const fs = require('fs');
 const puppeteer = require('puppeteer');
 // The layout's measure, shared with the empty server's run (empty.js).
-const {layout, gaps, layers, frame, record: recorded, compose} = require('/w/measure.js');
+const {layout, gaps, layers, frame, record: recorded, compose, edges} = require('/w/measure.js');
 // Every page again as the headless shell draws it, for the gaps inside numbers (shell.js).
 const shellGaps = require('/w/shell.js');
 
@@ -108,8 +108,8 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
   // Last, the page's frame on screen (measure.js: frame), which leaves the page at its top for its picture: the frame of
   // the site the page is on, `kind` ('players', or 'console' for the admin site's).
   const measure = async (kind = 'players') => {
-    // The layout's measure and the page's composition (measure.js: compose).
-    const over = Object.assign(await layout(page), await compose(page), {gaps: await gaps(page)});
+    // The layout's measure, the page's composition and its edges (measure.js: compose, edges).
+    const over = Object.assign(await layout(page), await compose(page), await edges(page), {gaps: await gaps(page)});
     const opened = await layers(page);
     summary.layers += opened.opened;
     const framed = await frame(page, kind);
@@ -224,7 +224,8 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
         record(lang, width, (kind === 'console' ? 'admin ' : '') + path + (who ? ' (' + who + ')' : ''), await measure(kind));
         await full(`/out/${lang}-${shot}-${width}.png`);
       };
-      // A question asked first: open, inside the screen, its question filled in; Esc closes it and nothing goes.
+      // A question asked first: open, inside the screen, its question filled in, its edges and its words on its panel's
+      // padding (measure.js: edges); Esc closes it and nothing goes.
       const question = async (what, site, path, button, fill) => {
         await page.goto(site + path, {waitUntil: 'networkidle0'});
         const before = await page.evaluate(() => document.querySelectorAll('form[data-ask]').length);
@@ -236,12 +237,13 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
           return {open: document.getElementById('ask').open, question: document.getElementById('ask-question').textContent,
                   inside: box.left >= 0 && box.right <= document.documentElement.clientWidth && box.width > 0};
         });
+        ask.edges = Object.values(await edges(page)).flat();
         await page.screenshot({path: `/out/${lang}-dialog-${what}-${width}.png`});
         await page.keyboard.press('Escape');
         await new Promise(r => setTimeout(r, 200));
         const after = await page.evaluate(() => ({open: document.getElementById('ask').open,
                                                   forms: document.querySelectorAll('form[data-ask]').length}));
-        const fine = ask.open && ask.inside && ask.question.length > 0 && !after.open && after.forms === before;
+        const fine = ask.open && ask.inside && ask.question.length > 0 && !ask.edges.length && !after.open && after.forms === before;
         summary.dialogs += 1;
         if (!fine) summary.dialog_faults += 1;
         console.log(lang, width, what + ' question', fine ? 'ok' : 'FAULT', JSON.stringify({ask, after, before}));
@@ -348,8 +350,12 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
       const made = await listed();
       // Taken away again: the last one's question, answered yes.
       await page.click('.mission-lines > li:last-child form[data-ask] button');
-      await new Promise(r => setTimeout(r, 300));
-      await Promise.all([page.waitForNavigation({waitUntil: 'networkidle0'}), page.click('#ask-yes')]);
+      // A question that did not open (something lies over its key) is a fault of this step: the mission is still listed.
+      const opened = await page.waitForSelector('#ask-yes', {visible: true, timeout: 3000}).catch(() => null);
+      if (opened) {
+        await new Promise(r => setTimeout(r, 300));
+        await Promise.all([page.waitForNavigation({waitUntil: 'networkidle0'}), page.click('#ask-yes')]);
+      }
       const gone = await listed();
       const missionFine = sent === 0 && unpicked.said && unpicked.key && !unpicked.others && numbered === '321' &&
         picked.every(p => p.open && p.find && p.inside && p.wide && p.all > p.shown && p.shown > 0 && p.song) &&

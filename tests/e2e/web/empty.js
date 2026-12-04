@@ -20,7 +20,7 @@
 // Screenshots go to /out as LANG-empty-NAME-WIDTH.png. The last line is the summary the runner reads:
 // {"pages", "sticking", "cut", "unlabelled", "menu_cut", "askew", "states", "state_faults"}.
 const puppeteer = require('puppeteer');
-const {layout, gaps, layers, frame, record, compose} = require('/w/measure.js');
+const {layout, gaps, layers, frame, record, compose, edges} = require('/w/measure.js');
 // Every page again as the headless shell draws it, for the gaps inside numbers (shell.js).
 const shellGaps = require('/w/shell.js');
 
@@ -58,9 +58,9 @@ const adminPages = ['/admin/players', '/admin/crews', '/admin/crews/missions', '
   // A page looked at: measured, shot, and one of the run's lines. `kind`: the site it is on, whose frame it must have
   // ('players', or 'console' for the admin site's).
   const look = async (lang, width, name, shown, kind = 'players') => {
-    // The layout's measure and the page's composition, then the page's floating layers opened one by one (measure.js:
+    // The layout's measure, the page's composition and its edges, then the page's floating layers opened one by one (measure.js:
     // layers).
-    const over = Object.assign(await layout(page), await compose(page), {gaps: await gaps(page)});
+    const over = Object.assign(await layout(page), await compose(page), await edges(page), {gaps: await gaps(page)});
     const opened = await layers(page);
     summary.layers += opened.opened;
     // The page's frame on screen (measure.js: frame).

@@ -4,10 +4,10 @@
 # published on that network) in English and Korean at a desktop and two phone widths, signed in on each; it fails when
 # any page sticks out past the right edge, cuts words off inside a box that hides its overflow, shows a cell of a
 # stacked row with no label at the phone width, a word of the phone menu that does not fit, a button whose words are
-# out of its middle, a number or a date broken over two lines, or a frame not its site's (measure.js), when a question
-# asked first does not fit or keep its promise, when the songs filter, the message
-# to send, the list to look at, a token shown once, an upload field, the upload or maintenance's card misbehaves, or
-# when fewer pages were looked at than there are.
+# out of its middle, a number or a date broken over two lines, two edges a few pixels apart, a card's thing off its
+# padding, or a frame not its site's (measure.js), when a question asked first does not fit or keep its promise, when
+# the songs filter, the message to send, the list to look at, a token shown once, an upload field, the upload or
+# maintenance's card misbehaves, or when fewer pages were looked at than there are.
 # Then a second server with nothing in it, its browser on the server's own network (so the server sees the server PC
 # itself: empty.js): the first-run page, the owner made, a wrong password, every page empty, the Download page without
 # an installer, the message to send with an address only that PC reaches, and a plain player, measured the same way.
@@ -137,7 +137,7 @@ cleanup
 said=()
 if [ "$PART" != empty ]; then echo "$summary"; said+=("$OUT/shoot.txt"); fi
 if [ "$PART" != full ]; then echo "$empty"; said+=("$OUT/empty.txt"); fi
-grep -hE "STICKS OUT|CUT OFF|NO LABEL|MENU CUT|BUTTON ASKEW|FAULT|KEYS|WORDS OFF THEIR KEY|TYPE|HEADING|ROWS|LEFT EDGE|SIZING|ONE THING|PAIRS|STAGE|GAPS" "${said[@]}"
+grep -hE "STICKS OUT|CUT OFF|NO LABEL|MENU CUT|BUTTON ASKEW|FAULT|KEYS|WORDS OFF THEIR KEY|TYPE|HEADING|ROWS|LEFT EDGE|SIZING|ONE THING|PAIRS|STAGE|EDGES NEAR|OFF THE PADDING|PADDING|WORDS CLOSE|RIM|GAPS" "${said[@]}"
 python3 - "$summary" "$status" "$EXPECTED_PAGES" "$EXPECTED_DIALOGS" "$EXPECTED_ROUNDS" "$empty" "$empty_status" \
   "$EXPECTED_EMPTY_PAGES" "$EXPECTED_EMPTY_STATES" "$PART" "$EXPECTED_SHELL_PAGES" "$EXPECTED_EMPTY_SHELL_PAGES" <<'PY'
 import json, sys
@@ -201,7 +201,13 @@ for what, key in (("pages stick out", "sticking"), ("pages cut words off", "cut"
                   ("pages have a field far wider than what it takes", "sizing_faults"),
                   ("pages have a box that holds one key or one fact", "single_faults"),
                   ("pages have groups side by side that end apart", "pair_faults"),
-                  ("pages have the head's stage off the bar or under another box", "stage_faults")):
+                  ("pages have the head's stage off the bar or under another box", "stage_faults"),
+                  # The edges (measure.js: edges).
+                  ("pages have two edges that run side by side a few pixels apart", "near_faults"),
+                  ("pages have a thing a few pixels off its card's padding", "inset_faults"),
+                  ("pages have a card whose first or last line is not on its padding", "padding_faults"),
+                  ("pages have words nearly touching an edge or a tag", "close_faults"),
+                  ("pages have a card whose edge is not one weight all round", "rim_faults")):
     if s.get(key, 0) + e.get(key, 0):
         problems.append("%s: %d" % (what, s.get(key, 0) + e.get(key, 0)))
 if empty_status:
@@ -253,7 +259,8 @@ held = ("nothing sticks out, no words cut off, no cell without a label or with i
         "composed: every key at its role's height and padding with its words in its middle and none stretched, the "
         "words on the type scale and no heading under its words, rows on one "
         "line, groups' words on their edge, fields as wide as what they take, no box of one thing, pairs of one "
-        "height, the stage flush and clear (at 1280, 390, 360 and the browser's 150 %)")
+        "height, the stage flush and clear; every edge on the one beside it or well apart, every card's things on its "
+        "one padding and its edge drawn all round (at 1280, 390, 360 and the browser's 150 %)")
 full_held = ("the MENU sheets pictured, Copy over plain http fine, the DJ card's pickers opened fine, "
              "%d floating layers whole and on top; the toast and the phone's menu sheet pressed; %d questions fine; %d "
              "upload fields fine; the songs filter, the message to send, the list to look at, the token shown once, "
