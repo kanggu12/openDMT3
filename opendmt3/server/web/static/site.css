@@ -35,11 +35,13 @@
   --chrome: linear-gradient(180deg, #fff 0%, #e4e8ed 40%, #f7f9fb 46.5%, #737c88 50%, #c7cdd5 57%, #b2b9c2 76%, #eef1f4 100%);
   /* The game's count digits: soft chrome, a faint horizon (the podium's places). */
   --chrome-soft: linear-gradient(180deg, #fff 0%, #f2f4f6 48%, #d9dee3 50.5%, #f3f5f7 100%);
-  /* The seam of a part with the game's cut corner (.card and its kin, below): lit from above, brightest along the top
-     and down the cut, a hairline down the sides, and a step darker along the foot (the raised plate in one pixel, as the
-     Platinum Crew site's boxes: light top, dark foot). */
-  --rim: linear-gradient(180deg, rgba(255, 255, 255, 0.17) 0, rgba(255, 255, 255, 0.075) var(--cut),
-                         rgba(255, 255, 255, 0.075) calc(100% - 1px), rgba(0, 0, 0, 0.5) calc(100% - 1px));
+  /* Room. A card has one padding, the same on its four sides as the eye sees it (from its edge to its first line's
+     capitals, from its last line or box to its foot); cards stand one distance apart, a page's sections another. Two edges
+     side by side are one line or 12 px apart at least (10 on a phone), never a few pixels: the site check measures it. */
+  --band: 58px; --pad: 24px; --lead: 20px; --gap: 20px; --apart: 36px;
+  /* The seam of a part with the game's cut corner (.card and its kin, below): one hairline round all four sides, a little
+     lighter along the top and down the cut (lit from above). A foot without it left the sides ending in nothing. */
+  --rim: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0, rgba(255, 255, 255, 0.1) var(--cut));
   /* A card is a reading surface: opaque, a faint sheen at its head (glass is for what floats over the page). */
   --plate: #191d23;
   --plate-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0, rgba(255, 255, 255, 0) 160px);
@@ -86,6 +88,8 @@ body[data-section="star"] { --accent: var(--lime); --accent-light: #8fcc12; --ac
 
 /* A finger needs room: on a touch screen every field and small key is 44 px at least. */
 @media (pointer: coarse) { :root { --ctl: 44px; --ctl-sm: 44px; } }
+/* A phone's width goes to the words: a card's padding is a step less there, its cards as far apart as anywhere. */
+@media (max-width: 760px) { :root { --band: 48px; --pad: 18px; --lead: 14px; } }
 * { box-sizing: border-box; }
 /* What a page leaves hidden stays hidden, whatever display its class gives it (a field's error under an upload, a key a
    script shows): the browser's own hiding is weaker than any class's display. */
@@ -113,7 +117,7 @@ body {
 /* Skip to the page: the keyboard's first stop, out of sight until it has the focus, then over the bar's mark. */
 .skip { position: absolute; left: 16px; top: -64px; z-index: 30; padding: 10px 16px; color: var(--chalk); background: var(--deck-top);
         box-shadow: var(--glass-rim); font-weight: 600; }
-.skip:focus { top: 8px; outline: 2px solid var(--cyan); outline-offset: 2px; text-decoration: none; }
+.skip:focus { top: 8px; outline: 2px solid var(--cyan); color: var(--chalk); text-decoration: none; }
 main:focus { outline: none; }
 /* A form sent from low on a page comes back to its own place (its action's #anchor): clear of the sticky bar. */
 [id] { scroll-margin-top: calc(var(--bar-h, 62px) + 16px); }
@@ -124,6 +128,9 @@ body.lang-ko { word-break: keep-all; overflow-wrap: anywhere; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; background: rgba(255, 255, 255, 0.07); padding: 0.05em 0.3em; }
+/* The space before a path in a sentence: the path's plate stands as far from the words as a tag does. It is the space
+   that is wide, not the plate that has a margin: a path that begins a line begins where the lines do. */
+.apart { word-spacing: 4px; }
 .muted { color: var(--ash); }
 .small { font-size: 13px; }
 h1, h2, h3 { margin: 0 0 10px; font-weight: 700; }
@@ -135,7 +142,22 @@ h3 { display: flex; align-items: center; gap: 12px; font: 400 15px/1.3 var(--wid
 body.lang-ko h3 { font: 700 15px/1.4 var(--text-face); letter-spacing: 0; text-transform: none; }
 /* A card's name kept in the game's English on a Korean page (the showcase pages' names, as the menu's): the wide capitals. */
 body.lang-ko h3[lang="en"] { font: 400 15px/1.3 var(--wide); letter-spacing: 0.04em; text-transform: uppercase; }
-:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+/* The keyboard's mark is a control's own edge, two pixels in the cyan inside its own line: never a ring a few pixels off it,
+   which is a second edge beside the first. Words alone (a link, a part's line that opens) have no edge: they take the cyan
+   and a line under them. The parts that are drawn in a shape of their own have the edge drawn by that shape (their own
+   rules, below). */
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+:is(a, summary):focus-visible { outline: none; color: var(--cyan); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+:is(a, summary):focus-visible :is(.value, .who-name, .dj-crew-name, .mission-title, .row-label, .more-name, b, strong) { color: var(--cyan); }
+:is(.chip, .folders a, .sheet-sections a, .side-nav a, .make-row > summary):focus-visible {
+  outline: 2px solid var(--cyan); color: var(--chalk); text-decoration: none; }
+/* The bar's names: the line on the bar's foot is their mark; the server's own mark has one under it. */
+.menu a:focus-visible { text-decoration: none; }
+.menu a:focus-visible::after { background: var(--cyan); }
+.brand:focus-visible { box-shadow: 0 2px 0 var(--cyan); }
+/* A picture that is a link (a stage's disc, a set's). */
+a:focus-visible > :is(img, .disc, .emblem, .badge) { outline: 2px solid var(--cyan); outline-offset: -2px; }
+a:focus-visible > :is(.disc, .badge) { border-radius: 50%; }
 
 /* ------------------------------------------------------------------------------------------------ bar */
 .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 26px; flex-wrap: wrap;
@@ -162,10 +184,11 @@ body.lang-ko h3[lang="en"] { font: 400 15px/1.3 var(--wide); letter-spacing: 0.0
 .logo .tail { display: grid; justify-items: start; gap: 3px; margin-bottom: 3px; }
 .logo .tail .s { margin-bottom: 0; }
 .logo .tail .v { font: 400 10px/1 var(--wide); font-style: normal; letter-spacing: 0.04em; color: var(--chalk); }
-.menu { display: flex; align-items: stretch; gap: 4px; }
+/* The names take the bar's whole height, so the line under the one showing lies on the bar's own foot, one line with it. */
+.menu { display: flex; align-items: stretch; align-self: stretch; gap: 4px; margin: -12px 0; }
 .menu a { position: relative; display: flex; align-items: center; padding: 8px 12px; font: 400 12px/1 var(--wide);
           letter-spacing: 0.04em; color: var(--ash); }
-.menu a::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -13px; height: 2px; background: transparent; }
+.menu a::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: transparent; }
 .menu a:hover { color: var(--chalk); text-decoration: none; }
 .menu a.on { color: var(--chalk); }
 .menu a.on::after { background: var(--accent); }
@@ -199,9 +222,9 @@ body.lang-ko .site-notice .label { font: 600 13px/1.4 var(--text-face); letter-s
 /* The notices: the page's first group, under its head (base.html), in the page's column: one opaque sheet with the
    game's cut corner and its seam as every cut part has it (the ring of .card::after below), a row each, the lamp and
    the label in a column of their own so the words of both rows start on one line. */
-.notices { position: relative; box-sizing: border-box; width: 100%; max-width: 1180px; margin: 24px auto 0; padding: 0 32px; }
+.notices { position: relative; box-sizing: border-box; width: 100%; max-width: 1180px; margin: 24px auto calc(var(--gap) - 24px); padding: 0 32px; }
 .notices-sheet { position: relative; background: var(--plate-sheen), var(--plate); }
-.notices .site-notice { background: transparent; border-bottom: 1px solid var(--seam); padding: 12px 24px; gap: 16px; }
+.notices .site-notice { background: transparent; border-bottom: 1px solid var(--seam); padding: 16px var(--pad); gap: 16px; }
 .notices .site-notice:last-child { border-bottom: 0; }
 .notices .site-notice .label { flex: 0 0 132px; }
 body.lang-ko .notices .site-notice .label { flex-basis: 56px; }
@@ -216,7 +239,6 @@ body.lang-ko .notices .site-notice .label { flex-basis: 56px; }
             clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
 body.lang-ko .menu-key { font: 600 14px/1 var(--text-face); letter-spacing: 0; }
 .menu-key:hover, .menu-key[aria-expanded="true"] { background: var(--rail-up); }
-.menu-key:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
 /* Three short lines over the word, drawn: the menu's mark beside its name. */
 .menu-key::before { content: ""; width: 12px; height: 9px; background: linear-gradient(currentColor 0 0) 0 0 / 100% 1.5px no-repeat,
                     linear-gradient(currentColor 0 0) 0 50% / 100% 1.5px no-repeat, linear-gradient(currentColor 0 0) 0 100% / 100% 1.5px no-repeat; }
@@ -229,13 +251,13 @@ body.lang-ko .menu-key { font: 600 14px/1 var(--text-face); letter-spacing: 0; }
               -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); }
 .menu-sheet::backdrop { background: transparent; }
 .sheet-sections { display: grid; margin-bottom: 18px; }
-.sheet-sections a { display: flex; align-items: center; min-height: 52px; padding: 0 4px; border-bottom: 1px solid var(--seam);
+.sheet-sections a { display: flex; align-items: center; min-height: 52px; padding: 0; border-bottom: 1px solid var(--seam);
                     font: 400 14px/1 var(--wide); letter-spacing: 0.06em; color: var(--ash); }
 .sheet-sections a:hover { color: var(--chalk); text-decoration: none; }
 /* The section showing: its words in the chalk and a short rule of its colour before them. */
 .sheet-sections a.on { color: var(--chalk); }
 .sheet-sections a.on::before { content: ""; width: 14px; height: 2px; margin-right: 10px; background: var(--accent); }
-.sheet-tools { display: grid; gap: 14px; }
+.sheet-tools { display: grid; justify-items: start; gap: 16px; }
 .sheet-tools .who { gap: 12px; }
 .sheet-tools .badge { width: 36px; height: 36px; }
 .sheet-who { display: grid; gap: 2px; }
@@ -251,7 +273,8 @@ body.lang-ko .menu-key { font: 600 14px/1 var(--text-face); letter-spacing: 0; }
          color: var(--chalk); background: rgba(16, 19, 23, 0.86); box-shadow: var(--float-rim), var(--relief);
          -webkit-backdrop-filter: var(--frost); backdrop-filter: var(--frost); overflow: visible; }
 .toast:popover-open { display: flex; }
-.toast.under { border-bottom: 1px solid var(--seam); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45); padding: 10px 8px 10px 16px; }
+/* (Its lamp and its cross end where the bar's mark and its last key do: the cross is drawn 12 px inside its key.) */
+.toast.under { border-bottom: 1px solid var(--seam); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45); padding: 10px 20px 10px 32px; }
 .toast::before { content: ""; flex: none; width: 11px; height: 7px; border-radius: 1px; transform: translateY(-1px) skewX(-24deg); box-shadow: var(--lamp-light); background: var(--lamp-net); }
 .toast.bad::before { background: var(--lamp-pink); }
 .toast-words { flex: 1; min-width: 0; margin: 0; font: 500 14px/1.4 var(--text-face); overflow-wrap: anywhere; }
@@ -260,7 +283,6 @@ body.lang-ko .menu-key { font: 600 14px/1 var(--text-face); letter-spacing: 0; }
 .toast-close { flex: none; width: 36px; height: 36px; padding: 0; border: 0; cursor: pointer; font: 400 24px/1 var(--text-face);
                color: var(--ash); background: transparent; }
 .toast-close:hover { color: var(--chalk); }
-.toast-close:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
 @media (prefers-reduced-motion: no-preference) {
   .toast:popover-open { animation: toast-in 0.18s cubic-bezier(0.2, 0.7, 0.3, 1); }
   @keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
@@ -338,34 +360,36 @@ body.lang-ko .page-head h1 { font: 700 28px/1.2 var(--text-face); letter-spacing
 /* An area of several pages (one's own account): their menu down the left on a wide screen, as the
    launcher's own menu column (the one showing on a slab with a rule of the section's colour beside its name), the page
    beside it; on a narrow screen the menu is a strip of one row under the head. */
-.side-area { display: grid; grid-template-columns: 188px minmax(0, 1fr); gap: 24px; max-width: 1180px; margin: 0 auto;
+.side-area { display: grid; grid-template-columns: 188px minmax(0, 1fr); gap: var(--gap); max-width: 1180px; margin: 0 auto;
              padding: 24px 32px 40px; }
-/* The column on a glass plate of its own, as the launcher's darker column is (its names never sit on the bare page). */
-.side-nav { position: sticky; top: calc(var(--bar-h, 62px) + 16px); align-self: start; display: grid; gap: 2px; padding: 6px;
-            background: var(--plate); box-shadow: var(--raise); }
-.side-nav a { position: relative; display: flex; align-items: center; min-height: 40px; padding: 0 14px 0 18px; color: var(--ash);
+/* The column on a plate of its own, as the launcher's darker column is (its names never sit on the bare page): its rows
+   run to the plate's own edges, so the one showing is a slab of the plate, not a box inside a box. */
+.side-nav { position: sticky; top: calc(var(--bar-h, 62px) + 16px); align-self: start; display: grid;
+            background: var(--plate); border: 1px solid rgba(255, 255, 255, 0.1); }
+.side-nav a { position: relative; display: flex; align-items: center; min-height: 44px; padding: 0 16px 0 calc(var(--pad) - 1px); color: var(--ash);
               font: 400 12px/1.2 var(--wide); letter-spacing: 0.08em; text-transform: uppercase; }
 body.lang-ko .side-nav a { font: 600 14px/1.2 var(--text-face); letter-spacing: 0; text-transform: none; }
 .side-nav a:hover { color: var(--chalk); background: var(--deck); text-decoration: none; }
 .side-nav a.on { color: var(--chalk); background: var(--deck-top); }
-.side-nav a.on::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; background: var(--accent); }
-.side-nav a:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+.side-nav a.on::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
 .side-main { min-width: 0; }
 .side-main > .card:last-child { margin-bottom: 0; }
 @media (max-width: 1000px) {
-  /* The menu as a band under the head, every name on it (none slides out of sight): a row on a tablet, a grid of four
-     on a phone; the one showing has the rule of its colour under its name. */
-  .side-area { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 0 16px 32px; }
-  .side-nav { position: static; display: flex; flex-wrap: wrap; gap: 0; margin: 0 -16px; padding: 0 8px;
-              border-bottom: 1px solid var(--seam); background: var(--field); box-shadow: none; }
+  /* The menu as a band under the head, every name on it (none slides out of sight): a row whose first name starts where the
+     cards do, a grid where a phone has four; the one showing has the rule of its colour under its name. */
+  .side-area { grid-template-columns: minmax(0, 1fr); gap: var(--gap); padding: 0 16px 32px; }
+  .side-nav { position: static; display: flex; flex-wrap: wrap; gap: 0; margin: 0 -16px; padding: 0 4px;
+              border: 0; border-bottom: 1px solid var(--seam); background: var(--field); }
   .side-nav a { flex: none; min-height: 46px; padding: 0 12px; white-space: nowrap; }
   .side-nav a:hover, .side-nav a.on { background: transparent; }
-  .side-nav a.on::before { left: 12px; right: 12px; top: auto; bottom: 0; width: auto; height: 2px; }
+  /* (Under the notices' card it stands off it, as a card would.) */
+  .notices ~ .side-area, .notices ~ * > .side-area { padding-top: 16px; }
+  .side-nav a.on::before { left: 12px; right: 12px; top: auto; bottom: -1px; width: auto; height: 2px; }
 }
 @media (max-width: 760px) {
-  .side-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0 4px; }
-  .side-nav a { justify-content: center; min-height: 44px; padding: 0 4px; text-align: center; white-space: normal; }
-  .side-nav a.on::before { left: 8px; right: 8px; }
+  .side-nav:has(> :nth-child(4)) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .side-nav:has(> :nth-child(4)) a { justify-content: center; min-height: 44px; padding: 0 4px; text-align: center; white-space: normal; }
+  .side-nav:has(> :nth-child(4)) a.on::before { left: 8px; right: 8px; }
 }
 @media (max-width: 760px) {
   .page-head-text { padding: 18px 16px 14px; }
@@ -389,13 +413,10 @@ main { flex: 1; }
   /* The member's card as an object on the dark page: a mid platinum that does not glare. */
   --k-platinum: linear-gradient(180deg, #d9dfe3 0%, #c5ccd2 46%, #b3bbc2 50%, #c1c8ce 72%, #cfd5da 100%);
 }
-/* status: the plate holding a sunken screen, its rows and figures on the screen (the cabinet's perforation faint in it),
-   shade along the screen's top inside, light caught at its foot. */
-.card.k-status .k-screen { margin: 4px -10px 0; padding: 14px 14px;
-  background: radial-gradient(circle at 2px 2px, rgba(170, 180, 191, 0.06) 0.8px, transparent 1.2px) 0 0 / 6px 6px, var(--k-screen);
-  box-shadow: inset 0 1px 0 var(--k-shade), inset 0 2px 4px rgba(0, 0, 0, 0.55), inset 0 -1px 0 var(--k-catch); }
-/* A head's plate is all screen but its edge: the screen starts at its top. */
-.card.head.k-status .k-screen { margin-top: 0; }
+/* status: the card itself is the instrument's screen, its rows and figures right on it (the cabinet's perforation faint in
+   it); no well inside a card, whose edges stood a few pixels inside the card's own. */
+.card.k-status, body.console .card.k-status { --face: var(--k-screen);
+  background: radial-gradient(circle at 2px 2px, rgba(170, 180, 191, 0.06) 0.8px, transparent 1.2px) 0 0 / 6px 6px, var(--k-screen); }
 /* member: the box stays the dark plate; the card in it is the object, in a mid platinum (the DJ card, the card's preview). */
 .card.k-member :is(.djcard, .card-preview) {
   background: radial-gradient(circle at 2px 2px, rgba(20, 28, 36, 0.08) 0.85px, transparent 1.25px) 0 0 / 8px 8px,
@@ -406,29 +427,38 @@ main { flex: 1; }
 /* (Each kind's face is said for the admin site's console too, whose cards' own face is set by a longer rule.) */
 .card.k-result, body.console .card.k-result { background: var(--k-glass);
   clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); }
-.card.k-result::after { background: linear-gradient(180deg, #3a434e 0, #20262e 30%, #20262e 100%);
+/* (As far over the glass at its top, where it is lightest, as at its foot.) */
+.card.k-result::after { background: linear-gradient(180deg, #3a434e 0, #232a32 36%);
   clip-path: polygon(evenodd, 0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 0,
                      1px 1px, 1px calc(100% - var(--cut) - 0.4142px), calc(var(--cut) + 0.4142px) calc(100% - 1px), calc(100% - 1px) calc(100% - 1px),
                      calc(100% - 1px) calc(var(--cut) + 0.4142px), calc(100% - var(--cut) - 0.4142px) 1px, 1px 1px); }
 .card.k-result :is(.score, td.num, .stat .value) { font-family: var(--wide); font-weight: 400; letter-spacing: 0.02em; }
 .card.k-result .score { color: var(--score); }
-/* list: one sheet, its name on a band across its whole top (the slots' dark) in place of a tab, rows edge to edge. */
+/* list: one sheet, its name on a band across its whole top (the slots' dark) in place of a tab, rows edge to edge. A band
+   has one height, the one a small key in it needs (12 px over and under the key): so its name stands on the card's padding,
+   on one line with the name of a card beside it. */
 .card.k-list > h3:first-child, body.console .card.k-list > h3:first-child {
-  position: static; display: flex; height: auto; margin: -22px calc(-1 * var(--pad-x)) 16px; padding: 12px var(--pad-x);
+  position: static; display: flex; box-sizing: border-box; height: auto; min-height: var(--band);
+  margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) var(--lead); padding: 10px var(--pad);
   clip-path: none; background: var(--k-band); box-shadow: inset 0 -1px 0 var(--deck-top); }
-body.console .card.k-list:has(> h3:first-child) { padding-top: 22px; }
+body.console .card.k-list:has(> h3:first-child) { padding-top: var(--pad); }
+/* A band that holds more than the name: a search, a key, how it stands, at its right end (under the name where the room runs
+   out). */
+.card.k-list > .band-head:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px 16px; min-height: var(--band); box-sizing: border-box; margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) var(--lead);
+  padding: 12px var(--pad); background: var(--k-band); box-shadow: inset 0 -1px 0 var(--deck-top); }
+.band-head > h3 { margin: 0; }
 /* info: quiet and flat, a step off the page, no light along its top; its name quiet in the ash (as large as its words:
    a name never smaller than what it names). */
 .card.k-info, body.console .card.k-info { background: var(--k-quiet); }
 .card.k-info::after { background: var(--seam); }
 .card.k-info > h3:first-child, body.console .card.k-info > h3:first-child { position: static; display: flex; height: auto;
-  margin: 0 0 14px; padding: 0; clip-path: none; background: none; color: var(--ash); }
-body.console .card.k-info:has(> h3:first-child) { padding-top: 22px; }
-/* danger: a sunken tray, darker than the page, shade along its top inside and light at its foot (lit the other way from
-   a plate); its name grey on the tray's dark; colour only on its destructive key. */
+  margin: var(--name-up, -4px) 0 16px; padding: 0; clip-path: none; background: none; color: var(--ash); }
+body.console .card.k-info:has(> h3:first-child) { padding-top: var(--pad); }
+/* danger: a sunken tray, darker than the page, a shade along its top inside, its edge one hairline; its name grey on the tray's dark; colour only on its destructive key. */
 .card.k-danger, body.console .card.k-danger { background: var(--k-screen);
-  box-shadow: inset 0 2px 0 var(--k-shade), inset 0 3px 6px rgba(0, 0, 0, 0.6), inset 0 -1px 0 var(--k-catch); }
-.card.k-danger::after { background: linear-gradient(180deg, rgba(0, 0, 0, 0.6) 0, var(--seam) var(--cut), var(--seam) 100%); }
+  box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.6); }
+.card.k-danger::after { background: var(--seam); }
 .card.k-danger > h3:first-child { color: var(--ash); }
 body.console .card.k-danger > h3:first-child { background: #1d2228; color: var(--ash); }
 /* One's own row in a list: openDMT3's blue, a flat tint (never a section's pink). */
@@ -439,10 +469,10 @@ body.console .card.k-danger > h3:first-child { background: #1d2228; color: var(-
    column of its own, the value or the control beside it, a hairline between two rows), and never a box that holds one
    key or one fact. */
 /* Two groups side by side, of one height (the taller sets the row's); one under the other below a laptop's width. */
-.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: stretch; margin-bottom: 18px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: stretch; margin-bottom: var(--gap); }
 .pair > .card, .pair > .column > .card:last-child { margin-bottom: 0; }
 /* A side of a pair that holds two groups one over the other: the lower one takes what is left of the row's height. */
-.pair > .column { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.pair > .column { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .pair > .column > .card { margin-bottom: 0; }
 .pair > .column > .card:last-child { flex: 1; }
 @media (max-width: 1000px) { .pair { grid-template-columns: minmax(0, 1fr); } }
@@ -459,7 +489,8 @@ body.console .card.k-danger > h3:first-child { background: #1d2228; color: var(-
 .row-label { margin: 0; font: 600 14px/1.5 var(--text-face); color: var(--ash); }
 .row-value { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .row-value > p { margin: 0; }
-.row-value > p + p, .row-value > p + form, .row-value > form + p { margin-top: 8px; }
+.row-value > p + p, .row-value > form + p, .row-value > * + .row-note { margin-top: 8px; }
+.row-value > * + form { margin-top: 16px; }
 /* A row whose value starts with a control of a line's height (a field, a key): the name on the control's middle, the
    control's hint or error under it moving nothing. */
 .rows > .row.ctl, .rows > .ways-form > .row.ctl { align-items: start; }
@@ -469,13 +500,16 @@ body.console .card.k-danger > h3:first-child { background: #1d2228; color: var(-
 @media (max-width: 760px) {
   .rows > .row, .rows > .ways-form > .row { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 12px 0; }
   .rows > .row:first-child { padding-top: 0; }
+  /* (The name stands over its control there, not beside it.) */
+  .rows > .row.ctl > .row-label, .rows > .ways-form > .row.ctl > .row-label { padding-top: 0; }
 }
 /* A page's head: what it is read for first, large, side by side with a hairline between, on one plate under its title
    (a line about the page above them when it has one). */
-.card.head { padding-top: 22px; padding-bottom: 22px; }
 .head .lead { margin: 0 0 18px; color: var(--ash); }
 .headline { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); row-gap: 18px; }
-.hf { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 0 24px; border-left: 1px solid var(--seam); }
+.hf { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 0 var(--pad); border-left: 1px solid var(--seam);
+      /* (The hairline is as tall as the words: from the figures' top to the label's foot, on the card's padding with them.) */
+      border-image: linear-gradient(transparent 6px, var(--seam) 6px, var(--seam) calc(100% - 6px), transparent calc(100% - 6px)) 1; }
 .hf:first-child { padding-left: 0; border-left: 0; }
 .hf .value { font: 800 28px/1.15 var(--text-face); letter-spacing: -0.01em; font-variant-numeric: tabular-nums;
              color: var(--chalk); overflow-wrap: anywhere; }
@@ -495,18 +529,41 @@ body.console .card.k-danger > h3:first-child { background: #1d2228; color: var(-
 .card > .group-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .card > .group-head h3 { margin: 0; }
 
-.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; padding: 24px 32px 40px; max-width: 1180px; margin: 0 auto; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); padding: 24px 32px 40px; max-width: 1180px; margin: 0 auto; }
+/* (The grid's own gap parts its cards, the same down and across.) */
+.grid > .card { margin-bottom: 0; }
 .grid .wide { grid-column: 1 / -1; }
 /* A column of cards in a grid cell (a DJ's page): the column as tall as the one beside it, its last card taking what is
    left, so the two columns end on one line. */
-.grid .column { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.grid .column { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .grid .column .card { margin-bottom: 0; }
 .grid .column > .card:last-child { flex: 1; }
 .narrow { max-width: 520px; margin: 32px auto; padding: 0 16px; }
 .narrow.wide-ish { max-width: 760px; }
+/* (Its first card stands as far from the notices over it as any card from another.) */
+.notices ~ .narrow { margin-top: 24px; }
 .page { padding: 24px 32px 40px; max-width: 1180px; margin: 0 auto; }
 /* A panel: gunmetal glass, a shade lighter at its head, the top-right corner cut like the game's plates. */
-.card { --pad-x: 24px; position: relative; margin-bottom: 18px; padding: 22px var(--pad-x); background: var(--plate-sheen), var(--plate); }
+.card { --face: var(--plate); position: relative; margin-bottom: var(--gap); padding: var(--pad); background: var(--plate-sheen), var(--plate); }
+/* A line of words has room of its own over its capitals and under its baseline (4 to 7 px): the first and the last thing
+   of a card give it up where they are words, so a card's padding looks the same on every side whether a line, a picture or
+   a key stands at its edge. (A paragraph's own margin has no business there either.) */
+/* (A Korean name's line is taller: it starts a pixel higher, so two cards' names side by side stand on one line.) */
+body.lang-ko h3:not([lang="en"]) { --name-up: -5px; }
+.card > h3:first-child, .card > .group-head:first-child:not(:has(.btn)) { margin-top: var(--name-up, -4px); }
+.card > :is(p:not(.alert), .facts, .rows, .headline, .stats):first-child { margin-top: -6px; }
+.card > :is(p:not(.alert), .facts, .rows, .headline, .stats, .plays, .steps, .past-months):last-child { margin-bottom: -6px; }
+/* (The page of a restart: what comes after its last line stays hidden unless the server takes too long.) */
+.server-going > .going-wait:has(+ .going-slow[hidden]) { margin-bottom: -6px; }
+/* (The same for what a part of the card holds: the screen's words, the last part under its hairline.) */
+.card > .k-screen:first-child > :is(p:not(.alert), .headline, .stats):first-child, .card > h3:first-child + .k-screen > :is(p:not(.alert), .headline, .stats):first-child { margin-top: -6px; }
+.card > :is(.k-screen, .sub-part):last-child > :is(p:not(.alert), .headline, .stats):last-child { margin-bottom: -6px; }
+.card > .sub-part:last-child > .table:last-child { margin-bottom: calc(-1 * var(--pad)); }
+.card > .sub-part:last-child > .table:last-child tr:last-child td { padding-bottom: calc(var(--pad) - 4px); }
+.card > p:last-child:has(> .btn) { margin-bottom: 0; }
+.card > .rows:first-child:has(> .row.ctl:first-child) { margin-top: 0; }
+.card > .rows:last-child:has(> .row:last-child :is(.btn, input, select, .field-slot, .invite-code)) { margin-bottom: 0; }
+.card > .rows:has(> .row.said:first-child > .row-acts), .tile-rows > .rows:has(> .row:nth-child(-n+2) .row-acts) { margin-top: 0; }
 /* The game's cut corner, one shape for every part that has it (a card, the podium's plates, a dialog's panel, a
    player's picture: players.css): the part is clipped to it (--cut, the corner's size), and its seam is a ring of
    1 px drawn by the same shape over the part (::after: the shape less the one 1 px inside it, even-odd). So one line
@@ -520,23 +577,31 @@ body.console .card.k-danger > h3:first-child { background: #1d2228; color: var(-
   clip-path: polygon(evenodd, 0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%, 0 0,
                      1px 1px, 1px calc(100% - 1px), calc(100% - 1px) calc(100% - 1px),
                      calc(100% - 1px) calc(var(--cut) + 0.4142px), calc(100% - var(--cut) - 0.4142px) 1px, 1px 1px); }
+/* A plate that is a link, with the keyboard on it: the ring two pixels, in the cyan. */
+.plate:focus-visible { text-decoration: none; color: var(--chalk); }
+.plate:focus-visible::after { background: var(--cyan);
+  clip-path: polygon(evenodd, 0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%, 0 0,
+                     2px 2px, 2px calc(100% - 2px), calc(100% - 2px) calc(100% - 2px),
+                     calc(100% - 2px) calc(var(--cut) + 0.83px), calc(100% - var(--cut) - 0.83px) 2px, 2px 2px); }
 .dj-name { font: 700 28px/1.15 var(--text-face); margin: 0; }
 body.lang-en .dj-name { font: 400 28px/1.15 var(--wide); }
 .cardline { display: flex; gap: 12px; align-items: baseline; margin: 14px 0 6px; }
 .cardline .label { color: var(--ash); font-size: 13px; }
 .cabinets { list-style: none; margin: 0; padding: 0; }
-.cabinets li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--seam); }
+.cabinets li { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--seam); }
 .cabinets li:last-child { border-bottom: 0; }
 .dot { flex: none; width: 11px; height: 7px; border-radius: 1px; transform: translateY(-1px) skewX(-24deg); box-shadow: var(--lamp-light); background: var(--lamp-quiet); box-shadow: none; }
 .dot.on { background: var(--lamp-net); box-shadow: var(--lamp-light); }
 .addr { font-family: ui-monospace, Consolas, monospace; font-size: 13px; color: var(--ash); }
 .state { margin-left: auto; }
 .plays { list-style: none; margin: 0; padding: 0; }
-.plays li { display: grid; grid-template-columns: 1fr auto auto; column-gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--seam); }
-.plays li:last-child { border-bottom: 0; }
+.plays li { display: grid; grid-template-columns: 1fr auto auto; column-gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--seam); }
+.plays li:first-child { padding-top: 0; }
+.plays li:last-child { padding-bottom: 0; border-bottom: 0; }
+.card > .plays:last-child:has(> li:last-child > :is(.judged, .stages)) { margin-bottom: 0; }
 .plays .song { font-weight: 600; overflow-wrap: anywhere; }
 /* A name of Hangul whole on its line, on the English pages too. */
-.plays .muted { grid-column: 1; font-size: 13px; word-break: keep-all; }
+.plays .muted { grid-column: 1; margin-top: 2px; font-size: 13px; line-height: 22px; word-break: keep-all; }
 /* A DJ's name in one piece. */
 .plays .muted a { white-space: nowrap; }
 .plays .score { grid-column: 2; grid-row: 1 / span 2; align-self: center; font: 800 17px/1 var(--text-face);
@@ -544,8 +609,9 @@ body.lang-en .dj-name { font: 400 28px/1.15 var(--wide); }
 /* A new record's gain over the best it beat, small under its score. */
 .plays .gain { display: block; margin-top: 5px; text-align: right; font: 600 12px/1 var(--text-face);
                font-variant-numeric: tabular-nums; color: var(--ash); }
-/* NEW before a play's chart, the tag's own colours on the muted line. */
-.plays .muted .tag { vertical-align: 1px; }
+/* NEW before a play's chart, the tag's own colours on the muted line: its plate clear of the title over it and of the words
+   after it. */
+.plays .muted .tag { margin-right: 8px; vertical-align: 1px; }
 /* What the game's result screen says of a play, before its score: the trophy, then the rank in the colour the game draws
    its letter in (S gold, A pink, B blue, C quiet), its pluses small at its shoulder. */
 .won { display: inline-grid; grid-template-columns: 16px 36px; align-items: center; column-gap: 8px; white-space: nowrap; }
@@ -575,7 +641,7 @@ body.lang-en .dj-name { font: 400 28px/1.15 var(--wide); }
 .tag.mark-all_combo { color: var(--ink); background: var(--gold); }
 .tag.mark-perfect_play { color: var(--ink); background: linear-gradient(90deg, #ffd23a, #ff7ab8 55%, #7fd4ff); }
 /* How a play's notes were judged: one thin bar under its line, each judgement its share, in the game's order. */
-.judged { grid-column: 1; display: flex; gap: 1px; height: 4px; max-width: 260px; margin-top: 7px; }
+.judged { grid-column: 1; display: flex; gap: 1px; height: 4px; max-width: 260px; margin-top: 8px; }
 .judged i { flex: 1 1 0; min-width: 2px; }
 .judged .max { background: #ffd23a; }
 .judged .cool { background: #5fd86a; }
@@ -583,31 +649,31 @@ body.lang-en .dj-name { font: 400 28px/1.15 var(--wide); }
 .judged .miss { background: #8a6bd8; }
 .judged .break { background: #e2477f; }
 /* A CLUB set's stages: their discs in a row, each a way to its song. */
-.stages { display: inline-flex; gap: 4px; }
+.stages { display: inline-flex; gap: 4px; vertical-align: middle; }
 .table td .stages a:not(.btn)::after { content: none; }
-.plays .stages { grid-column: 1; margin-top: 6px; }
+.plays .stages { grid-column: 1; margin-top: 8px; }
 .stages img, .stages .disc { display: block; width: 32px; height: 32px; }
 /* A song's disc, and the ring in its place without its picture. */
 .disc { display: block; flex: none; }
 .disc.none { box-sizing: border-box; border: 1px solid var(--slot-edge); border-radius: 50%; background: radial-gradient(circle, var(--slot-edge) 0 16%, transparent 17%); }
 /* Two boards side by side: the widest DJ name, its figures and the day on one line within the card. */
 @media (min-width: 761px) {
-  .charts:not(.set) .board td, .charts:not(.set) .board th { padding-left: 7px; padding-right: 7px; }
-  .charts:not(.set) .board .place { width: 32px; }
-  .charts:not(.set) .card .table.board { width: calc(100% + 14px); margin-left: -7px; margin-right: -7px; }
+  .charts:not(.set) .board :is(td, th) { padding-left: 7px; padding-right: 7px; }
+  .charts:not(.set) .board :is(td, th):first-child { width: 32px; padding-left: 0; }
+  .charts:not(.set) .board :is(td, th):last-child { padding-right: 0; }
 }
 /* A set's board is the page's one, across it. */
 .charts.set { grid-template-columns: minmax(0, 1fr); }
 /* On a phone a chart's board gives its width to the DJ names: a narrow place, no arrow after a name. */
 @media (max-width: 480px) {
-  .charts .board .place, .charts .board th:first-child { width: 28px; }
+  .charts .board :is(.place, th:first-child) { width: 26px; }
   .charts .board td > a { overflow-wrap: anywhere; }
   .charts .board td > a:not(.btn)::after { content: none; }
   .charts .board .won { grid-template-columns: 16px 32px; column-gap: 6px; }
   .charts.set .board .score { font-size: 14px; }
 }
-@media (max-width: 380px) { .charts .board td > a { font-size: 14px; } .charts .board td, .charts .board th { padding-left: 4px; padding-right: 4px; }
-  .charts .card .table.board { width: calc(100% + 8px); margin-left: -4px; margin-right: -4px; }
+@media (max-width: 380px) { .charts .board td > a { font-size: 14px; }
+  .charts .board :is(td, th):not(:first-child, :last-child) { padding-left: 4px; padding-right: 4px; }
   .charts.set .board td > a, .charts.set .board .score { font-size: 13px; } }
 @media (max-width: 760px) {
   /* On a phone the rank stands under the score, and the title and its line keep the width. */
@@ -617,7 +683,7 @@ body.lang-en .dj-name { font: 400 28px/1.15 var(--wide); }
                 grid-template-columns: 16px auto; }
 }
 /* Under a list cut at its limit: how many it shows of how many. */
-.cut { margin: 10px 0 0; }
+.cut { margin: 16px 0 0; }
 .steps { padding-left: 20px; }
 .steps li { margin-bottom: 8px; }
 
@@ -630,13 +696,26 @@ body.lang-en .dj-name { font: 400 28px/1.15 var(--wide); }
        transition: background-color var(--quick), color var(--quick), filter var(--quick), transform var(--quick); }
 .btn:hover { background: linear-gradient(180deg, #4a5461, var(--rail-up)); color: #fff; text-decoration: none; }
 .btn:active { transform: translateY(1px); }
-.btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: -3px; }
+/* (Its edge runs down its cut corners too: a ring of the key's own shape.) */
+.btn { position: relative; }
+.btn:focus-visible { outline: none; color: var(--chalk); text-decoration: none; }
+.btn:focus-visible::after { content: ""; position: absolute; inset: 0; background: var(--cyan);
+  clip-path: polygon(evenodd, 8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px, 8px 0,
+                     8.8px 2px, 2px 8.8px, 2px calc(100% - 2px), calc(100% - 8.8px) calc(100% - 2px), calc(100% - 2px) calc(100% - 8.8px),
+                     calc(100% - 2px) 2px, 8.8px 2px); }
+/* The leaning keys (the tabs, the languages, MENU, the admin site's bar) the same, by their lean. */
+.tabs a { --lean: 10px; } .langs a { --lean: 5px; } .menu-key { --lean: 6px; } .console .menu a { --lean: 8px; }
+:is(.tabs a, .langs a, .menu-key, .console .menu a) { position: relative; }
+:is(.tabs a, .langs a, .menu-key, .console .menu a):focus-visible { outline: none; text-decoration: none; }
+:is(.tabs a, .langs a, .menu-key, .console .menu a):focus-visible::after { content: ""; display: block; position: absolute; inset: 0; height: auto;
+  background: var(--cyan); clip-path: polygon(evenodd, var(--lean) 0, 100% 0, calc(100% - var(--lean)) 100%, 0 100%, var(--lean) 0,
+                     calc(var(--lean) + 1.4px) 2px, 2.8px calc(100% - 2px), calc(100% - var(--lean) - 1.4px) calc(100% - 2px),
+                     calc(100% - 2.8px) 2px, calc(var(--lean) + 1.4px) 2px); }
 /* A Korean key's words a little apart: the text face's space (a fifth of the letter) all but vanishes between two
    Hangul blocks in a key's bold at 14 px, and "화면 보기" reads as one word at a desktop's scale. */
 body.lang-ko .btn { word-spacing: 0.1em; }
 .btn.primary { color: #fff; background: var(--blue); }
 .btn.primary:hover { color: #fff; background: var(--blue); filter: brightness(1.12); }
-.btn.primary:focus-visible { outline-color: var(--accent-ink); }
 /* Keys by their role, one height and one side padding each on every page of both sites (the site check holds them): a
    main key and an ordinary one at a page's controls' height, a small one at a table row's; each as wide as its words
    and its padding (never stretched across its card or its row, on a phone too). */
@@ -693,6 +772,11 @@ body.lang-ko .btn { word-spacing: 0.1em; }
    slot's line (past the field's label when it has one), the field's hint or error under the slot. */
 .form.line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
 .form.line > .field { flex: 0 1 auto; min-width: 0; }
+/* The key stands beside the slot, not past the words under it: the words run on under the key. */
+@media (min-width: 761px) {
+  .form.line > .field:is(.w-id, .w-pass, .w-num, .w-short, .w-name) { flex: 0 1 var(--w); }
+  .form.line > .field > .field-hint { width: max-content; max-width: 32em; }
+}
 .form.line > .btn { flex: none; }
 .form.line:has(> .field > .label) > .btn { margin-top: 24px; }
 .form.line > .line-words { flex: 1 1 240px; margin: 0; align-self: center; }
@@ -701,6 +785,8 @@ body.lang-ko .btn { word-spacing: 0.1em; }
 /* The form's own keys under its fields: the main one first, 24 px under the last field (16 + 8). */
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 8px; }
 .form-actions > form { margin: 0; }
+/* On a phone the two wide ones take the card's width: 2 px short of it, they stood off the card's edge by a hair. */
+@media (max-width: 480px) { .field:is(.w-pass, .w-name) { --w: 100%; } }
 @media (max-width: 760px) {
   .form.row { display: grid; }
   /* Stacked, a tick needs no label's room above it (the row it lined up with is gone). */
@@ -758,23 +844,20 @@ textarea[readonly] { min-height: 0; overflow-y: hidden; }
    the sign-in's), a unit. The field keeps room for them, so its words never run under them. */
 .field-slot { position: relative; display: block; min-width: 0; }
 .field-slot.keyed > :is(input, textarea) { padding-right: 82px; }
-.field-slot.keyed.two > input { padding-right: 112px; }
+.field-slot.keyed.two > input { padding-right: 92px; }
 .field-slot.marked > input { padding-left: 40px; }
 .field-slot.marked > input.lg { padding-left: 44px; }
 .field-slot.united > input { padding-right: 56px; }
-/* A key inside a slot: small quiet metal with the keys' lean (two corners cut), 5 px in from the slot's edge. */
-.slot-key { position: absolute; top: 5px; bottom: 5px; right: 5px; display: inline-flex; align-items: center; justify-content: center;
-            min-width: 64px; padding: 0 10px; border: 0; margin: 0; font: 600 12px/1 var(--text-face); white-space: nowrap;
-            color: var(--ash); background: var(--rail); cursor: pointer;
-            clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
+/* A key inside a slot is a part of the slot, not a box in it: the slot's whole height between its edges, parted from what
+   is typed by one line of the slot's own edge. */
+.slot-key { position: absolute; top: 1px; bottom: 1px; right: 1px; display: inline-flex; align-items: center; justify-content: center;
+            min-width: 64px; padding: 0 12px; border: 0; border-left: 1px solid var(--slot-edge); margin: 0;
+            font: 600 12px/1 var(--text-face); white-space: nowrap; color: var(--ash); background: transparent; cursor: pointer;
             transition: color var(--quick), background-color var(--quick); }
-.slot-key:hover, .slot-key.on, .slot-key[aria-pressed="true"] { color: var(--chalk); background: var(--rail-up); }
-.slot-key:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
-.slot-key:disabled { color: var(--faint); background: var(--slot-off); cursor: not-allowed; }
-/* A key inside a text area stands at its top right. */
-.field-slot.keyed > textarea + .slot-key { bottom: auto; height: 32px; }
+.slot-key:hover, .slot-key.on, .slot-key[aria-pressed="true"] { color: var(--chalk); background: var(--rail); }
+.slot-key:disabled { color: var(--faint); background: transparent; border-left-color: var(--slot-off-edge); cursor: not-allowed; }
 /* Two keys at the end (a stepper's minus and plus): square, side by side. */
-.slot-key.step { min-width: 0; width: 32px; padding: 0; font: 600 17px/1 var(--text-face); }
+.slot-key.step { min-width: 0; width: 40px; padding: 0; font: 600 17px/1 var(--text-face); }
 .slot-key.step.minus { right: 41px; }
 /* A unit after a number (MB, points): the hint's ink at the slot's right end, not a key. */
 .field-slot > .unit { position: absolute; top: 0; bottom: 0; right: 12px; display: flex; align-items: center; color: var(--hint);
@@ -825,7 +908,7 @@ input[type="radio"] { border-radius: 50%; }
 :is(input[type="checkbox"], input[type="radio"]):hover:not(:disabled) { border-color: #8a95a1; }
 input[type="checkbox"]:checked { background-color: var(--accent-fill); background-image: var(--tick); border-color: var(--accent-fill); box-shadow: none; }
 input[type="radio"]:checked { border-color: var(--accent-fill); background-image: radial-gradient(circle, var(--accent-fill) 0 4px, transparent 4.5px); }
-:is(input[type="checkbox"], input[type="radio"]):focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+:is(input[type="checkbox"], input[type="radio"]):focus-visible { outline: none; border-color: var(--cyan); box-shadow: inset 0 0 0 1px var(--cyan); }
 :is(input[type="checkbox"], input[type="radio"]):disabled { background-color: var(--slot-off); border-color: var(--slot-off-edge); box-shadow: none; cursor: not-allowed; }
 input[type="checkbox"]:checked:disabled { background-color: var(--rail-up); border-color: var(--rail-up); }
 
@@ -843,7 +926,7 @@ input[type="checkbox"]:checked:disabled { background-color: var(--rail-up); bord
 .switch[aria-checked="true"] .track { background: var(--accent-fill); border-color: var(--accent-fill); box-shadow: none; }
 .switch[aria-checked="true"] .track::after { left: 21px; background: var(--accent-ink); }
 .switch:focus-visible { outline: none; }
-.switch:focus-visible .track { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.switch:focus-visible .track { border-color: var(--cyan); box-shadow: inset 0 0 0 1px var(--cyan); }
 .switch:disabled { color: var(--faint); cursor: not-allowed; }
 .switch:disabled .track { background: var(--slot-off); border-color: var(--slot-off-edge); }
 @media (prefers-reduced-motion: reduce) { .switch .track, .switch .track::after { transition: none; } }
@@ -864,28 +947,30 @@ details > summary::before { content: ""; flex: none; width: 10px; height: 10px; 
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23aab4bf' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat center / 10px 7px;
   rotate: -90deg; }
 details[open] > summary::before { rotate: 0deg; }
-details > summary:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { details > summary::before { transition: none; } }
 /* An upload's row: the drop box and its key, the key in the box's middle (the box has no label above it). */
 .form.row.upload > .btn { margin-top: 0; align-self: center; }
+.form.row.upload + .field-error { margin-top: 12px; }
 /* A form sent and waiting for its answer: its fields quiet and still. */
 .is-sent :is(input, select, textarea) { color: var(--faint); pointer-events: none; }
 /* A key beside a field (Open beside a path, Rename beside a name): one height with it. */
-.inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+.inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
 /* Older and newer pages of a long list, under it. The page's number in a slot of its own between the two keys, its words
    in its middle: the keys stand where they stood as the number grows ("Page 9", "Page 10"), and stand apart by the
    slot, not by however wide its words are (a gap of their width was off the spacing's scale). */
-.pages { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 14px; }
+.pages { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 20px; }
 .pages > span { min-width: 64px; text-align: center; }
 /* A line that says something about the page (what may want a look, a page's own state): on a glass strip, a lit lamp
    in the colour it means before its words (amber: look; lime: done; pink: refused), never a stripe down its side. */
-.alert { display: flex; align-items: baseline; gap: 10px; background: var(--plate); box-shadow: var(--raise); padding: 11px 14px;
-         margin: 0 0 16px; }
+.alert { display: flex; align-items: baseline; gap: 10px; background: var(--plate); border: 1px solid rgba(255, 255, 255, 0.1);
+         padding: 13px 18px; margin: 0 0 var(--gap); }
 .alert::before { content: ""; flex: none; width: 11px; height: 7px; border-radius: 1px; transform: translateY(-1px) skewX(-24deg); box-shadow: var(--lamp-light); background: var(--lamp-amber); }
+/* On a phone the way to mend it has a line of its own under the words, not a narrow column beside them. */
+@media (max-width: 760px) { .alert:has(> a:last-child) { display: grid; grid-template-columns: 11px minmax(0, 1fr); gap: 4px 10px; } .alert > a:last-child { grid-column: 2; } }
 .alert.ok::before { background: var(--lamp-net); }
 .alert.bad::before { background: var(--lamp-pink); }
 /* Tabs lean like the mode bar on the game's mode select. */
-.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--gap); }
 /* A tab's words are stepped by the face (a tab names a figure: Best 30 average), their line a pixel lower in the box
    than its middle (10 px over, 8 under): geometricPrecision lays their baseline a pixel higher, and this keeps them
    where the default put them. */
@@ -900,28 +985,34 @@ body.lang-ko .tabs a { font: 600 13px/1 var(--text-face); text-transform: none; 
 .tabs.modes a.on.mode-0 { color: var(--ink); background: var(--lime); }
 .tabs.modes a.on.mode-1 { color: var(--ink); background: var(--pink); }
 .table { width: 100%; border-collapse: collapse; }
-/* In a group the table's words start on the group's own edge, as its rows' and its lines' do: the table runs into the
-   group's padding by its cells' own (10 px), so its rules and a row's wash reach a little past the words. */
-.card .table { width: calc(100% + 20px); margin-left: -10px; margin-right: -10px; }
+/* In a group the table stands on the group's own padding, its words and its rules both: its first column has no room
+   before it and its last none after it. Its first line of names starts where its heading's do, and a table that ends its
+   card ends on the card's foot, its last row's words the padding from it. */
+.table :is(th, td):first-child { padding-left: 0; }
+.table :is(th, td):last-child { padding-right: 0; }
+.card > :is(.form, .form-actions, .btn, .stats, .setting-sheet, .log-filter) + .table { margin-top: 24px; }
 .table th { text-align: left; font: 400 11px/1.4 var(--wide); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ash);
-            padding: 8px 10px; border-bottom: 1px solid var(--seam); }
+            padding: 0 10px 10px; border-bottom: 1px solid var(--seam); }
 body.lang-ko .table th { font: 600 12px/1.4 var(--text-face); text-transform: none; letter-spacing: 0; }
-.table td { padding: 10px; border-bottom: 1px solid var(--seam); vertical-align: middle; }
+.table td { padding: 12px 10px; border-bottom: 1px solid var(--seam); vertical-align: middle; }
 /* A table's columns are as wide as their longest word in Korean too: the Korean page's own rule (body.lang-ko, break
    anywhere) let a column be squeezed under a word, and "system" broke into "syste" and "m". A cell whose long name
    may break anywhere says so itself (.token-name, a request's path), and :where() keeps this rule under theirs. */
 :where(body.lang-ko) .table :is(th, td) { overflow-wrap: break-word; }
 .table tr:last-child td { border-bottom: 0; }
+.card > .table:last-child { margin-bottom: calc(-1 * var(--pad)); }
+.card > .table:last-child tr:last-child td { padding-bottom: calc(var(--pad) - 4px); }
 .table tr.off td { color: var(--faint); }
 /* A row's actions side by side at its right end. The cell stays a table cell (as a flex box it stood apart from the row,
    and the row's rule stepped up under it); its forms and links line up inside it and wrap when the room runs out. */
 .table .actions { text-align: right; }
-.table .actions > * { vertical-align: middle; margin: 3px 0 3px 6px; }
+.table .actions > * { vertical-align: middle; margin: 4px 0 4px 8px; }
+.table .actions > :first-child { margin-left: 0; }
 /* A form stands beside the row's other actions, not on a line of its own. A link that is a button keeps its own box:
    .btn sets its words in its middle as a flex box, and as a plain inline block they rose to its top. */
 .table .actions > form { display: inline-block; }
 /* A tag is one word or two on one line (a scope's "Read and write" broke in two inside its own chip). */
-.tag { display: inline-block; font: 400 11px/1.5 var(--wide); letter-spacing: 0.06em; padding: 1px 8px; margin-right: 4px;
+.tag { display: inline-block; font: 400 11px/1.5 var(--wide); letter-spacing: 0.06em; padding: 1px 8px; margin-right: 8px;
        color: var(--accent-ink); background: var(--accent-fill); white-space: nowrap; }
 /* A tag in Korean words: the text face, bold, a step up (its syllables are drawn larger than the wide capitals). */
 body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter-spacing: 0; }
@@ -933,14 +1024,22 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 /* Places and scores line up as columns of digits. */
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .table th.num { text-align: right; }
-.board .place { width: 44px; font: 800 15px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--ash); }
+.board :is(.place, th:first-child) { width: 40px; text-align: left; }
+.board .place { font: 800 15px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--ash); }
 .board .score, .songs .score { font: 800 15px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--chalk); }
 .board tr.p1 .place { color: var(--gold); }
 .board tr:is(.p2, .p3) .place { color: var(--silver); }
-/* My row: the section's colour as a faint wash and on my place (no bar down its side: the "You" tag says it). */
 /* One's own row: openDMT3's own blue (one's own, never a colour that reads as a refusal or a section's), a faint wash
-   and the place in it; its tag says You. */
-.table tr.me td { background: rgba(42, 95, 240, 0.14); }
+   and the place in it; its tag says You. The wash is the card's, from edge to edge (the first and the last cell carry it
+   over the card's padding), while the row's words stay on the padding. */
+.table { --mine: rgba(42, 95, 240, 0.14); }
+.table tr.me td { background: var(--mine); }
+/* (The wash's own edges part the rows there: no hairline beside them.) */
+.table :is(tr.me, tr:has(+ tr.me)) > :is(td, th), .table:has(> tbody > tr.me:first-child) > thead th { border-bottom-color: transparent; }
+.card .table tr.me td:first-child { box-shadow: calc(-1 * var(--pad)) 0 0 var(--mine); }
+.card .table tr.me td:last-child { box-shadow: var(--pad) 0 0 var(--mine); }
+/* (The last row's room is shared over and under its words: the wash runs on to the card's foot.) */
+.card > .table:last-child tr.me:last-child td { padding-top: calc((var(--pad) + 8px) / 2); padding-bottom: calc((var(--pad) + 8px) / 2); }
 .table tr.me .place { color: var(--blue-hi); }
 .tag.you { color: #fff; background: var(--blue); }
 .table tr.quiet td { color: var(--faint); }
@@ -948,15 +1047,18 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .table a { color: var(--chalk); font-weight: 600; }
 /* A name or a title that opens its page says so without a pointer to show it (on a phone too): a small chevron after
    it, quiet. Keys and the headers' sorting are not such links. */
+/* (With the space between the two words, 8 px from the arrow or the name.) */
+.table td :is(a ~ .tag, a + .muted) { margin-left: 4px; }
+.table td a ~ code { margin-left: 6px; }
 .table td a:not(.btn)::after { content: "\203A"; margin-left: 6px; color: var(--faint); font-weight: 400; }
 .table a:hover { color: var(--accent); }
 /* The first three on metal plates; the place in the game's big chrome digits, the first one lit. */
-.podium { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 14px; margin-bottom: 18px; }
-.plate { position: relative; display: flex; align-items: center; gap: 16px; padding: 18px 20px; color: var(--chalk);
+.podium { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: var(--gap); margin-bottom: var(--gap); }
+.plate { position: relative; display: flex; align-items: center; gap: 16px; padding: 20px var(--pad); color: var(--chalk);
          background: var(--plate-sheen), var(--plate); }
 .plate:hover { text-decoration: none; background: var(--plate-sheen), #1e232a; }
-.plate.place-1::after { background: linear-gradient(180deg, #ffe9a6 0, var(--gold-rim) var(--cut), var(--gold-rim) calc(100% - 1px), #6e5310 calc(100% - 1px)); }
-.plate:is(.place-2, .place-3)::after { background: linear-gradient(180deg, #e9eef2 0, var(--silver-rim) var(--cut), var(--silver-rim) calc(100% - 1px), #4c545d calc(100% - 1px)); }
+.plate.place-1::after { background: linear-gradient(180deg, #ffe9a6 0, var(--gold-rim) var(--cut)); }
+.plate:is(.place-2, .place-3)::after { background: linear-gradient(180deg, #e9eef2 0, var(--silver-rim) var(--cut)); }
 .plate .numeral { font: 800 56px/1 var(--text-face); background: var(--chrome-soft); -webkit-background-clip: text; background-clip: text;
                   color: transparent; filter: drop-shadow(0 0 1px rgba(20, 24, 29, 0.95)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6)); }
 .plate.place-1 .numeral { font-size: 64px; background: var(--gold-face); -webkit-background-clip: text; background-clip: text; }
@@ -968,7 +1070,7 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .plate .total.level { display: inline-flex; align-items: center; gap: 10px; color: var(--chalk); }
 .plate .total.level .gem { width: 18px; height: 18px; }
 /* A DJ in a ranking's row with their icon (half the game's size) before the name, on the row's middle. */
-.dj-cell { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.dj-cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .row-icon { display: block; flex: none; width: 52px; height: 32px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
 /* A level in a row: its gem and number, the way to the next level as a short meter, and the share. */
 .level-cell { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; vertical-align: middle; }
@@ -977,8 +1079,11 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .level-n { display: inline-flex; align-items: center; gap: 8px; font: 700 15px/1 var(--text-face); font-variant-numeric: tabular-nums; }
 .level-cell .meter.level { width: 64px; margin-top: 0; }
 .level-share { font: 600 13px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--ash); }
-/* The reader's own plate says so in words (the table's "You" tag), beside the name. */
-.plate .name .tag { vertical-align: 3px; margin: 0 0 0 6px; }
+/* The reader's own plate says so in words (the table's "You" tag), beside the name, or under it from its own edge. */
+/* With an emblem before it the name has less room: the parts a little closer, so ten wide letters stay on one line. */
+.plate:has(> .emblem) { gap: 12px; }
+.plate .name:has(> .tag) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.plate .name > .tag { margin: 0; }
 /* A crew's emblem (templates/_emblem.html): the game's picture of it, a plate with its pattern drawn over it, on a
    square tile of the size its place needs (--size: 24 px on a line of words, 28 to 32 in a list's row, 48 on a plate, 96
    on the crew's head), its edge a 1 px line of light drawn over the picture; without the pictures, the crew name's
@@ -993,9 +1098,9 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 /* A crew named in a line or a row (Home's facts, the crews' ranking): its emblem, then its name on the emblem's middle. */
 .crew-cell { display: inline-flex; align-items: center; gap: 10px; min-width: 0; vertical-align: middle; }
 .crew-cell > span { min-width: 0; overflow-wrap: anywhere; }
-.search { display: flex; gap: 8px; margin-bottom: 18px; max-width: 520px; }
+.search { display: flex; gap: 12px; margin-bottom: var(--gap); max-width: 520px; }
 /* How many songs the filter shows, right under the box. */
-.song-count { margin: 0 0 12px; }
+.song-count { margin: 0 0 16px; }
 /* A row the filter hides stays hidden whatever else sets its display. */
 .table tr[hidden] { display: none; }
 /* The Download page: two groups side by side at one height (.pair), the installer (its key, then its facts as rows)
@@ -1010,7 +1115,7 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .search .slot { flex: 1; }
 .songs .by { display: block; color: var(--ash); font-size: 12px; font-weight: 400; }
 /* Two boards a row at most: each needs room for a name, a score and a date on one line. */
-.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 18px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: var(--gap); }
 /* A moment in a table's cell (every cell that shows one is .when) stays whole: its column grows to hold it rather than
    break it (Korean pages let a word break anywhere it must: a moment is not such a word). */
 .board td.when, .table td.when { white-space: nowrap; }
@@ -1023,13 +1128,22 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
    inside, the icon's window and the title's band as the game draws them, the number of one's own card in five groups of
    four (all but its end hidden), then the DJ's name and level at its foot. No crest and no logo. */
 .djcard { position: relative; box-sizing: border-box; display: grid; grid-template-rows: auto 1fr auto; row-gap: 8px;
-          width: 360px; max-width: 100%; aspect-ratio: 1.59; padding: 16px 18px; margin-bottom: 16px; border-radius: 12px;
+          width: 360px; max-width: 100%; aspect-ratio: 1.59; padding: 16px 18px; margin-bottom: 20px; border-radius: 12px;
           overflow: hidden; color: var(--platinum-ink);
           background: radial-gradient(circle at 2px 2px, rgba(20, 28, 36, 0.07) 0.85px, transparent 1.25px) 0 0 / 8px 8px,
                       radial-gradient(circle at 6px 6px, rgba(20, 28, 36, 0.07) 0.85px, transparent 1.25px) 0 0 / 8px 8px,
                       var(--platinum);
-          box-shadow: inset 0 1px 0 #ffffff, inset 0 -1px 0 rgba(60, 70, 80, 0.35), 0 0 0 1px var(--platinum-rim),
+          box-shadow: inset 0 0 0 1px var(--platinum-rim), inset 0 2px 0 #ffffff, inset 0 -2px 0 rgba(60, 70, 80, 0.35),
                       0 12px 26px -12px rgba(0, 0, 0, 0.75); }
+/* One's own DJ alone across the home page (nothing played on this server yet): what there is to know stands beside the
+   card, from its top to its foot, not under it with an empty half at the right. */
+@media (min-width: 761px) {
+  .card.dj.wide { display: grid; grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; column-gap: calc(28px + 8px); }
+  .card.dj.wide > h3 { grid-column: 1 / -1; }
+  .card.dj.wide > .djcard { grid-area: 2 / 1 / span 3 / auto; margin-bottom: 0; }
+  .card.dj.wide > :is(.facts, .muted, .cut) { grid-column: 2; margin-top: 0; }
+  .card.dj.wide > .cut { grid-row: 4; margin-bottom: 0; }
+}
 /* Without the game's pictures (a server not given them): the comment alone on the card, its words in the card's ink. */
 .djcard .mc-face { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
 .dj-frame, .dj-plate { position: relative; display: block; flex: none; border-radius: 4px; overflow: hidden;
@@ -1101,19 +1215,23 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .dj-name { font-weight: 700; overflow-wrap: anywhere; }
 /* The choices: pictures in a grid that scrolls in its own box, the chosen one ringed. */
 .picker summary { cursor: pointer; padding: 6px 0; }
-.choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; max-height: 320px;
-           overflow-y: auto; padding: 6px; background: var(--well); }
-/* Each kind's box by a class of its own (choices-plate, not plate: that is the podium's plate, cut and ringed). */
-.choices-plate { grid-template-columns: repeat(auto-fill, minmax(204px, 1fr)); }
-/* Patterns keep the plate's own width, so their columns are that wide too: the gap between them stays the grid's step. */
-.choices-pattern { grid-template-columns: repeat(auto-fill, minmax(0, 204px)); }
+.picker + .picker { margin-top: -8px; }
+.picker[open] > summary { margin-bottom: 4px; }
+.picker[open] + .picker { margin-top: 0; }
+.choices { display: grid; grid-template-columns: repeat(auto-fill, 104px); gap: 12px; max-height: 320px;
+           overflow-y: auto; padding: 12px; background: var(--well); }
+/* Each kind's box by a class of its own (choices-plate, not plate: that is the podium's plate, cut and ringed). The plates
+   and their patterns stand side by side at the game's own size, as the icons do: four fill My account's well. */
+.choices:is(.choices-plate, .choices-pattern) { grid-template-columns: repeat(auto-fill, 200px); }
 /* The note skins, on the dark of the game's panel, as the notes are seen while playing: the one now over the others. */
-.choices-skin { grid-template-columns: repeat(auto-fill, minmax(min(204px, 100%), 1fr)); }
+.choices.choices-skin { grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); }
 .choices-skin .choice { padding: 10px 12px; border-radius: 4px; background: #0b0e15; }
-.choices-skin .choice img { max-width: 240px; margin: 0 auto; border-radius: 0; outline-offset: 6px; }
+.choices-skin .choice img { max-width: 240px; margin: 0 auto; border-radius: 0; outline: none; }
+.choices-skin .choice:has(input:checked) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.choices-skin .choice:has(input:focus-visible) { outline: 2px solid var(--cyan); outline-offset: -2px; }
 .skin-field .picker { margin-top: 2px; }
 .skin-now { display: block; width: 344px; max-width: 100%; padding: 10px 12px; border-radius: 4px; background: #0b0e15;
-            box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--seam); }
+            box-shadow: inset 0 0 0 1px var(--seam), inset 0 1px 3px rgba(0, 0, 0, 0.6); }
 .skin-now img { display: block; width: 100%; height: auto; }
 .choice { position: relative; display: block; cursor: pointer; }
 .choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
@@ -1122,12 +1240,13 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .choice img { display: block; width: 100%; max-width: 204px; height: auto; border-radius: 3px; outline: 2px solid transparent; outline-offset: -2px; }
 /* Icons at the game's own size (stretched, they blur); patterns over the plate chosen now, at the plate's size. */
 .choices-icon .choice img { max-width: 104px; }
-.choices-pattern .choice { width: 204px; max-width: 100%; background-size: 100% 100%; border-radius: 3px; }
+.choices-pattern .choice { width: 100%; max-width: 204px; background-size: 100% 100%; border-radius: 3px; }
 .choice input:checked + img { outline-color: var(--accent); }
 .choice input:focus-visible + img { outline-color: var(--cyan); }
-.stat { display: grid; gap: 4px; }
+.stat { display: grid; align-content: start; gap: 4px; }
 .stat .value { font: 800 28px/1.1 var(--text-face); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--chalk); }
-.stat .value.small-value { font: 600 17px/1.6 var(--text-face); }
+/* (A date's or a time's line is smaller: lowered to stand on the figures' line, its label on their labels'.) */
+.stat .value.small-value { padding-top: 7px; font: 600 17px/1.4 var(--text-face); }
 .stat .label { color: var(--ash); font-size: 13px; }
 /* A DJ's weeks: one thin bar per week, this week last, grown from one hairline; the numbers live in each bar's tip
    (hover or keyboard focus) and in the table under it. The bar is the section's deeper accent (checked against
@@ -1148,9 +1267,11 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
 .wk:nth-last-child(-n+3) .tip { left: auto; right: 0; transform: none; }
 .wk:hover .tip, .wk:focus-visible .tip { display: block; }
 .weeks-axis { display: flex; justify-content: space-between; margin-top: 6px; color: var(--faint); font-size: 12px; }
-.as-table { margin-top: 10px; }
+.as-table { margin-top: 12px; }
+/* Opened, its table starts under the words, and its last row's own room is part of what comes after it. */
+.as-table > .table { margin: 8px 0 -14px; }
 .as-table summary { cursor: pointer; color: var(--ash); font-size: 13px; }
-.stats.activity { margin-top: 18px; }
+.stats.activity { margin-top: 24px; }
 /* Five figures stand on one line; on a phone the two of one kind have a line of their own. */
 .stats:is(.activity, .places):has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 760px) {
@@ -1160,7 +1281,7 @@ body.lang-ko .tag:not([lang="en"]) { font: 700 12px/1.4 var(--text-face); letter
   .stats.places:has(> :nth-child(5)) > :nth-child(n+4) { grid-column: span 3; }
 }
 /* A DJ's places in the rankings, each a way to its ranking. */
-.stats.places { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--seam); }
+.stats.places { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--seam); }
 a.stat:hover { text-decoration: none; }
 a.stat:hover .value { color: var(--accent); }
 .plays .song { color: var(--chalk); }
@@ -1172,30 +1293,36 @@ a.stat:hover .value { color: var(--accent); }
    missing menu), and its small mark steps aside for the big one. */
 .bar.door-bar { background: transparent; border-bottom-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .bar.door-bar .brand { visibility: hidden; }
-.door { display: grid; justify-items: center; padding: clamp(20px, 6vh, 64px) 16px 0; text-align: center;
-        background: radial-gradient(ellipse 360px 150px at 50% calc(clamp(20px, 6vh, 64px) + 64px), color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%); }
+.door { position: relative; isolation: isolate; display: grid; justify-items: center; padding: clamp(20px, 6vh, 64px) 16px 0; text-align: center; }
+/* The light behind the mark, on a layer that goes on under the box's foot: cut there, it was a line across the page. */
+.door::before { content: ""; position: absolute; inset: 0 0 -24px; z-index: -1;
+        background: radial-gradient(ellipse 360px 115px at 50% calc(clamp(20px, 6vh, 64px) + 64px), color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%); }
 /* The mark drawn as the bar's, scaled from its foot so it keeps its own proportions. */
 .door-mark { transform: scale(2); transform-origin: 50% 100%; margin-top: 46px; }
 .door-line { margin: 18px 0 0; color: var(--ash); font: 400 15px/1.5 var(--text-face); }
-.signin { width: min(100% - 32px, 420px); margin: 22px auto 56px; padding: 58px 28px 24px; }
+/* The tab at its head is 30 px tall: the card's own room starts under it. */
+.signin { --pad: 28px; width: min(100% - 32px, 420px); margin: 24px auto 56px; padding-top: calc(30px + var(--pad)); }
+.signin > .form-error + :is(.form-actions, .btn) { margin-top: 20px; }
 /* The card's name hangs from its top edge on a platinum tab with 45 degree sides (the Platinum Crew login page's). */
 .signin h2, body.lang-en .signin h2 { position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 1; margin: 0;
-  height: 30px; padding: 0 46px; display: grid; place-items: center; white-space: nowrap;
+  height: 30px; padding: 0 38px; display: grid; place-items: center; white-space: nowrap;
   font: 400 15px/1 var(--wide); letter-spacing: 0.08em; text-transform: uppercase; color: #12171c;
   background: linear-gradient(180deg, #d3dde0 0, #b6c5c9 100%); clip-path: polygon(0 0, 100% 0, calc(100% - 30px) 100%, 30px 100%); }
-body.lang-ko .signin h2 { font: 700 15px/1 var(--text-face); letter-spacing: 0; text-transform: none; }
+/* (A long name in the wide capitals would be as wide as the card.) */
+body.lang-ko .signin h2, body.lang-en .signin h2.long { font: 700 15px/1 var(--text-face); letter-spacing: 0; text-transform: none; }
+.signin > h2 + .form, .signin > h2 + p { margin-top: -4px; }
 .signin .form { margin-top: 18px; }
 /* The first run's one line under its heading. */
 .door-lead { margin: 6px 0 0; color: var(--hint); font-size: 13px; line-height: 1.5; }
 /* Remember my ID: on a line of its own under the password, quieter than the fields. */
 .signin .check.sub { margin-top: -4px; font-size: 14px; color: var(--ash); }
 /* The way back when the password is gone: one quiet line under the key, past a seam. */
-.signin .lost { margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--seam); color: var(--hint); font-size: 13px; line-height: 1.5; }
+.signin .lost { margin: 20px 0 -4px; padding-top: 18px; text-align: left; border-top: 1px solid var(--seam); color: var(--hint); font-size: 13px; line-height: 1.5; }
 /* What just happened (the owner's account made, an account deleted): a lime lamp and the words. */
 .done-line { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 0; color: var(--chalk); font-size: 14px; }
 .done-line::before { content: ""; flex: none; width: 11px; height: 7px; border-radius: 1px; transform: translateY(-1px) skewX(-24deg); box-shadow: var(--lamp-light); background: var(--lamp-net); }
 /* A banned account: what the server's owner wrote, on a plate of its own in the card, in place of the form. */
-.held { display: grid; gap: 6px; margin-top: 16px; padding: 14px 16px; background: var(--slot); border: 1px solid rgba(255, 79, 160, 0.55); }
+.held { display: grid; gap: 6px; padding: 14px 16px; background: var(--slot); border: 1px solid rgba(255, 79, 160, 0.55); }
 .held p { margin: 0; }
 .held-head { display: flex; align-items: center; gap: 10px; font: 600 15px/1.4 var(--text-face); color: var(--chalk); }
 .held-head::before { content: ""; flex: none; width: 11px; height: 7px; border-radius: 1px; transform: translateY(-1px) skewX(-24deg); box-shadow: var(--lamp-light); background: var(--lamp-pink); }
@@ -1216,7 +1343,7 @@ body.console { background-image: none; background-color: #0e1114; }
 /* The door keeps only the language over the page, as the players' does. */
 .bar.console.door-bar { background: transparent; border-bottom-color: transparent; }
 /* The keys: leaning metal tabs side by side, the page showing lit in TECHNIKA 3's blue with white words. */
-.console .menu { gap: 2px; }
+.console .menu { gap: 2px; align-self: center; margin: 0; }
 .console .menu a { height: 34px; padding: 0 16px; font: 400 12px/1 var(--wide); letter-spacing: 0.06em;
                    text-transform: uppercase; white-space: nowrap; color: var(--ash); background: var(--rail);
                    clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
@@ -1224,10 +1351,9 @@ body.lang-ko .console .menu a { font: 600 13px/1 var(--text-face); letter-spacin
 .console .menu a::after { display: none; }
 .console .menu a:hover { color: var(--chalk); background: var(--rail-up); }
 .console .menu a.on { color: #fff; background: var(--blue); }
-.console .menu a:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
 /* The rail: the server's state in one line of small capitals, the values in the chalk (pink while something is off
    that should be on, or on that keeps players out), the players' site's address at its right end. */
-.rail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; padding: 8px 32px; background: #101317;
+.rail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 24px; padding: 12px 32px; background: #101317;
         border-bottom: 1px solid var(--seam); font: 400 11px/1.4 var(--wide); letter-spacing: 0.08em;
         text-transform: uppercase; color: var(--ash); }
 body.lang-ko .rail { font: 600 12px/1.4 var(--text-face); letter-spacing: 0; text-transform: none; }
@@ -1249,18 +1375,24 @@ body.lang-ko .rail .item b { font-weight: 700; }
 .lampchip.net.on { background: linear-gradient(180deg, #0f4a1a, #25841b); }
 .lampchip.bad.on { background: linear-gradient(180deg, #6a1240, #c42a73); }
 body.lang-ko .lampchip { font: 700 12px/1 var(--text-face); letter-spacing: 0; }
-/* A page's title row: its name in chrome, its one main key at the right. */
-.console-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; width: 100%;
+/* A page's title row: its name in chrome, its one main key at the right, or the small ones of a page under another (the
+   way back first): on the title's line, not on one of their own between it and the cards. */
+.head-keys { display: flex; flex-wrap: wrap; gap: 8px; }
+.head-keys > form { margin: 0; }
+.console-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%;
                 max-width: 1180px; margin: 0 auto; padding: 26px 32px 0; }
 .console-head h1 { flex: 1; min-width: 0; margin: 0; padding-bottom: 2px; font: 400 28px/1.1 var(--wide);
                    letter-spacing: -0.01em; overflow-wrap: anywhere; background: var(--chrome); -webkit-background-clip: text;
                    background-clip: text; color: transparent; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7)); }
 body.lang-ko .console-head h1 { font: 700 28px/1.25 var(--text-face); letter-spacing: -0.02em; }
-.console-main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 18px 32px 40px; }
+.console-main { width: 100%; max-width: 1180px; margin: 0 auto; padding: var(--gap) 32px 40px; }
 .console-main > .card:last-child { margin-bottom: 0; }
 /* The cards are opaque (a control room's panels), with a tab head: the card's name on a dark leaning tab at its top left. */
-body.console .card { background: var(--deck); -webkit-backdrop-filter: none; backdrop-filter: none; }
-body.console .card:has(> h3:first-child) { padding-top: 52px; }
+body.console .card { --face: var(--deck); background: var(--deck); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* Under the tab (32 px) the card's own padding, to its first line's capitals as everywhere. */
+body.console .card:has(> h3:first-child) { padding-top: calc(32px + var(--pad)); }
+body.console .card:not(.k-list, .k-info) > h3:first-child + :is(p:not(.alert), .rows, .headline, .stats, .facts) { margin-top: -6px; }
+body.console .card:not(.k-list, .k-info) > h3:first-child + .rows:has(> .row.ctl:first-child, > .row.said:first-child > .row-acts) { margin-top: 0; }
 body.console .card > h3:first-child { position: absolute; left: 0; top: 0; height: 32px; margin: 0; padding: 0 30px 0 16px;
                                       font: 400 15px/1 var(--wide); letter-spacing: 0.04em; color: var(--chalk);
                                       background: var(--rail); clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
@@ -1291,14 +1423,15 @@ body.console .foot { background: #0a0c0f; }
 @media (max-width: 760px) {
   /* The phone's band: the mark, where one is and MENU (the players' bar's own rules, below, hide the keys and tools). */
   .bar.console, .bar.console:not(.door-bar) { flex-wrap: nowrap; padding: 0 16px; gap: 12px; min-height: 56px; }
-  .rail { padding: 8px 16px; gap: 6px 16px; }
+  .rail { padding: 10px 16px; gap: 6px 16px; }
   /* The players' site's address is in the sheet's way there. */
   .rail .addr { display: none; }
   .console-head { padding: 18px 16px 0; }
+  .console-head:has(> .head-keys) { flex-wrap: wrap; gap: 12px; }
+  .console-head:has(> .head-keys) > h1 { flex: 1 1 100%; }
   .console-head h1 { font-size: 24px; }
   body.lang-ko .console-head h1 { font-size: 24px; }
-  .console-main { padding: 14px 16px 32px; }
-  body.console .card { --pad-x: 18px; }
+  .console-main { padding: 16px 16px 32px; }
 }
 
 /* --------------------------------------------------------------------------------------------- dialog */
@@ -1315,7 +1448,7 @@ body.console .foot { background: #0a0c0f; }
 .ask[open] { animation: ask-rise 0.16s cubic-bezier(0.2, 0.7, 0.3, 1); }
 @keyframes ask-rise { from { transform: translateY(14px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ask[open] { animation: none; } }
-.ask .panel { --cut: 16px; position: relative; padding: 60px 38px 28px; text-align: center;
+.ask .panel { --cut: 16px; --pad: 32px; position: relative; padding: calc(24px + var(--pad)) var(--pad) var(--pad); text-align: center;
               background: linear-gradient(135deg, color-mix(in srgb, var(--tone) 18%, transparent) 0, transparent 38%),
                           var(--glass-sheen), rgba(26, 31, 37, 0.94); }
 .ask .tab { position: absolute; top: 0; left: 50%; transform: translateX(-50%); padding: 0 40px; height: 30px; display: grid;
@@ -1335,7 +1468,7 @@ body.lang-ko .ask .tab { font: 600 13px/1 var(--text-face); letter-spacing: 0; }
 .faces { margin: 0 0 12px; padding-left: 18px; }
 .faces li { margin-bottom: 6px; }
 .licence summary { cursor: pointer; color: var(--ash); font-size: 13px; }
-.licence pre { margin: 10px 0 0; padding: 12px; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+.licence pre { margin: 12px 0 0; padding: 12px; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
                background: var(--well); color: var(--ash); font: 12px/1.5 ui-monospace, Consolas, monospace; }
 
 /* ---------------------------------------------------------------------------------------------- foot */
@@ -1349,13 +1482,15 @@ body.lang-ko .ask .tab { font: 600 13px/1 var(--text-face); letter-spacing: 0; }
 @media (max-width: 760px) {
   /* One row, 56 px: the mark, where one is, and MENU; the menu, the language and the account move into its sheet. */
   .bar { padding: 10px 16px; gap: 12px; flex-wrap: nowrap; min-height: 56px; }
+  .toast.under { padding: 10px 4px 10px 16px; }
+  .notices ~ .narrow { margin-top: 16px; }
   .bar:not(.door-bar) .menu, .bar:not(.door-bar) .tools { display: none; }
   .brand { flex: none; }
   /* Where one is takes the room between the mark and MENU; a name too long for it stops at the room's end. */
   .where { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: clip; }
   .menu-key { display: inline-flex; flex: none; }
   .site-notice { padding: 10px 16px; }
-  .notices { padding: 0 16px; }
+  .notices { margin: 20px auto calc(var(--gap) - 16px); padding: 0 16px; }
   /* A long notice: two lines, the rest when the strip is pressed (site.js). */
   .site-notice.long .text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .site-notice.long.open .text { display: block; }
@@ -1369,8 +1504,8 @@ body.lang-ko .ask .tab { font: 600 13px/1 var(--text-face); letter-spacing: 0; }
   body:not(.lang-ko) .notices .site-notice .text { flex: 1 1 0; }
   .who-name { display: none; }
   .sheet-tools .who-name { display: block; }
-  .grid { grid-template-columns: minmax(0, 1fr); padding: 16px; }
-  .page { padding: 16px; }
+  .grid { grid-template-columns: minmax(0, 1fr); padding: 16px 16px 32px; }
+  .page { padding: 16px 16px 32px; }
   /* A phone's hero is low: its words, then the page (a 220 px band pushed every page's first card off the screen). */
   .hero { height: auto; min-height: 128px; }
   .hero.small { min-height: 120px; }
@@ -1384,10 +1519,25 @@ body.lang-ko .ask .tab { font: 600 13px/1 var(--text-face); letter-spacing: 0; }
   .table:not(.board):not(.songs) thead { display: none; }
   .table:not(.board):not(.songs), .table:not(.board):not(.songs) tbody, .table:not(.board):not(.songs) tr,
   .table:not(.board):not(.songs) td { display: block; width: 100%; }
-  /* Stacked, a row's lines start on the group's edge with no cell padding to run into it by. */
-  .card .table:not(.board):not(.songs) { margin-left: 0; margin-right: 0; }
-  .table:not(.board):not(.songs) tr { padding: 10px 0; border-bottom: 1px solid var(--seam); }
+  .table:not(.board):not(.songs) tr { padding: 12px 0; border-bottom: 1px solid var(--seam); }
+  .table:not(.board):not(.songs) tbody tr:first-child { padding-top: 0; }
+  .table:not(.board):not(.songs) tr:last-child { border-bottom: 0; }
+  .table:not(.board):not(.songs) :is(tr.me, tr:has(+ tr.me)) { border-bottom-color: transparent; }
+  /* One's own row as a block: the wash from edge to edge is the block's, its cells stay clear. */
+  .card .table:not(.board):not(.songs) tr.me { margin: 0 calc(-1 * var(--pad)); width: auto; padding-left: var(--pad); padding-right: var(--pad); background: var(--mine); }
+  .card .table:not(.board):not(.songs) tr.me td { background: none; box-shadow: none; }
   .table:not(.board):not(.songs) td { border: 0; padding: 2px 0; }
+  /* The last block ends on the card's padding, as any last line does; one's own runs on to the card's foot. */
+  .card > .table:not(.board):not(.songs):last-child { margin-bottom: -6px; }
+  .card > .table:not(.board):not(.songs):last-child tr:last-child { padding-bottom: 0; }
+  .card > .table:not(.board):not(.songs):last-child tr:last-child td { padding-top: 2px; padding-bottom: 2px; }
+  .card > .table:not(.board):not(.songs):last-child:has(tbody > tr:last-child > td:last-child :is(.btn, .switch)) { margin-bottom: 0; }
+  .card > .table:not(.board):not(.songs):last-child tbody > tr:last-child > td:last-child:has(.btn, .switch) { padding-bottom: 0; }
+  .card > .table:not(.board):not(.songs):last-child tbody > tr:last-child > td.actions:last-child > * { margin-bottom: 0; }
+  /* (And the first one under a tab starts on it: its first line's own room given up, as under any name.) */
+  body.console .card:not(.k-list) > h3:first-child + .table:not(.board):not(.songs) { margin-top: -8px; }
+  .card > .table:not(.board):not(.songs):last-child:has(tr.me:last-child) { margin-bottom: calc(-1 * var(--pad)); }
+  .card > .table:not(.board):not(.songs):last-child tr.me:last-child { padding-bottom: 12px; }
   /* The headers are gone, so each cell under its row's name says what it is (its column's name, from the page): a
      number or a date alone said nothing. Every cell shows: a block has room for the ones a wide table leaves out.
      The label is a column of its own, 90 px (the longest, "마지막으로 읽은 때", is 86 at 12 px), the value 8 px past
@@ -1399,11 +1549,19 @@ body.lang-ko .ask .tab { font: 600 13px/1 var(--text-face); letter-spacing: 0; }
      DJ cards' three counts in one cell). */
   .table:not(.board):not(.songs) td.num { text-align: left; white-space: normal; }
   .table .actions { text-align: left; margin-top: 8px; }
-  .table .actions > * { margin: 3px 6px 3px 0; }
+  .table .actions > * { margin: 4px 8px 4px 0; }
   /* The tables that stay tables (the boards, the songs) go without their less needed columns. */
   .table .wide-only { display: none; }
-  .board td, .board th, .songs td, .songs th { padding: 8px 6px; }
-  .card .table.board, .card .table.songs { width: calc(100% + 12px); margin-left: -6px; margin-right: -6px; }
+  .table:is(.board, .songs) :is(th, td) { padding-left: 6px; padding-right: 6px; }
+  .table:is(.board, .songs) :is(th, td):first-child { padding-left: 0; }
+  .table:is(.board, .songs) :is(th, td):nth-last-child(1 of :not(.wide-only)) { padding-right: 0; }
+  .card .table:is(.board, .songs) tr.me td:nth-last-child(1 of :not(.wide-only)) { box-shadow: var(--pad) 0 0 var(--mine); }
+  /* (Beside a name a tag stands off it; under it, where the line ends, on its edge.) */
+  .table td a:has(~ :is(.tag, code)) { margin-right: 6px; }
+  .table td a ~ :is(.tag, code) { margin-left: 0; }
+  /* The card's pictures fill their well on a phone: three icons a row, two plates. */
+  .choices-icon { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .choices:is(.choices-plate, .choices-pattern) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .podium { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* A date's figure has the row to itself: two columns are narrower than a date and its time. */
@@ -1411,10 +1569,10 @@ body.lang-ko .ask .tab { font: 600 13px/1 var(--text-face); letter-spacing: 0; }
   .tabs a { padding: 10px 14px 8px; }
   .charts { grid-template-columns: minmax(0, 1fr); }
   .hero h1.title { font-size: 24px; }
-  .ask .panel { padding: 54px 22px 24px; }
+  .ask .panel { --pad: 22px; padding-top: calc(28px + var(--pad)); }
   /* The door's tab on a phone: its name in the text face, at the same size (a long name in the wide capitals, the first
      run's, was wider than the card). */
-  .signin h2, body.lang-en .signin h2 { padding: 0 36px; font: 700 15px/1 var(--text-face); letter-spacing: 0; text-transform: none;
+  .signin h2, body.lang-en .signin h2, body.lang-en .signin h2.long { padding: 0 36px; font: 700 15px/1 var(--text-face); letter-spacing: 0; text-transform: none;
                                         clip-path: polygon(0 0, 100% 0, calc(100% - 24px) 100%, 24px 100%); }
   /* A board's column head may take two lines on a phone, so the board keeps to the card's width. */
   .table.board th.num { white-space: normal; }
@@ -1424,24 +1582,39 @@ body.lang-ko .ask .tab { font: 600 13px/1 var(--text-face); letter-spacing: 0; }
   /* A crew in a board's row the same way: its name without its emblem's tile (the plates over the board show them). */
   .board .crew-cell .emblem { display: none; }
   .level-cell .meter.level { width: 40px; }
+  /* (In a row of its own column the meter runs to the column's end, the card's padding.) */
+  .board td:last-child > .level-cell, .board td:has(+ .wide-only:last-child) > .level-cell { display: flex; }
+  .board td > .level-cell .meter.level { flex: 1 0 40px; }
   /* Each song's podium on a phone: a block a song, its places as lines under it, each a name and its score on one
      line beside the place's name (no icon). */
   .podiums .row-icon { display: none; }
-  .podium-place .who { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+  /* A place is a short word: its name starts under the song's title, and has room for its score beside it. */
+  .table.podiums:not(.board):not(.songs) td.podium-place[data-label] { padding-left: 50px; }
+  .table.podiums:not(.board):not(.songs) td.podium-place[data-label]::before { width: 42px; margin-left: -50px; }
+  /* (The reader's own is lit from the one edge of the card to the other, as a board's row.) */
+  .card > .table.podiums:not(.board):not(.songs) td.podium-place.me { width: auto; margin-inline: calc(-1 * var(--pad)); padding: 7px var(--pad) 10px calc(50px + var(--pad)); }
+  .podiums .podium-place .dj-cell { display: inline-flex; width: 100%; vertical-align: top; }
+  .podiums .podium-place .who { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
   .ask .answers .btn { min-width: 0; }
+  /* A card's tab on a phone: its name in the text face, as the door's, so a long one in English stays on its one line. */
+  body.console .card:not(.k-list, .k-info) > h3:first-child { font: 700 15px/1 var(--text-face); letter-spacing: 0; text-transform: none; white-space: nowrap; }
+  /* What a row can do, under its words. */
+  .row > .row-acts { margin-top: 6px; }
 }
 
 /* Admin, Status: the machine's charts on the left under its figures, what takes its disk on the right (one under the
    other below a laptop's width). */
-.machine-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 40px; align-items: start; }
+.machine-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start;
+                 /* (The right half starts where the words of the right card of the row under it start.) */
+                 column-gap: calc(2 * var(--pad) + var(--gap)); }
 .disk-part h4 { margin: 14px 0 4px; font: 600 15px/1.4 var(--text-face); color: var(--chalk); }
 @media (max-width: 1000px) { .machine-split { grid-template-columns: minmax(0, 1fr); } }
 /* A second short list of a group (the game's messages under the changes): under a hairline, its name a step under the
    group's. */
-.sub-part { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--seam); }
+.sub-part { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--seam); }
 .sub-part > h4 { margin: 0 0 6px; font: 600 15px/1.4 var(--text-face); color: var(--chalk); }
 /* A group's way on to the page that holds more of it (the song list's tab), under the group's list. */
-.group-key { margin: 16px 0 0; }
+.group-key { margin: 20px 0 0; }
 /* Admin, Status: the notice and maintenance as rows of one group, each row's key at the end of its line (the notice's
    Save after its field, maintenance's key after its state), the notice's Clear and since under its field. */
 .announce .maintenance { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
@@ -1450,7 +1623,7 @@ body.lang-ko .ask .tab { font: 600 13px/1 var(--text-face); letter-spacing: 0; }
 
 /* Admin: the message to send a player, text to copy, a little smaller than a field's words; the first part of the group
    that made it (Make an account, a player's Account), a hairline under it. */
-.made-message { margin-bottom: 22px; padding-bottom: 22px; border-bottom: 1px solid var(--seam); }
+.made-message { margin-bottom: var(--pad); padding-bottom: var(--pad); border-bottom: 1px solid var(--seam); }
 textarea.message { font-size: 14px; }
 /* The invite on the Players tab: the QR code (white with its quiet zone, as a phone reads it in either theme) beside
    the address, the address under it on a narrow screen. */
@@ -1460,7 +1633,8 @@ textarea.message { font-size: 14px; }
 .invite-code svg { display: block; width: 176px; height: auto; border-radius: 6px; }
 
 /* Admin: a cabinet's name edited in its row; a game message without a handler shows its first bytes. */
-.inline-name { display: flex; gap: 6px; align-items: center; }
+.inline-name { display: flex; gap: 12px; align-items: center; }
+.inline-name + span { display: block; margin-top: 12px; }
 /* The name fills its cell (a long name shows whole), down to what a phone's row leaves beside its key. */
 .inline-name input { flex: 1 1 240px; min-width: 0; width: auto; }
 /* In a table row the name's box is as tall as the row's small buttons, so a row with both keeps one height. */
@@ -1479,13 +1653,13 @@ textarea.message { font-size: 14px; }
 .hero-text .disc.set { width: 200px; }
 /* Each song's podium (Rankings, By song): the song, then its three places of one width, each place a DJ's icon, name
    and score under the name (the result's score colour); the reader's own place tinted as one's own row is. */
-.podiums .podium-place { width: 22%; }
+.podiums .podium-place { width: 22%; padding-left: 12px; }
 .podium-place .who { display: grid; min-width: 0; }
 .podium-place .who .name { overflow-wrap: anywhere; }
 /* Under a song's title, the chart's level on its own line (as the Songs page puts the composer there). */
 .podiums .by { display: block; color: var(--ash); font-size: 12px; font-weight: 400; }
 .podium-place .score { font-size: 15px; line-height: 1.4; font-variant-numeric: tabular-nums; }
-.table td.me { background: rgba(42, 95, 240, 0.14); }
+.table td.me { background: var(--mine); }
 /* A song without a picture keeps the column, as a faint ring. */
 .songcell .jacket.none { display: block; box-sizing: border-box; border: 1px solid var(--seam); border-radius: 50%; }
 .hero-text.with-disc { display: flex; align-items: center; gap: 22px; }
@@ -1494,12 +1668,13 @@ textarea.message { font-size: 14px; }
 
 /* Past months under this month's ranking: each month's first three in a block, the blocks side by side as room
    allows; the first place in the section's colour. */
-.past-months { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 14px 22px; }
+.past-months { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 24px 40px; }
 .past-month h4 { margin: 0 0 4px; font: 600 15px/1.4 var(--text-face); color: var(--chalk); }
 .past-top { list-style: none; margin: 0; padding: 0; }
 .past-top li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: baseline; gap: 8px; padding: 6px 0;
                border-bottom: 1px solid var(--seam); }
-.past-top li:last-child { border-bottom: 0; }
+.past-top li:first-child { padding-top: 0; }
+.past-top li:last-child { padding-bottom: 0; border-bottom: 0; }
 .past-top a { color: var(--chalk); font-weight: 600; overflow-wrap: anywhere; }
 .past-top a:hover { color: var(--accent); }
 /* One's own name in a past month's top: openDMT3's own blue, as one's own row. */
@@ -1512,14 +1687,14 @@ textarea.message { font-size: 14px; }
 .past-place:is(.place-2, .place-3) { color: var(--silver); }
 
 /* The ranking's second strip (total or best 30): lighter than the mode tabs above it. */
-.tabs.quiet { margin-top: -8px; }
+.tabs + .tabs.quiet { margin-top: calc(12px - var(--gap)); }
 .tabs.quiet a { padding: 7px 14px 5px; }
 
 /* Admin, Song list and Backups: the file to upload (templates/_upload.html), as OpenDMTQ's upload box. A box in a well
    like the other fields, its edge dashed until a file is in it, that names what goes in it and shows the site's own
    button where to click; the browser's file input lies over the whole box, its edge included, unseen, so a click
    anywhere on it or a file dropped on it lands on the browser's own control. The box lights in the section's colour
-   under the pointer and while a file is dragged over it, takes the keys' cyan ring when the field has the keyboard,
+   under the pointer and while a file is dragged over it, takes the cyan on its own edge when the field has the keyboard,
    and once a file is chosen says its name and size, in pink when it is past the limit (site.js). */
 /* Its layout over the form fields' own label (a grid of small grey words): a row in the text's own size and ink, in a
    form and in the sheet alike (a sheet's step is no .form: without it the box drew as an empty sliver over loose
@@ -1527,10 +1702,10 @@ textarea.message { font-size: 14px; }
 .form label.drop, .wizard-sheet label.drop { display: flex; align-items: center; gap: 14px; font-size: 15px;
                                              color: var(--chalk); }
 /* Its well and edge, on the box alone, so that the states below (each one class more) win over them. */
-.drop { position: relative; min-width: 0; padding: 12px 14px; background: var(--well); border: 1px dashed var(--rail-up);
+.drop { position: relative; min-width: 0; padding: 14px 16px; background: var(--well); border: 1px dashed var(--rail-up);
         cursor: pointer; transition: border-color var(--quick), background-color var(--quick); }
 .drop:hover, .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--well)); }
-.drop:has(input:focus-visible) { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.drop:has(input:focus-visible) { outline: 2px solid var(--cyan); outline-offset: -2px; }
 .drop.has-file { border-style: solid; border-color: var(--accent); }
 .drop.too-big { border-style: solid; border-color: var(--pink); }
 .drop input[type="file"] { position: absolute; top: -1px; left: -1px; width: calc(100% + 2px); height: calc(100% + 2px);
@@ -1551,7 +1726,8 @@ textarea.message { font-size: 14px; }
 
 /* My account, API tokens: a token just made, in a well like the message to send, broken anywhere (it has no spaces);
    a token's name breaks too, so a long one never runs past the screen. */
-textarea.token { font: 13px/1.6 ui-monospace, Consolas, monospace; word-break: break-all; }
+/* (As tall as the token is: a line where there is room for it, two or three on a phone.) */
+textarea.token { font: 13px/1.6 ui-monospace, Consolas, monospace; word-break: break-all; field-sizing: content; }
 .made-token { display: grid; gap: 6px; margin-bottom: 14px; font-size: 13px; color: var(--ash); }
 .table .token-name { overflow-wrap: anywhere; }
 
@@ -1570,13 +1746,13 @@ textarea.token { font: 13px/1.6 ui-monospace, Consolas, monospace; word-break: b
 .head-split > .headline { flex: 1 1 420px; }
 .head-tools { flex: none; margin: 0; }
 /* A list's filter at the head of its group, a hairline between it and the list. */
-.log-filter { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--seam); }
+.log-filter { margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--seam); }
 .head .alert { margin: 16px 0 0; }
 /* Admin, Status: a new server's first steps on the head's screen, under its figures after a hairline: the group's name,
    a row a step (its lamp and name, its state with the value to copy under it where the step is a value, and the one
    key that does it at the right), then Hide, the group's own key at its end. The lamp amber while the step is left, lit
    once it is done. */
-.first-steps { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--seam); }
+.first-steps { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--seam); }
 .first-steps > h4 { margin: 0 0 14px; font: 600 15px/1.4 var(--text-face); color: var(--chalk); }
 .first-steps > .group-key { margin: 16px 0 0; }
 /* A step's three parts on one line, its name, its state and its key's words on one baseline. */
@@ -1601,7 +1777,7 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
   /* On a phone: the name, the state (its value to copy as wide as the row at most), then the key at the row's start,
      each on its own line. */
   .first-steps .rows > .row { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
-  .first-steps .rows > .row > .btn { justify-self: start; }
+  .first-steps .rows > .row > .btn { justify-self: start; margin-top: 8px; }
 }
 .state-item .state .dot { background: var(--lamp-amber); }
 .state-item .state .dot.on { background: var(--lamp-net); }
@@ -1649,7 +1825,7 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 /* The machine's figures: each with a thin meter of how full, the section's colour on the rail. */
 .meter { display: block; height: 4px; margin-top: 2px; background: var(--well); box-shadow: var(--sink); border-radius: 2px; overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
-.machine .stats { margin-bottom: 18px; }
+.machine .stats { margin-bottom: 24px; }
 .trend-head { display: flex; justify-content: space-between; align-items: baseline; margin: 14px 0 4px; font-size: 13px;
               color: var(--chalk); }
 /* A share over the last day: the plot stretches to the card, so its words are text around it, never inside it. */
@@ -1659,7 +1835,7 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 .trend .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
 .trend .wash { fill: var(--accent); opacity: 0.14; }
 .trend-y { position: absolute; right: 0; font-size: 12px; color: var(--faint); line-height: 1; padding-left: 4px;
-           background: linear-gradient(90deg, transparent, var(--deck) 30%); }
+           background: linear-gradient(90deg, transparent, var(--face) 30%); }
 .trend-y.top { top: 0; }
 .trend-y.mid { top: calc(52% - 6px); }
 .trend-hours { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); }
@@ -1696,7 +1872,7 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 .heat-hour { font-size: 12px; color: var(--faint); line-height: 1.5; white-space: nowrap; overflow: visible; }
 .heat-day { font-size: 12px; color: var(--ash); line-height: 18px; }
 .heat i, .heat-key i, .daycells i { position: relative; display: block; height: 18px; border-radius: 2px; background: var(--rail); outline: none; }
-.heat i:focus-visible { box-shadow: 0 0 0 2px var(--cyan); }
+.heat i:focus-visible { box-shadow: inset 0 0 0 2px var(--cyan); }
 /* Each step the section's colour over the rail, by a share written out (a share made with calc() inside color-mix() is
    dropped by some browsers, and the cell then shows nothing). */
 .heat i.h1, .heat-key i.h1, .daycells i.h1 { background: color-mix(in srgb, var(--accent) 30%, var(--rail)); }
@@ -1715,15 +1891,11 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 .p-4 { background: #75828f; } .p-other { background: #4b5560; } .p-free { background: var(--rail); box-shadow: inset 0 0 0 1px var(--seam); }
 .swatch { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 2px; vertical-align: 0; }
 /* A player's last two weeks: fourteen small cells on one scale for every row. */
-.daycells { display: inline-flex; gap: 2px; vertical-align: middle; }
+.daycells { display: inline-flex; gap: 2px; margin-right: 4px; vertical-align: middle; }
 .daycells i { width: 9px; height: 14px; }
 .table.players td.days { white-space: nowrap; }
-.players-file, .requests-file { margin: 0 0 12px; }
-/* A list's file (the Players page's CSV): its key at the right end of the list's first line, over the list's last
-   column, as a list's tools stand. */
-.players-file { display: flex; justify-content: flex-end; }
 /* A group's last line, under a hairline: what acts on all of the group's list at once (every play reset). */
-.group-foot { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--seam); }
+.group-foot { margin: 20px 0 0; padding-top: 20px; border-top: 1px solid var(--seam); }
 /* Make an account and the invite in one group: the form, then a hairline, then the invite's code and address. The form's
    tick and key on a line of their own under its fields. */
 .form.row > .form-actions.make-actions { flex: 1 1 100%; margin: 0; gap: 16px 24px; }
@@ -1740,7 +1912,7 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
   .make-split { grid-template-columns: minmax(0, 1fr); }
   .make-split > .invite { padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--seam); }
 }
-.requests-file { margin: 14px 0 0; }
+.requests-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; }
 /* A column's header that sorts: its words, and an arrow for the order once it is the one sorted by. */
 .table th a.sort { color: inherit; font-weight: inherit; }
 .table th a.sort:hover { color: var(--chalk); text-decoration: none; }
@@ -1815,13 +1987,13 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 /* The trusted authorities' rows: a subject is a name, so its column is wider than a label's. */
 .server-trust { --row-label: 220px; }
 /* A group's own key, at its card's top right beside the card's tab, its right edge on the rows' (the card's padding). */
-.card > .card-key { position: absolute; top: 9px; right: var(--pad-x); }
+.card > .card-key { position: absolute; top: 12px; right: var(--pad); }
 /* A Test's one line: a hairline of its outcome's colour at its left, the words in the chalk (or the problem's ink). */
 .setting-test { margin: 10px 0 0; padding-left: 12px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .setting-test.ok { box-shadow: inset 2px 0 0 var(--lime); color: var(--chalk); }
 .setting-test.bad { box-shadow: inset 2px 0 0 var(--pink); color: var(--bad-ink); }
 /* A sheet at the top of its group (the trusted authorities' Add), a hairline under it over the group's rows. */
-.card > .setting-sheet { margin: 0 0 18px; padding: 0 0 18px; border-bottom: 1px solid var(--seam); }
+.card > .setting-sheet { margin: 0 0 20px; padding: 0 0 20px; border-bottom: 1px solid var(--seam); }
 /* A sheet of the pair: a card of its own under the pair, across both columns, so the pair keeps its one line and no
    column stands empty beside a tall sheet; its form as wide as its fields need (48rem). Copy's before and after in
    two columns: what it is and its key at the left, each table's counts at the right (a filler row under them takes
@@ -1908,16 +2080,18 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 .table.players td.time, .table.players th a.sort { white-space: nowrap; }
 /* A line that says how a list is made (the rankings' best 30 and month), on a glass strip of its own as every word
    of a page sits on something. */
-.page-note { background: var(--glass); box-shadow: var(--glass-rim); padding: 10px 14px; margin: 0 0 16px; }
+.page-note { background: var(--plate); border: 1px solid rgba(255, 255, 255, 0.1); padding: 13px calc(var(--pad) - 1px); margin: 0 0 var(--gap); }
 /* An empty board's line under the view's own, in the text's ink (what there is to see now). */
 .page-note .note-more { display: block; margin-top: 4px; color: var(--chalk); }
 /* The line under the message to send (an address only this PC reaches) keeps a step from the message's box. */
-.alert.message-local { margin: 12px 0 0; }
+/* What to mind about an address (a new player's message, the invite's) is a box of its own under it, its words a size
+   down: the option it may name stays on one line, and has to fit the narrowest phone. */
+.alert.message-local, .invite .invite-row .alert { margin: 12px 0 0; font-size: 14px; }
 /* A chart with nothing kept yet says so in the middle of its plot. */
 .trend-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--faint);
                font-size: 13px; text-align: center; padding: 0 16px; pointer-events: none; }
 /* Its words on a strip of the card's own colour, over the guide that runs through the plot's middle. */
-.trend-empty span { background: var(--deck); padding: 2px 10px; }
+.trend-empty span { background: var(--face); padding: 2px 10px; }
 
 /* ---------------------------------------------------------------------- the Server tab's tiles and the change sheet */
 /* The drawn icons (_icons.html): straight strokes on a 48 grid, square ends, mitred joins; the part that means
@@ -1926,7 +2100,12 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
         stroke-linecap: square; stroke-linejoin: miter; }
 .icon .hi { stroke: var(--accent); }
 .icon.sm { width: 16px; height: 16px; stroke-width: 3.6; }
-.icon.tile-icon { width: 44px; height: 44px; stroke-width: 2.2; color: var(--ash); }
+/* (A drawing begins a few pixels inside its square, each its own: the square is moved out by them, so the drawing begins on
+   the card's padding as the words under it do, and the words beside it stay where they are.) */
+.icon.tile-icon { --in: 7px; width: 44px; height: 44px; margin: 0 calc(var(--in) - 6px) 0 calc(-1 * var(--in)); stroke-width: 2.2; color: var(--ash); }
+.tile-icon:is([data-icon="network"], [data-icon="gauge"], [data-icon="gauge-off"]) { --in: 6px; }
+.tile-icon[data-icon="trust"] { --in: 8px; }
+.tile-icon:is([data-icon="signin-oidc"], [data-icon="signin-ad"], [data-icon="signin-ldap"], [data-icon="door-site"]) { --in: 4px; }
 .icon.choice-icon { width: 40px; height: 40px; stroke-width: 2.2; color: var(--ash); }
 .icon.cert-icon { width: 40px; height: 40px; stroke-width: 2.2; color: var(--ash); }
 /* The lamps' two more states: amber for what waits or is to be decided, dark for what is off or not tried. */
@@ -1937,10 +2116,11 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 /* The four areas, two a row (one on a phone), each a card of its own: its icon beside its name and lamp, the sentence
    of what is in use read first, two facts under it, its key and Details at its foot (the foot at the card's bottom, so
    the two of a row end on one line). A tile whose Details are open takes the whole row, its rows in two columns. */
-.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
 .tiles > * { order: var(--d); }
-.tile { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 22px 24px 18px; }
-.tile-head { display: flex; align-items: center; gap: 16px; }
+.tile { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+/* (The icon's square is as much over its drawing as beside it.) */
+.tile-head { display: flex; align-items: center; gap: 14px; margin: -6px 0 -4px; }
 /* A tile's name as large as its sentence (no card's name smaller than the words under it); body.lang-ko too, over
    Korean's own h3 rule. */
 .tile-head h3, body.lang-ko .tile-head h3 { display: flex; align-items: center; gap: 10px; margin: 0;
@@ -1967,17 +2147,19 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23aab4bf' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat center / 10px 7px; }
 .tile-more-key.open::before, .tile-more-key[aria-expanded="true"]::before { rotate: 0deg; }
 .tile-more-key:hover { color: var(--chalk); text-decoration: none; }
-.tile-more-key:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .tile-more-key.open, .tile-more-key[aria-expanded="true"] { color: var(--chalk); }
 /* A tile's rows, open: a card across the row under the tile's row. */
-.tile-rows { grid-column: 1 / -1; margin: 0; padding: 6px 24px 18px; }
+.tile-rows { grid-column: 1 / -1; margin: 0; }
 /* The card's rows from its top, a seam between two; on a wide window two columns of them, the first row of each
    column without the seam over it, each column's label as narrow as its words need. */
 .tile-rows { --row-label: 132px; }
-.tile-rows > .rows > .row:first-child { padding-top: 12px; }
+.tile-rows > .rows > .row:first-child { padding-top: 0; }
 @media (min-width: 900px) {
-  .tile-rows > .rows { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
-  .tile-rows > .rows > .row:nth-child(2) { border-top: 0; padding-top: 12px; }
+  /* (The second column's words start where the words of the right card over and under this one start.) */
+  .tile-rows > .rows { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: calc(2 * var(--pad) + var(--gap)); }
+  .tile-rows > .rows > .row:nth-child(2) { border-top: 0; padding-top: 0; }
+  /* (One of the two with a key: the other's first line on the key's middle too.) */
+  .tile-rows > .rows:has(> .row:nth-child(-n+2) .row-acts) > .row:nth-child(-n+2):not(:has(.row-acts)) { padding-top: 5px; }
   /* The Data tile's cache, however long its words and its command, is the second column: the files' row stays right
      under the database's. */
   .tile-rows > .rows:has(> .cache-row) { grid-template-rows: auto 1fr; }
@@ -1996,16 +2178,15 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 @media (min-width: 900px) {
   .tile-rows > .rows > .row.layout-row { grid-column: 1 / -1; }
   .tile-rows > .rows > .row.layout-row > .row-value { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
-                                                      column-gap: 32px; align-items: start; }
+                                                      column-gap: calc(2 * var(--pad) + var(--gap)); align-items: start; }
   /* Raised by the 3 px its head's key is taller than the words' line: the key's middle on the row's name's. */
   .tile-rows > .rows > .row.layout-row > .row-value > .code-box { grid-column: 2; margin-top: -3px; }
   .tile-rows > .rows > .row.layout-row + .row { border-top: 1px solid var(--seam); padding-top: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .tile-more-key::before { transition: none; } }
 @media (max-width: 760px) {
-  .tiles { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .tiles { grid-template-columns: minmax(0, 1fr); }
   .tiles > * { order: var(--p); }
-  .tile { padding: 18px 18px 14px; }
   .tile-facts { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -2056,14 +2237,15 @@ textarea.first-value { display: block; box-sizing: border-box; width: auto; max-
 .wizard-steps > li.now .step-mark { color: var(--accent); background: var(--well); --mark-rim: var(--accent); }
 .wizard-steps > li.now .step-mark::after { --t: 2px; }
 .step-question:focus { outline: none; }
-.sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 16px; overscroll-behavior: contain; }
-.sheet-page { position: relative; padding: 22px 24px 24px; margin-bottom: 16px; background: var(--plate-sheen), var(--plate);
+/* The title, the page's edge and the foot's keys on one line at the left, 24 px in. */
+.sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 24px; overscroll-behavior: contain; }
+.sheet-page { position: relative; padding: var(--pad); margin-bottom: 16px; background: var(--plate-sheen), var(--plate);
               clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%); }
 .sheet-page::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--rim);
   clip-path: polygon(evenodd, 0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%, 0 0,
                      1px 1px, 1px calc(100% - 1px), calc(100% - 1px) calc(100% - 1px),
                      calc(100% - 1px) calc(var(--cut) + 0.4142px), calc(100% - var(--cut) - 0.4142px) 1px, 1px 1px); }
-.step-count { margin: 0 0 6px; font: 600 12px/1.3 var(--text-face); color: var(--hint); }
+.step-count { margin: -4px 0 6px; font: 600 12px/1.3 var(--text-face); color: var(--hint); }
 /* body.lang-ko too: Korean's own h3 rule (15 px) is the more particular, and the question is the step's headline. */
 .step-question, body.lang-ko .step-question { margin: 0 0 18px; font: 700 24px/1.3 var(--text-face);
                                               color: var(--chalk); }
@@ -2083,7 +2265,7 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .choice-face { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) 24px; align-items: center;
                gap: 16px; padding: 16px 18px; color: var(--chalk);
                background: linear-gradient(180deg, var(--deck-top), var(--deck));
-               box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -2px 0 rgba(0, 0, 0, 0.35);
+               box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
                clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
                transition: box-shadow var(--quick), background var(--quick); }
 /* Its rim, drawn by the same cut shape less the one --t inside it (even-odd), so it runs down the cut too: a hairline,
@@ -2110,7 +2292,8 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .choice-card > input:checked + .choice-face .choice-icon { color: var(--chalk); }
 .choice-card > input:checked + .choice-face .choice-tick { background: var(--accent-fill); box-shadow: none; }
 .choice-card > input:checked + .choice-face .choice-tick .icon { color: var(--accent-ink); }
-.choice-card > input:focus-visible + .choice-face { outline: 2px solid var(--cyan); outline-offset: -4px; }
+.choice-card > input:focus-visible + .choice-face { --choice-rim: var(--cyan); }
+.choice-card > input:focus-visible + .choice-face::after { --t: 2px; }
 .choice-card.off { cursor: default; }
 .choice-card.off .choice-face { background: var(--deck); box-shadow: none; --choice-rim: var(--seam); }
 .choice-card.off .choice-tick { visibility: hidden; }
@@ -2141,7 +2324,9 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 /* The checks: a row each, its lamp, its name, its words; under them only what a failed one asks for. */
 .checklist { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--seam); }
 .check-row { display: grid; grid-template-columns: 14px 96px minmax(0, 1fr); align-items: baseline; gap: 12px;
-             padding: 12px 2px; border-bottom: 1px solid var(--seam); }
+             padding: 12px 0; border-bottom: 1px solid var(--seam); }
+/* (A step's list ends with its last row, not with a line and nothing under it.) */
+.sheet-page > .checklist:last-child > .check-row:last-child { padding-bottom: 0; border-bottom: 0; }
 .check-row .dot { transform: translateY(-1px) skewX(-24deg); }
 .check-name { font: 600 14px/1.4 var(--text-face); color: var(--chalk); }
 .check-words { font: 400 14px/1.45 var(--text-face); color: var(--ash); overflow-wrap: anywhere; }
@@ -2151,6 +2336,7 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .step-replace { margin-top: 16px; }
 .step-keys { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 0; }
 .step-fact { margin: 0 0 14px; }
+.step-fact:last-child { margin-bottom: 0; }
 .step-fact.done > span { font: 600 17px/1.4 var(--text-face); color: var(--chalk); }
 
 /* What will happen, in order: when, then a numbered line each, its number in the section's colour, then what it does
@@ -2159,14 +2345,14 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .will > li:only-child { padding-left: 0; }
 .will > li:only-child::before { content: none; }
 .will-note { margin: 16px 0 0; }
-.will { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: will; }
+.will { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: will; }
 .will > li { position: relative; padding-left: 34px; counter-increment: will; font: 400 15px/1.5 var(--text-face); color: var(--chalk); }
 .will > li::before { content: counter(will); position: absolute; left: 0; top: 1px; display: grid; place-items: center;
                      width: 22px; height: 22px; font: 700 12px/1 var(--text-face); color: var(--accent-ink);
                      background: var(--accent-fill);
                      clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%); }
 /* A certificate, as its card: its seal, its name read first, who signed it, its end as a bar of the time left. */
-.cert-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 16px; margin-bottom: 18px; padding: 16px 18px;
+.cert-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 16px; margin-bottom: 20px; padding: 16px 18px;
              background: var(--well); box-shadow: inset 0 0 0 1px var(--seam); }
 .cert-words { display: grid; gap: 4px; min-width: 0; }
 .cert-subject { margin: 0; font: 700 17px/1.3 var(--text-face); color: var(--chalk); overflow-wrap: anywhere; }
@@ -2178,7 +2364,7 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 /* An example to copy (a scrape's settings, a refusal's command): sunk, in the code's letters, its name and its Copy
    key in the head row over it, the key at the right of the name as a group's key stands in its head row (in sight with
    the box, never under a long one). */
-.code-box { display: grid; gap: 8px; margin-top: 18px; }
+.code-box { display: grid; gap: 12px; margin-top: 20px; }
 .code-box > .code-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .code-box > .code-head > .label { margin: 0; font: 600 13px/18px var(--text-face); color: var(--ash); }
 .code-box > textarea.code { height: auto; padding: 12px 14px; resize: none; overflow-x: auto; white-space: pre;
@@ -2191,10 +2377,10 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 
 @media (max-width: 760px) {
   .wizard-sheet { width: 100vw; }
-  .sheet-head { padding: 14px 16px 12px; }
-  .sheet-body { padding: 0 8px; }
-  .sheet-page { padding: 18px 16px 20px; }
-  .sheet-foot { padding: 12px 16px 16px; }
+  .sheet-head { padding: 14px 12px 12px; }
+  .sheet-body { padding: 0 12px; }
+  .sheet-page { margin-bottom: 12px; }
+  .sheet-foot { padding: 12px; }
   .step-question, body.lang-ko .step-question { font-size: 20px; }
   .wizard-steps > li:not(.now) .step-name { visibility: hidden; }
   /* The one name shown takes the room the hidden ones leave beside it, whole (a column is narrower than most names). */
@@ -2227,16 +2413,14 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .tile-facts dd.look { color: var(--amber); font-weight: 600; }
 /* No sign-in service yet: what could sign people in (the three kinds' icons in a row), the sentence of what changes
    with one, and the key that adds one, at the tile's foot as every tile's key is. */
-.empty-tile .tile-head.kinds { gap: 14px; }
+.empty-tile .tile-head.kinds { gap: 20px; }
 .empty-tile .empty-title { margin: 0; font: 700 17px/1.35 var(--text-face); color: var(--chalk); }
 .empty-tile .empty-sentence { margin: 0; font: 400 14px/1.55 var(--text-face); color: var(--ash); }
 /* The players' sign-in page: each sign-in service's key under the form's own key, a row of its own one step below it,
    each as wide as its words (several side by side, wrapping on a phone). */
 .signin .ways { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 /* An address of this server a provider lists: its name, then the address in the code face, wrapping where it must. */
-.address-chip { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 6px 10px;
-                font-size: 13px; line-height: 1.5; color: var(--ash); background: var(--well);
-                box-shadow: inset 0 0 0 1px var(--slot-off-edge); }
+.address-chip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; line-height: 1.5; color: var(--ash); }
 .address-chip code { color: var(--chalk); overflow-wrap: anywhere; }
 /* Where a provider is used: a chip a place, sunk into the plate; none chosen said in the quiet ink. */
 .door-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; font: 600 12px/1 var(--text-face);
@@ -2248,9 +2432,9 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .glyph.sm { width: 20px; height: 20px; stroke-width: 1.7; }
 .glyph.lg { width: 44px; height: 44px; stroke-width: 1.4; }
 /* A list of a card's own rows, edge to edge on hairlines (an invitation, a person linked). */
-.line-list { list-style: none; margin: 0 calc(-1 * var(--pad-x)) -22px; padding: 0; }
+.line-list { list-style: none; margin: 0 calc(-1 * var(--pad)) calc(-1 * var(--pad)); padding: 0; }
 .line-list > li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; align-items: center;
-                  column-gap: 14px; min-height: 58px; padding: 10px var(--pad-x); border-top: 1px solid var(--seam); }
+                  column-gap: 14px; min-height: 58px; padding: 12px var(--pad); border-top: 1px solid var(--seam); }
 .line-list > li:first-child { border-top: 0; }
 .line-list .what { min-width: 0; }
 .line-list .what b { display: block; font-weight: 600; overflow-wrap: anywhere; }
@@ -2262,6 +2446,9 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
                    text-align: right; }
 .line-list .acts { display: flex; gap: 8px; justify-content: flex-end; min-width: 160px; }
 .line-list .acts form { margin: 0; }
+/* A list none of whose lines has a key keeps no column for them: its times end on the card's padding. */
+.line-list:not(.ways-list):not(:has(.acts)) > li { grid-template-columns: 12px minmax(0, 1fr) auto; }
+.line-list .what > b > code, .line-list .what a + code { margin-left: 8px; }
 .line-list > li.off .what b, .line-list > li.off .when { color: var(--faint); }
 .line-list .when.look { color: var(--amber); }
 /* A row's link shown this once: its QR code (dark on white, as a phone reads one) beside the address and its time. */
@@ -2273,24 +2460,23 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .line-list .shown p { margin: 6px 0 0; font-size: 13px; color: var(--hint); }
 /* The one row that opens to make something (an invitation): a quiet line with its mark, its form under it. */
 .make-row > summary { display: flex; align-items: center; gap: 10px; min-height: 52px;
-                      margin: 0 calc(-1 * var(--pad-x));
-                      padding: 0 var(--pad-x); cursor: pointer; list-style: none; color: var(--ash); font-weight: 600; }
+                      margin: 0 calc(-1 * var(--pad));
+                      padding: 0 var(--pad); cursor: pointer; list-style: none; color: var(--ash); font-weight: 600; }
 .make-row > summary::-webkit-details-marker { display: none; }
 /* Its mark says it opens: the site's turning mark is left out here. */
 .make-row > summary::before { display: none; }
 .make-row > summary:hover { color: var(--chalk); background: var(--deck-top); }
-.make-row > summary:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
 .make-row[open] > summary { color: var(--chalk); }
 .make-row > form { padding: 4px 0 18px; }
 /* Right under a list card's band its first line starts at the band: the line's own room is its room from the band,
    as from the hairline between two lines (the band's margin is for a card's words). */
-.card.k-list > h3:first-child + :is(.make-row, .line-list) { margin-top: -16px; }
+.card.k-list > h3:first-child + :is(.make-row, .line-list) { margin-top: calc(-1 * var(--lead)); }
 .make-row + .line-list { border-top: 1px solid var(--seam); }
 /* A provider's head: what it is (its icon, its kind, its lamp) beside its figures, on the screen; why it cannot be
    used in a line across both under them. */
 .provider-head { display: grid; grid-template-columns: minmax(220px, auto) minmax(0, 1fr); align-items: center;
                  gap: 18px 24px; }
-.ident { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; column-gap: 14px; }
+.ident { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; column-gap: 14px; }
 .ident .kind-name { display: block; font: 700 17px/1.3 var(--text-face); }
 .ident .lamp-line { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--ash); }
 .provider-head .headline { padding-left: 24px; border-left: 1px solid var(--seam); }
@@ -2317,9 +2503,22 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .row.said > .row-value p + p, .row.said > .row-value p + .chips-line,
 .row.said > .row-value .chips-line + p { margin-top: 8px; }
 .row.said > .row-acts { align-self: start; display: flex; gap: 8px; }
+/* Its name and its sentence's first line on the key's middle, the key's own edges as far from the hairlines as any control's. */
+@media (min-width: 761px) {
+  .rows > .row.said:not(.keys-only):has(> .row-acts) { align-items: start; }
+  .rows > .row.said:not(.keys-only):has(> .row-acts) > .row-label { padding-top: calc((var(--ctl-sm) - 21px) / 2 + 1px); }
+  /* (Chips first: their words are smaller and stand a little higher.) */
+  .rows > .row.said:not(.keys-only):has(> .row-acts):has(> .row-value > .chips-line:first-child) > .row-label { padding-top: calc((var(--ctl-sm) - 21px) / 2); }
+  .rows > .row.said:not(.keys-only):has(> .row-acts) > .row-value { padding-top: calc((var(--ctl-sm) - 24px) / 2); }
+}
 /* Groups as chips: a group's name, its whole DN under the pointer; in the sheet each with its remove mark. */
 .chips-line { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .chips-line:empty { display: none; }
+.field > .chips-line:not(:empty) { margin-bottom: 4px; }
+/* Addresses to copy stand one under the other, the addresses on one edge. */
+.chips-line:has(> .address-chip) { display: grid; gap: 8px; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; }
+.chips-line > .address-chip { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+.address-chip > code { justify-self: start; }
 .group-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; font-size: 14px;
               color: var(--chalk); background: var(--rail); }
 .group-chip.admin { box-shadow: inset 0 0 0 1px var(--amber); }
@@ -2329,7 +2528,7 @@ label.group-chip > span { color: var(--ash); font-weight: 600; }
 label.group-chip:hover > span { color: #fff; }
 label.group-chip:has(input:not(:checked)) { color: var(--faint); text-decoration: line-through;
                                             background: var(--well); }
-label.group-chip:has(input:focus-visible) { outline: 2px solid var(--cyan); outline-offset: 1px; }
+label.group-chip:has(input:focus-visible) { outline: 2px solid var(--cyan); outline-offset: -2px; }
 .found-groups { display: flex; flex-wrap: wrap; gap: 6px; }
 .found-groups:empty { display: none; }
 .found-groups button { height: 28px; padding: 0 10px; border: 0; color: var(--ash); background: var(--well);
@@ -2364,24 +2563,28 @@ label.group-chip:has(input:focus-visible) { outline: 2px solid var(--cyan); outl
 .row.said > .row-value p.order-line { margin-top: 12px; font-size: 13px; line-height: 1.45; color: var(--hint); }
 /* The rows' last before More keeps its foot: its key never stands on More's hairline. */
 .rows:has(+ .more-row) > .row:last-child { padding-bottom: 14px; }
-.more-row > summary:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .more-row > .rows { padding-bottom: 6px; }
 .default-mark { margin-left: 6px; font-size: 12px; color: var(--faint); }
 /* An account's ways in: a compact list, each way a line (its glyph, who it is there, since when, last used, its lamp),
    its action at the line's end. */
 /* One grid for the whole list, each line a subgrid of it: the moments, the lamps and the keys stand in columns from
-   line to line, whatever a line holds (its own password has no moment and no key). The edge columns are auto: a
-   line's inset (its padding) counts as its edge items' margin there, so they take it in (the glyph is 20px). */
-.ways-list { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; column-gap: 14px; }
-.ways-list > li { grid-column: 1 / -1; grid-template-columns: subgrid; }
+   line to line, whatever a line holds (its own password has no moment and no key). Its hairlines run on the card's
+   padding, as those of the rows under it. */
+.ways-list { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; column-gap: 14px; margin-inline: 0; }
+.ways-list > li { grid-column: 1 / -1; grid-template-columns: subgrid; padding-inline: 0; }
+.ways-list:last-child { margin-bottom: -16px; }
 .ways-list .acts { min-width: 0; }
+/* With no line that has a key, the keys' column goes, and the lamps end on the card's padding. */
+.ways-list:not(:has(.acts)) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.ways-list:not(:has(.acts)) > li > span:last-child { display: none; }
+.card > h3:first-child + .ways-list { margin-top: -12px; }
 /* A list followed by rows of its card: it ends on the rows' hairline, not at the card's foot. */
 .line-list:not(:last-child) { margin-bottom: 0; }
 .ways-rows { margin-top: 0; border-top: 1px solid var(--seam); padding-top: 14px; }
 .ways-list .glyph.sm { stroke: var(--ash); }
 .state-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 14px; padding: 12px 14px;
               background: var(--well); box-shadow: inset 0 0 0 1px var(--slot-off-edge); }
-.state-line p { flex: 1 1 240px; margin: 0; }
+.state-line p { flex: 1 1 180px; margin: 0; }
 .state-line form { margin: 0; }
 /* Below the page's full width the figures have the head's width to themselves, under what it is. */
 @media (max-width: 1180px) {
@@ -2397,7 +2600,7 @@ label.group-chip:has(input:focus-visible) { outline: 2px solid var(--cyan); outl
   .more-row > summary::before { grid-column: 2; grid-row: 1; }
   .row.said > .row-acts { order: 3; }
   .line-list > li { grid-template-columns: 12px minmax(0, 1fr) auto; row-gap: 6px; }
-  .ways-list { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ways-list, .ways-list:not(:has(.acts)) { grid-template-columns: auto minmax(0, 1fr) auto; }
   .ways-list > li { grid-template-columns: subgrid; }
   /* A way's lamp at its first line's end, beside who the person is there (not under it, alone where a line has no
      "last used" to stand beside); a line with no moment takes no second line. */

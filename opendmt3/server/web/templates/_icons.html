@@ -3,7 +3,7 @@
    meant (.lamp). No product's logo: a server is a server, whichever kind. icon(name, cls): an inline SVG, aria-hidden
    (the words beside it say what it is). #}
 {% macro icon(name, cls="") %}
-<svg class="icon {{ cls }}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+<svg class="icon {{ cls }}"{% if cls == "tile-icon" %} data-icon="{{ name }}"{% endif %} viewBox="0 0 48 48" aria-hidden="true" focusable="false">
 {% if name == "data" %}
   {# Three plates of a store stacked, each with its lamp: the data. #}
   <path d="M9 9h26l4 4v6H9z"/><path d="M9 21h30v8H9z"/><path d="M9 31h30v8H9z"/>

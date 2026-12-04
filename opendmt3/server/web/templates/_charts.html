@@ -66,6 +66,4 @@
 {# A player's last days as a row of small cells, oldest first, stronger with more, on one scale for every row: the row
    names its sum for a screen reader, each cell its day in its tip. The cells come made (insights.day_cells: each cell
    of a day and count made once for the page, where 15,000 made here took most of a page of 1,000 players). #}
-{% macro cells(row) %}
-<span class="daycells" role="img" aria-label="{{ row.days_label }}">{{ row.day_cells }}</span>
-{% endmacro %}
+{% macro cells(row) %}<span class="daycells" role="img" aria-label="{{ row.days_label }}">{{ row.day_cells }}</span>{% endmacro %}
