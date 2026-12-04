@@ -280,9 +280,11 @@ class Site:
         self.templates.filters["share"] = cards.share
         # A folder's path (or a file's name) a line breaks after its separators, never inside a name (breakable_path).
         self.templates.filters["path"] = breakable_path
-        # An option a sentence names (-e OPENDMT3_SITE_ADDRESS=URL) kept on one line on the page: its spaces as
-        # no-break spaces, the page's text only (the API and the copy boxes keep the plain value).
-        self.templates.filters["nobreak"] = lambda text: str(text).replace(" ", "\u00a0") if text else text
+        # An option a sentence names (-e OPENDMT3_SITE_ADDRESS=URL) kept on one line on the page: its spaces as no-break
+        # spaces and a word joiner after its hyphen (a browser leaves the hyphen alone at a line's end otherwise), the
+        # page's text only (the API and the copy boxes keep the plain value).
+        self.templates.filters["nobreak"] = (
+            lambda text: str(text).replace(" ", "\u00a0").replace("-", "-" + JOINER) if text else text)
         # The stage behind the players' pages' heads (stage.py: core/stage.py's one composition, as SVG).
         self.templates.globals["stage"] = stage.svg
         # Whether the server has a song's picture: a page with one that is not there would show a broken one.

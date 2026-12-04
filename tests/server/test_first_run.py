@@ -350,17 +350,18 @@ class FirstStepsTest(WebBase):
         with mock.patch.object(sources, "in_container", lambda: True):
             steps = self.steps(self.local.get("/admin/status").text)
             # The launcher's address is the container's own: the option its start gives keeps the one players reach.
-            # The option on one line on the page (its space a no-break space), the sentence's other words as written.
+            # The option on one line on the page (a word joiner after its hyphen, its space a
+            # no-break space), the sentence's other words as written.
             self.assertIn("This address is the container&#39;s own: other PCs do not reach it. Start the container "
-                          "again with -e\u00a0OPENDMT3_SITE_ADDRESS=URL to keep the one they do.", steps["launcher"][1])
+                          "again with -\u2060e\u00a0OPENDMT3_SITE_ADDRESS=URL to keep the one they do.", steps["launcher"][1])
             self.assertNotIn("setup --address", steps["launcher"][1])
             # A new player's message on the Players page says the same, never ./dmt3's setup.
             token = self.local.get("/admin/players").text.split('name="csrf" value="', 1)[1].split('"', 1)[0]
             made = self.local.post("/admin/players", data={"csrf": token, "action": "make", "login_id": "NOVA"}).text
             self.assertIn("This message carries an address only the container reaches (http://127.0.0.1:4730/).", made)
-            self.assertIn("-e\u00a0OPENDMT3_SITE_ADDRESS=URL keeps it for the next messages", made)
+            self.assertIn("-\u2060e\u00a0OPENDMT3_SITE_ADDRESS=URL keeps it for the next messages", made)
             # The invite under the QR code says it too, the option on one line.
-            self.assertIn("-e\u00a0OPENDMT3_SITE_ADDRESS=URL", made.split('class="invite"', 1)[1])
+            self.assertIn("-\u2060e\u00a0OPENDMT3_SITE_ADDRESS=URL", made.split('class="invite"', 1)[1])
             self.assertNotIn("setup --address", made)
         # The API's runner names it among its commands, a plain space in it (a command to type or copy).
         self.assertEqual(self.site.runner.commands["address"], "-e OPENDMT3_SITE_ADDRESS=URL")
