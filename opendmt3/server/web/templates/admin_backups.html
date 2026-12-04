@@ -31,11 +31,9 @@
           {# On a phone the row is a block and the headers are gone: each cell says what it is. #}
           <td data-label="{{ w('backups.kind') }}"><span class="tag">{{ w("backups.kind." + b.kind) }}</span></td>
           <td class="num muted wide-only" data-label="{{ w('backups.size') }}">{{ b.size|size }}</td>
-          <td class="actions">
-            <a class="btn small" href="/admin/backups/{{ b.name }}" download>{{ w("backups.download") }}</a>
-            <form method="post" action="/admin/backups" data-ask="{{ w('backups.restore.ask', when=(b.at|when)) }}" data-ask-title="{{ w('backups.restore') }}" data-ask-detail="{{ w('backups.restore.detail') }}" data-ask-yes="{{ w('backups.restore') }}" data-ask-tone="warn"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="restore"><input type="hidden" name="name" value="{{ b.name }}"><button class="btn small">{{ w("backups.restore") }}</button></form>
-            <form method="post" action="/admin/backups" data-ask="{{ w('backups.delete.ask', when=(b.at|when)) }}" data-ask-title="{{ w('backups.delete.title') }}" data-ask-detail="{{ w('backups.delete.detail') }}" data-ask-yes="{{ w('backups.delete') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ b.name }}"><button class="btn small danger">{{ w("backups.delete") }}</button></form>
-          </td>
+          <td class="actions"><a class="btn small" href="/admin/backups/{{ b.name }}" download>{{ w("backups.download") }}</a>{#
+          #}<form method="post" action="/admin/backups" data-ask="{{ w('backups.restore.ask', when=(b.at|when)) }}" data-ask-title="{{ w('backups.restore') }}" data-ask-detail="{{ w('backups.restore.detail') }}" data-ask-yes="{{ w('backups.restore') }}" data-ask-tone="warn"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="restore"><input type="hidden" name="name" value="{{ b.name }}"><button class="btn small">{{ w("backups.restore") }}</button></form>{#
+          #}<form method="post" action="/admin/backups" data-ask="{{ w('backups.delete.ask', when=(b.at|when)) }}" data-ask-title="{{ w('backups.delete.title') }}" data-ask-detail="{{ w('backups.delete.detail') }}" data-ask-yes="{{ w('backups.delete') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="name" value="{{ b.name }}"><button class="btn small danger">{{ w("backups.delete") }}</button></form></td>
         </tr>
       {% endfor %}
       </tbody>

@@ -4,19 +4,20 @@
 {% block title %}{{ p.login_id }} · {{ w("admin.players") }} · {{ w("admin.title") }} · {% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}">{% endblock %}
 {% block main %}
-{% set tab = "players" %} {% set heading = p.dj_name %}{% include "_admin_open.html" %}
-  <p><a class="btn small" href="/admin/players">{{ w("player.back") }}</a></p>
+{% set tab = "players" %} {% set heading = p.dj_name %}{% set back = ("/admin/players", w("player.back")) %}{% include "_admin_open.html" %}
 
   {# The player at a glance: the picture, the state, the DJ card as the game shows it, and what the game is sent. #}
   <div class="card player-head k-member">
-    <div class="avatar big" aria-hidden="true">{% if p.picture %}<img src="/pictures/{{ p.player }}.png?v={{ p.picture }}" alt="" width="128" height="128">{% else %}<span>{{ p.dj_name[:1] }}</span>{% endif %}</div>
-    <div>
+    <div class="player-id">
+      <div class="avatar big" aria-hidden="true">{% if p.picture %}<img src="/pictures/{{ p.player }}.png?v={{ p.picture }}" alt="" width="128" height="128">{% else %}<span>{{ p.dj_name[:1] }}</span>{% endif %}</div>
       <p class="tags">
         <code>{{ p.login_id }}</code>
         {% if p.is_admin %}<span class="tag">{{ w("admin.role") }}</span>{% endif %}
         {% if p.banned %}<span class="tag bad">{{ w("player.banned") }}</span>{% elif p.disabled %}<span class="tag bad">{{ w("admin.disabled") }}</span>{% endif %}
       </p>
-      {% set card = p.dj_card %}{% set name = p.dj_name %}{% include "_djcard.html" %}
+    </div>
+    {% set card = p.dj_card %}{% set name = p.dj_name %}{% include "_djcard.html" %}
+    <div class="player-side">
       <dl class="facts">
         <div><dt>{{ w("profile.level") }}</dt><dd>{{ "Lv %d" % card.level if card.level else "-" }}</dd></div>
         <div><dt>{{ w("profile.exp") }}</dt><dd>{{ "{:,}".format(card.exp) }}</dd></div>
@@ -26,11 +27,11 @@
         <div><dt>{{ w("me.account.since") }}</dt><dd>{{ p.created_at|when }}</dd></div>
         {# The card in the five groups of four a card is read in, all but its end hidden (an admin never sees more), and
            since when it is the account's. #}
-        <div><dt>{{ w("player.card") }}</dt><dd><span class="card-end">••••<i>–</i>••••<i>–</i>••••<i>–</i>••••<i>–</i>{{ p.card_end }}</span><span class="since">{{ w("me.card_number.since", when=p.card_since|when) if p.card_since else w("me.card_number.made") }}</span></dd></div>
+        <div class="two"><dt>{{ w("player.card") }}</dt><dd><span class="card-end">••••<i>–</i>••••<i>–</i>••••<i>–</i>••••<i>–</i>{{ p.card_end }}</span><span class="since">{{ w("me.card_number.since", when=p.card_since|when) if p.card_since else w("me.card_number.made") }}</span></dd></div>
         {# The crew they are in: its emblem and name (a way to the crew's admin page), their role under it. #}
         {% if p.crew %}<div><dt>{{ w("home.crew") }}</dt><dd><a class="crew-cell" href="/admin/crews/{{ p.crew.crew }}">{{ emblem_tile(p.crew.emblem, p.crew.name, 24) }}<span>{{ p.crew.name }}</span></a><span class="since">{{ w("crew.role." + p.crew.role) }}</span></dd></div>{% endif %}
       </dl>
-      <p class="muted small">{{ w("player.next_login") }} · {% if not p.disabled %}<a href="{{ players }}/dj/{{ p.player }}">{{ w("player.dj_page") }}</a>{% else %}{{ w("player.dj_page.hidden") }}{% endif %} · <a href="/admin/log/plays?player={{ p.player }}">{{ w("player.plays_log") }}</a></p>
+      <p class="muted small"><span>{{ w("player.next_login") }}</span><span>{% if not p.disabled %}<a href="{{ players }}/dj/{{ p.player }}">{{ w("player.dj_page") }}</a>{% else %}{{ w("player.dj_page.hidden") }}{% endif %} · <a href="/admin/log/plays?player={{ p.player }}">{{ w("player.plays_log") }}</a></span></p>
     </div>
   </div>
 

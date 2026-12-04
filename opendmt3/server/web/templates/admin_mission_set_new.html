@@ -4,8 +4,7 @@
 {% block title %}{{ w("admin.set.new") }} · {{ w("admin.title") }} · {% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}"><link rel="stylesheet" href="/static/modes.css?v={{ version }}">{% endblock %}
 {% block main %}
-{% set tab = "crews" %}{% set heading = w("admin.set.new") %}{% include "_admin_open.html" %}
-  <div class="set-keys"><a class="btn small" href="/admin/crews/missions">{{ w("admin.missions.back") }}</a></div>
+{% set tab = "crews" %}{% set heading = w("admin.set.new") %}{% set back = ("/admin/crews/missions", w("admin.missions.back")) %}{% include "_admin_open.html" %}
   {# The kind first, three plates one of which is chosen; then what the game shows of the set. Its missions are added on its own
      page, where this form goes. #}
   <form method="post" class="set-new" novalidate>

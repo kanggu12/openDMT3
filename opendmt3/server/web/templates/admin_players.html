@@ -68,9 +68,8 @@
   {% from "_charts.html" import cells %}{# The words every row repeats, looked up once for the page (every row of 1,000
      players asked for each of them), on this line so the page's markup stays as it was. #}{% set dj_word, days_word, played_word, last_word, never_word, admin_word, off_word = w('account.dj'), w('players.days'), w('players.played'), w('admin.last'), w("admin.never"), w("admin.role"), w("admin.disabled") %}
   <div class="card accounts k-list">
-    <h3>{{ w("players.list") }}</h3>
-    {# The list as a file, at the head of the list's group (its tab's line, at the right). #}
-    <p class="players-file"><a class="btn small" href="/admin/players.csv" download>{{ w("players.download") }}</a></p>
+    {# The list as a file: its key in the list's own band, at the right of its name. #}
+    <div class="band-head"><h3>{{ w("players.list") }}</h3><a class="btn small" href="/admin/players.csv" download>{{ w("players.download") }}</a></div>
     <table class="table players">
       <thead><tr>{{ sorted("id", "ID") }}{{ sorted("dj", w("account.dj")) }}{{ sorted("days", w("players.days")) }}{{ sorted("played", w("players.played")) }}{{ sorted("last", w("admin.last")) }}</tr></thead>
       <tbody>

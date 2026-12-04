@@ -5,8 +5,8 @@
 {% block main %}
 {% set own = set.source == "admin" %}
 {% set room = own and charts and set.missions|length < missions_most %}
-{% set tab = "crews" %}{% set heading = set.title %}{% if room %}{% set main_key = ("/admin/crews/missions/" ~ set.key ~ "/new", w("admin.set.add")) %}{% endif %}{% include "_admin_open.html" %}
-  <div class="set-keys"><a class="btn small" href="/admin/crews/missions">{{ w("admin.missions.back") }}</a><form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="copy"><button class="btn small">{{ w("admin.set.copy" if own else "admin.missions.copy") }}</button></form></div>
+{% set tab = "crews" %}{% set heading = set.title %}{% if room %}{% set main_key = ("/admin/crews/missions/" ~ set.key ~ "/new", w("admin.set.add")) %}{% endif %}
+{% set back = ("/admin/crews/missions", w("admin.missions.back")) %}{% set side_form = {"value": "copy", "words": w("admin.set.copy" if own else "admin.missions.copy")} %}{% include "_admin_open.html" %}
   {# The set at a glance: what it is, who made it, how often it was cleared, and whether it is in the game. #}
   <div class="card k-result set-head">
     {% if set.picture in set_pictures %}<img class="set-cover" src="/cards/mission/{{ set.picture }}.png" alt="" width="160" height="90">{% endif %}

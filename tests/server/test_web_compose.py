@@ -259,9 +259,9 @@ class CardKindsTest(AdminSiteBase):
         self.admin()
         self.sign_in(self.console, "BOSS")
         page = self.console.get("/admin/status").text
-        # The head and the machine on a status panel's sunken screen; the plays and the song list as lists; this
-        # server's facts quiet; the notice and maintenance a settings plate.
-        self.assertEqual(self.kinds(page), ["status", "list", "info", "status", "list", "list", "settings"])
+        # The head and the machine on a status panel's sunken screen; the plays, this server's facts beside them and
+        # the song list as lists (two cards of a row have one kind of head); the notice and maintenance a settings plate.
+        self.assertEqual(self.kinds(page), ["status", "list", "list", "status", "list", "list", "settings"])
         self.assertIn('<div class="k-screen">', card_of(page, '<div class="headline">'))
         self.assertIn('<div class="k-screen">', card_of(page, '<div class="machine-split">'))
 

@@ -1784,7 +1784,7 @@ TEXT = {
     "trust.own.part.provider": ("provider", "공급자"),
     "trust.add": ("Add", "추가"),
     "trust.paste": ("PEM text", "PEM 텍스트"),
-    "trust.file": ("Or the certificate's file", "또는 인증서 파일"),
+    "trust.file": ("The certificate's file", "인증서 파일"),
     "trust.keep": ("Trust it", "신뢰하기"),
     "trust.remove": ("Remove", "빼기"),
     "trust.remove.ask": ("Stop trusting {subject}?", "더 이상 믿지 않을까요? {subject}"),

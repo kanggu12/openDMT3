@@ -3,8 +3,7 @@
 {% block title %}{{ mission.title if mission else w("admin.mission.new") }} · {{ set.title }} · {{ w("admin.title") }} · {% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/players.css?v={{ version }}"><link rel="stylesheet" href="/static/modes.css?v={{ version }}">{% endblock %}
 {% block main %}
-{% set tab = "crews" %}{% set heading = mission.title if mission else w("admin.mission.new") %}{% include "_admin_open.html" %}
-  <div class="set-keys"><a class="btn small" href="/admin/crews/missions/{{ set.key }}">{{ w("admin.mission.back", set=set.title) }}</a></div>
+{% set tab = "crews" %}{% set heading = mission.title if mission else w("admin.mission.new") %}{% set back = ("/admin/crews/missions/" ~ set.key, w("admin.mission.back", set=set.title)) %}{% include "_admin_open.html" %}
   {% if not songs %}
   <p class="page-note muted">{{ w("admin.missions.no_songs") }} <a href="/admin/server#song-list">{{ w("admin.missions.no_songs.go") }}</a></p>
   {% else %}

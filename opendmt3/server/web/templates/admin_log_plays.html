@@ -32,7 +32,7 @@
       <tbody>
       {% for p in log.plays %}
         {# On a phone the row is a block and the headers are gone: each cell says what it is. #}
-        <tr><td class="muted when">{{ p.at|when }}</td><td data-label="{{ w('rankings.dj') }}">{{ p.dj }} <code>{{ p.login_id }}</code></td>
+        <tr><td class="muted when">{{ p.at|when }}</td><td class="who-cell" data-label="{{ w('rankings.dj') }}">{{ p.dj }}<span class="apart"> </span><code>{{ p.login_id }}</code></td>
           <td data-label="{{ w('songs.song') }}"><a href="{{ players }}/songs/{{ p.song }}">{{ p.title }}</a> <span class="muted small">{{ chart(p) }}</span></td>
           <td data-label="{{ w('play.rank') }}"><span class="won">{{ trophy(p) }}{{ rank(p) or "-" }}</span></td>
           <td class="num wide-only combo-cell" data-label="{{ w('play.max_combo') }}">{{ marks(p) }}{{ "{:,}".format(p.combo) if p.combo else "-" }}</td>
