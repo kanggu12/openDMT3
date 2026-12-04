@@ -31,6 +31,8 @@
 // boxes of one thing, pairs, the head's stage) is measured by compose, below, and the edges one sees (borders, rules,
 // fills, what is drawn in the page's shapes: how far each stands from the one beside it, and from its card's) by edges.
 const layout = page => page.evaluate(() => {
+  // From the page's top (a form's page comes back lower down): the bar is sticky, and stands away from what follows it there.
+  window.scrollTo({top: 0, behavior: 'instant'});
   const width = document.documentElement.clientWidth;
   const name = e => e.tagName + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : '');
   const said = e => (e.innerText || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);

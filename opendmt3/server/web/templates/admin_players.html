@@ -14,7 +14,7 @@
   </div>
   {# A new player's two steps in one group: their account made (the form), and beside it the address they open (the
      invite, a single fact: never a box of its own). #}
-  <div class="card make">
+  <div class="card make" id="make">
     <h3>{{ w("admin.make") }}</h3>
     {# After a new account or password: what the player needs, as text to copy (selected whole on focus, site.js), the
        group's first part, over the form that made it (never a box of its own for one text). #}
@@ -28,7 +28,7 @@
     {% endif %}
     <div class="make-split">
     {# Each field with its rule under it; what the server refuses goes under the field it is about (field). #}
-    <form method="post" action="/admin/players#make" class="form row" id="make" novalidate>
+    <form method="post" action="/admin/players#make" class="form row" novalidate>
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="make">
       <div class="field w-id">
         <label class="label" for="make-id">{{ w("account.id") }}</label>

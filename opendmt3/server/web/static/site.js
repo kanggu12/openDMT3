@@ -531,6 +531,8 @@
       var rail = document.querySelector(".rail");
       if (rail) { toast.style.minHeight = rail.offsetHeight + "px"; }
     }
+    // What the page's address points to (the card a form came back to) stops under the strip, not behind it (site.css, [id]).
+    root.style.setProperty("--toast-h", (toast.classList.contains("under") ? toast.offsetHeight : 0) + "px");
   }
   // Shown; a done one goes after six seconds unless the pointer or the keyboard is on it (and six seconds after it
   // leaves); a refusal stays until closed. A toast shown again (toast-later's, for each job that ends) keeps the one set
@@ -546,6 +548,9 @@
       var close = toast.querySelector(".toast-close");
       close.onclick = function () { toast.hidePopover(); };
       toast.addEventListener("keydown", function (event) { if (event.key === "Escape") { toast.hidePopover(); } });
+      toast.addEventListener("toggle", function (event) {
+        if (event.newState === "closed") { root.style.removeProperty("--toast-h"); }
+      });
       toast.held = { pointer: false, focus: false };
       toast.addEventListener("mouseenter", function () { toast.held.pointer = true; });
       toast.addEventListener("mouseleave", function () { toast.held.pointer = false; });

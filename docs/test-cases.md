@@ -1322,6 +1322,7 @@ a line the check prints, and `tests/test_docs.py` fails when either is gone. **S
 | SITE-306 | Words beside an edge or a tag | 8 px from an edge that is not theirs (6 on a phone), a tag 6 px from the words beside it and 3 from the lines over and under it | `tests/e2e/web/measure.js#//   words     a line of words right at an edge` | web |
 | SITE-307 | Every card's own edge, and every tile's to pick | Drawn on all four sides in one weight, its foot never lost in a dark line | `tests/e2e/web/measure.js#//   rims      a card that is not drawn` | web |
 | SITE-308 | The change log's lines that set a number, in Korean | The number with the word for "to" that its last sound takes, with no bracket that leaves the choice to the reader | `tests/server/test_players.py#test_a_number_in_a_korean_line_of_the_log` | unit |
+| SITE-309 | An account made on the Players page, on a desktop and a phone | The page comes back to the group it was made in: the message with the password shown this once is in sight, under the strip that says the account was made, and its Copy key can be pressed | `tests/e2e/web/shoot.js#// Seen at once: the message`, `tests/server/test_web_compose.py#test_the_message_to_send_is_the_first_part_of_the_group_that_made_it` | web, unit |
 
 ## TS-TEXT: the words
 

@@ -370,8 +370,11 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
       await Promise.all([page.waitForNavigation({waitUntil: 'networkidle0'}),
                          page.click('form:has(input[name=action][value=make]) button.primary')]);
       const message = await page.evaluate(() => {
-        const box = document.getElementById('message');
-        return box ? {lines: box.value.split('\n').length, rows: box.rows, scrolls: box.scrollHeight > box.clientHeight + 1,
+        const box = document.getElementById('message'), toast = document.querySelector('.toast[data-toast]');
+        // Seen at once: the message, with the password shown this once, under what says the account was made.
+        const over = toast && toast.offsetHeight ? toast.getBoundingClientRect().bottom : 0;
+        return box ? {seen: box.getBoundingClientRect().top >= over && box.getBoundingClientRect().top < innerHeight / 2,
+                      lines: box.value.split('\n').length, rows: box.rows, scrolls: box.scrollHeight > box.clientHeight + 1,
                       // The address the server was given for its players (run.sh), never the one this browser used;
                       // one other PCs reach, so the page has nothing to add about it.
                       chosen: box.value.includes('http://192.168.0.5:4730/\n') && box.value.includes('http://192.168.0.5:4730/download') &&
@@ -381,7 +384,7 @@ const questions = [['player delete', admin, '/admin/players/NOVA', asking('delet
       record(lang, width, 'admin /admin/players (message)', await measure('console'));
       await full(`/out/${lang}-_admin_players-message-${width}.png`);
       summary.messages += 1;
-      const messageFine = message !== null && message.lines === message.rows && !message.scrolls && message.chosen &&
+      const messageFine = message !== null && message.lines === message.rows && message.seen && !message.scrolls && message.chosen &&
         !message.local;
       if (!messageFine) summary.message_faults += 1;
       console.log(lang, width, 'message to send', messageFine ? 'ok' : 'FAULT', JSON.stringify(message));

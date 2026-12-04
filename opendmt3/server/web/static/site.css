@@ -119,8 +119,9 @@ body {
         box-shadow: var(--glass-rim); font-weight: 600; }
 .skip:focus { top: 8px; outline: 2px solid var(--cyan); color: var(--chalk); text-decoration: none; }
 main:focus { outline: none; }
-/* A form sent from low on a page comes back to its own place (its action's #anchor): clear of the sticky bar. */
-[id] { scroll-margin-top: calc(var(--bar-h, 62px) + 16px); }
+/* A form sent from low on a page comes back to its own place (its action's #anchor): clear of the sticky bar, and of the
+   strip under it that says what was done (site.js sets --toast-h while one is there). */
+[id] { scroll-margin-top: calc(var(--bar-h, 62px) + var(--toast-h, 0px) + 16px); }
 /* A word longer than its line (a path, an address) breaks rather than run past its box, in every language. */
 body { overflow-wrap: break-word; }
 /* Korean breaks between words, never inside one (the browser's default would split a word between syllables). */

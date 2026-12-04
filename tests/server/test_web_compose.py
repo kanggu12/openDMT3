@@ -165,8 +165,10 @@ class NoBoxOfOneThingTest(AdminSiteBase):
         token = page.split('name="csrf" value="', 1)[1].split('"', 1)[0]
         page = self.console.post("/admin/players", data={"csrf": token, "action": "make", "login_id": "HANA"}).text
         made = card_of(page, 'id="message"')
-        self.assertIn('id="make"', made)
-        self.assertLess(made.index('id="message"'), made.index('id="make"'))
+        # The form comes back to the group (its address's #make), so the message at its top is what is seen, then the form.
+        self.assertIn('action="/admin/players#make"', made)
+        self.assertLess(made.index('id="make"'), made.index('id="message"'))
+        self.assertLess(made.index('id="message"'), made.index('action="/admin/players#make"'))
 
     def test_a_page_not_there_has_no_box_for_its_line_and_its_key(self):
         self.admin()
