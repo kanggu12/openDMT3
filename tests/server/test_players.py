@@ -18,6 +18,7 @@ import unittest
 from opendmt3.server import db, messages
 from opendmt3.server.server import GameServer
 from opendmt3.server.services import accounts, cards, players, records
+from opendmt3.server.web import strings
 # The game server's tests, by their module: a class named here would be found and run again in this file.
 from tests.server import test_server as game
 from tests.server.test_api import ApiBase
@@ -334,7 +335,7 @@ class AdminPlayerPageTest(ApiBase):
         # Every change, in the player's own history, worded in Korean for a Korean reader.
         self.client.cookies.set("opendmt3_lang", "ko")
         page = self.client.get("/admin/players/NOVA").text
-        for said in ("NOVA 이용 정지: Made-up reason", "NOVA의 레벨을 3(으)로 정함", "NOVA의 MAX 포인트 무제한 켬",
+        for said in ("NOVA 이용 정지: Made-up reason", "NOVA의 레벨을 3으로 정함", "NOVA의 MAX 포인트 무제한 켬",
                      "NOVA의 MAX 포인트 50 뺌"):
             self.assertIn(said, page)
         self.client.cookies.set("opendmt3_lang", "en")
@@ -344,6 +345,14 @@ class AdminPlayerPageTest(ApiBase):
         page = self.post("/admin/players/NOVA", action="password").text
         self.assertIn("A new password for NOVA is in the message below, shown this once", page)
         self.assertIn('id="message"', page)
+
+    def test_a_number_in_a_korean_line_of_the_log(self):
+        # The word for "to" after a number goes by the sound the number ends on.
+        for number, to in (("1", "로"), ("2", "로"), ("3", "으로"), ("6", "으로"), ("7", "로"), ("8", "로"), ("10", "으로")):
+            with self.subTest(number=number):
+                self.assertEqual(strings.changed("ko", "set the level of NOVA to " + number),
+                                 "NOVA의 레벨을 %s%s 정함" % (number, to))
+        self.assertEqual(strings.changed("ko", "set the MAX points of NOVA to 432,098"), "NOVA의 MAX 포인트를 432,098로 정함")
 
     def test_a_player_page_is_for_admins_and_existing_players_only(self):
         self.assertEqual(self.client.get("/admin/players/NOBODY").status_code, 404)

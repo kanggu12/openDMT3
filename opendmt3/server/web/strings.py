@@ -2366,6 +2366,16 @@ def _part(korean, text):
     return pair[1] if pair and korean else text
 
 
+# "To" after a number in a Korean line: it goes by the sound the number ends on.
+_BY_SOUND = re.compile(r"(\d)\(으\)로")
+
+
+def _to(found):
+    """The digit and its "to": 0 (as ten, hundred or ten thousand too), 3 and 6 end on a consonant that takes the
+    longer one; the others end on a vowel or on the one consonant that does not."""
+    return found.group(1) + ("으로" if found.group(1) in "036" else "로")
+
+
 def changed(language, what):
     """A line of the change log in the reader's language: worded from its shape when it is one the server writes,
     else as it was kept (a line from a newer or an older openDMT3)."""
@@ -2389,5 +2399,5 @@ def changed(language, what):
             if upload:
                 values[0] = TEXT["log.change.songlist.uploaded"][1].format(upload.group("v0"))
             values[2] = ", ".join(_part(True, part) for part in values[2].split(", "))
-        return TEXT[key][1].format(*values)
+        return _BY_SOUND.sub(_to, TEXT[key][1].format(*values))
     return what
