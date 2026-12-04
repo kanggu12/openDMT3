@@ -6,6 +6,8 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-05
+
 The game keeps up with a 4K display at 240 Hz, its chart stays with its music, and the launcher no longer flickers. Every
 screen has more room: no edge runs right beside another.
 
@@ -735,7 +737,8 @@ and in the game, new ways to run a server, and TECHNIKA 3's look for the launche
 - Updates inside the launcher, signed by the project, and an installer with repair and removal, in English and
   Korean.
 
-[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/kanggu12/openDMT3/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/kanggu12/openDMT3/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/kanggu12/openDMT3/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/kanggu12/openDMT3/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/kanggu12/openDMT3/compare/v0.6.0...v0.7.0
