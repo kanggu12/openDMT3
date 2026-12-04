@@ -6,6 +6,40 @@ one of fixes, changes and smaller additions raises the patch number. Each releas
 
 ## [Unreleased]
 
+The game keeps up with a 4K display at 240 Hz, its chart stays with its music, and the launcher no longer flickers. Every
+screen has more room: no edge runs right beside another.
+
+### Changed
+
+- The game's background videos are decoded ahead of time on other processor cores, not within the frame that shows them.
+  At 240 Hz such a frame often came late, whatever the graphics card. The pictures are the same, to the byte. With the
+  default picture at 3840x2160 and 240 Hz, the tutorial on a GeForce RTX 4090 ran at 239.8 frames a second, one frame in a
+  thousand late.
+- In a song, the judgement line and the notes move the same distance at every frame of a fast display. They moved by the
+  game's whole ticks, one at a frame and two at the next.
+- The chart stays with its music through the whole song. A sound device's clock is never quite the PC's, and a moment in
+  which the sound stopped left the notes ahead of their music until the song ended. Now the chart follows the music, too
+  slowly to notice, and after a longer stop the music goes on where the chart is. This is with **Frame pacing** at
+  **Locked to the music**, the default.
+- With VSync on at more than 60 Hz, frames are no longer sent ahead of the display after a late one, where they waited up
+  to three refreshes to be seen.
+- The launcher's pages change in one go. The page you had stays until the new one is complete, then fades into it. So do
+  the settings and the first-start guide, and the launcher, its lists and its dialogs appear only once they are drawn. With
+  Windows' animation effects off there is no fade.
+- The launcher says **Saved** for long enough to be read, and nothing moves when it does.
+- The launcher, the installer, the in-game menu and the sites have their room evened out. Borders, lines and buttons that ran
+  a few pixels from each other are now one edge or stand clear, and what a card holds starts and ends on the same lines. The
+  in-game **Sound** panel is wider and taller, with room around the chosen slider.
+- The button, field or switch the keyboard is on shows it by its own edge, not by a second line around it.
+
+### Fixed
+
+- With **OpenAL Soft** or **Exclusive** as the **Mixer**, high tones were lost on a 48 kHz sound device: 4 dB at 14 kHz,
+  10 dB at 16 kHz. They are kept up to 18 kHz now.
+- Moving the installer's window by its top while it installed ended it. It moves like any window now.
+- On the admin site, the message with a new account's password, shown only once, was above the part of the page you came
+  back to. You see it at once now.
+
 ## [0.8.0] - 2026-12-04
 
 The game's online modes play on your server: CREW RACE against other crews' best sessions, and CREW CHALLENGE with its
