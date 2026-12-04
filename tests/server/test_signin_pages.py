@@ -303,7 +303,8 @@ class SignInTabTest(SheetSteps, SiteBase):
                                         "tls_key": client.key_pem}, path)
             self.step(self.step(checked, {}, path), {}, path)
         page = self.client.get(path).text
-        self.assertIn("It checks the certificate against the system&#39;s authorities, <code>%s</code>." % ca.cert_file,
+        self.assertIn("It checks the certificate against the system&#39;s authorities,"
+                      '<span class="apart"> </span><code>%s</code>.' % ca.cert_file,
                       page)
         # (Names and days are kept whole: a word joiner after each dash.)
         self.assertIn("It sends a client certificate: <b>odt3-client</b>, valid until", page.replace("\u2060", ""))

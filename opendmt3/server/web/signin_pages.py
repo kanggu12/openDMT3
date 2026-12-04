@@ -568,12 +568,12 @@ def routes(site):
             return [said(language, "signin.fact.tls.plain")] if one["kind"] == "oidc" else []
         out = []
         if tls["mode"] == "verify":
-            trusted = [w("signin.fact.tls.system")]
+            listed = Markup.escape(w("signin.fact.tls.system"))
             if tls["trusted"]:
-                trusted.append(w("signin.fact.tls.trusted", n=tls["trusted"]))
+                listed += ", " + w("signin.fact.tls.trusted", n=tls["trusted"])
             if tls["ca_file"]:
-                trusted.append(Markup("<code>%s</code>") % tls["ca_file"])
-            listed = Markup(", ").join(trusted)
+                # The path's plate stands off the words before it by a wider space (site.css, .apart).
+                listed += Markup(',<span class="apart"> </span><code>%s</code>') % tls["ca_file"]
             out.append(said(language, "signin.fact.tls.verify", trusted=listed))
         else:
             out.append(said(language, "signin.fact.tls.unchecked"))
