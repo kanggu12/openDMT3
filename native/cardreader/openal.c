@@ -26,8 +26,9 @@ typedef HRESULT(WINAPI *Create8Fn)(LPCGUID, void **, void *);
 
 /* OpenAL Soft's settings for the game: WASAPI only; 256-frame updates, two of them (5.3 ms each at 48 kHz: its own
  * default is 512 frames and three); the game's sound as it is made, with no 3D processing of its own (plain panning
- * even on headphones, no HRTF, no crossfeed: the game's buffers are plain stereo and mono); its band-limited resampler
- * for the game's 44.1 kHz buffers on a 48 kHz device. Exclusive mode when the path asks for it. */
+ * even on headphones, no HRTF, no crossfeed: the game's buffers are plain stereo and mono); its longest band-limited
+ * resampler for the game's 44.1 kHz buffers on a 48 kHz device, flat to 18 kHz (the shortest takes 4 dB off at 14 kHz and
+ * 10 dB at 16 kHz) for 0.4 ms. Exclusive mode when the path asks for it. */
 static int write_settings(int exclusive, WCHAR *path, size_t room)
 {
     if (!ingame_beside(L"openDMT3-alsoft.ini", path, room))
@@ -36,7 +37,7 @@ static int write_settings(int exclusive, WCHAR *path, size_t room)
     if (!f)
         return 0;
     fprintf(f, "[general]\ndrivers = wasapi\nperiod_size = 256\nperiods = 2\nstereo-mode = speakers\n"
-               "stereo-encoding = basic\ncf_level = 0\nresampler = bsinc12\n\n[wasapi]\nexclusive-mode = %s\n"
+               "stereo-encoding = basic\ncf_level = 0\nresampler = bsinc48\n\n[wasapi]\nexclusive-mode = %s\n"
                "allow-resampler = true\n", exclusive ? "true" : "false");
     return fclose(f) == 0;
 }

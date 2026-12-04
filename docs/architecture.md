@@ -1342,8 +1342,9 @@ game runs (`openal-exclusive`).
 - **OpenAL Soft's settings.** `openDMT3-alsoft.ini`, written beside the DLL and named in `ALSOFT_CONF` (read after any
   `alsoft.ini` of the player's own): WASAPI only; updates of 256 frames, two of them (OpenAL Soft's own default is 512
   and three, 32 ms mixed ahead); plain stereo panning with no HRTF or crossfeed (the game's buffers are plain stereo
-  and mono); its band-limited `bsinc12` resampler for the game's 44.1 kHz buffers; exclusive mode for
-  `openal-exclusive`, where the period is the device's own shortest.
+  and mono); its longest band-limited resampler (`bsinc48`) for the game's 44.1 kHz buffers, flat to 18 kHz on a
+  48 kHz device, where `bsinc12` took 4 dB off at 14 kHz and 10 dB at 16 kHz (0.4 ms later, 0.3 µs more a sound for each
+  millisecond of it); exclusive mode for `openal-exclusive`, where the period is the device's own shortest.
 - **The game's buffers.** DSOAL hands OpenAL Soft each buffer's own memory (`AL_EXT_STATIC_BUFFER`), so the music the
   game keeps writing into its song buffer after its one Lock is what plays, as with Windows' DirectSound. Its Stop
   pauses where the buffer is, which the hold's stop, set back and play again rely on. `sound.c` follows DSOAL's
