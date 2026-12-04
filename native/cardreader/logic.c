@@ -435,6 +435,137 @@ void chart_lag_start(ChartLag *c)
     memset(c, 0, sizeof *c);
 }
 
+int64_t chart_clock_frame(ChartClock *c, int64_t now, int64_t due, int64_t freq)
+{
+    int64_t at = now, most = freq * CHART_CLOCK_MOST / 1000;
+    if (due <= 0) {
+        c->on = 0;
+    } else {
+        int64_t off = due - now - c->lead;
+        if (!c->on || off > most || off < -most)
+            c->lead = due - now;
+        else
+            /* A thirty-second of it a frame: an eighth of a second at 240 frames a second, half at 60. */
+            c->lead += off / 32;
+        c->on = 1;
+        at = due - c->lead;
+    }
+    /* Never back (a lead taken anew); a time far back is another clock's (a test's, a PC that slept). */
+    if (at < c->last && c->last - at < 4 * most)
+        at = c->last;
+    c->last = at;
+    return at;
+}
+
+void chart_music_stop(ChartMusic *c)
+{
+    memset(c, 0, sizeof *c);
+}
+
+void chart_music_gave_up(ChartMusic *c)
+{
+    /* What it is off by now belongs to it from here on. */
+    c->base += (int64_t)(c->away_sum / (c->away > 0 ? c->away : 1) * 10000.0);
+    c->away = c->away_sum = 0;
+    c->off = 0;
+}
+
+void chart_music_moved(ChartMusic *c)
+{
+    /* Its cursor stands for a moment, as at its start: what it was off by is gone. */
+    c->before = 0;
+    c->away = c->away_sum = 0;
+    c->off = 0;
+}
+
+void chart_music_keep(ChartMusic *c, int64_t base)
+{
+    c->off += (double)(c->base - base) / 10000.0;
+    c->base = base;
+}
+
+double chart_usual(ChartUsual *u, double behind)
+{
+    u->behind[u->n++ % CHART_USUAL_SONGS] = behind;
+    int n = u->n < CHART_USUAL_SONGS ? u->n : CHART_USUAL_SONGS;
+    /* Their middle (of two, the earlier: a sound is held up, never early). */
+    double in_order[CHART_USUAL_SONGS];
+    for (int i = 0; i < n; i++) {
+        int k = i;
+        for (; k > 0 && in_order[k - 1] > u->behind[i]; k--)
+            in_order[k] = in_order[k - 1];
+        in_order[k] = u->behind[i];
+    }
+    double middle = in_order[(n - 1) / 2], sum = 0;
+    int near = 0;
+    for (int i = 0; i < n; i++)
+        if (in_order[i] - middle < CHART_USUAL_NEAR && middle - in_order[i] < CHART_USUAL_NEAR) {
+            sum += in_order[i];
+            near++;
+        }
+    return sum / near;
+}
+
+int64_t chart_music_frame(ChartMusic *c, long song, int64_t at, double ms, double place, double *seek)
+{
+    *seek = 0;
+    if (!c->on || c->song != song) {
+        chart_music_stop(c);
+        c->on = 1;
+        c->song = song;
+    }
+    /* A frame of no length, or a gap (a load, a hold): its reading weighs no more than a frame's of 50 ms. */
+    if (!(ms > 0))
+        return 0;
+    if (ms > 50)
+        ms = 50;
+    c->before += ms;
+    /* The device's own start, or its place just set: its cursor stands, or goes in a longer step. */
+    if (c->before < CHART_MUSIC_SKIP)
+        return 0;
+    /* The two times as whole numbers first: only their small difference becomes a float. */
+    int64_t apart = at - (int64_t)(place * 10000.0);
+    if (!c->based) {
+        if (c->weight == 0)
+            c->base = apart;
+        c->sum += (double)(apart - c->base) / 10000.0 * ms;
+        c->weight += ms;
+        if (c->weight >= CHART_MUSIC_START) {
+            c->base += (int64_t)(c->sum / c->weight * 10000.0);
+            c->based = 1;
+            c->before = CHART_MUSIC_SKIP;
+        }
+        return 0;
+    }
+    double off = (double)(apart - c->base) / 10000.0;
+    if (off > CHART_MUSIC_FAR || off < -CHART_MUSIC_FAR) {
+        /* Far off by as much as the readings before it, or the first: one that still grows is a sound that still stands,
+         * which is waited for. */
+        if (c->away > 0 && (off > c->away_first + 25 || off < c->away_first - 25))
+            c->away = c->away_sum = 0;
+        if (c->away <= 0)
+            c->away_first = off;
+        c->away_sum += off * ms;
+        c->away += ms;
+        if (c->away >= 250) {
+            if (c->seeks >= CHART_MUSIC_SEEKS) {
+                chart_music_gave_up(c);
+            } else {
+                *seek = c->away_sum / c->away;
+                c->seeks++;
+            }
+        }
+        return 0;
+    }
+    c->away = c->away_sum = 0;
+    c->off += (off - c->off) * (ms / 1000.0);
+    /* Won back at what it is off by in a second, at most 10 ms a second. */
+    double step = c->off;
+    step = (step > 10.0 ? 10.0 : step < -10.0 ? -10.0 : step) * (ms / 1000.0);
+    c->off -= step;
+    return -(int64_t)(step * 10000.0);
+}
+
 uint32_t chart_lag_ticks(int offset_ms, double ms_per_tick)
 {
     /* No offset, or a tempo not read (none, or not a number, which fails every comparison): no lag. */

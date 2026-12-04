@@ -164,6 +164,9 @@ def model(pictures, line_csv, height, refresh):
     period, frame_period = freq / float(refresh), freq / 60.0
     units = 10000000.0 / freq
     most = max(1, int(round(refresh / 60.0)) - 1)
+    # The count each frame drew its own line at: between the ticks (place.c), or at the whole one it shows.
+    own = {number(r, "frame", int): number(r, "count") for r in pictures if number(r, "k", int) == 0}
+    between = any(abs(count - round(count)) > 1e-3 for count in own.values())
     errors, at_change, fresh, ages, changes, off_time = [], [], [], [], 0, 0
     for frame in sorted(state):
         nxt = frame + 1
@@ -191,10 +194,11 @@ def model(pictures, line_csv, height, refresh):
             if p0 + k * period >= p1:
                 break
             since = k * period
-            placed = s0 + count_at(s0, rem0, first0, each0, since * units) - c0
+            placed = (c0 if between else s0) + count_at(s0, rem0, first0, each0, since * units) - c0
             truth = c0 + (c1 - c0) * since / float(p1 - p0)
             (at_change if change else errors).append(abs(placed - truth) * px_tick)
-            placed_fresh = math.floor(f0) + count_at(s0, rem0, first0, each0, age0 + since * units) - f0
+            placed_fresh = (f0 if between else math.floor(f0)) + \
+                count_at(s0, rem0, first0, each0, age0 + since * units) - f0
             truth_fresh = f0 + (f1 - f0) * since / float(p1 - p0)
             fresh.append(abs(placed_fresh - truth_fresh) * px_tick)
     if errors:
@@ -221,7 +225,8 @@ def model(pictures, line_csv, height, refresh):
             continue
         s0, rem0, each0 = state[frame][:3]
         since = (number(r, "due", int) - present[frame]) * units
-        placed = s0 + count_at(s0, rem0, first[frame], each0, since) - count_at(s0, rem0, first[frame], each0, 0.0)
+        start = count_at(s0, rem0, first[frame], each0, 0.0)
+        placed = (start if between else s0) + count_at(s0, rem0, first[frame], each0, since) - start
         drawn.append(abs(number(r, "count") - placed))
     if drawn:
         print("  the model against the sub-frames drawn: largest difference %.4f ticks (%d)" % (max(drawn), len(drawn)))

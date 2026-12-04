@@ -77,6 +77,7 @@ typedef struct {
     DWORD last_cursor;
     LONG underruns;
     LONG started_frame;
+    LONG start;             /* which play it is (every buffer's plays and the game's own moves of them counted) */
     LONG game_v;            /* the volume the game last set on it (0, the loudest, until it sets one) */
     LONG ours_v;            /* the volume it plays at as last set through here (the game's moved: 0 until set) */
     int applied;            /* the kind (logic.c volume_kind) plus one its volume was last set for (0: not yet) */
@@ -105,7 +106,7 @@ static int g_free[WATCHED], g_nfree = -1;
  * a frame. g_music_at holds each slot's place in it plus one (0: not in it). */
 static int g_music[WATCHED], g_nmusic, g_music_at[WATCHED];
 /* The whole run's counts. */
-static LONG g_buffers, g_underruns, g_plays;
+static LONG g_buffers, g_underruns, g_plays, g_starts;
 /* Unlocks seen, and those on a buffer of the table (the game's writes). */
 static LONG g_unlocks, g_unlocks_known;
 static int g_watch;
@@ -216,6 +217,22 @@ static HRESULT STDMETHODCALLTYPE our_unlock(IDirectSoundBuffer *b, LPVOID p1, DW
  * library's own would be): counted, the first few logged with their size. */
 static LONG g_foreign_plays;
 
+/* The song's music: a buffer of 10 s or more played once (the menus' music loops, a key sound is short); the one
+ * started last, when two overlap. NULL: no song's music plays. */
+static Watched *song_music(void)
+{
+    Watched *best = NULL;
+    for (int k = 0; k < g_nmusic; k++) {
+        Watched *w = &g_w[g_music[k]];
+        if (!w->buf || !w->playing || w->looping || !w->bytes_a_second || w->size < 10 * w->bytes_a_second)
+            continue;
+        /* Two started on the same frame: the lower slot, as the walk over the slots found it first. */
+        if (!best || w->started_frame > best->started_frame || (w->started_frame == best->started_frame && w < best))
+            best = w;
+    }
+    return best;
+}
+
 static HRESULT STDMETHODCALLTYPE our_play(IDirectSoundBuffer *b, DWORD r, DWORD prio, DWORD flags)
 {
     Watched *w = find(b);
@@ -242,6 +259,7 @@ static HRESULT STDMETHODCALLTYPE our_play(IDirectSoundBuffer *b, DWORD r, DWORD 
                 memset(w->hash, 0, (w->size / w->block + 1) * sizeof(DWORD));
             w->checked = w->block ? play / w->block : 0;
             w->started_frame = ingame_frame();
+            w->start = ++g_starts;
             g_plays++;
             /* Music: when each starts, against the frame count. */
             if (w->music && g_watch)
@@ -276,6 +294,9 @@ static HRESULT STDMETHODCALLTYPE our_play(IDirectSoundBuffer *b, DWORD r, DWORD 
                        g_volume_now[0], g_volume_start[0], g_volume_now[1], g_volume_start[1]);
         }
     }
+    /* A song's music, from the note that plays it: the chart is kept with it (clock.c). */
+    if (w && song_music() == w && w->bytes_a_second)
+        clock_song_starts((double)w->last_cursor * 1000.0 / (double)w->bytes_a_second);
     /* Started while the music fades back in after a hold: at the fade's share, so it comes in with the rest. */
     join_fade_in(b);
     return real_play(b, r, prio, flags);
@@ -286,8 +307,10 @@ static HRESULT STDMETHODCALLTYPE our_set_position(IDirectSoundBuffer *b, DWORD t
     /* The game moves the play cursor itself: counted from there, not as a lap of the ring. */
     HRESULT hr = real_set_position(b, to);
     Watched *w = find(b);
-    if (w && SUCCEEDED(hr))
+    if (w && SUCCEEDED(hr)) {
         w->last_cursor = to;
+        w->start = ++g_starts;
+    }
     return hr;
 }
 
@@ -751,19 +774,42 @@ void sound_resume(int play)
     }
 }
 
+int sound_song_place(double *ms, long *start)
+{
+    Watched *w = song_music();
+    if (!w)
+        return 0;
+    follow(w);
+    /* Played out, its cursor stands at the buffer's start: nothing more to follow. */
+    if (!w->last_cursor && w->played > 0)
+        return 0;
+    *ms = (double)w->last_cursor * 1000.0 / (double)w->bytes_a_second;
+    *start = w->start;
+    return 1;
+}
+
+int sound_song_move(double ms)
+{
+    Watched *w = song_music();
+    DWORD status = 0;
+    if (!w || !real_set_position || FAILED(IDirectSoundBuffer_GetStatus(w->buf, &status)) ||
+        !(status & DSBSTATUS_PLAYING))
+        return 0;
+    follow(w);
+    /* Whole samples (4 bytes of 16-bit stereo, or as many as the buffer's own divide into: 8 covers each). */
+    LONGLONG to = (LONGLONG)w->last_cursor + (LONGLONG)(ms * (double)w->bytes_a_second / 1000.0) / 8 * 8;
+    /* Past either end (its last half second too): left as it is. */
+    if (to < 0 || to + w->bytes_a_second / 2 > w->size || FAILED(real_set_position(w->buf, (DWORD)to)))
+        return 0;
+    /* How far it has played with it: what the frames are kept to is the music's own time. */
+    w->played += to - (LONGLONG)w->last_cursor;
+    w->last_cursor = (DWORD)to;
+    return 1;
+}
+
 int sound_music_position(double *ms, long *started_frame)
 {
-    /* The song's music: a buffer of 10 s or more played once (the menus' music loops, a key sound is short); the one
-     * started last, when two overlap. */
-    Watched *best = NULL;
-    for (int k = 0; k < g_nmusic; k++) {
-        Watched *w = &g_w[g_music[k]];
-        if (!w->buf || !w->playing || w->looping || !w->bytes_a_second || w->size < 10 * w->bytes_a_second)
-            continue;
-        /* Two started on the same frame: the lower slot, as the walk over the slots found it first. */
-        if (!best || w->started_frame > best->started_frame || (w->started_frame == best->started_frame && w < best))
-            best = w;
-    }
+    Watched *best = song_music();
     if (!best)
         return 0;
     /* Read now (the frame's own read comes later in it): the position this frame is paced against. */

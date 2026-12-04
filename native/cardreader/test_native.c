@@ -4380,28 +4380,270 @@ static void test_score_lag(void)
     score_lag_ms(0);
 }
 
+/* The frame clock as hooks.c has it, set by the tests here: when the frame under way is due (0: not on a clock of
+ * openDMT3's). */
+static LONGLONG g_due;
+static int g_in_time = 1;
+LONGLONG frame_due(int *in_time)
+{
+    *in_time = g_in_time;
+    return g_due;
+}
+
+/* The song's music as sound.c has it, of this program's own: none here, or where a test puts it. */
+static double g_song_at;
+static long g_song_start;
+static double g_song_moved;
+int sound_song_place(double *ms, long *start)
+{
+    *ms = g_song_at;
+    *start = g_song_start;
+    return g_song_start != 0;
+}
+
+int sound_song_move(double ms)
+{
+    g_song_moved += ms;
+    return 1;
+}
+
+int game_readable(ULONG_PTR at, size_t n)
+{
+    (void)at;
+    (void)n;
+    return 0;
+}
+
+/* The time a frame counts its chart at (logic.c), on frames of this program's own: their updates come when they come,
+ * their counts an even time apart. */
+static void test_chart_clock(void)
+{
+    enum { HZ = 10000000 };
+    const int64_t ms = HZ / 1000, period = HZ / 240;
+    ChartClock c = {0};
+    /* 240 a second, each update 3 to 1 ms before its due time, now sooner, now later. */
+    static const int before[8] = {30, 12, 25, 18, 10, 28, 15, 22};
+    int64_t due = 1000 * ms, last = 0, sum = 0;
+    int64_t least = INT64_MAX, most = 0;
+    for (int k = 0; k < 960; k++, due += period) {
+        int64_t now = due - before[k % 8] * ms / 10;
+        int64_t at = chart_clock_frame(&c, now, due, HZ);
+        if (k > 480) {
+            int64_t step = at - last;
+            least = step < least ? step : least;
+            most = step > most ? step : most;
+            sum += at - now;
+        }
+        last = at;
+    }
+    /* As read before, the steps went from 3.0 to 5.5 ms; now each is the refresh's, within 60 us. */
+    check(least > period - 60 * ms / 1000 && most < period + 60 * ms / 1000,
+          "chart clock: frames due an even time apart count an even time, sooner or later as their updates come");
+    check(sum / 479 < ms / 10 && sum / 479 > -ms / 10, "chart clock: on the whole, the time the updates come at");
+    /* At 60 a second, a frame that starts far otherwise (at once, 12 ms before its due time): the time now, then even
+     * again from it. */
+    due += HZ / 60;
+    int64_t now = due - 12 * ms, at = chart_clock_frame(&c, now, due, HZ);
+    check(at == now, "chart clock: a frame started over 3 ms otherwise counts the time now");
+    due += HZ / 60;
+    int64_t next = chart_clock_frame(&c, due - 12 * ms, due, HZ);
+    check(next - at == HZ / 60, "chart clock: and the ones after it a frame each");
+    /* Back to 2 ms before: the time now again (later than the last). */
+    due += HZ / 60;
+    at = chart_clock_frame(&c, due - 2 * ms, due, HZ);
+    check(at == due - 2 * ms, "chart clock: back to its own start, the time now");
+    /* A frame whose time would come before the last one's: the last one's, never back. */
+    next = chart_clock_frame(&c, at + ms / 2, due - 2 * ms, HZ);
+    check(next == at, "chart clock: the time never goes back");
+    /* No clock of openDMT3's: the time now, and the lead taken anew after it. */
+    now = due + 100 * ms;
+    check(chart_clock_frame(&c, now, 0, HZ) == now && !c.on, "chart clock: with no frame clock, the time now");
+    due = now + 3 * period;
+    at = chart_clock_frame(&c, due - ms, due, HZ);
+    check(at == due - ms, "chart clock: the first frame on a clock counts the time now");
+    /* A stall (a frame 70 ms long, its next due time later by as much): the time goes on with it. */
+    due += 70 * ms;
+    next = chart_clock_frame(&c, due - ms, due, HZ);
+    check(next - at == 70 * ms, "chart clock: a stall's length counted whole");
+}
+
+/* A song of `seconds` at `fps` frames a second, the chart's time kept with its music (logic.c), the sound device's clock
+ * `ppm` millionths fast, its cursor in steps of `step` ms and `behind` ms after the play; `stop` ms lost at `stop_at`
+ * seconds (the sound standing still), the music set where the chart is when asked. The chart's time less the music as it
+ * plays (with no steps), set against what the game's start made it: the farthest it is over the last `last` seconds. */
+typedef struct {
+    double worst, fastest, slowest;
+    int seeks;
+} Kept;
+static Kept keep(int fps, double seconds, double ppm, double step, double behind, double stop, double stop_at, double last,
+                 int follow)
+{
+    ChartMusic c;
+    chart_music_stop(&c);
+    Kept k = {0, 0, 1e9, 0};
+    double ms = 1000.0 / fps, shift = 0, moved = 0, was = 0;
+    int64_t base = 900000000000LL;
+    for (int i = 1; i < seconds * fps; i++) {
+        double t = i * ms, sound = (t - behind) * (1 + ppm / 1e6) + moved;
+        if (stop > 0 && t > stop_at * 1000)
+            sound -= t - stop_at * 1000 < stop ? t - stop_at * 1000 : stop;
+        if (sound < 0)
+            sound = 0;
+        double cursor = floor(sound / step) * step, seek = 0;
+        int64_t at = base + (int64_t)((t + shift) * 10000);
+        int64_t add = follow ? chart_music_frame(&c, 7, at, ms, cursor, &seek) : 0;
+        shift += (double)add / 10000;
+        if (seek != 0) {
+            moved += seek;
+            k.seeks++;
+            chart_music_moved(&c);
+        }
+        double pace = (t + shift - was) / ms;
+        was = t + shift;
+        if (i > 1 && pace > k.fastest)
+            k.fastest = pace;
+        if (i > 1 && pace < k.slowest)
+            k.slowest = pace;
+        /* The game's own start: the music `behind` after the chart, and the half step its cursor stands behind it. */
+        double off = t + shift - sound - behind;
+        if (t > (seconds - last) * 1000 && fabs(off) > k.worst)
+            k.worst = fabs(off);
+    }
+    return k;
+}
+
+static void test_chart_music(void)
+{
+    /* Two minutes with a sound device's clock 100 millionths off: 12 ms apart by the end when left alone. */
+    Kept left = keep(240, 120, 100, 10, 20, 0, 0, 5, 0), k = keep(240, 120, 100, 10, 20, 0, 0, 5, 1);
+    printf("the chart and its music: 100 ppm left alone %.1f ms apart, kept %.2f; pace %.4f to %.4f\n", left.worst, k.worst,
+           k.slowest, k.fastest);
+    check(left.worst > 11 && k.worst < 1.0, "music: a device's clock 100 ppm off, the chart within a millisecond of it");
+    check(k.fastest < 1.0101 && k.slowest > 0.9899, "music: the chart never goes over a hundredth faster or slower");
+    Kept slow = keep(60, 120, -100, 10, 20, 0, 0, 5, 1), fine = keep(180, 60, 0, 1, 12, 0, 0, 59, 1);
+    /* 60 readings a second of steps of 10 ms stand up to 1.7 ms beside their mean. */
+    check(slow.worst < 2.5, "music: the same at 60 frames a second, with the clock slow");
+    check(fine.worst < 1.5, "music: a device in step with the PC leaves the chart alone");
+    /* The sound standing still for 30 ms, 20 s in: won back by the chart within ten seconds, nothing heard. */
+    k = keep(240, 60, 0, 10, 20, 30, 20, 25, 1);
+    check(k.worst < 1.0 && !k.seeks && k.slowest > 0.9899, "music: 30 ms the sound lost are won back with nothing moved");
+    /* For two seconds (a PC that stopped for an instant): the music set where the chart is, once, then kept. */
+    left = keep(240, 60, 0, 10, 20, 2000, 20, 25, 0);
+    k = keep(240, 60, 0, 10, 20, 2000, 20, 25, 1);
+    printf("the sound standing still for 2 s: left alone %.0f ms apart to the end, kept %.2f with %d moves of the music\n",
+           left.worst, k.worst, k.seeks);
+    check(left.worst > 1990 && k.worst < 1.5 && k.seeks == 1,
+          "music: 2 s the sound lost, the music set where the chart is, once");
+    /* A cursor that jumps about (a driver's): no more than its few moves, then the distance kept. */
+    ChartMusic c;
+    chart_music_stop(&c);
+    double seek;
+    int seeks = 0;
+    for (int i = 1; i < 240 * 60; i++) {
+        double place = i * 1000.0 / 240 + (i > 480 ? (i / 480 % 2 ? 300 : -300) : 0);
+        chart_music_frame(&c, 1, (int64_t)(i * 10000000.0 / 240), 1000.0 / 240, place, &seek);
+        if (seek != 0) {
+            seeks++;
+            chart_music_moved(&c);
+        }
+    }
+    check(seeks == CHART_MUSIC_SEEKS, "music: a play cursor that jumps about moves it a few times a song at most");
+    /* Another song: its own start. */
+    chart_music_frame(&c, 2, 5000000, 4, 12, &seek);
+    check(c.song == 2 && !c.based && !c.seeks, "music: each song from its own start");
+    /* What the songs come to on the whole: their mean, one whose sound stood still at its start left out of it, be it
+     * the first, and the last songs' when the device has changed. */
+    static const double begun[6] = {4, 9, 1, 7, 3, 6};
+    ChartUsual u = {0}, first = {0};
+    double all = 0, with_one = chart_usual(&first, 105), after_one = 0;
+    for (int i = 0; i < 6; i++)
+        all = chart_usual(&u, begun[i]);
+    for (int i = 0; i < 6; i++)
+        after_one = chart_usual(&first, begun[i]);
+    check(all == 5.0 && chart_usual(&u, 105) == 5.0 && with_one == 105 && after_one == 5.0,
+          "music: what songs begin behind their notes, one held up at its start left out");
+    for (int i = 0; i < CHART_USUAL_SONGS; i++)
+        all = chart_usual(&u, 60);
+    check(all == 60.0, "music: another device's, once the songs are its own");
+}
+
+/* The line between the score's ticks (place.c), at the sums: where the count is, as the score player left it. */
+static void test_line_place(void)
+{
+    /* 118 bpm as a song's: 2.6483 ms a tick, 192 ticks a quarter row, 1100 pixels a row. */
+    ScoreClock c = {0};
+    c.ms_per_tick = 2.6483;
+    c.row_ticks = 768;
+    c.width = 1100.0f;
+    ScoreSeen seen = {0};
+    static ULONG mem[0x200];
+    BYTE *p = fake_score(mem, c.ms_per_tick, 0, 0);
+    seen.player = p;
+    score_lag_ms(0);
+    /* A frame each 240th of a second, counted as the game counts (score_tick_at): the line moves the same each frame. */
+    double each = 10000000.0 / 240, per_tick = 1100.0 / 768, want = each / (c.ms_per_tick * 10000.0) * per_tick;
+    c.rem = c.ms_per_tick * 10000.0;
+    float last = -1, least = 1e9f, most = 0, least_tick = 1e9f, most_tick = 0, last_tick = -1;
+    for (int k = 1; k < 400; k++) {
+        int64_t at = (int64_t)(each * k);
+        c.tick = score_tick_at(&c, at, &c.rem);
+        c.clock = at;
+        seen.real = seen.shown = c.tick;
+        float panel = line_pos(&c, c.tick), drawn = panel + place_move(&c, &seen, panel);
+        if (last >= 0) {
+            least = drawn - last < least ? drawn - last : least;
+            most = drawn - last > most ? drawn - last : most;
+            least_tick = panel - last_tick < least_tick ? panel - last_tick : least_tick;
+            most_tick = panel - last_tick > most_tick ? panel - last_tick : most_tick;
+        }
+        last = drawn;
+        last_tick = panel;
+    }
+    check(least > want - 0.01 && most < want + 0.01, "line: between the ticks it moves the same at every frame");
+    check(most_tick - least_tick > 1.4f, "line: at the whole ticks it went a tick, then two");
+    /* A place the count did not give (a panel set by something else): left alone. */
+    check(place_move(&c, &seen, line_pos(&c, c.tick) + 5.0f) == 0.0f, "line: a place that is not the count's is left alone");
+    /* With an audio offset: the count shown behind the score's own, and the part of a tick the same. */
+    float own = place_move(&c, &seen, line_pos(&c, c.tick));
+    score_lag_ms(80);
+    uint32_t real;
+    for (uint32_t t = 1; t <= 600; t++) {
+        score_before_count(p);
+        *(uint32_t *)(p + 0x30) = t;
+        seen.shown = score_counted(p, &real);
+    }
+    c.tick = seen.real = 600;
+    float shown = line_pos(&c, seen.shown), late = place_move(&c, &seen, shown);
+    check(seen.shown == 570 && late > own - 0.01f && late < own + 0.01f,
+          "line: with an audio offset, the part of a tick past the count shown");
+    score_lag_ms(0);
+}
+
 static void test_clock(void)
 {
+    /* The clock set beside the interrupt time (a read that is not the client's changes nothing else). */
+    BYTE none[18] = {0};
+    check(clock_turn(none) == CLOCK_LEFT, "clock: what is not the client's read is left alone");
     /* The read from the probe: every register but EDX:EAX, the stack and the flags as they were. */
-    int64_t before = clock_interrupt_now() - clock_held_total();
+    int64_t before = clock_now() - clock_held_total();
     clock_probe();
-    int64_t after = clock_interrupt_now() - clock_held_total();
+    int64_t after = clock_now() - clock_held_total();
     int64_t got = ((int64_t)g_probe_hi << 32) | g_probe_lo;
     check(g_probe_ecx == 0x11223344 && g_probe_ebx == 0x55667788 && g_probe_esi == 0x99aabbcc &&
               g_probe_edi == 0xddeeff00 && g_probe_ebp == 0x0badf00d && g_probe_esp_out == g_probe_esp_in,
           "clock: the read leaves every register but EDX:EAX, and the stack, as they were");
     check(g_probe_flags_out == g_probe_flags_in && (g_probe_flags_in & 0x881) == 0x881 && !(g_probe_flags_in & 0x40),
           "clock: the read leaves the flags as they were (CF, SF and OF set, ZF clear here)");
-    check(got >= before && got <= after, "clock: the read is the interrupt time less the held total");
+    check(got >= before && got <= after, "clock: the read is the time now less the held total");
     /* A hold of a second: the read is a second behind the interrupt time from then on; none, or a clock gone back,
      * adds nothing. */
     int64_t held = clock_held_total();
     clock_held(10000000);
     clock_held(0);
     clock_held(-5);
-    before = clock_interrupt_now() - 10000000 - held;
+    before = clock_now() - 10000000 - held;
     clock_probe();
-    after = clock_interrupt_now() - 10000000 - held;
+    after = clock_now() - 10000000 - held;
     got = ((int64_t)g_probe_hi << 32) | g_probe_lo;
     check(clock_held_total() == held + 10000000 && got >= before && got <= after,
           "clock: a hold's length is taken off the read from then on, nothing for none");
@@ -4420,18 +4662,18 @@ static void test_clock(void)
     memcpy(code, read, sizeof read);
     typedef uint64_t (*ReadFn)(void);
     ReadFn f = (ReadFn)(void *)code;
-    /* As the client has it: the interrupt time itself. */
-    before = clock_interrupt_now();
+    /* As the client has it: the interrupt time itself, which openDMT3's goes on from (within a timer's step of it). */
+    before = clock_now() - 400000;
     int64_t own = (int64_t)f();
-    after = clock_interrupt_now();
+    after = clock_now() + 400000;
     int own_ok = own >= before && own <= after;
     int turned = clock_turn(code) == CLOCK_TURNED && code[0] == 0xe9;
     BYTE once[18];
     memcpy(once, code, sizeof once);
     /* Turned: the held total taken off; turned again (a reset, a second device): nothing changes. */
-    before = clock_interrupt_now() - clock_held_total();
+    before = clock_now() - clock_held_total();
     int64_t ours = (int64_t)f();
-    after = clock_interrupt_now() - clock_held_total();
+    after = clock_now() - clock_held_total();
     int again = clock_turn(code) == CLOCK_TURNED && !memcmp(code, once, sizeof once);
     check(own_ok && turned && ours >= before && ours <= after && again,
           "clock: the client's read turned to openDMT3's once, the same after a second turn");
@@ -4462,9 +4704,9 @@ static void test_clock(void)
     clock_probe();
     int elsewhere = *(uint32_t *)(p + 0x30) == written;
     g_clock_count_return = (ULONG)(uintptr_t)clock_probe_back;
-    before = clock_interrupt_now() - clock_held_total();
+    before = clock_now() - clock_held_total();
     clock_probe();
-    after = clock_interrupt_now() - clock_held_total();
+    after = clock_now() - clock_held_total();
     got = ((int64_t)g_probe_hi << 32) | g_probe_lo;
     check(written == 400 - 32 && elsewhere && *(uint32_t *)(p + 0x30) == 400,
           "clock: the read at the score's count puts its count back first, from anywhere else only reads");
@@ -4472,7 +4714,80 @@ static void test_clock(void)
               g_probe_edi == 0xddeeff00 && g_probe_ebp == 0x0badf00d && g_probe_esp_out == g_probe_esp_in &&
               g_probe_flags_out == g_probe_flags_in && got >= before && got <= after,
           "clock: putting the count back leaves every register but EDX:EAX, the stack and the flags as they were");
+    /* On a frame clock, the count reads the frame's own time: two frames due 2 ms apart, their counts read
+     * at once one after the other, 2 ms apart all the same. */
+    LARGE_INTEGER hz, t;
+    QueryPerformanceFrequency(&hz);
+    QueryPerformanceCounter(&t);
+    LONGLONG refresh = hz.QuadPart / 500;
+    g_due = t.QuadPart + hz.QuadPart / 500;
+    clock_probe();
+    int64_t first = ((int64_t)g_probe_hi << 32) | g_probe_lo;
+    g_due += refresh;
+    clock_probe();
+    got = ((int64_t)g_probe_hi << 32) | g_probe_lo;
+    int64_t apart = got - first - 10000000 / 500;
+    /* The frame before it came too late for its tick: the count reads the time now, though a tick stands there. */
+    g_in_time = 0;
+    g_due += refresh / 4;
+    int64_t last = got;
+    clock_probe();
+    after = clock_now() - clock_held_total();
+    got = ((int64_t)g_probe_hi << 32) | g_probe_lo;
+    g_in_time = 1;
+    /* Never back: the last one's where the time now is still before it. */
+    check(got >= last && (got <= after || got == last),
+          "clock: a frame after one too late for its tick counts the time now");
     g_clock_count_return = 0;
+    before = clock_now() - clock_held_total();
+    clock_probe();
+    after = clock_now() - clock_held_total();
+    int64_t plain = ((int64_t)g_probe_hi << 32) | g_probe_lo;
+    g_due = 0;
+    check(apart > -1500 && apart < 100 && plain >= before && plain <= after,
+          "clock: on a frame clock the count reads the frame's time, any other read the time now");
+    /* A song's music from the note that plays it, then its frames: what the sound is behind by is won back by the time
+     * the count reads, never back, and what is taken off the time says so. */
+    clock_attach(1, 1);
+    g_clock_count_return = (ULONG)(uintptr_t)clock_probe_back;
+    *(double *)((BYTE *)mem + 0x18) = 10000.0;
+    int64_t taken = clock_held_total();
+    last = 0;
+    int back = 0;
+    QueryPerformanceCounter(&t);
+    for (int i = 0; i < 600; i++) {
+        /* Frames 2 ms apart, each made as the one before it is due, or at once where this machine came late to it. */
+        LARGE_INTEGER n;
+        do
+            QueryPerformanceCounter(&n);
+        while (n.QuadPart < t.QuadPart + (i + 1) * hz.QuadPart / 500);
+        g_due = t.QuadPart + (i + 2) * hz.QuadPart / 500;
+        /* The music goes on by itself, however late a frame is: 20 ms behind at its start, 30 more from its 600th
+         * millisecond on. */
+        double gone = (double)(n.QuadPart - t.QuadPart) * 1000.0 / (double)hz.QuadPart;
+        g_song_at = gone - 20 - (gone > 600 ? 30 : 0);
+        if (g_song_at < 0)
+            g_song_at = 0;
+        clock_probe();
+        got = ((int64_t)g_probe_hi << 32) | g_probe_lo;
+        /* The first has none before it (and is below 0 on a machine started a moment ago: the tests above held the clock
+         * for minutes). */
+        if (i && got < last)
+            back++;
+        last = got;
+        if (i == 0) {
+            clock_song_starts(0);
+            g_song_start = 5;
+        }
+    }
+    int64_t won = clock_held_total() - taken;
+    g_clock_count_return = 0;
+    g_song_start = 0;
+    g_due = 0;
+    printf("clock: 30 ms the sound stood still, %.2f ms won back in 0.6 s, %d times back, the music moved by %.1f ms\n",
+           (double)won / 10000, back, g_song_moved);
+    check(!back && won > 5000 && won < 60000 && g_song_moved == 0.0,
+          "clock: a song's chart goes slower while its music is behind it, never back");
     g_probe_ecx_in = 0x11223344;
     score_lag_ms(0);
 }
@@ -5589,7 +5904,10 @@ int main(void)
     test_single_precision();
     test_line();
     test_replay();
+    test_chart_clock();
+    test_chart_music();
     test_clock();
+    test_line_place();
     test_free_play();
     test_score_lag();
     test_settings();

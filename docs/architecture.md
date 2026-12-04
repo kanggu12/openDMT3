@@ -220,14 +220,16 @@ the cabinet's touch screen library, which hands the game every finger through th
 | `look.c`, `paint.c`, `logic.c` | The pictures (anti-aliased polygons after the game's own panels: its dialogs' title tab and metal frame, its notice's glass, its glossy buttons; the bar's chips in the launcher's leaning button shape) and the decisions (the settings, the frame clock, the keys the game may see, the panels' answers and keys, the layout, when a rest may bring the bar), with no Windows calls |
 | `mark.py` | The product's mark for the bar, drawn by the launcher's own code (`opendmt3/client/art.py` logo) when the DLL is built and carried in it as a resource: the bar shows the launcher's picture of the mark, never letters set in its face |
 | `trace.c` | With `OPENDMT3_INGAME_TRACE` set, how the game draws (its device, its draws' vertex formats, transforms, render targets, copies), into the log; never set by the launcher |
-| `clock.c` | The score's clock: the client's one read of the system's interrupt time, which its score player counts a song's ticks on, turned to openDMT3's, which leaves out the time the game was held still ([holding the game still](#frame-pacing-and-the-music)); called at the start of the score's count with an audio offset, it first puts the count back (`score.c`) |
+| `clock.c` | The score's clock: the client's one read of the system's interrupt time, which its score player counts a song's ticks on, turned to openDMT3's: each frame's own time, kept with the song's music, without the time the game was held still ([the chart's clock](#the-charts-clock-and-its-music)); called at the start of the score's count with an audio offset, it first puts the count back (`score.c`) |
+| `place.c` | The judgement line drawn where it is between the score's ticks: the score player's call of its line panel's draw turned when it is where it was measured ([the chart's clock](#the-charts-clock-and-its-music)); the smooth line's mark of the line's draws too |
+| `video.c` | The game's background videos decoded ahead on Bink's own threads, into textures of openDMT3's ([the background videos](#the-background-videos)) |
 | `score.c` | The score player's update followed, when an audio offset is set or the score is watched: after each update its count set back by the offset's lag, so the notes and the judging are that far behind the music, and put back before the next count ([the audio offset](#frame-pacing-and-the-music)) |
 | `freeplay.c` | The game's FREE PLAY label left out: the five copies of the string the client's font draws it from, each handed over by one push, made blank at the first device when they and their pushes hold the bytes measured; any other client left as it is, said in the log ([the chip's corner](#the-layer-in-the-chain)) |
 | `replay.c` | The smooth line's recorder: every entry of the game's device's table turned once, the calls a frame is drawn with recorded as the game makes them (with what their pointers point at), the rest left alone or marked, and a frame recorded whole drawn again call for call, the judgement line's quads moved ([the smooth line](#the-smooth-line)) |
-| `smooth.c`, `linemath.c` | The smooth line: the game's frames recorded and the line panel's draw marked, the frame's start and end states, the line's place between whole ticks a refresh further on the frame's own timeline, and each sub-frame drawn again ([the smooth line](#the-smooth-line)) |
+| `smooth.c`, `linemath.c` | The smooth line: the game's frames recorded, the frame's start and end states, the line's place between whole ticks a refresh further on the frame's own timeline, and each sub-frame drawn again ([the smooth line](#the-smooth-line)) |
 | `press.c` | With `OPENDMT3_PRESS_LATE` set, each plain note pressed by the layer at a set time after it and its judgement written into the log (measuring only; `tests/e2e/windows/gpu/judge.sh`); never set by the launcher |
 | `chart.c` | With `OPENDMT3_CHART` set, another of the game's own charts loaded in place of one the game loads, to measure the smooth line on other tempos (the score player's load entry turned only when its bytes are as measured) |
-| `line.c` | With `OPENDMT3_LINE_WATCH` naming a file, the score watched (through `score.c`): a row a frame of the score player's clock, its ticks (counted, and shown and judged) and tempo, the line's place by the game's own fields and the music's position (`tests/e2e/windows/gpu/line.py` reads it); never set by the launcher |
+| `line.c` | With `OPENDMT3_LINE_WATCH` naming a file, the score watched (through `score.c`): a row a frame of the score player's clock, its ticks (counted, and shown and judged) and tempo, the line's place by the game's own fields, the place it was drawn at and the music's position (`tests/e2e/windows/gpu/line.py` reads it); never set by the launcher |
 | `native.c` | The native rate: on a display faster than 61 Hz the game's song states at its refresh, every other state at 60; the visual players' update, the song HUD's phase step and the state timer's wait turned when they are where they were measured, so what the game steps a frame at a time keeps 60 a second ([the native rate](#the-native-rate)) |
 | `watch.c` | With `OPENDMT3_WATCH` naming a file, values of the game's memory found through pointer chains (`OPENDMT3_WATCH_ITEMS`, each step's object table checked where asked) written a row a frame, read safely (`tests/e2e/windows/gpu/native.py` reads them); never set by the launcher |
 | `test_native.c`, `test.sh` | The tests of the files with no Windows calls (the touch screen's rules read back the way the game reads them), and of the methods' watch, built with the same compiler and run under Wine |
@@ -1018,13 +1020,14 @@ is minimised in one, the game is held still:
   frame is due a frame after the music starts.
 - **The chart.** The score player reads the system's interrupt time in one place
   of the client's code, the only read of it there (when a score starts and at each frame's update); that read is
-  turned to openDMT3's (`clock.c`), which gives the interrupt time less the time the game was held. Each hold adds its
+  turned to openDMT3's (`clock.c`), which leaves out the time the game was held
+  ([the chart's clock](#the-charts-clock-and-its-music)). Each hold adds its
   length to that time when it ends, so the next frame's update counts only its own frame and the chart goes on from
   where it stopped, with its music. Before 0.4.1 the update counted every second of the hold at once: the chart ran
   that far ahead of its music and the song ended early by as much. The read is turned only when it holds exactly
   what it held in the build measured (the log says which: `clock: the score's clock read turned...` or `...left
   alone`); openDMT3's read changes nothing but its result (every other register and the flags as the client's own
-  leaves them) and reads Windows' shared page as Windows does. The client reads it on a thread of its own too, while
+  leaves them). The client reads it on a thread of its own too, while
   its eye-catch screens load a song, so the held time is published as Windows publishes its own times, never read
   half written.
 - **Quitting** ends the hold before the game's own close is taken.
@@ -1227,10 +1230,52 @@ The launcher logs that note when the game ends, keeps it with the run and remove
 for a version of the game the layer left at 60; where Windows' display settings would give the songs more, the row says
 so and has one key that opens them (`ms-settings:display`).
 
-The music lock keeps frame k of a song at k/R s of its music: its step is milliseconds of a 60 a second frame turned to
+With VSync on and the display lock running, the music lock leaves the ticks alone in a song at the native rate: each
+refresh is to have its frame, the chart goes by time and follows the music by itself
+([below](#the-charts-clock-and-its-music)), and the display has no refresh sooner for a frame that is behind. Pulled to
+the music, the ticks fell behind the refreshes for the rest of a song after the first late frame (a frame a refresh
+cannot be won back), the frames went out with no tick to wait for, as fast as the display's queue took them, and each was
+seen up to three refreshes later. With VSync off there is no refresh to keep to, and the music lock
+keeps frame k of a song at k/R s of its music: its step is milliseconds of a 60 a second frame turned to
 ticks by the frame's period, so its 1 ms and 4 ms limits are 60/R ms a frame at R (the same a second), and its readings
 are smoothed by the share that weighs them as a tenth a 60th of a second does (`logic.c` `music_lock_step_at`). The
 frame rate chip counts the frames shown: R in a song, 60 elsewhere.
+
+### The chart's clock and its music
+
+The game's score player counts a song's ticks (2.6 ms each at 120 beats a minute) on one read of the system's interrupt
+time, made in the middle of each frame's update. At 60 frames a second that is even enough to be unseen. At the display's
+rate it is not: the time moves in steps of a millisecond at best, a frame's update comes sooner or later within the
+frame, and a frame of 4.17 ms is one tick or two, so the judgement line went one step, then two, through a whole song,
+however evenly the frames came. In the build measured, openDMT3's read gives (`clock.c`, `logic.c` `chart_clock_frame`):
+
+- **The performance counter**, in the interrupt time's units: no steps.
+- **The frame's own time.** At the count of a frame that openDMT3's clock paces, the time is the one the frame is due at,
+  less how long before that the counts come on the whole: frames an even time apart count an even time. A count more than
+  3 ms from the time now (after a load, a stall) takes the time now, as the client does, and so does each frame after one
+  that came too late for its tick: where the PC cannot keep the rate, frames go out as they are done and no tick is theirs.
+  Never back.
+- **The music's** (`chart_music_frame`), with the pacing locked to the music. The client starts a song's music at its
+  note and then leaves the two alone, the chart on the system's clock, the music on the sound device's. The distance
+  between them is learned in the song's first half second and kept: what they are off by, smoothed over a second since a
+  device's play cursor goes in steps (10 ms with DirectSound), is won back by the chart's time going a hundredth faster or
+  slower at most. Where the sound stood still for a while (the PC busy with something else, a device that stopped) and the
+  music is over 40 ms away, it is the music that is set where the chart is, once it plays again, with a line in the log
+  (`sync: the music was 2012 ms behind its chart: set where the chart is`). Before, the chart ran that far ahead
+  of its music to the end of the song. How long after its note a song's music sounds goes by the part of the device's step
+  it was started in, up to 10 ms from song to song: each is kept at what the songs so far came to on the whole.
+
+What is added to the time goes into the same total the holds' length is taken off by, so every read of it agrees, on the
+game's other thread too.
+
+**The line between the ticks** (`place.c`). The client places the judgement line by whole ticks: 3 to 6 pixels of a 4K
+screen each. The score player draws the line's panel with one call; that call is turned to openDMT3's (only when it holds
+exactly what it held in the build measured), which moves the panel by the part of a tick that has gone by, for its draw
+alone, and puts it back. The count, the notes and the judging are the client's own: nothing is
+judged sooner or later than its tick.
+
+Measuring only: `OPENDMT3_CHART_CLOCK=now` gives each count the time now and leaves the chart to itself,
+`OPENDMT3_LINE_PLACE=ticks` draws the line on the ticks.
 
 ### The smooth line
 

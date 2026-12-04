@@ -205,15 +205,22 @@ void textures_drop(void);
 void textures_summary(void);
 
 /* The score's clock (clock.c): the client's one read of the interrupt time, which its score player counts a song's
- * ticks on, turned to openDMT3's, which takes off the time the game was held still. clock_turn turns the read at `at`
- * when it holds the bytes measured (CLOCK_TURNED, also when it was turned already; CLOCK_LEFT: other bytes, nothing
- * changed); clock_attach turns the client's own, once, with a line in the log. clock_interrupt_now reads the interrupt
- * time as Windows does (100 ns units); clock_held adds a hold's length to the total taken off (from the game's thread
- * only); clock_held_total reads that total. */
+ * ticks on, turned to openDMT3's: the performance counter in the interrupt time's units, at a frame's count the frame's
+ * own time on the frame clock, less the time the game was held still. clock_turn turns the read at `at` when it holds the
+ * bytes measured (CLOCK_TURNED, also when it was turned already; CLOCK_LEFT: other bytes, nothing changed); clock_attach
+ * turns the client's own, once, with a line in the log; with `own_clock` openDMT3 paces the frames, and with
+ * `follow_music` the chart is kept with its song's music. clock_now is the time now with nothing taken off (100 ns
+ * units); clock_held adds a hold's length to the total taken off (from the game's thread only); clock_held_total reads
+ * that total. frame_due (hooks.c) is when the game's frame under way is due, in the counter's ticks: 0 where openDMT3's
+ * clock does not pace it, or on another thread than the one that makes the frames; *in_time: the frame before it was done
+ * before its tick and waited for it. */
 enum { CLOCK_LEFT = 0, CLOCK_TURNED = 1 };
 int clock_turn(void *at);
-void clock_attach(void);
-int64_t clock_interrupt_now(void);
+void clock_attach(int own_clock, int follow_music);
+/* A song's music is about to be played from its `place` (ms): the time of its note, by the count that plays it. */
+void clock_song_starts(double place);
+int64_t clock_now(void);
+LONGLONG frame_due(int *in_time);
 void clock_held(int64_t held);
 int64_t clock_held_total(void);
 
@@ -228,8 +235,8 @@ int64_t clock_held_total(void);
 enum { FREE_PLAY_LEFT = 0, FREE_PLAY_OUT = 1 };
 int freeplay_turn(BYTE *const push[], char *const text[], int n);
 void freeplay_attach(void);
-/* Where the client's call of the read in the score's count returns to, with the audio offset on (score.c sets it): the
- * read called from there puts the score's count back first (score_before_count). 0: no offset. */
+/* Where the client's call of the read in the score's count returns to (0 until the count is found as measured): the
+ * read called from there puts the score's count back first (score_before_count) and gives the frame's time. */
 extern volatile ULONG g_clock_count_return;
 
 /* The score player's update followed (score.c): the audio offset's lag of a song's chart, and the watch's reader.
@@ -260,6 +267,16 @@ uint32_t score_counted(BYTE *player, uint32_t *real);
 void score_before_count(BYTE *player);
 uint32_t score_own_count(const BYTE *player);
 void score_watch(ScoreWatch watch);
+/* The judgement line drawn between the score's ticks (place.c): place_attach, once the device is made, turns the score
+ * player's call of its line panel's draw when it is where it was measured (1: turned, and the smooth line may follow it),
+ * with a line in the log. place_score gives the score as its last update left it (0: none playing), kept for that
+ * update; place_move how much further along its row the line is than the place `panel` the game gave it, in its pixels
+ * (0 where that place is not the count's); place_drawn where it was last drawn. */
+struct ScoreClock;
+int place_attach(void);
+int place_score(struct ScoreClock *clock, ScoreSeen *seen);
+float place_move(const struct ScoreClock *clock, const ScoreSeen *seen, float panel);
+float place_drawn(void);
 /* Presses made by the layer at a set time after each plain note, to see how the game judges them (press.c, measuring
  * only: OPENDMT3_PRESS_LATE gives the milliseconds, the values taken by the notes in turn): once the device is made,
  * the judge's two calls turned when they are where they were measured; each press's judgement into the log. */
@@ -377,6 +394,10 @@ void mix_quiet(void);
 void sound_summary(void);
 /* The song's music as it plays (the music lock): how far it is in ms and the frame it started at; 0 when none plays. */
 int sound_music_position(double *ms, long *started_frame);
+/* Its place in its own sound (ms) and which play it is; 0 when none plays or it has played out. sound_song_move moves
+ * that place by `ms` (0: not possible there). */
+int sound_song_place(double *ms, long *start);
+int sound_song_move(double ms);
 /* Windows' shared sound engine at the shortest period the game's output offers, while the game runs (engine.c): after
  * the game's DirectSound object opened its device (`chosen`: the launcher's device's 16 GUID bytes; NULL: Windows'
  * default output), once a process, on a thread of its own; the log and openDMT3-sound.txt beside the DLL say what it

@@ -7,6 +7,7 @@ the audio offset's lag, score.c; the same with no offset, and absent before 0.4.
     python3 tests/e2e/windows/gpu/line.py holds LINE_CSV INGAME_LOG [--windows]
     python3 tests/e2e/windows/gpu/line.py presses INGAME_LOG [--last-music] ASKED=EXPECT [ASKED=EXPECT...]
     python3 tests/e2e/windows/gpu/line.py lag LINE_CSV MS
+    python3 tests/e2e/windows/gpu/line.py chart LINE_CSV...
 
 holds judges each hold the layer's log names ("hold: the game held still at frame N" ... "goes on at frame N after S s
 held"): between the score's frame N, the last before the hold, and N + 1, the first after it, the score may count only
@@ -29,6 +30,12 @@ lag judges the count shown against the score's own (the audio offset's lag, scor
 3 s after each change of its tempo (past the lag's growth, two seconds at most), the score's own count less the one
 shown, in milliseconds at the song's tempo, within half a tick of MS in every frame counted. Exit 0 when so, over 600
 frames at least.
+
+chart says how evenly each run's chart went from frame to frame (the time between the frames' updates, the chart's clock
+a frame, the line's pixels of a 3840x2160 screen a frame as it was drawn) and, for each song, how far its chart was from its
+music: the median over the song, over its first and over its last quarter. A sound clock in real time (gpu/holds.sh with
+the image of gpu/song.sh). Exit 0 when a song of 2,000 frames was there and each kept within 5 ms from its first to its last
+quarter.
 """
 import csv
 import json
@@ -283,6 +290,50 @@ def lag(csv_path, ms):
     return 0 if judged >= 600 and not off else 1
 
 
+def chart(paths):
+    """How evenly the chart and its line went from frame to frame, and how far each song's chart was from its music."""
+    kept = []
+    for path in paths:
+        rows = [r for r in read(path) if r["updated"] == "1" and r["playing"] == "1" and r["music_ms"] not in ("", None)]
+        came, clock, line, songs = [], [], [], {}
+        for a, b in zip(rows, rows[1:]):
+            between = (int(b["adv_qpc"]) - int(a["adv_qpc"])) * 1000.0 / int(b["qpc_freq"])
+            # Frames that follow one another in one row of the line; a stall or a hold between them is no step of theirs.
+            if int(b["frame"]) == int(a["frame"]) + 1 and a["row"] == b["row"] and between < 20 and \
+                    int(b["tick"]) >= int(a["tick"]):
+                came.append(between)
+                clock.append((int(b["clock"]) - int(a["clock"])) / 1e4)
+                if a.get("drawn") and b.get("drawn"):
+                    line.append((float(b["drawn"]) - float(a["drawn"])) * 3)
+        print("%s: %d frames" % (path, len(came)))
+        for name, values, unit in (("the updates", came, "ms apart"), ("the chart's clock", clock, "ms a frame"),
+                                   ("the line", line, "pixels a frame")):
+            if values:
+                at = sorted(values)
+                print("  %-18s 1 5 50 95 99 %%: %s %s, spread %.2f" % (name, " ".join(
+                    "%.2f" % at[min(len(at) - 1, int(p * len(at) / 100))] for p in (1, 5, 50, 95, 99)), unit,
+                    statistics.pstdev(values)))
+        for r in rows:
+            if float(r["music_ms"]) >= 0:
+                songs.setdefault(r["music_frame"], []).append(r)
+        for key, of in songs.items():
+            if len(of) < 2000:
+                continue
+            apart = []
+            for r in of[200:]:
+                tick = float(r["ms_per_tick"])
+                at = (int(r["tick"]) + 1 - float(r["rem"]) / (tick * 1e4)) * tick
+                at += (int(r["qpc"]) - int(r["adv_qpc"])) * 1000.0 / int(r["qpc_freq"])
+                apart.append(at - float(r["music_ms"]))
+            q = len(apart) // 4
+            first, last = statistics.median(apart[:q]), statistics.median(apart[-q:])
+            kept.append(abs(last - first) <= 5)
+            print("  the song at frame %s: its chart less its music %.2f ms on the whole, %.2f in its first quarter, %.2f in its "
+                  "last" % (key, statistics.median(apart), first, last))
+    print("%s: %d songs, %d kept with their music" % ("PASS" if kept and all(kept) else "FAIL", len(kept), sum(kept)))
+    return 0 if kept and all(kept) else 1
+
+
 def main(argv):
     if argv and argv[0] == "holds":
         sys.exit(holds(argv[1], argv[2], "--windows" in argv[3:]))
@@ -290,6 +341,8 @@ def main(argv):
         sys.exit(presses(argv[1], argv[2:]))
     if argv and argv[0] == "lag":
         sys.exit(lag(argv[1], argv[2]))
+    if argv and argv[0] == "chart":
+        sys.exit(chart(argv[1:]))
     rows = read(argv[0])
     played = [r for r in rows if r.get("updated") == "1" and r.get("playing") == "1"]
     out = {"frames": len(rows), "frames_counted": len(played)}

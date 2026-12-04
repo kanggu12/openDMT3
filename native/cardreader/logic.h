@@ -202,6 +202,67 @@ uint32_t chart_lag_frame(ChartLag *c, uint32_t real, uint32_t target);
  * would grow it, not in whole ticks either (the smooth line's place between two frames). */
 double chart_lag_peek(const ChartLag *c, double real, uint32_t target);
 
+/* The time a frame counts its chart at (clock.c), in ticks of the performance counter: the time the frame is due on the
+ * frame clock, less what its count comes before that on the whole, so frames due an even time apart count an even time,
+ * however much sooner or later each one's update runs. Never over CHART_CLOCK_MOST ms from the time now: a frame that
+ * starts that much otherwise (at once where the ones before waited, after a load) counts the time now, as the client
+ * does, and the lead is taken from it. */
+#define CHART_CLOCK_MOST 3
+typedef struct {
+    int on;                /* frames on the clock are under way */
+    int64_t lead;          /* how long before its due time a frame's count comes, on the whole */
+    int64_t last;          /* the last frame's time: the next is never before it */
+} ChartClock;
+/* The time for a count made at `now` in a frame due at `due` (0: a frame on no clock of ours), `freq` ticks a second. */
+int64_t chart_clock_frame(ChartClock *c, int64_t now, int64_t due, int64_t freq);
+
+/* The chart kept with its song's music (clock.c, with the pacing locked to the music). The chart runs on the system's
+ * clock and the music on the sound device's: the two are started together and then left to themselves, so a moment the
+ * sound could not be played in (the PC busy, a device that stopped for an instant) left the notes ahead of their music
+ * for the rest of the song, and a hold came back a step of the play cursor off. Each frame, the chart's time less the
+ * music's place is set against what it was as the song started (the mean of its first CHART_MUSIC_START ms, past the
+ * first moments of the device's own start): what it is off by, smoothed over a second (the play cursor goes in steps of
+ * the device's), is won back by the chart's time going a hundredth faster or slower at most, which neither the eye nor a
+ * hand can tell. Off by more than CHART_MUSIC_FAR ms, and by no more as time goes on, for a quarter of a second, it is
+ * the music that is set where the chart is (*seek, the milliseconds to move its place by), a few times a song at most:
+ * past them, or where that is not possible (chart_music_gave_up), the distance is kept as it is. */
+#define CHART_MUSIC_SKIP 120
+#define CHART_MUSIC_START 400
+#define CHART_MUSIC_FAR 40
+#define CHART_MUSIC_SEEKS 8
+typedef struct {
+    int on;                /* a song's music is being followed */
+    long song;             /* which (its start) */
+    double before;         /* the frames' time, ms, since it started, or since its place was last set */
+    double sum, weight;    /* the first readings */
+    int64_t base;          /* the chart's time less the music's place, kept (100 ns units) */
+    int based;             /* known */
+    double off;            /* how far the chart is ahead of the music against it, smoothed, ms */
+    double away_first;     /* the readings far off in a row: the first, */
+    double away_sum, away; /* their sum by time, and the time, ms */
+    int seeks;             /* how often the music was set */
+} ChartMusic;
+void chart_music_stop(ChartMusic *c);
+/* A count at the chart's time `at` (100 ns units, what this frame was shifted by before among it) `ms` after the last,
+ * with music `song` at `place` ms at that time: what to add to the chart's time from this count on (100 ns units). */
+int64_t chart_music_frame(ChartMusic *c, long song, int64_t at, double ms, double place, double *seek);
+/* The music was set where the chart is, or could not be: then the distance is kept as it is. */
+void chart_music_moved(ChartMusic *c);
+void chart_music_gave_up(ChartMusic *c);
+/* Once its start is known (based): the distance to keep is `base` (100 ns units) instead, what it is off by now won back
+ * as anything else. */
+void chart_music_keep(ChartMusic *c, int64_t base);
+/* How far behind its note a song's music begins to sound (ms), over the songs so far: `behind` this song's, what they come
+ * to on the whole returned. The mean of the last ones near their middle: a song whose sound stood still at its start says
+ * nothing of the others. */
+#define CHART_USUAL_SONGS 15
+#define CHART_USUAL_NEAR 15.0
+typedef struct {
+    double behind[CHART_USUAL_SONGS];
+    int n;
+} ChartUsual;
+double chart_usual(ChartUsual *u, double behind);
+
 /* The presses' milliseconds after their notes (press.c, OPENDMT3_PRESS_LATE, measuring only): whole numbers from 0 to
  * PRESS_LATE_MAX split by commas, taken by the notes in turn, at most `most` of them into `ms`. The number read, or 0
  * when anything in the text is not such a number (no presses then). */

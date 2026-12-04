@@ -15,7 +15,7 @@
 #include <stdint.h>
 
 /* The score clock as the game's update left it at a frame (the score player's own fields, read by line.c). */
-typedef struct {
+typedef struct ScoreClock {
     uint32_t tick;         /* the ticks counted since the song's start */
     double rem;            /* what is left to the next tick, in the clock's 100 ns units (above 0 after an update) */
     int64_t clock;         /* the interrupt time that update read, 100 ns units */

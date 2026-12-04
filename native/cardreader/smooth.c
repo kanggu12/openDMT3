@@ -4,11 +4,9 @@
  * motion clarity off, the game's frame drawn again at each refresh between its own, with the judgement line where it
  * is at that refresh.
  *
- * Here: the game's frames recorded (replay.c) from the end of each of its presents to the start of the next, and the
- * line panel's draw marked inside them, so the recorder knows the line's quads. The client's score player draws its
- * line panel with one call (from 0x5314b8 to 0x517fe0, the panel in ECX, nothing on the stack); that call is turned
- * to ours, only when it holds exactly what it held in the build measured, which marks the panel's draws and calls it.
- * Without that mark, or with no recorder, nothing is drawn again and the log says so.
+ * Here: the game's frames recorded (replay.c) from the end of each of its presents to the start of the next, with the
+ * line panel's draw marked inside them (place.c), so the recorder knows the line's quads. Without that mark, or with no
+ * recorder, nothing is drawn again and the log says so.
  */
 #include "ingame.h"
 #include "linemath.h"
@@ -17,14 +15,8 @@
 #include <stdio.h>
 #include <string.h>
 
-/* The score player's call of the line panel's draw, and the draw it reaches, in the build measured. */
-#define LINE_DRAW_CALL 0x005314b8
-#define LINE_DRAW 0x00517fe0
-
-/* On (the choice made, the recorder and the mark in place), and the panel's own draw. */
+/* On: the choice made, the recorder and the mark in place. */
 static int g_on;
-typedef void(__fastcall *ThisCall)(void *self, void *unused);
-static ThisCall g_line_draw;
 
 /* The device's state at the start of the frame being recorded and at its end (state blocks of the layer's own, so
  * their Capture and Apply are never recorded), and the render target and depth surface the frame started with. */
@@ -73,35 +65,6 @@ static struct {
 } g_rows[WATCH_PICTURES];
 static int g_nrows, g_issued;
 
-/* The line panel's draw: the draws it makes are the line's (and its bar counts'). */
-static void __fastcall our_line_draw(void *panel, void *unused)
-{
-    replay_line(1);
-    g_line_draw(panel, unused);
-    replay_line(0);
-}
-
-/* The score player's call turned to our_line_draw, when it holds the call measured; 1 when turned. */
-static int turn_line_draw(void)
-{
-    BYTE *call = (BYTE *)LINE_DRAW_CALL;
-    BYTE want[5] = {0xe8};
-    LONG rel = (LONG)(LINE_DRAW - (LINE_DRAW_CALL + 5));
-    memcpy(want + 1, &rel, 4);
-    MEMORY_BASIC_INFORMATION info;
-    if (!VirtualQuery(call, &info, sizeof info) || info.State != MEM_COMMIT || memcmp(call, want, 5))
-        return 0;
-    g_line_draw = (ThisCall)(void *)LINE_DRAW;
-    LONG to_ours = (LONG)((BYTE *)(void *)our_line_draw - (call + 5));
-    DWORD old;
-    if (!VirtualProtect(call + 1, 4, PAGE_EXECUTE_READWRITE, &old))
-        return 0;
-    memcpy(call + 1, &to_ours, 4);
-    VirtualProtect(call + 1, 4, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), call, 5);
-    return 1;
-}
-
 void smooth_attach(IDirect3DDevice9 *dev, int ex)
 {
     /* Once a process: a device made again shares the table, turned already. */
@@ -113,7 +76,7 @@ void smooth_attach(IDirect3DDevice9 *dev, int ex)
     const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)g_module;
     const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)((const BYTE *)g_module + dos->e_lfanew);
     replay_self(g_module, (const BYTE *)g_module + nt->OptionalHeader.SizeOfImage);
-    if (!turn_line_draw()) {
+    if (!place_attach()) {
         ingame_log("smooth line: the score player's draw is not where it was measured: no smooth line");
         return;
     }
@@ -167,11 +130,6 @@ int smooth_on(void)
     } while (0)
 
 /* The score as this frame's update left it, and the clock base from it. */
-/* The tempo the score's last update ended with and the tick it reached: the next update counts with that tempo, so
- * the tick under way after a tempo change it reaches keeps the length it began with. */
-static double g_last_ms;
-static uint32_t g_last_tick;
-
 static void take_score(void)
 {
     ScoreSeen seen;
@@ -179,26 +137,12 @@ static void take_score(void)
     if (!score_seen(&seen) || seen.updates == g_updates)
         return;
     g_updates = seen.updates;
-    const BYTE *p = seen.player;
-    /* Playing (a score held at its end or not started is not drawn again). */
-    if (!*(volatile BYTE *)(p + 0x2c))
+    if (!place_score(&g_frame.clock, &seen))
         return;
-    g_frame.clock.tick = seen.real;
-    g_frame.clock.rem = *(volatile double *)(p + 0x18);
-    g_frame.clock.clock = *(volatile int64_t *)(p + 0x10);
-    g_frame.clock.ms_per_tick = *(volatile double *)(p + 0x20);
-    g_frame.clock.row_ticks = *(volatile int32_t *)(p + 0x5c0) * 4;
-    g_frame.clock.width = *(volatile float *)(p + 0x578);
-    /* The tick under way at the last update's tempo when this update reached a change of it (and went on from the last
-     * update's count, not a score started again). */
-    double ms = g_frame.clock.ms_per_tick;
-    g_frame.clock.rem_ms_per_tick = g_last_ms > 0 && g_last_ms != ms && seen.real >= g_last_tick ? g_last_ms : 0.0;
-    g_last_ms = ms;
-    g_last_tick = seen.real;
     g_frame.shown = seen.shown;
     g_frame.qpc = seen.qpc;
-    g_frame.lagged = score_lag(p, &g_frame.lag, &g_frame.target);
-    g_frame.ok = g_frame.clock.row_ticks > 0 && g_frame.clock.ms_per_tick > 0;
+    g_frame.lagged = score_lag(seen.player, &g_frame.lag, &g_frame.target);
+    g_frame.ok = 1;
 }
 
 void smooth_frame_end(IDirect3DDevice9 *dev)
@@ -353,10 +297,13 @@ void smooth_watch_row(long frame, int k, LONGLONG due, LONGLONG start, LONGLONG 
     g_rows[g_nrows].drawn = drawn;
     g_rows[g_nrows].presented = presented;
     g_rows[g_nrows].dx = dx;
-    g_rows[g_nrows].count = g_frame.clock.row_ticks > 0 && g_frame.clock.width > 0
-                                ? (double)g_frame.shown + dx * (double)g_frame.clock.row_ticks /
-                                                              (double)g_frame.clock.width
-                                : 0.0;
+    g_rows[g_nrows].count = 0.0;
+    if (g_frame.clock.row_ticks > 0 && g_frame.clock.width > 0) {
+        /* Where the frame's own line was drawn (place.c): its count's whole tick and the part of one it was past it. */
+        double past = (double)place_drawn() - (double)line_pos(&g_frame.clock, g_frame.shown);
+        g_rows[g_nrows].count = (double)g_frame.shown + (past + dx) * (double)g_frame.clock.row_ticks /
+                                                            (double)g_frame.clock.width;
+    }
     g_rows[g_nrows].timed = k > 0 && g_issued;
     /* The frame's own as it stood then (the rows are written a frame later). */
     g_rows[g_nrows].shown = g_frame.shown;

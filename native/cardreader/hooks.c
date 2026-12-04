@@ -429,6 +429,23 @@ static int fixed_display(void)
     return catchup_wanted() && catchup_display(g_vsync, g_refresh_hz) && g_refresh_ticks && g_phase_ok;
 }
 
+/* Whether a frame goes out at each of the display's refreshes with its ticks kept to them (the native rate, the display
+ * lock running): the display has no refresh sooner for a frame behind the music, and one ahead of it held back would miss
+ * its own. What a song shows goes by time there, not by frames, so the music lock leaves the ticks alone: pulled to the
+ * music they fell behind the refreshes for the rest of a song, and with no tick to wait for the frames went out as fast as
+ * the display's queue took them, each up to three refreshes before it was seen. */
+static int each_refresh(void)
+{
+    return g_rate_now != GAME_FPS && g_vsync && g_refresh_ticks && g_phase_ok;
+}
+
+/* What the music lock may take off the next tick, in milliseconds (none where it takes nothing: jit's slack). */
+static double lock_slack_ms(void)
+{
+    return g_settings.music_lock && g_song.playing && !fixed_display() && !each_refresh() ? music_lock_most(&g_song.lock)
+                                                                                         : 0.0;
+}
+
 /* The catch-up's line, one a catch-up (`what` it came to): how far behind the music it began, the frames left unshown
  * and over how long in the game's frames, how far behind after; the frames after them that went out too late for their
  * refresh, and the frames planned that were shown after all, when there were any. */
@@ -953,16 +970,17 @@ static void lock_to_music(LONGLONG now)
      * refresh; frames behind the music win it back by whole frames below. A tick held back does show, a refresh later,
      * so that step stays. */
     int fixed = fixed_display();
-    if (fixed && step > 0)
+    if ((fixed && step > 0) || each_refresh())
         step = 0;
     g_pacer.next -= step;
     /* Catching up there: the reading as it is (catchup_frame takes the median of those since the last frame left
      * unshown), a frame left unshown only with the ticks kept to the display's refresh (the display lock running) and
-     * no glass panel up (the bar, the menu, the question, a toast: their motion would stutter). */
+     * no glass panel up (the bar, the menu, the question, a toast: their motion would stutter). Not where a song's frames
+     * go out at each refresh: its chart goes by time, and has nothing to win back. */
     LONGLONG layer_cpu;
     int parts, panels;
     post_layer_cost(&layer_cpu, &parts, &panels);
-    g_skip_next = catchup_frame(&g_catch, off, fixed && !panels && !layer_holds_input());
+    g_skip_next = catchup_frame(&g_catch, off, fixed && !each_refresh() && !panels && !layer_holds_input());
     if (g_catch.done) {
         /* Within a frame of the music again: the catch-up's line. */
         catch_up_line("caught up with the music");
@@ -1303,6 +1321,19 @@ static void jit_measure(IDirect3DDevice9 *dev, LONGLONG drawn)
     g_jit_cpu_sum += work;
 }
 
+/* The thread that makes the frames (the presents'): the game updates its score there. */
+static DWORD g_frames_thread;
+/* Whether the last frame was done before its tick, and waited for it. */
+static int g_waited;
+
+LONGLONG frame_due(int *in_time)
+{
+    *in_time = g_waited;
+    if (!g_own_clock || g_pacer.period <= 0 || GetCurrentThreadId() != g_frames_thread)
+        return 0;
+    return g_pacer.next;
+}
+
 /* After the present: the game's next frame held back until just before its tick (its work, the spare, and what the
  * music lock and the display lock may still take off the tick), then the game gets control and reads its input. */
 static void jit_rest(void)
@@ -1324,7 +1355,7 @@ static void jit_rest(void)
     /* What may move the tick earlier before the next frame leaves: the music lock's step while a song's music leads
      * (none on a display that shows no frame sooner than its refresh: the lock takes nothing off a tick there), and
      * the display lock's (a 64th of a refresh). */
-    double slack_ms = g_settings.music_lock && g_song.playing && !fixed_display() ? music_lock_most(&g_song.lock) : 0.0;
+    double slack_ms = lock_slack_ms();
     LONGLONG slack = (LONGLONG)(slack_ms * (double)g_frequency.QuadPart / 1000.0);
     if (g_refresh_ticks)
         slack += g_refresh_ticks / 64;
@@ -1772,7 +1803,7 @@ static LONGLONG next_frame_start(void)
 {
     if (!jit_wanted() || !g_pacer.next || g_skip_next)
         return 0;
-    double slack_ms = g_settings.music_lock && g_song.playing && !fixed_display() ? music_lock_most(&g_song.lock) : 0.0;
+    double slack_ms = lock_slack_ms();
     LONGLONG slack = (LONGLONG)(slack_ms * (double)g_frequency.QuadPart / 1000.0);
     if (g_refresh_ticks)
         slack += g_refresh_ticks / 64;
@@ -1955,7 +1986,7 @@ static void hold_still(IDirect3DDevice9 *dev, HWND window, const RECT *dst, cons
     LARGE_INTEGER t, from;
     QueryPerformanceCounter(&from);
     /* The score's clock (clock.c) leaves out the time the game is held: the hold's start on that clock's own time. */
-    int64_t held_from = clock_interrupt_now();
+    int64_t held_from = clock_now();
     sound_hold();
     layer_holding(1);
     ingame_log("hold: the game held still at frame %ld (%s)", frame,
@@ -2002,7 +2033,7 @@ static void hold_still(IDirect3DDevice9 *dev, HWND window, const RECT *dst, cons
     layer_holding(0);
     /* The hold's length taken off the score's clock from now: the game's next update counts its frame's own time, so
      * its chart goes on from where it stopped, with its music (every way out of the hold comes past here). */
-    clock_held(clock_interrupt_now() - held_from);
+    clock_held(clock_now() - held_from);
     /* Quitting: the sound only let go; otherwise played again from where it stopped. */
     sound_resume(!layer_quitting());
     QueryPerformanceCounter(&t);
@@ -2188,6 +2219,7 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
     LARGE_INTEGER t0, now, in, drawn;
     LONGLONG started = g_frame_start;
     QueryPerformanceCounter(&in);
+    g_frames_thread = GetCurrentThreadId();
     /* The smooth line: the game's frame recorded up to here (smooth.c). */
     smooth_frame_end(dev);
     /* Measuring only: the game's frame just made, a row of the score's watch (line.c), before anything of the
@@ -2293,6 +2325,7 @@ static HRESULT STDMETHODCALLTYPE our_present(IDirect3DDevice9 *dev, const RECT *
     LONGLONG wait = pacer_wait(&g_pacer, ready.QuadPart);
     /* The native rate: the next frame's 60 Hz ticks and the HUD's step by its tick, now set (native.c). */
     native_next(g_pacer.next, g_pacer.period, g_frequency.QuadPart);
+    g_waited = wait > 0;
     if (wait > 0)
         wait_ticks(wait);
     QueryPerformanceCounter(&now);
@@ -2507,7 +2540,7 @@ static HRESULT STDMETHODCALLTYPE our_create_device(IDirect3D9 *d3d, UINT adapter
     if (g_settings.even_pacing && !g_own_clock)
         g_own_clock = take_out_limiter();
     /* The score's clock read turned to openDMT3's (clock.c), which a hold holds: once, at the first device. */
-    clock_attach();
+    clock_attach(g_own_clock, g_settings.music_lock && g_own_clock);
     /* The game's FREE PLAY left out (freeplay.c): once, at the first device, before anything is drawn. */
     freeplay_attach();
     if (pp)
@@ -2530,6 +2563,8 @@ static HRESULT STDMETHODCALLTYPE our_create_device(IDirect3D9 *d3d, UINT adapter
      * is set (score.c): both follow the score player's update, turned once. */
     line_attach(*out);
     score_offset(g_settings.audio_offset);
+    /* The judgement line drawn between the score's ticks (place.c). */
+    place_attach();
     /* Presses made by the layer to see how the game judges them, and another chart for the score to load, when asked
      * (press.c, chart.c, measuring only). */
     press_attach();

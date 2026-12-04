@@ -26,13 +26,6 @@
 #define AFTER_COUNT_ENTRY 0x007689e8 /* the score player's table entry its update calls after the count */
 #define AFTER_COUNT 0x00530390       /* the method it holds there: one that does nothing */
 #define SCORE_TABLE 0x007689dc       /* the score player's method table: a live score player's first word */
-#define COUNT 0x00700470             /* the score's count: its first call reads the clock, ECX the score player */
-#define COUNT_RETURN 0x0070047e      /* where that call returns to */
-#define CLOCK_READ 0x0042e6a0        /* the client's clock read (clock.c turns it) */
-/* The count's first bytes: push ebp; mov ebp, esp; sub esp, 0x1c; mov [ebp-0x1c], ecx; then the call of the clock
- * read (from 0x700479 to 0x42e6a0): ECX is still the score player at that call. */
-static const BYTE COUNT_BYTES[14] = {0x55, 0x8b, 0xec, 0x83, 0xec, 0x1c, 0x89,
-                                     0x4d, 0xe4, 0xe8, 0x22, 0xe2, 0xd2, 0xff};
 
 /* The score player's fields, by their offsets. */
 #define SP_MS_PER_TICK 0x20  /* double: one tick's length, ms */
@@ -278,17 +271,13 @@ void score_offset(int offset_ms)
     if (offset_ms <= 0 || said)
         return;
     said = 1;
-    /* The count's start as measured, the client's clock read openDMT3's (which puts the count back) and the update
-     * followed: all three, or no offset at all (a count set back and never put back would lose ticks every frame). */
-    const BYTE *count = (const BYTE *)COUNT;
-    if (!readable(count, sizeof COUNT_BYTES) || memcmp(count, COUNT_BYTES, sizeof COUNT_BYTES) ||
-        clock_turn((void *)CLOCK_READ) != CLOCK_TURNED || !score_follow()) {
+    /* The client's clock read openDMT3's at the score's count (clock.c: it puts the count back) and the update followed:
+     * both, or no offset at all (a count set back and never put back would lose ticks every frame). */
+    if (!g_clock_count_return || !score_follow()) {
         ingame_log("offset: the score player is not where it was measured: no audio offset (a song's notes with its "
                    "music)");
         return;
     }
-    /* The count put back first, then set back: never the one without the other. */
-    g_clock_count_return = COUNT_RETURN;
     score_lag_ms(offset_ms);
     ingame_log("offset: a song's notes and their judging held %d ms behind its music (the score player's count set "
                "back after each update, put back before the next)", offset_ms);

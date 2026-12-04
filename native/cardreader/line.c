@@ -93,7 +93,7 @@ void line_attach(struct IDirect3DDevice9 *device)
         return;
     }
     fprintf(g_rows, "frame,qpc,adv_qpc,qpc_freq,updated,clock,now,tick,shown,rem,ms_per_tick,bpm,playing,row_ticks,"
-                    "width,beat,pos,row,sixteenth,music_ms,music_frame\n");
+                    "width,beat,pos,row,sixteenth,music_ms,music_frame,drawn\n");
     /* Each update's counts from here on. */
     score_watch(line_counted);
     ingame_log("line: watching the score, a row a frame (measuring)");
@@ -113,9 +113,9 @@ void line_present(long frame)
         ms = -1, started = -1;
     /* The frame, when it came here and when its update counted its ticks (the counter's own ticks, whole: Direct3D
      * leaves this thread's floating point at single precision, too coarse for them), the score's clock then and the
-     * interrupt time now. */
+     * time now on openDMT3's clock, the held total taken off (what the score's clock would be read as). */
     fprintf(g_rows, "%ld,%lld,%lld,%lld,%d,%lld,%lld", frame, (long long)now.QuadPart, p ? (long long)a->qpc : -1LL,
-            (long long)g_freq.QuadPart, p != NULL, p ? (long long)a->clock : -1LL, (long long)clock_interrupt_now());
+            (long long)g_freq.QuadPart, p != NULL, p ? (long long)a->clock : -1LL, (long long)(clock_now() - clock_held_total()));
     if (p)
         fprintf(g_rows, ",%u,%u,%.4f,%.6f,%.3f,%d,%d,%.2f,%d", a->tick, a->shown, a->rem, a->ms_per_tick,
                 (double)a->bpm, a->playing, a->row_ticks, (double)a->width, a->beat);
@@ -127,7 +127,8 @@ void line_present(long frame)
                 *(const int32_t *)(p + SP_SIXTEENTH));
     else
         fprintf(g_rows, ",,,");
-    fprintf(g_rows, ",%.2f,%ld\n", ms, started);
+    /* The music's position, and where the line was drawn along its row (place.c). */
+    fprintf(g_rows, ",%.2f,%ld,%.4f\n", ms, started, (double)place_drawn());
     /* Half a second at a time reaches the disk (the game's end closes nothing of ours: it loses no more). */
     if (++g_rows_written % 30 == 0)
         fflush(g_rows);
