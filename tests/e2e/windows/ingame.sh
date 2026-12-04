@@ -228,8 +228,8 @@ running() { x "ps -eo stat=,args= | grep -v '^Z' | grep -q '$1'"; }
 game_alive() { running 'Client (openDMT3)\.exe'; }
 # Where the layer's parts are on the 1920x1080 screen (native/cardreader/logic.c ui_layout, in game pixels times
 # 1080 / 768): the bar's chips 50 x 34 in its middle (35 down), the X's middle 37 from the picture's right edge, full screen's 56
-# further, minimise's 56 more, the menu's 66 more; the question 300 wide under the X, its answers 129 x 32, 40 under
-# its top (76 down) on the game's menus and 64 during a song (its line above them); the menu 216 wide under its chip.
+# further, minimise's 56 more, the menu's 66 more; the question 300 wide under the X, its answers 128 x 32, 44 under
+# its top (70 down) on the game's menus and 66 during a song (its line above them); the menu 228 wide under its chip.
 U=1.40625
 at() { python3 -c "print('%d %d' % ($1, $2))"; }
 # The game's picture keeps its own shape on this 16:9 screen (the launcher's default): 1800 x 1080 from 60 across, bars
@@ -237,9 +237,10 @@ at() { python3 -c "print('%d %d' % ($1, $2))"; }
 PR=1860
 X_AT=$(at "$PR - $U * 37" "$U * 35"); FULL_AT=$(at "$PR - $U * 93" "$U * 35")
 MIN_AT=$(at "$PR - $U * 149" "$U * 35"); MENU_AT=$(at "$PR - $U * 215" "$U * 35")
-KEEP_AT=$(at "$PR - $U * 231.5" "$U * (76 + 40 + 16)"); KEEP_SONG_AT=$(at "$PR - $U * 231.5" "$U * (76 + 64 + 16)")
-# The menu's Sound: its third row of 32 under the bar's foot (150 down), in the middle of the menu's 228 under its chip.
-SOUND_ROW_AT=$(at "$PR - $U * 126" "$U * 150")
+KEEP_AT=$(at "$PR - $U * 232" "$U * (70 + 44 + 16)"); KEEP_SONG_AT=$(at "$PR - $U * 232" "$U * (70 + 66 + 16)")
+# The menu's Sound: its third row of 32, the rows from 8 under the bar's foot (158 down), in the middle of the menu's 228
+# under its chip.
+SOUND_ROW_AT=$(at "$PR - $U * 126" "$U * 158")
 # The monotonic clock in milliseconds, the layer's log's.
 now_ms() { python3 -c 'import time; print(int(time.monotonic() * 1000))'; }
 # Whether the bar is on the screen now, by the layer's log: its last "on the screen" line after its last "gone" line.
@@ -1024,7 +1025,18 @@ if [ $software = 1 ]; then
   python3 "$HERE/ingame/costs.py" turns "$OUT/ingame.log" "$OUT/pace-marks.txt" || echo "  not judged: the game was drawn on the CPU"
   added="what each part adds to a frame (said, not judged: the game drawn on the CPU)"
 else
-  python3 "$HERE/ingame/costs.py" turns "$OUT/ingame.log" "$OUT/pace-marks.txt" || fail "the chip adds over 0.2 ms to a frame"
+  python3 "$HERE/ingame/costs.py" turns "$OUT/ingame.log" "$OUT/pace-marks.txt"; told=$?
+  # The turns too far apart to tell (other work on the machine): eight more of the chip's, twice at most.
+  for more in 1 2; do
+    [ $told = 3 ] || break
+    x "xdotool mousemove 960 700"; wait_s 0.5
+    for i in 1 2 3 4 5 6 7 8; do
+      turn chip; fps_menu; turn off-chip; fps_menu
+    done
+    python3 "$HERE/ingame/costs.py" turns "$OUT/ingame.log" "$OUT/pace-marks.txt"; told=$?
+  done
+  [ $told = 3 ] && fail "what the chip adds to a frame could not be told (the machine is too busy)"
+  [ $told = 0 ] || fail "the chip adds over 0.2 ms to a frame"
 fi
 # The overlay in Korean (never drawn in a run before): the bar, the menu, the sound panel
 # and the question, each looked at in its picture; the sound panel's Esc back to the menu, then Esc and Enter back to

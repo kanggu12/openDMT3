@@ -27,8 +27,10 @@ part shown ("chip", "bar", "question") each followed by one with it gone ("off-c
 frame with the part, less the turn right after without it, is what the part adds a frame as it is drawn (its state,
 its draws, the blur's passes for a panel); the median over the turns is judged (the machine's load moves both halves
 of a turn alike, and a stall falls in one turn, not in the median). The chip's under 200 us; the bar's and the
-question's said.
+question's said. A median over it fails only when the turns agree that it is: with other work on the machine they
+spread over a millisecond to both sides, and the script then says so (exit 3), for the run to take more of them.
 """
+import math
 import re
 import sys
 
@@ -127,7 +129,19 @@ def turns(log, marks):
         print("  %-9s adds %+.0f us a frame at the median of %d turns (from %+.0f to %+.0f)" % (
             part, mid, len(diffs), min(diffs), max(diffs)))
         if part == "chip" and mid >= 200:
-            result = 1
+            # Sure of it when the middle one of all turns there could be is over 200 us with 19 chances of 20: the
+            # turn that lies under it so surely (of 8 turns the second lowest, of 16 the fifth) is over 200 us.
+            low, tail = -1, 0
+            for k in range(len(diffs)):
+                tail += math.comb(len(diffs), k)
+                if tail > 0.05 * 2 ** len(diffs):
+                    break
+                low = k
+            if low >= 0 and sorted(diffs)[low] >= 200:
+                result = 1
+            else:
+                result = 3
+                print("  not told from the machine's own unrest: the turns lie too far apart")
     return result
 
 

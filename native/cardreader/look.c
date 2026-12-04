@@ -200,14 +200,14 @@ static void gloss_button(Canvas *c, const Box *b0, const Gloss *g, float u, int 
     }
 }
 
-/* The keyboard's ring round a box: the game's light blue, two pixels out from the button's edge, as the game marks
- * its own choice with a lit frame. */
+/* The keyboard's ring: a box's own edge in the game's light blue, 2 thick, as the game marks its own choice with a lit
+ * frame. On the box, never round it: a ring a little outside a button is a second edge beside the button's. */
 static void key_ring(Canvas *c, const Box *b, float u)
 {
     Pt q[28], inner[28];
-    float g = 3.0f * u, t = 2.0f * u;
-    int n = round_rect(b->x - g - t, b->y - g - t, b->w + 2 * (g + t), b->h + 2 * (g + t), 7.0f * u, q);
-    int m = round_rect(b->x - g, b->y - g, b->w + 2 * g, b->h + 2 * g, 6.0f * u, inner);
+    float t = 2.0f * u;
+    int n = round_rect(b->x, b->y, b->w, b->h, 5.0f * u, q);
+    int m = round_rect(b->x + t, b->y + t, b->w - 2 * t, b->h - 2 * t, 3.0f * u, inner);
     /* A ring: the outer outline and the inner one, filled by the even-odd rule. */
     Pt both[56];
     memcpy(both, q, (size_t)n * sizeof *q);
@@ -477,7 +477,7 @@ void look_panel(Sprite *s, const Card *card, const UiLayout *l, int hover, int p
     const char *title = card_title(card), *line = card_line(card);
     if (title) {
         /* The title in the game's teal tab hanging from the top edge, in its body's weight as the game writes it. */
-        Box t = {l->tab.x - l->panel.x + o, o + 1.0f * u, l->tab.w, l->tab.h};
+        Box t = {l->tab.x - l->panel.x + o, o, l->tab.w, l->tab.h};
         Pt tab[4];
         tab_points(&t, tab);
         /* The tab's colour, measured on the game's: teal-grey, lighter at its middle, a light line at its foot. */
@@ -523,49 +523,36 @@ void look_panel(Sprite *s, const Card *card, const UiLayout *l, int hover, int p
             int chosen = card->focus == i || lit;
             if (chosen)
                 gloss_button(s->content, &b, danger ? &RED : &BLUE, u, 0, held);
-            else if (i > 0) {
-                /* A hairline between rows, as the game's dotted separators, in the middle of the gap between plates. */
+            else if (i > 0 && card->focus != i - 1 && hover != i - 1) {
+                /* A hairline between rows, as the game's dotted separators, in the middle of the gap between plates; none
+                 * beside the chosen row's plate, whose edge parts the rows there. */
                 Box above = l->rows[i - 1];
                 float gap_mid = (above.y + above.h + l->rows[i].y) / 2 + o - l->panel.y;
                 Paint sep = paint_solid(0xffffff, 0.10f);
-                paint_rect(s->content, (int)(b.x + 8 * u), (int)gap_mid, (int)(b.w - 16 * u), 1, &sep);
+                paint_rect(s->content, (int)(b.x + 12 * u), (int)gap_mid, (int)(b.w - 24 * u), 1, &sep);
             }
             uint32_t ink = chosen ? 0xffffff : danger ? RGB_DANGER : RGB_WORDS;
-            text(ctx, s->content, words, px, b.x + 14 * u, b.y + b.h / 2 + (held ? u : 0), ink,
+            text(ctx, s->content, words, px, b.x + 12 * u, b.y + b.h / 2 + (held ? u : 0), ink,
                  TEXT_LEFT | (chosen ? TEXT_EDGE : 0));
             /* A row's state at its right, as a switch shows it: on in the game's light blue, off quieter. */
             const char *state = card_state(card, i);
             if (state) {
                 /* Show FPS on in the light blue; off, and Sound's sign, quieter. */
                 uint32_t sink = chosen ? 0xffffff : i == 1 && card->fps ? RGB_ACCENT : RGB_QUIET;
-                text(ctx, s->content, state, px, b.x + b.w - 14 * u, b.y + b.h / 2 + (held ? u : 0), sink,
+                text(ctx, s->content, state, px, b.x + b.w - 12 * u, b.y + b.h / 2 + (held ? u : 0), sink,
                      TEXT_RIGHT | (chosen ? TEXT_EDGE : 0));
             }
         }
     }
-    /* Between the three volumes and the equaliser's bands, a hairline down the panel. */
-    if (card->open == CARD_SOUND) {
-        Box a = l->rows[SOUND_EQ0 - 1], b = l->rows[SOUND_EQ0];
-        Paint sep = paint_solid(0xffffff, 0.12f);
-        paint_rect(s->content, (int)((a.x + a.w + b.x) / 2 + o - l->panel.x), (int)(a.y + o - l->panel.y + 4 * u), 1,
-                   (int)(a.h - 8 * u), &sep);
-    }
-    /* The keys' ring on the question's answer they are on (round it, as the game marks its choice), or the sound column
-     * (inside the column's own box, so it never reaches a neighbour's name); the menu's chosen row is its glossy
-     * plate. */
+    /* The keys' ring: the edge of the question's answer they are on, or of the sound column (so it never reaches a
+     * neighbour's name); the menu's chosen row is its glossy plate. */
     if ((card->open == CARD_QUIT || card->open == CARD_SOUND) && card->focus >= 0 && card->focus < l->count) {
         Box b = l->rows[card->focus];
         b.x += o - l->panel.x;
         b.y += o - l->panel.y;
-        if (card->open == CARD_SOUND) {
-            /* key_ring stands 5 out from its box (3 apart, 2 thick): the box 5 in, so the ring's outside is the
-             * column's edge. */
-            float in = 5.0f * u;
-            b.x += in;
-            b.y += in;
-            b.w -= 2 * in;
-            b.h -= 2 * in;
-        }
+        /* An answer held goes down a pixel (gloss_button), its edge with it. */
+        if (card->open == CARD_QUIT && pressed == card->focus)
+            b.y += u;
         key_ring(s->content, &b, u);
     }
 }

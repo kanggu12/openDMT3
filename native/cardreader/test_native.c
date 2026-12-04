@@ -1203,7 +1203,8 @@ static void test_layout(void)
     ui_layout(&none, 960, 576, &small);
     check(small.bar.h <= 70.0f * 576.0f / 768.0f + 0.01f, "layout: in a small window the bar is the game's own band");
     /* Nothing of the layer in the middle half of the game, where the notes come, at every size and shape of window:
-     * the bar, its chips, the menu, the question, a long toast, the wide chip. */
+     * the bar, its chips, the menu, the question, a long toast, the wide chip (the sound panel reaches a little into it,
+     * over a song it holds still). */
     static const int sizes[5][2] = {{1280, 768}, {1920, 1080}, {3840, 2160}, {1600, 1200}, {2560, 1080}};
     int clear = 1;
     for (int k = 0; k < 5; k++) {
@@ -1214,11 +1215,13 @@ static void test_layout(void)
             card_open(&c, open);
             UiLayout l;
             ui_layout(&c, w, h, &l);
-            clear &= !overlap(l.bar, middle) && !overlap(l.panel, middle);
+            /* The sound panel, wider, over a song held still: no further down than the menu. */
+            int past = open == CARD_SOUND && l.panel.y + l.panel.h <= (70 + 144) * l.u + 0.01f;
+            clear &= !overlap(l.bar, middle) && (past || !overlap(l.panel, middle));
             for (int i = 0; i < CHIPS; i++)
                 clear &= !overlap(l.chip[i], middle);
             for (int i = 0; i < l.count; i++)
-                clear &= !overlap(l.rows[i], middle) && l.rows[i].x >= l.panel.x &&
+                clear &= (past || !overlap(l.rows[i], middle)) && l.rows[i].x >= l.panel.x &&
                          l.rows[i].x + l.rows[i].w <= l.panel.x + l.panel.w + 0.01f &&
                          l.rows[i].y + l.rows[i].h <= l.panel.y + l.panel.h + 0.01f;
         }
@@ -1500,9 +1503,9 @@ static void test_places(void)
             hanging.y = l.bar.h;
             clear &= !overlap(hanging, l.panel) && note.x + note.w <= row.x - 15.9f * u && note.x >= 11.9f * u &&
                      !overlap(note, middle);
-            /* Each panel on the bar's foot, inside the chips' row's width or under the X; the question and the sound
-             * panel above a quarter, the menu (its rows a finger's size) ending with its shadow by line 206 of 768. */
-            float foot = open == CARD_MENU ? (70 + 128 + SLIDE_SHADE) * u : (float)h * 0.25f;
+            /* Each panel on the bar's foot, inside the chips' row's width or under the X; the question above a quarter,
+             * the menu and the sound panel ending with their shadows by line 222 of 768. */
+            float foot = open == CARD_QUIT ? (float)h * 0.25f : (70 + 144 + SLIDE_SHADE) * u;
             hung &= fabsf(l.panel.y - l.bar.h) < 0.01f && l.panel.x + l.panel.w <= row.x + row.w + 0.01f &&
                     l.panel.y + l.panel.h + SLIDE_SHADE * u <= foot + 0.01f;
             if (open == CARD_MENU)
@@ -1511,9 +1514,31 @@ static void test_places(void)
         Box m = ui_mark_box(w, h, 1);
         handle &= m.y == 0 && m.h <= 12 * u + 0.01f && fabsf(m.x + m.w / 2 - w / 2.0f) < 0.01f;
     }
+    /* An edge is never close beside another: what a panel holds stands 10 game pixels or more from its frame and from its
+     * title tab, the answers 10 or more from each other (at 1080 lines and in a small window). */
+    int roomy = 1;
+    for (int k = 0; k < 2; k++) {
+        for (int open = CARD_MENU; open <= CARD_SOUND; open++)
+            for (int song = 0; song < 2; song++) {
+                Card c = {0, 0, 0, 0};
+                card_open(&c, open);
+                c.song = song;
+                UiLayout l;
+                ui_layout(&c, k ? 960 : 1920, k ? 576 : 1080, &l);
+                float least = 10 * l.u - 0.01f, top = l.tab.h > 0 ? l.tab.y + l.tab.h : l.panel.y;
+                for (int i = 0; i < l.count; i++) {
+                    Box r = l.rows[i];
+                    roomy &= r.x - l.panel.x >= least && l.panel.x + l.panel.w - r.x - r.w >= least && r.y - top >= least &&
+                             l.panel.y + l.panel.h - r.y - r.h >= least;
+                }
+                if (open == CARD_QUIT)
+                    roomy &= l.rows[1].x - l.rows[0].x - l.rows[0].w >= least;
+            }
+    }
+    check(roomy, "places: what a panel holds 10 game pixels or more from its frame and its title tab");
     check(clear, "places: the notice clear of the menu, the question and the chips' row, and of the middle, at every shape");
     check(hung, "places: the menu, the question and the sound panel hang from the bar's foot within the chips' row, the "
-                "question and the sound panel above a quarter, the menu by line 206");
+                "question above a quarter, the others by line 222");
     check(handle, "places: the handle at the top centre within the game's top 12 lines, at every shape");
     /* A press while the bar comes down: the X where it is drawn now, not where it will be. */
     Card c = {0, 0, 0, 0};
@@ -1925,7 +1950,7 @@ static void test_sound_panel(void)
 {
     /* The menu's Sound opens the panel in its place; its eight columns under the X, each with its track, in the
      * panel; a press at a track's top is its highest, at its foot its lowest, a volume in 5 % steps; the keys move the
-     * ringed value a step; Enter and Esc go back to the game; nothing in it quits. (Above a quarter: test_places.) */
+     * ringed value a step; Enter and Esc go back to the game; nothing in it quits. (How far down: test_places.) */
     Card c = {0, 0, 0, 0};
     card_open(&c, CARD_MENU);
     check(card_count(&c) == 4 && !strcmp(card_label(&c, 2, NULL), "SOUND") && card_choose(&c, 2) == ACT_SOUND_OPEN &&
@@ -2419,11 +2444,12 @@ static void test_pictures(void)
     int mid = (int)(sp.room + l.panel.h / 2) * sp.mask->w + (int)(sp.room + l.panel.w / 2);
     check((sp.mask->px[mid] >> 24) == 255 && (sp.mask->px[2 * sp.mask->w + 2] >> 24) == 0,
           "pictures: the question's glass fills its box and stops at its edge");
-    /* The keys' ring round Keep playing: the game's light blue just outside its left edge. */
+    /* The keys' ring on Keep playing: the game's light blue on its own left edge, and nothing outside it. */
     int ring = (int)(sp.room + l.rows[0].y - l.panel.y + l.rows[0].h / 2) * sp.content->w +
-               (int)(sp.room + l.rows[0].x - l.panel.x - 4 * l.u);
-    uint32_t px = sp.content->px[ring];
-    check((px >> 24) > 200 && (px & 0xff) > ((px >> 16) & 0xff) + 60, "pictures: the keys' ring round Keep playing");
+               (int)(sp.room + l.rows[0].x - l.panel.x + 1 * l.u);
+    uint32_t px = sp.content->px[ring], beside = sp.content->px[ring - (int)(5 * l.u)];
+    check((px >> 24) > 200 && (px & 0xff) > ((px >> 16) & 0xff) + 60 && (beside & 0xff) <= ((beside >> 16) & 0xff) + 60,
+          "pictures: the keys' ring on Keep playing's own edge, none outside it");
     sprite_free(&sp);
     /* The bar: glass across its whole box. */
     sprite_make(&sp, l.bar.w, l.bar.h, 8 * l.u);

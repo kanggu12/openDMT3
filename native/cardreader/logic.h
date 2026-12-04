@@ -537,7 +537,7 @@ void ui_unit_floor(int dpi);
 
 /* Where the layer's parts go in a game area w x h (output pixels, (0, 0) its top left), with the menu or the question
  * open as the card says. Everything stays in the game's top band and at its right: nothing in the middle, where the
- * notes come. */
+ * notes come (but for the sound panel's left end; a song is held while it is open). */
 /* The bar's chips, left to right at its right end: the menu, then the window's own three as Windows orders them
  * (minimise, full screen or back to a window, the X), a little apart from the menu. */
 enum { CHIP_MENU = 0, CHIP_MIN = 1, CHIP_FULL = 2, CHIP_X = 3, CHIPS = 4 };

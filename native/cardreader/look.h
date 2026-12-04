@@ -63,7 +63,8 @@ void look_chips(Sprite *s, const UiLayout *l, int hover, int pressed, int full);
  * (the tab is the glass's tint alone, so the handle needs no live blur). */
 void look_mark(Sprite *s, float u, int lit);
 /* The open menu or question, a sheet hanging from the bar's foot: its sprite is the panel's box, its metal frame down
- * its sides and along its foot. `hover` and `pressed` are answers (-1 none); the keys' ring is on card->focus. */
+ * its sides and along its foot. `hover` and `pressed` are answers (-1 none); the edge of the answer the keys are on (card->focus)
+ * is the game's light blue. */
 /* The menu, the question or the sound panel; `hover` and `pressed` the answer under the pointer and the one held (-1:
  * none), or LOOK_BACK for the sound panel's way back (its title tab). */
 #define LOOK_BACK 8

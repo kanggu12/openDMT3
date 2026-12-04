@@ -65,7 +65,7 @@ UI_UNIT_MIN = 0.75
 # The layer's measures in game pixels (native/cardreader/logic.c ui_layout, read back from it below when the tree is
 # there, so a change there is never measured with old numbers): the bar, its chips, the gaps, the type sizes.
 LAYOUT = {"BAR_H": 70.0, "CHIP_W": 50.0, "CHIP_H": 34.0, "CHIP_GAP": 6.0, "MENU_GAP": 16.0, "EDGE": 12.0,
-          "QUIT_W": 300.0, "ROW_PITCH": 32.0, "SOUND_W": 350.0}
+          "QUIT_W": 300.0, "ROW_PITCH": 32.0, "SOUND_W": 390.0}
 TYPE = {"name": 34.0, "title": 17.0, "line": 15.0, "button": 13.0, "small": 11.0}
 # Pretendard's capitals as a share of its size (its OS/2 table: 1448 of 2048, text.c), and Segoe UI's (1434 of 2048),
 # Windows' own face, whose 9 point text is Windows' own words at every scaling.
@@ -149,9 +149,9 @@ def places(cw, ch, ox=0, oy=0, dpi=96):
         "X_AT": at(pw - x_mid * u, bar_mid * u), "FULL_AT": at(pw - full_mid * u, bar_mid * u),
         "MIN_AT": at(pw - min_mid * u, bar_mid * u), "MENU_AT": at(pw - menu_mid * u, bar_mid * u),
         # The menu's third row (SOUND), in the middle of the menu under its chip (ingame.sh's SOUND_ROW_AT).
-        "SOUND_AT": at(pw - 126 * u, 150 * u),
-        # The question's Keep playing: on the game's menus 40 under its top, during a song 64 (its line above them).
-        "KEEP_AT": at(pw - 231.5 * u, (76 + 40 + 16) * u), "KEEP_SONG_AT": at(pw - 231.5 * u, (76 + 64 + 16) * u),
+        "SOUND_AT": at(pw - 126 * u, 158 * u),
+        # The question's Keep playing: on the game's menus 44 under its top, during a song 66 (its line above them).
+        "KEEP_AT": at(pw - 232 * u, (70 + 44 + 16) * u), "KEEP_SONG_AT": at(pw - 232 * u, (70 + 66 + 16) * u),
         # A rest at the very top edge of the client (a bar above the picture counts as its top edge), away from the
         # mark at the top centre; the pointer away from the layer, low in the picture.
         "TOP_AT": "%d %d" % (round(ox + px + 0.69 * pw), oy), "AWAY_AT": at(pw / 2, 0.65 * ph),

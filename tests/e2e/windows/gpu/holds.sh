@@ -137,7 +137,7 @@ echo "$proof" | tee -a "$OUT/run.txt"
 [ $drawn = 0 ] || { stop; exit 1; }
 x "xdotool mousemove $((W / 2)) $((H * 830 / 1080)) mousedown 1 sleep 0.15 mouseup 1"
 # The bar's chips and the question's Keep playing during a song, on the game's 1280x768 picture as the screen shows it
-# (logic.c ui_layout: the X 37 from the picture's right edge, minimise 149, 35 down; Keep playing 231.5 from it, 156
+# (logic.c ui_layout: the X 37 from the picture's right edge, minimise 149, 35 down; Keep playing 232 from it, 152
 # down with the song's line).
 U=$(python3 -c "print($H / 768.0)")
 PW=$(python3 -c "print(min($W, $H * 5 / 3))")
@@ -145,7 +145,7 @@ PR=$(python3 -c "print(($W + $PW) / 2)")
 at() { python3 -c "print('%d %d' % ($1, $2))"; }
 X_AT=$(at "$PR - $U * 37" "$U * 35")
 MIN_AT=$(at "$PR - $U * 149" "$U * 35")
-KEEP_AT=$(at "$PR - $U * 231.5" "$U * 156")
+KEEP_AT=$(at "$PR - $U * 232" "$U * 152")
 show_bar() {
   # The pointer resting at the very top edge, away from the mark (three tries).
   local i before

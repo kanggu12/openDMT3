@@ -6,7 +6,7 @@ The chain's measuring dump wrote LABEL-out.bmp (the frame as the chain made it, 
 (the same frame with the layer drawn over it), so the pixels that differ are the layer's, whatever the game was
 doing. The zones are native/cardreader/logic.c's measures, in game pixels times the picture's height over 768, in the
 picture as the chain placed it in the frame (its own shape kept, bars on two sides, or filling the frame with
-OPENDMT3_PICTURE_SHAPE=fill in this script's environment), each with room for its shadow and the keys' ring:
+OPENDMT3_PICTURE_SHAPE=fill in this script's environment), each with room for its shadow:
   bar       the band of the bar across the top (70 lines, its shadow under it)
   question  the question, hanging from the bar's foot under the X at the right
   sound     the sound panel, hanging from the bar's foot under the X as the question does
@@ -16,7 +16,8 @@ OPENDMT3_PICTURE_SHAPE=fill in this script's environment), each with room for it
   mark      the bar's handle at the top centre: a rail along the top edge and a small tab under it
   chip      the frame rate chip (a small card: its tag, plate and tube) in the bottom right corner the game's FREE PLAY
             held (left out now)
-  middle    the middle half of the game, where the notes come
+  middle    the middle half of the game, where the notes come (but for the sound panel's own place, where that panel is
+            named: it reaches a little into it, over a song it holds still)
 ZONE: the zones that must hold drawn pixels, "!ZONE" for one that must hold none, or "none" (nothing drawn at all).
 Passes when the layer drew nothing in the middle half, in every zone named, nowhere outside the zones named, and in
 none of the "!" zones. Plain Python, 24-bit BMP files only (picture.py's reader).
@@ -49,12 +50,11 @@ def zones(w, h, fill=False):
     menu_left = x_right - (4 * 50 + 2 * 6 + 16) * u
     return {
         "bar": (px, py, px + pw, py + (70 + 10) * u),
-        # They hang from the bar's foot (70 lines), the question and the sound panel at most 114 tall, the menu 128 (its
-        # rows a finger's size), with room for their shadows and the keys' ring; the sound panel 350 wide, under the X
-        # too.
+        # They hang from the bar's foot (70 lines), the question at most 114 tall, the menu and the sound panel 144, with
+        # room for their shadows; the sound panel 390 wide, under the X too.
         "question": (x_right - 300 * u - 10 * u, py + 70 * u, px + pw, py + (70 + 114 + 12) * u),
-        "sound": (x_right - 350 * u - 10 * u, py + 70 * u, px + pw, py + (70 + 114 + 12) * u),
-        "menu": (menu_left - 10 * u, py + 70 * u, px + pw, py + (70 + 128 + 12) * u),
+        "sound": (x_right - 390 * u - 10 * u, py + 70 * u, px + pw, py + (70 + 144 + 12) * u),
+        "menu": (menu_left - 10 * u, py + 70 * u, px + pw, py + (70 + 144 + 12) * u),
         "toast": (px + pw * 0.15, py, px + pw * 0.85, py + (40 + 12) * u),
         # The rail 72 wide along the top edge, the tab 12 deep lit, with a little room.
         "mark": (px + pw / 2 - 38 * u, py, px + pw / 2 + 38 * u, py + 14 * u),
@@ -85,6 +85,8 @@ def main(out, label, names):
             if ra[3 * x:3 * x + 3] == rb[3 * x:3 * x + 3]:
                 continue
             inside = [name for name, (x0, y0, x1, y1) in z.items() if x0 <= x < x1 and y0 <= y < y1]
+            if "sound" in wanted and "sound" in inside:
+                inside = [name for name in inside if name != "middle"]
             for name in inside:
                 count[name] += 1
             if not any(name in wanted for name in inside):

@@ -1264,9 +1264,10 @@ float ui_unit(int area_h)
  * The question is 300 wide (the game's panels hold 16 pixel lines in 627; this one holds one line and two answers),
  * its right edge under the X's; the menu as wide as the chips' row, from its own chip's left edge to the X's right
  * edge (228), so the notice at the top centre never reaches it. Both hang from the bar's foot, sheets the bar lets
- * down (they slide out from under it: logic.h's slides), and are at most 114 tall, so with their shadows they end above
- * a quarter of the game's height (line 192 of 768) on a screen of any shape: nothing of the layer reaches the middle of
- * the game. The title tab keeps the game's slope: each end leans in 30 pixels over 37. */
+ * down (they slide out from under it: logic.h's slides). The question is at most 114 tall, so with its shadow it ends
+ * above a quarter of the game's height (line 192 of 768); the menu and the sound panel are 144, so they end by line 222,
+ * over a song held still while they are open. What they hold stands 10 or more from their frames and from the title tab:
+ * an edge beside another is never nearer. The title tab keeps the game's slope: each end leans in 30 pixels over 37. */
 #define BAR_H 70.0f
 #define CHIP_W 50.0f
 #define CHIP_H 34.0f
@@ -1278,26 +1279,32 @@ float ui_unit(int area_h)
  * menu's 16 further left. */
 #define CHIPS_ROW_W (4 * CHIP_W + 2 * CHIP_GAP + MENU_GAP)
 #define TAB_H 28.0f
+/* The room round what a sheet holds: at its sides, and under the question's answers. */
 #define PAD 16.0f
 #define ANSWER_H 32.0f
+#define ANSWER_GAP 12.0f
 /* The menu's rows: a finger's size (44 pixels at 1080 lines: 32 game pixels a row, its press taken over the whole of
- * it), the chosen row's plate 28 tall in it; the four rows fill the menu, 128 tall: it ends at line 198 of 768 (with
- * its shadow 206), past the other sheets' quarter, at the right edge (never over the middle half) and over a song held
- * still while it is open. */
+ * it), the chosen row's plate 28 tall in it, 10 from the menu's frame all round (the first row's from the bar's foot,
+ * the last one's from the menu's). */
 #define ROW_PITCH 32.0f
 #define ROW_H 28.0f
-/* The sound panel: 350 wide, its right edge under the X's; under its title tab (the way back to the menu, a finger's
- * size with the room under it), eight columns: the three volumes 56 wide (MASTER, the widest name, with room on both
- * sides inside the keys' ring), the five bands 30 (a finger's width at 1080 lines). A column holds its value, a track
- * 44 tall and its name, each clear of the others with the knob at either end of the track, all inside the ring: 82
- * tall, 114 in all, so it ends with its shadow above line 192 as the question does. The measures down a column from
- * its top: the ring 2, the value's middle at 8 (its capitals 4 to 12), the track 18 to 62 (the knob 4 over each end),
- * the name's middle at 73 (Korean's 68 to 78), the ring from 80. */
-#define SOUND_W 350.0f
-#define SOUND_VOLUME_W 56.0f
-#define SOUND_BAND_W 30.0f
-#define SOUND_COLUMN_H 82.0f
-#define SOUND_TRACK_TOP 18.0f
+#define MENU_PAD 10.0f
+/* The sound panel, its right edge under the X's; 12 under its title tab (the way back to the menu, a finger's size with
+ * the room under it), 14 from its sides and its foot, eight columns: the three volumes 62 wide (MASTER, the widest name,
+ * with room on both sides inside the keys' ring), 16 further the five bands 32 (a finger's width at 1080 lines). A column
+ * holds its value, a track 44 tall and its name, each clear of the others with the knob at either end of the track, all
+ * inside the ring. The measures down a column from its top: the ring 2, the value's middle at 12 (its capitals 8 to 16),
+ * the track 22 to 66 (the knob 4 over each end), the name's middle at 77 (Korean's 72 to 82), the ring from 88. */
+#define SOUND_SIDE 14.0f
+#define SOUND_VOLUME_W 62.0f
+#define SOUND_GROUP_GAP 16.0f
+#define SOUND_BAND_W 32.0f
+#define SOUND_W 390.0f /* 2 sides, 3 volumes, the gap, 5 bands */
+#define SOUND_TOP 12.0f
+#define SOUND_COLUMN_H 90.0f
+#define SOUND_VALUE_MID 12.0f
+#define SOUND_NAME_MID 77.0f
+#define SOUND_TRACK_TOP 22.0f
 #define SOUND_TRACK_H 44.0f
 #define SOUND_KNOB_HALF 4.0f
 
@@ -1336,24 +1343,29 @@ void ui_layout(const Card *c, int area_w, int area_h, UiLayout *l)
         /* The tab hangs from the panel's top edge across most of it, narrowing down with the game's slope. */
         l->tab = (Box){l->panel.x + 28 * u, l->panel.y, pw - 56 * u, TAB_H * u};
         /* The one line under the tab while a song plays; with none, the answers come up into its place. */
-        float below = card_line(c) ? 36.0f : 12.0f;
-        l->line_y = card_line(c) ? l->panel.y + (TAB_H + 19) * u : 0.0f;
+        float below = card_line(c) ? 38.0f : PAD;
+        l->line_y = card_line(c) ? l->panel.y + (TAB_H + 20) * u : 0.0f;
         /* The two answers side by side, Keep playing first (left), as the keys go. */
-        float aw = (QUIT_W - 2 * PAD - 10) / 2 * u, ay = l->panel.y + (TAB_H + below) * u;
+        float aw = (QUIT_W - 2 * PAD - ANSWER_GAP) / 2 * u, ay = l->panel.y + (TAB_H + below) * u;
         for (int i = 0; i < l->count && i < 2; i++)
-            l->rows[i] = (Box){l->panel.x + PAD * u + (float)i * (aw + 10 * u), ay, aw, ANSWER_H * u};
-        l->panel.h = (TAB_H + below + ANSWER_H + 10) * u;
+            l->rows[i] = (Box){l->panel.x + PAD * u + (float)i * (aw + ANSWER_GAP * u), ay, aw, ANSWER_H * u};
+        l->panel.h = (TAB_H + below + ANSWER_H + PAD) * u;
     } else if (c->open == CARD_MENU) {
         /* The menu under its chip and the chips beside it: from the chip's left edge to the X's right edge, its top on
          * the bar's foot, its rows one under the other, each a finger's size. A row's press is taken over its whole
-         * share of the menu (its gaps and the sides included: a press anywhere in it is the nearest row's), its plate
-         * drawn 2 in from its share's top and foot and 8 from the sides. */
-        float pw = CHIPS_ROW_W * u;
-        l->panel = (Box){l->chip[CHIP_MENU].x, BAR_H * u, pw, (float)l->count * ROW_PITCH * u};
+         * share of the menu (its gaps, the sides and the room at the menu's ends included: a press anywhere in it is the
+         * nearest row's), its plate drawn 2 in from its share's top and foot and MENU_PAD from the frame. */
+        float pw = CHIPS_ROW_W * u, part = (ROW_PITCH - ROW_H) / 2;
+        l->panel = (Box){l->chip[CHIP_MENU].x, BAR_H * u, pw, (2 * MENU_PAD + (float)l->count * ROW_PITCH - 2 * part) * u};
         for (int i = 0; i < l->count && i < 8; i++) {
-            float y = l->panel.y + (float)i * ROW_PITCH * u;
-            l->hit[i] = (Box){l->panel.x, y, pw, ROW_PITCH * u};
-            l->rows[i] = (Box){l->panel.x + 8 * u, y + (ROW_PITCH - ROW_H) / 2 * u, pw - 16 * u, ROW_H * u};
+            float y = l->panel.y + (MENU_PAD - part + (float)i * ROW_PITCH) * u, foot = y + ROW_PITCH * u;
+            l->rows[i] = (Box){l->panel.x + MENU_PAD * u, y + part * u, pw - 2 * MENU_PAD * u, ROW_H * u};
+            /* The first row's share from the menu's top, the last one's to its foot. */
+            if (i == 0)
+                y = l->panel.y;
+            if (i == l->count - 1)
+                foot = l->panel.y + l->panel.h;
+            l->hit[i] = (Box){l->panel.x, y, pw, foot - y};
         }
     } else if (c->open == CARD_SOUND) {
         /* Under the X as the question, its title tab hanging from its top (the way back to the menu, with the room
@@ -1361,10 +1373,13 @@ void ui_layout(const Card *c, int area_w, int area_h, UiLayout *l)
         float pw = SOUND_W * u;
         l->panel = (Box){l->chip[CHIP_X].x + l->chip[CHIP_X].w - pw, BAR_H * u, pw, 0};
         l->tab = (Box){l->panel.x + 28 * u, l->panel.y, pw - 56 * u, TAB_H * u};
-        float top = l->panel.y + (TAB_H + 2) * u;
+        float top = l->panel.y + (TAB_H + SOUND_TOP) * u;
         l->back = (Box){l->tab.x, l->panel.y, l->tab.w, top - l->panel.y};
-        float x = l->panel.x + PAD * u;
+        float x = l->panel.x + SOUND_SIDE * u;
         for (int i = 0; i < 8; i++) {
+            /* The bands a little apart from the volumes. */
+            if (i == SOUND_EQ0)
+                x += SOUND_GROUP_GAP * u;
             /* A column: its value, its track down its middle, its name; the whole column takes a press (the track
              * moves the value, the rest only chooses the column: ui_sound_zone). */
             float cw = (i < SOUND_EQ0 ? SOUND_VOLUME_W : SOUND_BAND_W) * u;
@@ -1373,10 +1388,10 @@ void ui_layout(const Card *c, int area_w, int area_h, UiLayout *l)
             l->track[i] = (Box){x + cw / 2 - 5 * u, top + SOUND_TRACK_TOP * u, 10 * u, SOUND_TRACK_H * u};
             x += cw;
         }
-        /* The value's middle 8 down a column, the name's 73 (the measures above). */
-        l->sound_value_y = top + 8 * u;
-        l->sound_name_y = top + 73 * u;
-        l->panel.h = (TAB_H + 2 + SOUND_COLUMN_H + 2) * u;
+        /* The value's and the name's middles down a column (the measures above). */
+        l->sound_value_y = top + SOUND_VALUE_MID * u;
+        l->sound_name_y = top + SOUND_NAME_MID * u;
+        l->panel.h = (TAB_H + SOUND_TOP + SOUND_COLUMN_H + SOUND_SIDE) * u;
     }
     /* The question's answers take a press where they are drawn. */
     if (c->open == CARD_QUIT)

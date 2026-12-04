@@ -347,12 +347,13 @@ first points) into the log, read from its memory in the PC build.
   (Keep playing, Quit the game; its line only while a song plays) and **the sound panel** (the menu's Sound: eight
   columns, the master, music and key sounds' volumes in the launcher's words and the equaliser's five bands): sheets
   hanging from the bar's foot, the menu under its chip and the chips beside it, the question and the sound panel under
-  the X. The question and the sound panel are at most 114 game lines tall, so that with its shadow each ends above
-  line 192; the menu's rows are a finger's size (32 game lines, 45 pixels at 1080 lines, a press anywhere in the menu
-  the nearest row's: `ui_layout`'s hit boxes tile it), so it is 128 tall and ends by line 206 at the right edge, over a
-  song held still while it is open. Every target of the overlay's is 40 pixels or more each way at 1080 lines.
-- **The sound panel's columns** (`logic.c` `ui_sound_zone`, `ui_sound_tap`, `ui_sound_drag`): the three volumes 56 game
-  pixels wide (MASTER with room inside the keys' ring), the bands 30; down a column, the value, a track 44 tall and the
+  the X. What a sheet holds stands 10 game pixels or more from its frame and its title tab. The question is at most 114
+  game lines tall, so that with its shadow it ends above line 192; the menu's rows are a finger's size (32 game lines, 45
+  pixels at 1080 lines, a press anywhere in the menu the nearest row's: `ui_layout`'s hit boxes tile it), and the menu and
+  the sound panel are 144 tall and end by line 222, over a song held still while they are open. Every target of the
+  overlay's is 40 pixels or more each way at 1080 lines.
+- **The sound panel's columns** (`logic.c` `ui_sound_zone`, `ui_sound_tap`, `ui_sound_drag`): the three volumes 62 game
+  pixels wide (MASTER with room inside the keys' ring), the bands 32; down a column, the value, a track 44 tall and the
   name, each clear of the knob at either end of the track and inside the ring, which is drawn inside the column so it
   never reaches a neighbour's name. Only the track (with the knob's half over its ends) moves a value: a tap above the
   knob a step up, below it a step down, a drag (once drawn 6 game pixels) by its length on the track's scale from the
@@ -765,13 +766,14 @@ and words are sharp at any size and its motion keeps the game's frame timing; no
 - **Sizes.** A part's size is the game's own: one game pixel is the window's height over 768 output pixels, so the
   panels keep the proportions of the game's own dialogs at every resolution (Windows' scaling sizes the pointer).
 - **Places.** Everything stays in the game's top band and its corners: the bar covers the game's own top bar (70 of its
-  768 lines), the menu and the question hang from its foot at the right (the menu as wide as the chips' row, the
-  question under the X) and end above a quarter of the height, the toast hangs from the top edge's middle (from the
-  bar's foot while the bar is down), its right end kept clear of the panels, the mark (a rail 72 game pixels wide and a
+  768 lines), the menu, the question and the sound panel hang from its foot at the right (the menu as wide as the chips'
+  row, the others under the X) and end by line 222 (the question above a quarter of the height), the toast hangs from the
+  top edge's middle (from the bar's foot while the bar is down), its right end kept clear of the panels, the mark (a rail 72 game pixels wide and a
   tab 32 wide, 9 deep, 12 under the pointer) hangs from the top edge's middle on the groove meter's chrome rim, never
   over its gauge, the chip sits in the corner chosen. The parts' quads are cut to the picture, so a part on its way out
   of the top edge never shows over a bar above the picture. Nothing reaches the middle half of the game, where notes
-  come, and none of these parts covers another (`native/cardreader/test_native.c` checks both at seven window shapes).
+  come, but for the sound panel's left end over a song it holds still, and none of these parts covers another
+  (`native/cardreader/test_native.c` checks both at seven window shapes).
 - **The chip's corner.** Its default is the bottom right, the corner the game's FREE PLAY label held: on the game's
   screens (its warning, the title, the mode and song selects, a song, the results) every corner's very edge holds
   something of the game's own (JOIN THE CREW or a mode's banner at the top left, SKIP or a countdown at the top right,

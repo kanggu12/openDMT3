@@ -329,7 +329,7 @@ on the CPU, where the frame times say little about a player's PC, so the numbers
 - Quit the game: exit code 0, and the launcher saw it.
 - Where the layer drew, read from the post-process chain's measuring dump of one frame without the layer and with it
   (`ingame/layer.py`): only in the bar's band, under the X or the menu chip, the toast's place, the mark's and the
-  chip's corner, never in the middle half of the game.
+  chip's corner, never in the middle half of the game (but for the sound panel's own place).
 
 **Offline from `openDMT3-cmd.exe`, with the picture defaults (FSR 1 at 50, no anti-aliasing) and pacing locked to the
 music.**
@@ -368,7 +368,9 @@ music.**
 
 - On the title screen, what each part adds to a frame as it is drawn (`OPENDMT3_LAYER_TIMING=frame`, every frame's
   chain and layer work timed whole; eight turns of 4 s with the chip and without, five with the bar, five with the
-  question): the chip's median turn under 0.2 ms, the others' said (`ingame/costs.py turns`).
+  question): the chip's median turn under 0.2 ms, the others' said (`ingame/costs.py turns`). Turns too far apart to tell,
+  as other work on the machine makes them, are followed by eight more of the chip's, twice at most; still not told, the
+  test fails and says so.
 - Those options reach the layer and are run by its post-process chain: the frame presented is the chain's, FSR 1
   and Anime4K differ from bilinear on the same frame, and the screen shows the chain's output where the game holds still
   (`ingame/picture.py`).
@@ -835,6 +837,10 @@ frames each. Other work took a part of the PC's 32 processors throughout, more i
 On the game's frame 2,400 of a run's frames had a picture to decode, 1.2 ms in the middle and over 4 for the slowest; ahead
 no such frame is left, and what makes a frame late is the PC's other work. A frame took 1.7 ms of its 4.17 in the first run:
 0.76 ms the game, 0.38 openDMT3's picture chain on the processor, 0.60 waiting for the card.
+
+On 2026-12-05 the same run with the PC almost to itself (a load average of 2 to 7, the videos ahead): 239.8 frames a
+second over 20,109 frames, 20 of them late (0.10 %), 99 % of the frames within 5.20 ms, the longest 12.3 ms. The
+judgement line moved 2.95 pixels a frame of the 3840 in the middle and stood still in no frame.
 
 The pictures are the client's own (`tests/e2e/windows/videos.sh`, with the game's Bink): 21 videos, 8,000 pictures, every
 plane the same to the byte.
