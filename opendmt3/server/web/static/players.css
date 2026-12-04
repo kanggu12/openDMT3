@@ -6,16 +6,18 @@
 /* The three sections' rail is the site's side menu (site.css, .side-area); it opens at the section of what was just
    done (profile.js). */
 .sections { min-width: 0; }
-.area-section { scroll-margin-top: 84px; margin-bottom: 30px; }
+.area-section { scroll-margin-top: 84px; margin-bottom: var(--apart); }
+.area-section:last-child { margin-bottom: 0; }
 /* Each section's name is its first group's heading (a group's name, as every card's: site.css's h3), not a band of
    its own over the section's boxes. */
-.area-section .card > h2 { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; font: 400 15px/1.3 var(--wide);
+.area-section .card > h2 { display: flex; align-items: center; gap: 12px; margin: -4px 0 16px; font: 400 15px/1.3 var(--wide);
                            letter-spacing: 0.04em; text-transform: uppercase; color: var(--chalk); }
 body.lang-ko .area-section .card > h2 { font: 700 15px/1.4 var(--text-face); letter-spacing: 0; text-transform: none; }
 .area-section > .card:last-child { margin-bottom: 0; }
 
 /* The profile's head: the picture, the name and what the game shows of the level and the points, the picture's forms. */
-.profile-head { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 280px); gap: 22px; align-items: start; }
+.profile-head { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 400px); gap: var(--pad); align-items: start; }
+.profile-facts > p:last-child { margin-bottom: 0; }
 .profile-name { font: 700 28px/1.15 var(--text-face); margin: 4px 0 10px; overflow-wrap: anywhere; }
 /* The way to the next level under the level's facts: the site's sunken meter (its well and inner shade) filled in the
    gem's colour of the level's tier (site.css), then how much experience is left, in the facts' quiet ink. */
@@ -27,9 +29,11 @@ body.lang-ko .area-section .card > h2 { font: 700 15px/1.4 var(--text-face); let
    draws them, all but the end hidden until Show. */
 .field-slot.card-number { display: flex; align-items: center; box-sizing: border-box; width: 360px; max-width: 100%;
                           height: var(--ctl); background: var(--slot); border: 1px solid var(--slot-off-edge); }
-.card-number .number { flex: 1; min-width: 0; padding: 0 92px 0 14px; overflow: hidden; white-space: nowrap;
+.card-number .number { flex: 1; min-width: 0; padding: 0 78px 0 12px; overflow: hidden; white-space: nowrap;
                        font: 600 15px/1 var(--text-face); font-variant-numeric: tabular-nums; letter-spacing: 0.12em;
                        color: var(--chalk); }
+/* (The slot's edge is its own here, not a field's inside it: the key's divider runs from edge to edge within it.) */
+.card-number .slot-key { top: 0; right: 0; bottom: 0; }
 .card-number .number i { font-style: normal; color: var(--faint); margin: 0 0.3em 0 0.18em; letter-spacing: 0; }
 /* On a phone the slot is the row's width: the number a step smaller and closer, Show as narrow as its word, so the whole
    number (shown too) fits the narrowest phone looked after (360 px). */
@@ -43,10 +47,15 @@ body.lang-ko .area-section .card > h2 { font: 700 15px/1.4 var(--text-face); let
 .card-end { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; white-space: nowrap; }
 .card-end i { font-style: normal; color: var(--faint); margin: 0 0.25em 0 0.09em; letter-spacing: 0; }
 /* Since when it is the account's, on a line of its own under it, in the facts' quiet ink. */
-.facts dd .since { display: block; font: 400 13px/1.4 var(--text-face); color: var(--ash); }
+.facts dd .since { display: block; margin-top: 4px; font: 400 13px/1.4 var(--text-face); color: var(--ash); }
 .old-cards .tried::before { content: ""; display: inline-block; width: 11px; height: 7px; margin-right: 8px; border-radius: 1px;
                             transform: translateY(-1px) skewX(-24deg); box-shadow: var(--lamp-light); background: var(--lamp-amber); }
-.picture-forms { display: grid; gap: 10px; }
+.picture-forms { display: grid; gap: 12px; }
+/* The picture's file and its key on one line, as every upload; what is taken, or why it was not, under them. */
+.picture-forms .upload { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.picture-forms .upload > .form-actions { grid-row: 1; grid-column: 2; margin: 0; }
+.picture-forms .upload > .drop { grid-row: 1; margin: 0; }
+.picture-forms .upload > :is(.field-hint, .field-error) { grid-column: 1 / -1; margin: 0; }
 .picture-forms h3 { margin-bottom: 4px; }
 .picture-forms .buttons { display: flex; gap: 8px; }
 .picture-forms input[type="file"] { height: auto; padding: 8px; }
@@ -73,40 +82,66 @@ body.lang-ko .area-section .card > h2 { font: 700 15px/1.4 var(--text-face); let
 /* The icon and the plate stand on their row's top (a plate wrapped under the icon is the row gap from it, on the
    site's scale, however tall the words beside it), the words beside them centred on the row. */
 .card-preview { position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 16px; padding: 18px;
-                margin-bottom: 16px; border-radius: 12px; overflow: hidden; color: var(--platinum-ink); background: var(--platinum);
-                box-shadow: inset 0 1px 0 #ffffff, inset 0 -1px 0 rgba(60, 70, 80, 0.35), 0 0 0 1px var(--platinum-rim); }
+                margin-bottom: 4px; border-radius: 12px; overflow: hidden; color: var(--platinum-ink); background: var(--platinum);
+                box-shadow: inset 0 0 0 1px var(--platinum-rim), inset 0 2px 0 #ffffff, inset 0 -2px 0 rgba(60, 70, 80, 0.35); }
 .cp-icon, .cp-plate { border-radius: 4px; box-shadow: 0 0 0 1px rgba(18, 22, 27, 0.9), 0 1px 0 1px rgba(255, 255, 255, 0.8); }
 .cp-icon { display: block; width: 156px; height: 96px; }
 .cp-plate { position: relative; display: block; width: 306px; height: 96px; max-width: 100%; }
 .cp-plate img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cp-plate img[hidden] { display: none; }
-.cp-plate.plain { width: auto; height: auto; }
+/* A server not given the game's pictures has no plate: the comment alone, in the card's ink, and nothing while there is none. */
+.cp-plate.plain { width: auto; height: auto; box-shadow: none; }
+.cp-plate.plain:has(> .cp-comment:empty) { display: none; }
 .cp-comment { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 24px;
               color: #fff; font-weight: 700; font-size: 20px; text-shadow: 0 0 2px #333, 0 0 2px #333, 0 1px 3px #000;
               white-space: nowrap; overflow: hidden; }
-.cp-plate.plain .cp-comment { position: static; padding: 0; }
+.cp-plate.plain .cp-comment { position: static; padding: 0; color: var(--platinum-ink); text-shadow: none; }
+/* (The form's own distance parts its lines: a line's margins would come on top of it.) */
+.card-form > .muted { margin-block: 0; }
 .cp-who { display: grid; gap: 2px; min-width: 0; align-self: center; }
 .cp-level { font: 800 15px/1 var(--text-face); color: #2c333b; letter-spacing: 0.02em; }
 .cp-name { font-weight: 800; font-size: 22px; overflow-wrap: anywhere; color: var(--platinum-ink); }
 .cp-points { font: 600 13px/1.2 var(--text-face); font-variant-numeric: tabular-nums; color: var(--platinum-ink-2); }
 .comment-field { max-width: 320px; }
+@media (max-width: 480px) { .comment-field { max-width: none; } }
 .comment-field [data-count] { justify-self: end; }
 
 /* The password form at a readable width (its fields and their Show are the site's own: site.css, forms). */
 /* (The account's forms are .form.stack, site.css: at most 440 px, the key under the fields.) */
-/* The DJ page's head: the picture, the DJ card, and on one's own page the way to decorate it. */
-/* The DJ's picture, their member's card and Edit my profile along the card's top (the card is taller than a key). */
-.dj-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; margin-bottom: 16px; }
+/* The DJ page's head: the picture and the member's card, and beside them to the card's foot the line about the DJ (their
+   crew or the way to ask them in, the way to change one's own page) over their figures, two a row. */
+.dj-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; }
 .dj-head .djcard { margin-bottom: 0; }
-.dj-head .dj-edit { margin-left: auto; }
+.dj-side { flex: 1 1 300px; align-self: stretch; display: flex; flex-direction: column; min-width: 0; padding-left: 8px; }
+.dj-line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding-bottom: 20px; margin-bottom: 20px;
+           border-bottom: 1px solid var(--seam); }
+.dj-line > .dj-edit { margin-left: auto; }
+@media (max-width: 760px) { .dj-line > .dj-edit { margin-left: 0; } }
+.dj-side > .stats { flex: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: space-evenly; gap: 20px 16px; }
 
 /* ------------------------------------------------------------------------------ the admin's page of one player */
-.player-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: start; }
-.player-head .tags { margin: 0 0 10px; }
-.player-head .profile-name { margin-bottom: 6px; }
-.player-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+/* The player at a glance, across the card: the picture with the ID and the state under it, the DJ card, and what there is to
+   know beside them, three a row to the DJ card's foot. */
+.player-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--gap); }
+.player-id { width: 128px; }
+.player-id .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }
+.player-id .tag { margin: 0; }
+.player-head .djcard { margin: 0; }
+.player-side { flex: 1 1 400px; align-self: stretch; display: flex; flex-direction: column; min-width: 0; padding-left: 8px; }
+.player-side .facts { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, auto)); justify-content: space-between; align-content: space-between; gap: 16px 20px; margin: 0; }
+.player-side .facts .two { grid-column: span 2; }
+/* (Under the cards, where the room beside them runs out, they start on the card's padding.) */
+@media (max-width: 1100px) { .player-side, .dj-side { padding-left: 0; } }
+.player-side > p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; margin: 20px 0 -4px; padding-top: 14px; border-top: 1px solid var(--seam); }
+.player-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); }
 .player-grid > .card { margin-bottom: 0; }
 .player-grid .wide { grid-column: 1 / -1; }
+/* The DJ card's form across the page: the comment and the pictures to pick from on the left, the notes on the right. */
+@media (min-width: 1001px) {
+  .player-grid .card-form:has(> .skin-field) { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: calc(2 * var(--pad) + var(--gap)); }
+  .player-grid .card-form:has(> .skin-field) > :is(.card-preview, .form-actions) { grid-column: 1 / -1; }
+  .player-grid .card-form > .skin-field { grid-column: 2; grid-row: 2 / span 4; align-self: start; }
+}
 /* A card the page's forms come back to after they are sent (#points, #level…), clear of the sticky bar. */
 .player-grid > .card[id] { scroll-margin-top: 84px; }
 /* The admin's page of a player, Account: its other changes (admin rights, the picture) as small keys side by side on
@@ -117,16 +152,23 @@ body.lang-ko .area-section .card > h2 { font: 700 15px/1.4 var(--text-face); let
 .big-value { font: 400 28px/1 var(--wide); letter-spacing: 0.02em; margin: 0 0 4px; }
 .big-value.unlimited { color: var(--amber); }
 .controls { display: grid; gap: 12px; margin-top: 14px; }
+/* The leader's ID off their name; the room is the name's, so an ID on a line of its own begins where the name does. */
+.stat .value a:has(~ code) { margin-right: 4px; }
 /* A ban: its reason on a pink rail. */
-.ban-reason { position: relative; margin: 0 0 14px; padding: 10px 14px 10px 18px; background: var(--well); }
-.ban-reason::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--pink); }
+.ban-reason { position: relative; margin: 0 0 16px; padding: 0 0 0 18px; }
+.ban-reason::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; background: var(--pink); }
 .history td:first-child { white-space: nowrap; }
-.plays.compact li { padding: 6px 0; }
+.plays.compact li:not(:first-child) { padding-top: 10px; }
+.plays.compact li:not(:last-child) { padding-bottom: 10px; }
 
 /* --------------------------------------------------------------------------------------------- the crews */
-/* A DJ's crew beside their card (the DJ page): the emblem over the crew's name and the DJ's role in it, on the card's
-   top line; or, for a leader who may ask the DJ in, the key that does. */
-.dj-crew { display: grid; justify-items: start; align-content: start; gap: 6px; min-width: 0; margin: 0; color: var(--chalk); }
+/* A DJ's crew beside their card (the DJ page): the emblem, and beside it the crew's name over the DJ's role in it; or, for
+   a leader who may ask the DJ in, the key that does. */
+.dj-crew { min-width: 0; margin: 0; color: var(--chalk); }
+a.dj-crew { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 14px; }
+.dj-crew > .emblem { grid-row: span 2; }
+.dj-crew > .dj-crew-name { align-self: end; }
+.dj-crew > .dj-crew-role { align-self: start; }
 a.dj-crew:hover { text-decoration: none; }
 a.dj-crew:hover .dj-crew-name { color: var(--accent); }
 .dj-crew-name { font: 700 17px/1.3 var(--text-face); overflow-wrap: anywhere; }
@@ -138,7 +180,7 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
 .crew-stats { row-gap: 18px; }
 .crew-stats a { color: var(--chalk); }
 .crew-stats a:hover { color: var(--accent); text-decoration: none; }
-.crew-you { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 20px; padding-top: 16px;
+.crew-you { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 20px; padding-top: 20px;
             border-top: 1px solid var(--seam); }
 .crew-you-words { flex: 1 1 260px; margin: 0; color: var(--ash); }
 .crew-you > form { margin: 0; }
@@ -150,10 +192,9 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
 .members .member { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .member-text { display: grid; gap: 3px; min-width: 0; }
 .member-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; overflow-wrap: anywhere; }
-.member-name .tag { margin-right: 0; }
+.table .member-name .tag { margin: 0; }
 .member-sub { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 13px; line-height: 1.45;
               color: var(--ash); font-variant-numeric: tabular-nums; }
-.table.members td { padding-top: 12px; padding-bottom: 12px; }
 .table.managed .score { font: 800 15px/1 var(--text-face); font-variant-numeric: tabular-nums; color: var(--chalk); }
 .table.managed .actions { white-space: nowrap; }
 
@@ -171,17 +212,15 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
    keeps its height whatever pictures the game has. The tray's row name in the settings' column, so the left column's
    values start on one edge. */
 .crew-page > .crew-emblem { grid-row: span 2; }
-.crew-page > .crew-emblem .choices-crew { max-height: 148px; }
+.crew-page > .crew-emblem .choices-crew { max-height: 164px; }
 .crew-page > .crew-disband .rows { --row-label: 112px; }
-/* Their cards keep no margin of their own under them: the grid's gap alone parts the name from the tray, as a column's
-   cards are parted, and the tray and the emblem end on the grid's one line. */
-.crew-page > :is(.crew-settings, .crew-emblem, .crew-disband) { margin-bottom: 0; }
 
 /* A crew or a DJ as a row of a short list (the invites waiting on CREW, the DJs a leader found): the emblem or the icon,
    the name over a line about it, then the keys or why there are none, at the row's right end. */
 .crew-rows { list-style: none; margin: 0; padding: 0; }
-.crew-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--seam); }
-.crew-row:last-child { border-bottom: 0; }
+.crew-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--seam); }
+.crew-row:first-child { padding-top: 0; }
+.crew-row:last-child { padding-bottom: 0; border-bottom: 0; }
 .crew-row-text { flex: 1; display: grid; gap: 2px; min-width: 0; }
 .crew-row-name { color: var(--chalk); font-weight: 600; overflow-wrap: anywhere; }
 .crew-row-name:hover { color: var(--accent); text-decoration: none; }
@@ -191,27 +230,24 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
 .crew-row-keys > form { margin: 0; }
 .crew-row-why { font-size: 13px; color: var(--ash); }
 /* The first crews on CREW: each emblem and name on its row's middle, as the place and the points are. */
-.top-crews li { align-items: center; }
+.top-crews li { align-items: center; padding-block: 12px; }
 
 /* The leader's sheet of members, where the crew asks DJs in as member lists do: its band holds the list's name and, at
    its right end, the search for DJs to invite (the site's search: the magnifier in the field, the key beside it) at a
-   table row's height, so the band keeps the list band's height; a full crew's band says so there instead. */
-.card.k-list > .band-head:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: 8px 16px; min-height: 44px; box-sizing: border-box; margin: -22px calc(-1 * var(--pad-x)) 16px; padding: 4px var(--pad-x); background: var(--k-band);
-  box-shadow: inset 0 -1px 0 var(--deck-top); }
-.band-head > h3 { margin: 0; }
+   table row's height, the band as tall as it needs (12 px over and under it); a full crew's band says so there instead. */
 .band-find { --ctl: var(--ctl-sm); margin: 0; max-width: none; }
 /* The field narrows to fit a phone's band down to room for a DJ name's eight letters, then the search takes a line of
    its own under the name. */
-.band-find .field-slot { flex: 0 1 auto; width: 216px; min-width: 120px; }
+.band-find .field-slot { flex: 0 1 216px; min-width: 120px; }
+.band-find .field-slot input { width: 100%; }
 .band-note { margin: 0; font-size: 13px; color: var(--ash); }
 /* The DJs found, a strip under the band two to a line (a hairline over every row but the first line's), a seam under
    it before the members. */
-.find-strip { margin: -6px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--seam); }
+.find-strip { margin: 0 0 20px; padding-bottom: 12px; border-bottom: 1px solid var(--seam); }
 .find-strip .crew-found { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
-.find-strip .crew-found .crew-row { border-bottom: 0; border-top: 1px solid var(--seam); }
-.find-strip .crew-found .crew-row:nth-child(-n+2) { border-top: 0; }
-.find-strip .crew-none { margin: 6px 0 10px; }
+.find-strip .crew-found .crew-row { padding: 12px 0; border-bottom: 0; border-top: 1px solid var(--seam); }
+.find-strip .crew-found .crew-row:nth-child(-n+2) { padding-top: 0; border-top: 0; }
+.find-strip .crew-none { margin: -4px 0 8px; }
 /* The invites waiting, the sheet's last rows, dimmed: the DJ in the DJ column, until when the invite waits across the
    middle, Cancel at the row's end where the members' keys are. */
 .table.members tr.invited .member { opacity: 0.55; }
@@ -239,6 +275,8 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
   .player-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
+  /* A form's key is on a line of its own here: the next form's label stands clear of it. */
+  .controls { gap: 20px; }
   .area-section { scroll-margin-top: calc(var(--bar-h, 56px) + 16px); }
   /* A crew's head on a phone: the emblem's tile over the figures, which are two a row then (the site's .stats), its
      leader's name a row of its own (eight wide letters are wider than half of it). */
@@ -263,12 +301,25 @@ a.dj-crew:hover .dj-crew-name { color: var(--accent); }
      DJs found one to a line. */
   .emblem-editor:has(.emblem-pickers) { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
   .crew-page > .crew-emblem { grid-row: auto; }
-  .crew-page > :is(.crew-settings, .crew-emblem, .crew-disband) { margin-bottom: 18px; }
   .find-strip .crew-found { grid-template-columns: minmax(0, 1fr); }
-  .find-strip .crew-found .crew-row:nth-child(2) { border-top: 1px solid var(--seam); }
+  .find-strip .crew-found .crew-row:nth-child(2) { padding-top: 12px; border-top: 1px solid var(--seam); }
   .profile-head, .player-head { grid-template-columns: minmax(0, 1fr); }
+  /* (The key under the file, where the line has no room for both.) */
+  .picture-forms .upload { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .picture-forms .upload > .drop { width: 100%; }
+  .picture-forms .upload > .form-actions { grid-row: auto; grid-column: 1; margin-top: 4px; }
   .avatar.big { width: 96px; height: 96px; }
+  /* The picture with the ID and the state beside it; what there is to know two a row. */
+  .player-id { display: flex; align-items: center; gap: 12px; width: 100%; }
+  .player-id .tags { margin: 0; }
+  .player-side .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .player-side .facts > div:last-child:nth-child(even) { grid-column: 1 / -1; }
   .cp-icon { width: 104px; height: 64px; }
   .cp-plate { width: 204px; height: 64px; }
   .cp-comment { font-size: 14px; padding: 0 14px; }
+}
+/* Two moments side by side on the narrowest phone (360): a step smaller, each whole on its line. */
+@media (max-width: 380px) {
+  .player-side .facts { column-gap: 12px; }
+  .player-side .facts dd { font-size: 15px; }
 }

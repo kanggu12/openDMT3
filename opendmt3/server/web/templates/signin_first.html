@@ -6,7 +6,7 @@
 {# A first sign-in through a provider: the ID and DJ name made from what it said, the person's to change, then the
    account. The ID is the game's (1 to 8 letters and digits), the DJ name its card's. #}
 <section class="card signin">
-  <h2>{{ w("signin.first.title") }}</h2>
+  <h2 class="long">{{ w("signin.first.title") }}</h2>
   <p class="sub">{{ w("signin.first.text", provider=provider) }}</p>
   <form method="post" action="/signin/first" class="form" novalidate>
     <input type="hidden" name="t" value="{{ t }}">
